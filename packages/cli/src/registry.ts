@@ -11,10 +11,8 @@ const VERSION_PATTERN = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 const CHECK_SECONDS = 30;
 
 /**
- * What a check of one channel found. `no-access`: the registry answered 401 or 403, or 404 for the package. With no
- * `~/.npmrc` line for the scope, npm asks the public registry, and that registry answers 404. `no-version`: npm
- * answered, and the channel has no version. `failed`: anything else. `reason` is one line for the person, with npm's
- * own error in it. `offline` is true when that error is about the network.
+ * What a check of one channel found. `no-access`: the registry answered 401 or 403, or 404 for the package.
+ * `no-version` means the channel has no release. Other errors include npm's diagnostic and whether it was a network failure.
  */
 export type ChannelCheck =
   | { version: string; problem: null }

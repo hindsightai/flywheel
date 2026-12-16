@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { StatusCard } from "@hindsight-os/shared";
+import type { StatusCard } from "@hindsightai/shared";
 import { api, company, ids } from "@test/fixtures";
 import { mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";

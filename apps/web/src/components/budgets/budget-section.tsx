@@ -3,8 +3,8 @@
 import { useId, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { BudgetPolicy, BudgetScopeKind } from "@hindsight-os/shared";
-import { Badge, Button, Input, Label, Switch } from "@hindsight-os/ui";
+import type { BudgetPolicy, BudgetScopeKind } from "@hindsightai/shared";
+import { Badge, Button, Input, Label, Switch } from "@hindsightai/ui";
 import { useBudgets, useSaveBudget } from "@/lib/api/budgets";
 import { formatMoney } from "@/lib/format";
 import { BudgetIncidentCard } from "@/components/budgets/budget-incident-card";

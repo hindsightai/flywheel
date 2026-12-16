@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { PartCounts } from "@hindsight-os/shared";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger, Button } from "@hindsight-os/ui";
+import type { PartCounts } from "@hindsightai/shared";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger, Button } from "@hindsightai/ui";
 import { useCompany } from "@/components/company-context";
 import { useResetSkill } from "@/lib/api/skills";
 import { SkillCompare } from "./skill-compare";

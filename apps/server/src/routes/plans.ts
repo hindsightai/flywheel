@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, type z } from "@hono/zod-openapi";
-import { BusinessFunctionPlan, PlanAcceptedNow, PlanApprovalCreate, PlanWrite, PlanWritten, TaskInteraction } from "@hindsight-os/shared";
+import { BusinessFunctionPlan, PlanAcceptedNow, PlanApprovalCreate, PlanWrite, PlanWritten, TaskInteraction } from "@hindsightai/shared";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { PlanService } from "../services/plans";

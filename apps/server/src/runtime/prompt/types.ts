@@ -1,4 +1,4 @@
-import type { ActKind, AgentAbilities, GoalReading, GoalWarning, HypothesisStatus, InteractionKind, MeasureUnit, ReachedConnection, RuleEffect, RuleSource, RuleTool, TaskStatus, WakeReason } from "@hindsight-os/shared";
+import type { ActKind, AgentAbilities, GoalReading, GoalWarning, HypothesisStatus, InteractionKind, MeasureUnit, ReachedConnection, RuleEffect, RuleSource, RuleTool, TaskStatus, WakeReason } from "@hindsightai/shared";
 import type { TaskStage, TeamOpenTask } from "../../repos/function-of-task";
 import type { StageInFull } from "../../repos/stage-definitions";
 

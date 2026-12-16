@@ -1,4 +1,4 @@
-import type { Task, TaskListItem, TaskWorkProduct, WaitingQuestion } from "@hindsight-os/shared";
+import type { Task, TaskListItem, TaskWorkProduct, WaitingQuestion } from "@hindsightai/shared";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { api, company, ids, liveRunItem, me, taskSummary } from "@test/fixtures";
@@ -36,7 +36,7 @@ const second = { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-3
 const third = { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f34", identifier: "MEDA-390", title: "Approve the LEGO video" };
 
 /** The drag payload a browser would carry: the card's id under the board's own type. */
-const transfer = (id: string) => ({ setData: () => {}, getData: () => id, types: ["application/x-hos-task"], effectAllowed: "move", dropEffect: "move" });
+const transfer = (id: string) => ({ setData: () => {}, getData: () => id, types: ["application/x-flywheel-task"], effectAllowed: "move", dropEffect: "move" });
 
 const dropOn = async (region: string) => {
   const card = await screen.findByTestId("board-card");

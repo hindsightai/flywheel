@@ -33,7 +33,7 @@ describe("POST .../teams", () => {
   it("reserves independent keys for concurrent teams and protects them from project creation", async () => {
     const requests = await Promise.all(["first", "second"].map(slug => post({ name: "Vídeo Team", slug })));
     expect(requests.map(item => item.res.status)).toEqual([201, 201]);
-    const keys = await ctx.sql`select key from hindsight_os.task_namespaces where company_id=${companyId} and issuer='team' order by key`;
+    const keys = await ctx.sql`select key from flywheel.task_namespaces where company_id=${companyId} and issuer='team' order by key`;
     expect(keys).toEqual([{ key: "VIDEO" }, { key: "VIDEOA" }]);
     const project = await ctx.request("POST", `/api/v1/companies/${companyId}/projects`, { name: "Video", key: "VIDEO" });
     expect(project.status).toBe(409);

@@ -16,7 +16,7 @@ beforeEach(async () => {
 });
 afterAll(() => ctx.close());
 
-const auth = (token: string, runId: string) => ({ authorization: `Bearer ${token}`, "x-hos-run-id": runId });
+const auth = (token: string, runId: string) => ({ authorization: `Bearer ${token}`, "x-flywheel-run-id": runId });
 
 describe("a task identifier in an agent's call", () => {
   async function setup() {

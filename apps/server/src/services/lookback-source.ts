@@ -3,8 +3,8 @@ import { accountCitations, terminalReadings, currentAccount } from "./terminal-w
 import {
   documentAnnotationComments, documentAnnotations, documentReviewSubmissions, documentRevisions, requestThreadMessages, skillFiles, skillVersions, taskActivity, taskComments, taskInteractions, tasks,
   workProducts, workProductEvidence, workProductActivity, type Database,
-} from "@hindsight-os/db";
-import type { LookbackSource } from "@hindsight-os/shared";
+} from "@hindsightai/db";
+import type { LookbackSource } from "@hindsightai/shared";
 import { and, eq, sql } from "drizzle-orm";
 import type { AgentPrincipal } from "../auth/current-actor";
 import { ConflictError, NotFoundError } from "../errors";

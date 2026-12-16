@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { ANY_WORK_CATEGORY } from "@hindsight-os/shared";
+import { ANY_WORK_CATEGORY } from "@hindsightai/shared";
 import userEvent from "@testing-library/user-event";
 import { api, company, ids } from "@test/fixtures";
 import { toast } from "sonner";

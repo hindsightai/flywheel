@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { desc, eq } from "drizzle-orm";
-import { newId, skillFiles, skillVersions, skills, type Executor, type SkillCatalogBase } from "@hindsight-os/db";
-import type { SkillFile } from "@hindsight-os/shared";
-import { FrontmatterError, parseSkillMarkdown } from "@hindsight-os/skills-catalog";
+import { newId, skillFiles, skillVersions, skills, type Executor, type SkillCatalogBase } from "@hindsightai/db";
+import type { SkillFile } from "@hindsightai/shared";
+import { FrontmatterError, parseSkillMarkdown } from "@hindsightai/skills-catalog";
 import type { RequestActor } from "../auth/current-actor";
 import { ValidationError } from "../errors";
 import { NO_REASON_LINK, type ReasonColumns } from "./reason-links";

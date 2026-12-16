@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { ToolScope } from "@hindsight-os/shared";
-import { Button, Checkbox, Label, SectionLabel } from "@hindsight-os/ui";
+import type { ToolScope } from "@hindsightai/shared";
+import { Button, Checkbox, Label, SectionLabel } from "@hindsightai/ui";
 import { useErrorToast } from "@/lib/api/errors";
 import { useCompany } from "@/components/company-context";
 import { Link } from "@/i18n/navigation";

@@ -2,7 +2,7 @@
 
 import { X } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { cn, IconButton } from "@hindsight-os/ui";
+import { cn, IconButton } from "@hindsightai/ui";
 import { useAnnouncements, useDismissAnnouncement } from "@/lib/api/inbox";
 
 /**

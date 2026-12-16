@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { CostBreakdown, CostBreakdownBy, CostEvent, CostEventCreate, CostRangeQuery, CostSummary, TaskCost } from "@hindsight-os/shared";
+import { CostBreakdown, CostBreakdownBy, CostEvent, CostEventCreate, CostRangeQuery, CostSummary, TaskCost } from "@hindsightai/shared";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { CostService } from "../services/costs";

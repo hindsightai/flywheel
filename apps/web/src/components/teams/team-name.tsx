@@ -2,8 +2,8 @@
 
 import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
-import { Slug, SLUG_MAX_LENGTH } from "@hindsight-os/shared";
-import { Button, Input } from "@hindsight-os/ui";
+import { Slug, SLUG_MAX_LENGTH } from "@hindsightai/shared";
+import { Button, Input } from "@hindsightai/ui";
 import { usePathname, useRouter } from "@/i18n/navigation";
 import { useApiErrorMessage } from "@/lib/api/errors";
 import { useChangeTeamSlug, useRenameTeam } from "@/lib/api/teams";

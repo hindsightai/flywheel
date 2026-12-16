@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { AgentRole } from "@hindsight-os/shared";
-import { Badge } from "@hindsight-os/ui";
+import type { AgentRole } from "@hindsightai/shared";
+import { Badge } from "@hindsightai/ui";
 
 /** The preset the agent was hired from; read-only in P0. */
 export function AgentRoleBadge({ role }: { role: AgentRole }) {

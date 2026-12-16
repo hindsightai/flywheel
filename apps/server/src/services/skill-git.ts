@@ -52,7 +52,7 @@ export function createGitRunner(): GitRunner {
       const env: Record<string, string> = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: process.env.HOME ?? "/", GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" };
       try {
         if (options.credential) {
-          helperDir = await mkdtemp(join(tmpdir(), "hos-askpass-"));
+          helperDir = await mkdtemp(join(tmpdir(), "flywheel-askpass-"));
           const helper = join(helperDir, "askpass");
           // `printf '%s'` of a single-quoted literal with embedded quotes escaped: the credential is data, not script.
           await writeFile(helper, `#!/bin/sh\nprintf '%s' '${options.credential.replace(/'/g, "'\\''")}'\n`, { mode: 0o700 });

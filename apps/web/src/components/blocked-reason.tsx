@@ -1,8 +1,8 @@
 "use client";
 
 import { AlertCircle, Hourglass } from "lucide-react";
-import { isNeedsYou, type BlockedReason } from "@hindsight-os/shared";
-import { cn } from "@hindsight-os/ui";
+import { isNeedsYou, type BlockedReason } from "@hindsightai/shared";
+import { cn } from "@hindsightai/ui";
 import { renderBlockedSentence } from "@/lib/blocked-reason";
 
 /** The one sentence. Causes only the operator can clear get the alert icon and the warning tone; runtime-handled causes the hourglass and muted tone. */

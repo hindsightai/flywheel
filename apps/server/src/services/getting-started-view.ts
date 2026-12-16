@@ -1,7 +1,7 @@
 import { declaredKickoffPath } from "./getting-started";
 import { and, eq, inArray } from "drizzle-orm";
-import { functionPathSteps, tasks, type Executor } from "@hindsight-os/db";
-import { type SolutionGettingStartedStep, type FunctionGettingStartedStep } from "@hindsight-os/shared";
+import { functionPathSteps, tasks, type Executor } from "@hindsightai/db";
+import { type SolutionGettingStartedStep, type FunctionGettingStartedStep } from "@hindsightai/shared";
 
 /**
  * Part 3: the getting-started steps of each function, as its page shows them. One entry per step the function's

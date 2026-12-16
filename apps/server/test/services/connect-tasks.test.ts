@@ -1,6 +1,6 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { accessRequests, agents, browserIdentities, documents, newId, tasks, toolApplications, toolConnections, toolInvocations } from "@hindsight-os/db";
-import type { Actor } from "@hindsight-os/shared";
+import { accessRequests, agents, browserIdentities, documents, newId, tasks, toolApplications, toolConnections, toolInvocations } from "@hindsightai/db";
+import type { Actor } from "@hindsightai/shared";
 import { createCompany } from "../support/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
 import { createFactService } from "../../src/services/facts";

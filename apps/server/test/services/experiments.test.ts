@@ -1,5 +1,5 @@
-import { businessFunctions, experiments, tasks, teams } from "@hindsight-os/db";
-import { MeasureDefine, ReadingRecord } from "@hindsight-os/shared";
+import { businessFunctions, experiments, tasks, teams } from "@hindsightai/db";
+import { MeasureDefine, ReadingRecord } from "@hindsightai/shared";
 import { eq } from "drizzle-orm";
 import { expectFactLines } from "../support/fact-lines";
 import { aWorkProduct, createBusinessFunction, createCompany, createTask, createTeam, hireAgent } from "../support/fixtures";

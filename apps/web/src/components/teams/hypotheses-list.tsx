@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { ExperimentRead, FunctionProgress, Hypothesis, HypothesisStatus } from "@hindsight-os/shared";
+import type { ExperimentRead, FunctionProgress, Hypothesis, HypothesisStatus } from "@hindsightai/shared";
 import { ExperimentResults } from "@/components/business-functions/experiments-list";
 import { Link } from "@/i18n/navigation";
 import { formatCalendarDay } from "@/lib/format";

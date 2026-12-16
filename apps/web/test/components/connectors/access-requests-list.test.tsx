@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { AccessRequest } from "@hindsight-os/shared";
+import type { AccessRequest } from "@hindsightai/shared";
 import { useRouter } from "@/i18n/navigation";
 import { accessRequest, api, company, ids, me } from "@test/fixtures";
 import { mockFetch } from "@test/mock-fetch";

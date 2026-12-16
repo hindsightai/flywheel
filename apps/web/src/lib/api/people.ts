@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { User, UserDirectory, type UpdateProfileRequest } from "@hindsight-os/shared";
+import { User, UserDirectory, type UpdateProfileRequest } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";

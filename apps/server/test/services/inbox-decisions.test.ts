@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { accessRequests } from "@hindsight-os/db";
+import { accessRequests } from "@hindsightai/db";
 import { asAgent, createCompany, createTask, finishRun, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { HOLDING_JOB, holdTheStart, withEntry } from "../support/held-start";
@@ -63,7 +63,7 @@ describe("the decisions inbox", () => {
      * to two. Testing a floor at its own boundary tests the clocks, not the code: this failed once under
      * load for exactly that reason.
      */
-    await ctx.db.execute(`update hindsight_os.task_interactions set created_at = now() - interval '3 days 1 hour' where id = '${approval.id}'`);
+    await ctx.db.execute(`update flywheel.task_interactions set created_at = now() - interval '3 days 1 hour' where id = '${approval.id}'`);
     const inbox = await (await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`)).json();
     expect(inbox.decisions[0].params.days).toBe(3);
   });

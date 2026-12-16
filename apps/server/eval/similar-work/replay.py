@@ -44,7 +44,7 @@ def scoped_tags(workflow):
 
 def local_search(arm, rows, terms):
     if arm == "ordinary":
-        # Current HOS work_item lookup is case-insensitive literal containment on task title or identifier.
+        # Current Flywheel work_item lookup is case-insensitive literal containment on task title or identifier.
         # Apply the per-query ten-row cap and descending task id, then deduplicate to work identity.
         hits = []
         for term in terms:
@@ -111,7 +111,7 @@ def main(out):
     version = request("GET", HINDSIGHT + "/version", {})["api_version"]
     losses = []
     results = []
-    url = HINDSIGHT + "/v1/default/banks/hos-similar-work-replay-" + uuid.uuid4().hex
+    url = HINDSIGHT + "/v1/default/banks/flywheel-similar-work-replay-" + uuid.uuid4().hex
     request("PUT", url, cloud, json={"name": "Disposable similar work replay"})
     try:
         for size in ("small", "expanded"):

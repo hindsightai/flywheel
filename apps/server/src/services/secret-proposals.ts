@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { newId, toolConnections, type Database, type Executor } from "@hindsight-os/db";
-import type { Actor, CompanySecretProposal, CompanySecretProposalApprove, CompanySecretProposalCreate, SecretProposalStatus } from "@hindsight-os/shared";
+import { newId, toolConnections, type Database, type Executor } from "@hindsightai/db";
+import type { Actor, CompanySecretProposal, CompanySecretProposalApprove, CompanySecretProposalCreate, SecretProposalStatus } from "@hindsightai/shared";
 import type { Principal } from "../auth/current-actor";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";

@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { documents } from "@hindsight-os/db";
-import type { Actor } from "@hindsight-os/shared";
+import { documents } from "@hindsightai/db";
+import type { Actor } from "@hindsightai/shared";
 import { asAgent, boundAgent, createCompany, createTask, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

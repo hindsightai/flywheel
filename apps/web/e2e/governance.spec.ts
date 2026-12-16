@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
-import { slugify } from "@hindsight-os/shared";
+import { slugify } from "@hindsightai/shared";
 import { openNeedsAction } from "./inbox";
 import { endEveryRun } from "./live-run";
 
@@ -7,7 +7,7 @@ import { endEveryRun } from "./live-run";
 // and a question on its task, answer both in the UI, and watch the task's sentence appear and clear — then let one
 // real run cross a budget and answer the hard stop the way the operator would. The agent API is driven directly
 // (Playwright is the operator, not the agent), so no run is needed except where a run is the thing being tested.
-const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
+const apiUrl = `http://localhost:${process.env.FLYWHEEL_E2E_SERVER_PORT ?? "4810"}`;
 const stamp = Date.now().toString(36);
 const name = `E2E gov ${stamp}`;
 const company = { name, slug: slugify(name) };
@@ -68,7 +68,7 @@ test("P3 flow: an approval, a question, and a budget hard stop, asked by an agen
     };
 
     await test.step("the agent asks for an approval with the thing it wants approved", async () => {
-      // The governance door takes a key and no run: no x-hos-run-id header here.
+      // The governance door takes a key and no run: no x-flywheel-run-id header here.
       const asked = await request.post(`${apiUrl}/api/v1/agents/me/approvals`, {
         headers: asAgent,
         data: {

@@ -29,7 +29,7 @@ export async function runUninstall(options: { instance?: string | undefined; pur
   const exec = deps.exec ?? realExec;
   const config = readConfig(paths);
 
-  const manager = await detectServiceManager({ instanceId: paths.instanceId, userHome: deps.userHome ?? process.env.HOME ?? "", cli: paths.managedCli, hosHome: paths.home, logDir: paths.logs, exec });
+  const manager = await detectServiceManager({ instanceId: paths.instanceId, userHome: deps.userHome ?? process.env.HOME ?? "", cli: paths.managedCli, flywheelHome: paths.home, logDir: paths.logs, exec });
   if (manager) {
     await manager.uninstall();
     say(`Removed the background service (${manager.name}); nothing starts at login any more.`);
@@ -40,7 +40,7 @@ export async function runUninstall(options: { instance?: string | undefined; pur
   say("Removed the installed program.");
 
   if (!options.purge) {
-    say(`Your company is still here, in ${pc.dim(paths.root)}. ${pc.cyan("hindsight-os uninstall --purge")} removes that too.`);
+    say(`Your company is still here, in ${pc.dim(paths.root)}. ${pc.cyan("flywheel uninstall --purge")} removes that too.`);
     return;
   }
   // The memory service's own cluster lives outside the instance directory (pg0 keeps it under ~/.pg0).
@@ -51,7 +51,7 @@ export async function runUninstall(options: { instance?: string | undefined; pur
   rmSync(paths.root, { recursive: true, force: true });
   say(`Removed ${paths.root}.`);
   say(pc.dim("Two download caches are left alone because other programs share them: ~/.cache/uv and ~/.cache/huggingface."));
-  if (existsSync(paths.home) && paths.home.endsWith(".hindsight-os")) say(pc.dim(`${paths.home} stays; other instances may live there.`));
+  if (existsSync(paths.home) && paths.home.endsWith(".flywheel")) say(pc.dim(`${paths.home} stays; other instances may live there.`));
 }
 
 export function registerUninstallCommand(program: Command): void {

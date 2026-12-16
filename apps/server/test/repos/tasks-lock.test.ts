@@ -1,4 +1,4 @@
-import { newId } from "@hindsight-os/db";
+import { newId } from "@hindsightai/db";
 import { createCompany, createTask } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { insertActivity } from "../../src/repos/task-activity";

@@ -6,7 +6,7 @@ import type { Check } from "./types";
 export const accessCheck: Check = async (ctx, state) => {
   const config = state.config;
   if (!config) return [];
-  if (readAccessToken(ctx.paths) || ctx.env.HOS_ACCESS_TOKEN?.trim()) return [{ name: "Access token", status: "pass", message: `Asked for at ${shownUrl(config)}` }];
+  if (readAccessToken(ctx.paths) || ctx.env.FLYWHEEL_ACCESS_TOKEN?.trim()) return [{ name: "Access token", status: "pass", message: `Asked for at ${shownUrl(config)}` }];
   if (!config.publicUrl) return [{ name: "Access token", status: "pass", message: "Not asked for. This instance has no public address" }];
-  return [{ name: "Access token", status: "warn", message: `Not asked for. Anyone who reaches ${config.publicUrl} can use Hindsight OS`, fix: "Run `hindsight-os access-token`, then restart" }];
+  return [{ name: "Access token", status: "warn", message: `Not asked for. Anyone who reaches ${config.publicUrl} can use Flywheel`, fix: "Run `flywheel access-token`, then restart" }];
 };

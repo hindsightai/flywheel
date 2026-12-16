@@ -1,4 +1,4 @@
-import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
+import catalogue from "@hindsightai/shared/connectors/catalogue.json" with { type: "json" };
 import { and, asc, eq, inArray } from "drizzle-orm";
 import {
   agents,
@@ -13,7 +13,7 @@ import {
   toolConnections,
   type Database,
   type Executor,
-} from "@hindsight-os/db";
+} from "@hindsightai/db";
 import {
   connectorIdentity,
   kindsOf,
@@ -30,7 +30,7 @@ import {
   type ToolRiskLevel,
   type ToolScopePut,
   type ComposioToolkit as ComposioToolkitItem,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import { NotFoundError, ValidationError } from "../errors";
 import { browserScopeOfAgent, loginInScope, signInToolsOfScope } from "../repos/browser-scope";
 import { toolkitKey } from "./connector-connect";
@@ -272,7 +272,7 @@ export function toolNamesAnAllowMustMatch(applicationKey: string, toolName: stri
  * What one tool call does, in words a person reads: "Google Search Console: list sites".
  *
  * A Composio execute call names the tools it runs. Each one becomes its toolkit and its words. A built-in tool
- * gives its connection and its phrase: "Hindsight Browser: close a browser window". Any other tool gives its
+ * gives its connection and its phrase: "Flywheel Browser: close a browser window". Any other tool gives its
  * connection and its own name, without the connection prefix. Null when the call names no tool this can read.
  */
 export function toolCallLabel(toolName: string, args: unknown, connectionName: string, builtIn = false): string | null {

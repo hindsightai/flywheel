@@ -3,8 +3,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { SecretKey } from "@hindsight-os/shared";
-import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input } from "@hindsight-os/ui";
+import { SecretKey } from "@hindsightai/shared";
+import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input } from "@hindsightai/ui";
 import { fieldErrors } from "@/lib/api/client";
 import { useErrorToast } from "@/lib/api/errors";
 import { useRotateSecret, useStoreSecret } from "@/lib/api/secrets-vault";

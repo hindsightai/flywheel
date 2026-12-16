@@ -1,5 +1,5 @@
-import { agentWakeupRequests as wakes, taskInteractions, type Database } from "@hindsight-os/db";
-import { NEEDS_YOU_CODES } from "@hindsight-os/shared";
+import { agentWakeupRequests as wakes, taskInteractions, type Database } from "@hindsightai/db";
+import { NEEDS_YOU_CODES } from "@hindsightai/shared";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { retryOnLockConflict } from "../db/errors";
 import { finalStageWaits } from "../repos/final-stage-waits";

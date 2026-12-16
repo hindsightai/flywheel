@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { companies, functionPathSteps, requestThreads, requestThreadAttempts, requestThreadMessages, taskInteractions, type Database } from "@hindsight-os/db";
-import type { RequestMessageDraft } from "@hindsight-os/shared";
+import { companies, functionPathSteps, requestThreads, requestThreadAttempts, requestThreadMessages, taskInteractions, type Database } from "@hindsightai/db";
+import type { RequestMessageDraft } from "@hindsightai/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import { retryOnLockConflict } from "../db/errors";
 import { lockCompany } from "../repos/companies";

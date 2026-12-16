@@ -1,6 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
-import { agentWakeupRequests, businessFunctions, commitments, deliverableTypes, newId, rules, taskActivity, taskInteractions, tasks, workProducts } from "@hindsight-os/db";
-import { MeasureDefine, TaskPatch, type GoalList, type GoalSetResult, type ScheduleResult } from "@hindsight-os/shared";
+import { agentWakeupRequests, businessFunctions, commitments, deliverableTypes, newId, rules, taskActivity, taskInteractions, tasks, workProducts } from "@hindsightai/db";
+import { MeasureDefine, TaskPatch, type GoalList, type GoalSetResult, type ScheduleResult } from "@hindsightai/shared";
 import { writeTestDeliverable, shownRevision, FIRST_TASK, aWrittenTask, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import type { Logger } from "../../src/log";

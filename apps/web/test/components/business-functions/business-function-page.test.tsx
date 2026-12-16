@@ -4,7 +4,7 @@ import { useRouter } from "@/i18n/navigation";
 import { agent, api, company, ids, me } from "@test/fixtures";
 import { queryKeys } from "@/lib/api/keys";
 import { mockFetch } from "@test/mock-fetch";
-import { connectionWorkTitle, type FunctionProgress, type ProgressMeasure } from "@hindsight-os/shared";
+import { connectionWorkTitle, type FunctionProgress, type ProgressMeasure } from "@hindsightai/shared";
 import { renderWithProviders } from "@test/render";
 import { pipeline, pipelineId, stage } from "@/components/pipelines/test-fixtures";
 import { businessFunction, rule, commitmentSlot, commitmentSlotDay, deliverable, functionIds, improvement, solution, sreFunction, stagedFunction, team, teamRoutes, withTrait, workProduct } from "@/components/teams/test-fixtures";
@@ -369,8 +369,8 @@ describe("BusinessFunctionPage", () => {
     const at = "2026-11-30T09:00:00.000Z";
     const fn = businessFunction({
       gettingStarted: [
-        { key: "discovery", goal: "Agree what the channel is for", status: "done", taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a01", taskIdentifier: "HOS-1", taskTitle: "Agree what the channel is for", doneAt: at },
-        { key: "plan", goal: "Write the plan", status: "open", taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a02", taskIdentifier: "HOS-2", taskTitle: "Write the first plan", doneAt: null },
+        { key: "discovery", goal: "Agree what the channel is for", status: "done", taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a01", taskIdentifier: "FW-1", taskTitle: "Agree what the channel is for", doneAt: at },
+        { key: "plan", goal: "Write the plan", status: "open", taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a02", taskIdentifier: "FW-2", taskTitle: "Write the first plan", doneAt: null },
         { key: "pilot", goal: "Make the pilot", status: "not_started", taskId: null, taskIdentifier: null, taskTitle: null, doneAt: null },
       ],
     });
@@ -383,7 +383,7 @@ describe("BusinessFunctionPage", () => {
     expect(within(steps[0]!).getByText("Done")).toBeInTheDocument();
     expect(within(steps[0]!).queryByRole("link")).toBeNull();
     expect(within(steps[1]!).getByText("In progress")).toBeInTheDocument();
-    expect(within(steps[1]!).getByRole("link", { name: "Open task HOS-2" })).toHaveAttribute("href", "/c/acme/tasks/HOS-2");
+    expect(within(steps[1]!).getByRole("link", { name: "Open task FW-2" })).toHaveAttribute("href", "/c/acme/tasks/FW-2");
     expect(within(steps[2]!).getByText("Make the pilot")).toBeInTheDocument();
     expect(within(steps[2]!).getByText("Not started")).toBeInTheDocument();
     expect(within(steps[2]!).queryByRole("link")).toBeNull();

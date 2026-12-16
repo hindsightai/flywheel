@@ -2,7 +2,7 @@ import { copyFile, mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { slugify } from "@hindsight-os/shared";
+import { slugify } from "@hindsightai/shared";
 import { endEveryRun, liveRunOf } from "./live-run";
 
 /*
@@ -10,9 +10,9 @@ import { endEveryRun, liveRunOf } from "./live-run";
  * shows a picture as well. The flow hands over real files through the agent API, and checks in the browser that each
  * sound loads and the picture draws, then picks a choice.
  */
-const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
+const apiUrl = `http://localhost:${process.env.FLYWHEEL_E2E_SERVER_PORT ?? "4810"}`;
 // The server reads a handed-over file from its instance directory, as it does for a real run.
-const instanceDir = process.env.HOS_INSTANCE_DIR ?? join(homedir(), ".hindsight-os", "default");
+const instanceDir = process.env.FLYWHEEL_INSTANCE_DIR ?? join(homedir(), ".flywheel", "default");
 const fixtures = join(__dirname, "fixtures");
 const SLEEP_MS = 240_000;
 const stamp = Date.now().toString(36);
@@ -43,7 +43,7 @@ test("a question shows a sample above each choice and a picture, each loads in t
     const team = await json<{ id: string }>(request.post(at("/teams"), { data: { name: "Voices", slug: "voices", leadAgentId: hired.id, agentIds: [hired.id] } }));
     const fn = await json<{ id: string }>(request.post(at("/business-functions"), { data: { teamId: team.id, name: "Voices", slug: `voices-${stamp}` } }));
     const wake = () => json(request.post(at("/tasks"), { data: { title: "Choose the voice", businessFunctionId: fn.id, assignee: { kind: "agent", id: hired.id } } }));
-    const headers = { Authorization: `Bearer ${hired.apiKey.token}`, "x-hos-run-id": await liveRunOf({ request, apiUrl, companyId, agentId: hired.id, sleepMs: SLEEP_MS, wake }) };
+    const headers = { Authorization: `Bearer ${hired.apiKey.token}`, "x-flywheel-run-id": await liveRunOf({ request, apiUrl, companyId, agentId: hired.id, sleepMs: SLEEP_MS, wake }) };
     const taskId = (await json<{ taskId: string }>(request.get(`${apiUrl}/api/v1/agents/me`, { headers }))).taskId;
     const task = await json<{ identifier: string }>(request.get(at(`/tasks/${taskId}`)));
 

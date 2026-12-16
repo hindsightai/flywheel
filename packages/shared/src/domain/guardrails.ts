@@ -63,8 +63,8 @@ export interface StandardGuardrail {
   readonly act: ActKind;
   readonly setting?: RuleSetting;
   /**
-   * Task C2: what the act is, as a verb phrase, for the "Hindsight OS" group of the Tools page. Only a guardrail on an
-   * act inside Hindsight OS has one. The guardrails on outside acts stay on the Rules page.
+   * Task C2: what the act is, as a verb phrase, for the "Flywheel" group of the Tools page. Only a guardrail on an
+   * act inside Flywheel has one. The guardrails on outside acts stay on the Rules page.
    */
   readonly phrase?: string;
 }
@@ -124,7 +124,7 @@ export const ORGANIZATION_DEFAULT_RULES: readonly DefaultRule[] = [
 ] as const;
 
 /**
- * Part C5b: the act kinds Hindsight OS holds itself. A rule with one of these acts stops the act at the server until a
+ * Part C5b: the act kinds Flywheel holds itself. A rule with one of these acts stops the act at the server until a
  * person approves. The agents check a rule with any other act, or with no act. `createHoldNow` in the server reads each
  * of these acts again when a rule changes, and a test keeps the two lists the same.
  */
@@ -148,10 +148,10 @@ export const SERVER_HELD_ACTS: readonly ActKind[] = [
 ] as const;
 
 /**
- * Task C2: the standard guardrails on acts inside Hindsight OS, in guardrail order. Each one is a row of the
- * "Hindsight OS" group on a team's Tools page. Ask me first means the team's guardrail is active. Allow means the
+ * Task C2: the standard guardrails on acts inside Flywheel, in guardrail order. Each one is a row of the
+ * "Flywheel" group on a team's Tools page. Ask me first means the team's guardrail is active. Allow means the
  * person removed it. The guardrails on outside acts stay on the Rules page.
  */
-export const HINDSIGHT_OS_GUARDRAILS: ReadonlyArray<StandardGuardrail & { readonly phrase: string }> = STANDARD_GUARDRAILS.filter(
+export const FLYWHEEL_GUARDRAILS: ReadonlyArray<StandardGuardrail & { readonly phrase: string }> = STANDARD_GUARDRAILS.filter(
   (guardrail): guardrail is StandardGuardrail & { readonly phrase: string } => SERVER_HELD_ACTS.includes(guardrail.act) && guardrail.phrase !== undefined,
 );

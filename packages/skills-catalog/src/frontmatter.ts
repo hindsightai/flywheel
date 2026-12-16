@@ -27,7 +27,7 @@ export const SkillFrontmatter = z
     /** Other skills this one needs, by name. Resolved when the skill is given to an agent, not here. */
     requires: z.array(z.string().min(2).max(64)).max(20).default([]),
     /**
-     * True in a shipped file: Hindsight OS gives the skill to every agent, and nobody deletes it or turns it off. The
+     * True in a shipped file: Flywheel gives the skill to every agent, and nobody deletes it or turns it off. The
      * server reads this flag from the shipped file only. The flag in a copy of an organization changes nothing.
      */
     builtIn: z.boolean({ message: "must be true or false" }).optional(),

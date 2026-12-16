@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { MessageSquare, Pencil, BookOpen } from "lucide-react";
-import { Button, Textarea } from "@hindsight-os/ui";
+import { Button, Textarea } from "@hindsightai/ui";
 import { Markdown } from "@/components/markdown";
 import { LineDiffView } from "@/components/documents/line-diff-view";
 import { anchorPassage, readDraft, rebaseComments, submittedComment, type ReviewDraft, type InlineReviewSubmission, type ReviewComment } from "@/lib/inline-review-draft";

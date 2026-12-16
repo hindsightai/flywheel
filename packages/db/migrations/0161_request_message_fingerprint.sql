@@ -1,1 +1,1 @@
-ALTER TABLE "hindsight_os"."request_thread_messages" ADD COLUMN "request_fingerprint" text;
+ALTER TABLE "flywheel"."request_thread_messages" ADD COLUMN "request_fingerprint" text;

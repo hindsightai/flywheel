@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import { and, asc, eq, gt, sql } from "drizzle-orm";
-import { packageVendoredChunks as chunks, type Executor } from "@hindsight-os/db";
-import { openPackageArtifact } from "@hindsight-os/skills-catalog";
-import type { LockedVariant, PackageRelease } from "@hindsight-os/shared";
+import { packageVendoredChunks as chunks, type Executor } from "@hindsightai/db";
+import { openPackageArtifact } from "@hindsightai/skills-catalog";
+import type { LockedVariant, PackageRelease } from "@hindsightai/shared";
 
 function vendored(release: PackageRelease) {
   return Object.values(release.lock.artifacts).flatMap(artifact => artifact.variants).filter(v => v.file !== undefined);

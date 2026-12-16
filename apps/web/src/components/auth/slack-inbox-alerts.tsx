@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Button, Card, CardContent, Input, Switch } from "@hindsight-os/ui";
+import { Button, Card, CardContent, Input, Switch } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { isApiError } from "@/lib/api/client";
 import { useCompanies } from "@/lib/api/companies";

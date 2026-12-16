@@ -1,4 +1,4 @@
-import { toolDisplayName, toolNamesInWords, type BlockedReason } from "@hindsight-os/shared";
+import { toolDisplayName, toolNamesInWords, type BlockedReason } from "@hindsightai/shared";
 import messages from "@/messages/en.json";
 import { formatDateTime } from "./format";
 

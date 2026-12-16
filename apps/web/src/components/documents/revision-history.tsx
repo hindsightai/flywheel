@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { Badge, Skeleton } from "@hindsight-os/ui";
+import { Badge, Skeleton } from "@hindsightai/ui";
 import { useRevisions } from "@/lib/api/documents";
 import { formatDateTime } from "@/lib/format";
 import { useActorLabel } from "@/components/actor-chip";

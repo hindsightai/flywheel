@@ -1,6 +1,6 @@
 import { asc, eq } from "drizzle-orm";
-import { commitments, newId, tasks, workProducts } from "@hindsight-os/db";
-import type { ScheduleResult } from "@hindsight-os/shared";
+import { commitments, newId, tasks, workProducts } from "@hindsightai/db";
+import type { ScheduleResult } from "@hindsightai/shared";
 import { boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

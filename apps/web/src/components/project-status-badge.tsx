@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { ProjectStatus } from "@hindsight-os/shared";
-import { Badge, type BadgeProps } from "@hindsight-os/ui";
+import type { ProjectStatus } from "@hindsightai/shared";
+import { Badge, type BadgeProps } from "@hindsightai/ui";
 
 const VARIANT: Record<ProjectStatus, BadgeProps["variant"]> = { planned: "neutral", active: "default", completed: "success", cancelled: "outline" };
 

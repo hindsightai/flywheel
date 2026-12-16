@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { DocumentReviewTargetResponse, DocumentReviewSubmit, AnswerOutcome, InteractionAccept, InteractionReject, InteractionRequestChange, InteractionRespond, InteractionVerdicts, TaskInteraction, TaskInteractionList } from "@hindsight-os/shared";
+import { DocumentReviewTargetResponse, DocumentReviewSubmit, AnswerOutcome, InteractionAccept, InteractionReject, InteractionRequestChange, InteractionRespond, InteractionVerdicts, TaskInteraction, TaskInteractionList } from "@hindsightai/shared";
 import { requireCapability, type CapabilityDeps } from "../auth/capabilities";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";

@@ -1,4 +1,4 @@
-import { accessRequests, agents, agentWakeupRequests, companies, newId, requestThreadAttempts, requestThreadCommands, requestThreadMessages, runs } from "@hindsight-os/db";
+import { accessRequests, agents, agentWakeupRequests, companies, newId, requestThreadAttempts, requestThreadCommands, requestThreadMessages, runs } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { appendRequestAttempt, appendRequestMessage, createRequestThread } from "../../src/repos/request-threads";
 import { aGrantedCatalog, createCompany, createTeam, hireAgent, startRun } from "../support/fixtures";
@@ -108,7 +108,7 @@ it("shares an authorized ledger receipt with an answered exact duplicate, preser
       observed: "other", connectionId: newId(), evidence: "A previous account could not reach the resource" } }).where(eq(accessRequests.id, id));
     other.push({ id, threadId: thread.id });
   }
-  ctx.fakeMcp.answer("search_pages", { structuredContent: { rows: [] }, _meta: { "hindsight-os/access-observation": {
+  ctx.fakeMcp.answer("search_pages", { structuredContent: { rows: [] }, _meta: { "flywheel/access-observation": {
     kind: "read", service: "notion", operation: "read", resourceId: target.resourceId,
   } } });
   const call = await ctx.request("POST", "/api/v1/agents/me/tools/notion__search_pages/call", { arguments: { resourceId: target.resourceId } }, key);
@@ -215,7 +215,7 @@ it("recovers an agent-initiated verification and limits retries across worker re
   expect(await wakes()).toEqual(history);
   const reconcileBlocked = () => ctx.services.requestThreadMutations.reconcileAccessRequests(company.id, { blockedOnly: true, cursor: null });
   expect((await reconcileBlocked()).items).toMatchObject([{ action: "none" }]);
-  vi.stubEnv("HOS_VERSION", "release-with-new-proof");
+  vi.stubEnv("FLYWHEEL_VERSION", "release-with-new-proof");
   try {
     expect((await reconcileBlocked()).items).toMatchObject([{ action: "verify" }]);
     expect((await reconcileBlocked()).items).toEqual([]);

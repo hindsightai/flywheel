@@ -1,7 +1,7 @@
 import { functionDefinition } from "../repos/function-definition";
 import { and, eq, inArray, isNotNull, or } from "drizzle-orm";
-import { agents, documentRevisions, documents, experiments, goals, hypotheses, measures, routineRevisions, routines, skills, skillVersions, teamTests, type Database } from "@hindsight-os/db";
-import { betterOf, DECISION_TITLE_MAX, pacingOf, PLAN_DOCUMENT, type DecisionList, type DecisionRow } from "@hindsight-os/shared";
+import { agents, documentRevisions, documents, experiments, goals, hypotheses, measures, routineRevisions, routines, skills, skillVersions, teamTests, type Database } from "@hindsightai/db";
+import { betterOf, DECISION_TITLE_MAX, pacingOf, PLAN_DOCUMENT, type DecisionList, type DecisionRow } from "@hindsightai/shared";
 import { NotFoundError } from "../errors";
 import { findFunction } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";

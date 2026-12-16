@@ -63,12 +63,12 @@ test("drainAndWait throws when the server does not answer, and starts nothing", 
   const fetch: Fetch = async () => {
     throw new TypeError("fetch failed");
   };
-  await assert.rejects(drainAndWait({ apiUrl: api, fetch, limitMs: 60_000, onCount: () => {}, ...clock() }), /Could not reach Hindsight OS/);
+  await assert.rejects(drainAndWait({ apiUrl: api, fetch, limitMs: 60_000, onCount: () => {}, ...clock() }), /Could not reach Flywheel/);
 });
 
 test("waitForDatabasesDown returns when postmaster.pid is gone from both directories", async () => {
   const userHome = join(home, "down");
-  const paths = instancePaths(join(userHome, ".hindsight-os"), "default");
+  const paths = instancePaths(join(userHome, ".flywheel"), "default");
   mkdirSync(paths.postgres, { recursive: true });
   const memory = join(memoryDataDir(config, userHome), "data");
   mkdirSync(memory, { recursive: true });
@@ -88,7 +88,7 @@ test("waitForDatabasesDown returns when postmaster.pid is gone from both directo
 
 test("waitForDatabasesDown stops a pg0 cluster that still runs after the service stopped", async () => {
   const userHome = join(home, "pg0-runs");
-  const paths = instancePaths(join(userHome, ".hindsight-os"), "default");
+  const paths = instancePaths(join(userHome, ".flywheel"), "default");
   const pid = join(memoryDataDir(config, userHome), "data", "postmaster.pid");
   mkdirSync(join(pid, ".."), { recursive: true });
   writeFileSync(pid, "1\n");
@@ -107,7 +107,7 @@ test("waitForDatabasesDown stops a pg0 cluster that still runs after the service
 
 test("at its limit, waitForDatabasesDown throws and names the file", async () => {
   const userHome = join(home, "stuck");
-  const paths = instancePaths(join(userHome, ".hindsight-os"), "default");
+  const paths = instancePaths(join(userHome, ".flywheel"), "default");
   mkdirSync(paths.postgres, { recursive: true });
   writeFileSync(join(paths.postgres, "postmaster.pid"), "1\n");
   await assert.rejects(waitForDatabasesDown(paths, config, { userHome, exec: fakeExec({}), limitMs: 60_000, ...clock() }), new RegExp(`${paths.postgres}/postmaster\\.pid`));
@@ -132,7 +132,7 @@ test("healthy checks the server's health and the web app, and returns the reason
 test("for the docker runner, waitForDatabasesDown waits for the container, and stops it after the grace time", async () => {
   const docker = { ...config, hindsight: { ...config.hindsight, runner: "docker" as const } };
   const userHome = join(home, "docker-wait");
-  const paths = instancePaths(join(userHome, ".hindsight-os"), "default");
+  const paths = instancePaths(join(userHome, ".flywheel"), "default");
   const name = `${config.hindsight.pg0Instance}-memory`;
   const ps = `docker ps -q -f name=^${name}$`;
   let up = true;
@@ -174,8 +174,8 @@ test("waitHealthy stops at once when the service says its process is gone, and g
   };
   const c = clock();
   let asked = 0;
-  const gone = async () => (++asked >= 2 ? "Hindsight OS stopped after the start" : null);
+  const gone = async () => (++asked >= 2 ? "Flywheel stopped after the start" : null);
   const health = await waitHealthy(config, { fetch: down, limitMs: 5 * 60_000, gone, ...c });
-  assert.deepEqual(health, { ok: false, reason: "Hindsight OS stopped after the start" });
+  assert.deepEqual(health, { ok: false, reason: "Flywheel stopped after the start" });
   assert.ok(c.now() < 60_000, "it does not wait out the limit");
 });

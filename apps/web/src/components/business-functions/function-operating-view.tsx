@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { leadFirst, type BusinessFunction, type Rule } from "@hindsight-os/shared";
+import { leadFirst, type BusinessFunction, type Rule } from "@hindsightai/shared";
 import { AgentAvatar } from "@/components/agent-character/agent-avatar";
 import { useCompany } from "@/components/company-context";
 import { Markdown } from "@/components/markdown";

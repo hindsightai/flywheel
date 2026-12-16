@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, notInArray, or } from "drizzle-orm";
-import { agents, businessFunctions, runs, taskBlockers, tasks, type Database } from "@hindsight-os/db";
-import { isClaudePlanWait, type Actor } from "@hindsight-os/shared";
+import { agents, businessFunctions, runs, taskBlockers, tasks, type Database } from "@hindsightai/db";
+import { isClaudePlanWait, type Actor } from "@hindsightai/shared";
 import { findWake } from "../repos/wakes";
 import type { WakeService } from "./wakes";
 

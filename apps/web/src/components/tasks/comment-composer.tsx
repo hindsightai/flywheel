@@ -4,8 +4,8 @@ import { useState, type FormEvent, type KeyboardEvent } from "react";
 import { ArrowUp } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { QueuedCommentCreate } from "@hindsight-os/shared";
-import { Button, Label, Textarea } from "@hindsight-os/ui";
+import type { QueuedCommentCreate } from "@hindsightai/shared";
+import { Button, Label, Textarea } from "@hindsightai/ui";
 import { useCreateComment, useQueueComment } from "@/lib/api/tasks";
 
 /**

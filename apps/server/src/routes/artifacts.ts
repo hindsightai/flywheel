@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { Artifact, ArtifactCreate, ArtifactGallery, ArtifactKind, Id } from "@hindsight-os/shared";
+import { Artifact, ArtifactCreate, ArtifactGallery, ArtifactKind, Id } from "@hindsightai/shared";
 import { type CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { ArtifactService } from "../services/artifacts";
@@ -70,7 +70,7 @@ export function artifactRoutes(deps: ArtifactRouteDeps) {
     // The run and the agent come from who is calling, never from the body: an artifact's provenance is not
     // something its creator gets to assert.
     const agentId = actor?.kind === "agent" ? actor.id : null;
-    const runId = c.req.header("x-hos-run-id") ?? null;
+    const runId = c.req.header("x-flywheel-run-id") ?? null;
     return c.json(await deps.artifacts.create(companyId, c.req.valid("json"), { runId, agentId }), 201);
   });
 

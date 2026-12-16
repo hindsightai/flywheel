@@ -11,11 +11,11 @@ import { createChromiumLauncher, findChromium } from "../../src/services/chromiu
 
 /**
  * The real thing: a Chromium on this machine, started, driven and watched the way the product does it. Opt in
- * with HOS_LIVE_CHROMIUM=1; everything else about the self-hosted browser is covered over a fake in
+ * with FLYWHEEL_LIVE_CHROMIUM=1; everything else about the self-hosted browser is covered over a fake in
  * routes/browsers-local.test.ts. The page comes from a loopback server of the suite's own; nothing goes out.
  */
 const binary = findChromium();
-const enabled = process.env.HOS_LIVE_CHROMIUM === "1" && binary !== null;
+const enabled = process.env.FLYWHEEL_LIVE_CHROMIUM === "1" && binary !== null;
 const PAGE = `<!doctype html><title>Renewal</title><h1>Renewal</h1><label>Domain <input id="d" aria-label="Domain"></label><button onclick="document.title='clicked:'+document.getElementById('d').value">Renew</button><p>Renew a domain for a year.</p>`;
 
 let dataDir = "";
@@ -26,7 +26,7 @@ let url = "";
 
 beforeAll(async () => {
   if (!enabled) return;
-  dataDir = mkdtempSync(join(tmpdir(), "hos-chromium-live-"));
+  dataDir = mkdtempSync(join(tmpdir(), "flywheel-chromium-live-"));
   launcher = createLocalChromiumLauncher({ chromium: createChromiumLauncher(binary!), dataDir });
   host = createLocalBrowserHost({ log: createLogger("error"), launcher, connect: connectCdp, allowPrivateUrls: true });
   server = createServer((req, res) => {

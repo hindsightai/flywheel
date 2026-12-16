@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { RunEvent, RunEventList } from "@hindsight-os/shared";
+import { RunEvent, RunEventList } from "@hindsightai/shared";
 import { apiFetch, API_PREFIX } from "./api/client";
 import { whilePageVisible } from "./live/while-visible";
 import { queryKeys } from "./api/keys";

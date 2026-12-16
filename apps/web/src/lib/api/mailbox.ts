@@ -1,6 +1,6 @@
 "use client";
 import { useQuery } from "@tanstack/react-query";
-import { ConversationDetail, ConversationList, Mailbox } from "@hindsight-os/shared";
+import { ConversationDetail, ConversationList, Mailbox } from "@hindsightai/shared";
 import { queryKeys } from "./keys";
 import { apiFetch } from "./client";
 

@@ -1,4 +1,4 @@
-import { agentWakeupRequests, taskBlockers, tasks, type Database } from "@hindsight-os/db";
+import { agentWakeupRequests, taskBlockers, tasks, type Database } from "@hindsightai/db";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { retryOnLockConflict } from "../db/errors";
 import { lockAgent } from "../repos/agents";

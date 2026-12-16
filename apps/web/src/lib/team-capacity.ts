@@ -1,4 +1,4 @@
-import type { TaskListItem } from "@hindsight-os/shared";
+import type { TaskListItem } from "@hindsightai/shared";
 import { afterOf, futureDeliveryCheck } from "@/components/teams/board-lanes";
 import { boardTasks, isOpenTask, type TeamWork } from "@/lib/team-work";
 

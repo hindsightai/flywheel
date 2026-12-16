@@ -1,4 +1,4 @@
-import type { EnvironmentConfigField, SandboxProviderCapabilities, SandboxProviderKey } from "@hindsight-os/shared";
+import type { EnvironmentConfigField, SandboxProviderCapabilities, SandboxProviderKey } from "@hindsightai/shared";
 import type { Logger } from "../log";
 import type { BrowserEndpoint, BrowserLaunchOptions } from "../services/browser-launcher";
 

@@ -29,30 +29,30 @@ function scriptedFetch(script: Scripted[]) {
 const disposition = { skepticism: 4, literalism: 2, empathy: 5 };
 describe("createRealHindsight", () => {
   it("ensureBank PUTs the bank with the reflect mission, then PATCHes the config with the traits", async () => {
-    const { fetch, calls } = scriptedFetch([{ status: 200, body: { bank_id: "hos-acme" } }, { status: 200, body: { bank_id: "hos-acme", config: {}, overrides: {} } }]);
+    const { fetch, calls } = scriptedFetch([{ status: 200, body: { bank_id: "flywheel-acme" } }, { status: 200, body: { bank_id: "flywheel-acme", config: {}, overrides: {} } }]);
     const hs = createRealHindsight({ baseUrl: "http://hs.test/", apiKey: "secret", fetch });
-    await hs.ensureBank({ bankId: "hos-acme", reflectMission: "Ship videos", disposition });
-    expect(calls.map((c) => `${c.method} ${c.url.pathname}`)).toEqual(["PUT /v1/default/banks/hos-acme", "PATCH /v1/default/banks/hos-acme/config"]);
+    await hs.ensureBank({ bankId: "flywheel-acme", reflectMission: "Ship videos", disposition });
+    expect(calls.map((c) => `${c.method} ${c.url.pathname}`)).toEqual(["PUT /v1/default/banks/flywheel-acme", "PATCH /v1/default/banks/flywheel-acme/config"]);
     expect(calls[0]?.body).toEqual({ reflect_mission: "Ship videos" });
     expect(calls[1]?.body).toEqual({
       updates: { reflect_mission: "Ship videos", disposition_skepticism: 4, disposition_literalism: 2, disposition_empathy: 5 },
     });
     expect(calls[0]?.headers.get("authorization")).toBe("Bearer secret");
-    expect(calls[0]?.headers.get("user-agent")).toBe("hindsight-os");
+    expect(calls[0]?.headers.get("user-agent")).toBe("flywheel");
   });
 
   it("sends no Authorization header without an API key", async () => {
     const { fetch, calls } = scriptedFetch([{ status: 200, body: { success: true } }]);
-    await createRealHindsight({ baseUrl: "http://hs.test", fetch }).deleteBank("hos-acme");
+    await createRealHindsight({ baseUrl: "http://hs.test", fetch }).deleteBank("flywheel-acme");
     expect(calls[0]?.headers.has("authorization")).toBe(false);
   });
 
   it("maps an HTTP failure to HindsightError with the status and FastAPI's detail", async () => {
     const { fetch } = scriptedFetch([{ status: 200, body: {} }, { status: 500, body: { detail: "config api disabled" } }]);
     const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch });
-    const err = await hs.ensureBank({ bankId: "hos-acme", reflectMission: "m", disposition }).catch((e: unknown) => e);
+    const err = await hs.ensureBank({ bankId: "flywheel-acme", reflectMission: "m", disposition }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(HindsightError);
-    expect(err).toMatchObject({ operation: "ensureBank", bankId: "hos-acme", status: 500 });
+    expect(err).toMatchObject({ operation: "ensureBank", bankId: "flywheel-acme", status: 500 });
     expect((err as Error).message).toBe("Hindsight ensureBank failed with HTTP 500: config api disabled");
   });
 
@@ -61,9 +61,9 @@ describe("createRealHindsight", () => {
       throw new TypeError("fetch failed", { cause: new Error("connect ECONNREFUSED 127.0.0.1:8888") });
     }) as typeof fetch;
     const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch: failing });
-    const err = await hs.deleteBank("hos-acme").catch((e: unknown) => e);
+    const err = await hs.deleteBank("flywheel-acme").catch((e: unknown) => e);
     expect(err).toBeInstanceOf(HindsightError);
-    expect(err).toMatchObject({ operation: "deleteBank", bankId: "hos-acme" });
+    expect(err).toMatchObject({ operation: "deleteBank", bankId: "flywheel-acme" });
     expect((err as HindsightError).status).toBeUndefined();
     expect((err as Error).message).toBe("Hindsight deleteBank failed: connect ECONNREFUSED 127.0.0.1:8888");
     expect((err as Error).cause).toBeInstanceOf(TypeError);
@@ -76,7 +76,7 @@ describe("createRealHindsight", () => {
         signal.addEventListener("abort", () => reject(signal.reason));
       })) as typeof fetch;
     const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch: hanging, timeoutMs: 20 });
-    const err = await hs.deleteBank("hos-acme").catch((e: unknown) => e);
+    const err = await hs.deleteBank("flywheel-acme").catch((e: unknown) => e);
     expect(err).toBeInstanceOf(HindsightError);
     expect((err as Error).message).toBe("Hindsight deleteBank failed: timed out after 20ms");
     expect(DEFAULT_TIMEOUT_MS).toBe(5000);
@@ -85,25 +85,25 @@ describe("createRealHindsight", () => {
   it("deleteBank succeeds on 200 and on 404, and fails otherwise", async () => {
     const { fetch, calls } = scriptedFetch([{ status: 200, body: { success: true } }, { status: 404, body: { detail: "not found" } }, { status: 503, body: { detail: "db down" } }]);
     const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch });
-    await expect(hs.deleteBank("hos-acme")).resolves.toBeUndefined();
-    await expect(hs.deleteBank("hos-acme")).resolves.toBeUndefined();
-    const err = await hs.deleteBank("hos-acme").catch((e: unknown) => e);
-    expect(err).toMatchObject({ operation: "deleteBank", bankId: "hos-acme", status: 503 });
-    expect(calls.every((c) => c.method === "DELETE" && c.url.pathname === "/v1/default/banks/hos-acme")).toBe(true);
+    await expect(hs.deleteBank("flywheel-acme")).resolves.toBeUndefined();
+    await expect(hs.deleteBank("flywheel-acme")).resolves.toBeUndefined();
+    const err = await hs.deleteBank("flywheel-acme").catch((e: unknown) => e);
+    expect(err).toMatchObject({ operation: "deleteBank", bankId: "flywheel-acme", status: 503 });
+    expect(calls.every((c) => c.method === "DELETE" && c.url.pathname === "/v1/default/banks/flywheel-acme")).toBe(true);
   });
 
   it("maps a 404 on ensureBank to a HindsightError with status 404", async () => {
     const { fetch } = scriptedFetch([{ status: 404, body: { detail: "Bank not found" } }]);
-    const err = await createRealHindsight({ baseUrl: "http://hs.test", fetch }).ensureBank({ bankId: "hos-nope", reflectMission: "", disposition }).catch((e: unknown) => e);
-    expect(err).toMatchObject({ operation: "ensureBank", bankId: "hos-nope", status: 404 });
+    const err = await createRealHindsight({ baseUrl: "http://hs.test", fetch }).ensureBank({ bankId: "flywheel-nope", reflectMission: "", disposition }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ operation: "ensureBank", bankId: "flywheel-nope", status: 404 });
   });
 
   it("maps a non-JSON error body (an HTML 502 from a proxy) to HindsightError with the status and the page's text", async () => {
     const html = "<html><head><title>502 Bad Gateway</title></head><body>\n<center><h1>502 Bad Gateway</h1></center>\n<hr><center>nginx</center>\n</body></html>";
     const proxy = (async () => new Response(html, { status: 502, headers: { "content-type": "text/html" } })) as typeof fetch;
-    const err = await createRealHindsight({ baseUrl: "http://hs.test", fetch: proxy }).deleteBank("hos-acme").catch((e: unknown) => e);
+    const err = await createRealHindsight({ baseUrl: "http://hs.test", fetch: proxy }).deleteBank("flywheel-acme").catch((e: unknown) => e);
     expect(err).toBeInstanceOf(HindsightError);
-    expect(err).toMatchObject({ operation: "deleteBank", bankId: "hos-acme", status: 502 });
+    expect(err).toMatchObject({ operation: "deleteBank", bankId: "flywheel-acme", status: 502 });
     expect((err as Error).message).toBe("Hindsight deleteBank failed with HTTP 502: 502 Bad Gateway 502 Bad Gateway nginx");
     expect((err as Error).cause).toBe(html);
   });
@@ -117,12 +117,12 @@ it("retains a complete document synchronously and reflects with strict tags and 
   ]);
   const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch });
   const document = { documentId: "lookback:p", content: "Two takes.", timestamp: "2026-12-04T00:24:54.716Z", metadata: { revision: "1" }, tags };
-  await hs.retainDocument({ bankId: "hos-acme", ...document });
-  await expect(hs.reflect({ bankId: "hos-acme", question: "What happened?", tags })).resolves.toEqual({
+  await hs.retainDocument({ bankId: "flywheel-acme", ...document });
+  await expect(hs.reflect({ bankId: "flywheel-acme", question: "What happened?", tags })).resolves.toEqual({
     text: "Record once.", sources: [{ documentId: "lookback:p", text: "Two takes." }],
   });
   expect(calls.map(c => [c.method, c.url.pathname])).toEqual([
-    ["POST", "/v1/default/banks/hos-acme/memories"], ["POST", "/v1/default/banks/hos-acme/reflect"],
+    ["POST", "/v1/default/banks/flywheel-acme/memories"], ["POST", "/v1/default/banks/flywheel-acme/reflect"],
   ]);
   expect(calls[0]?.body).toEqual({ async: false, items: [{
     document_id: document.documentId, content: document.content, tags, timestamp: document.timestamp, metadata: document.metadata,

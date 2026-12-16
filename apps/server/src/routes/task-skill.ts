@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { Id } from "@hindsight-os/shared";
+import { Id } from "@hindsightai/shared";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { TaskSkillService } from "../services/task-skill";

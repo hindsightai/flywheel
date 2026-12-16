@@ -3,8 +3,8 @@
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Play } from "lucide-react";
-import type { Agent, Run } from "@hindsight-os/shared";
-import { RelativeTime, RunStatusGlyph, SectionLabel, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsight-os/ui";
+import type { Agent, Run } from "@hindsightai/shared";
+import { RelativeTime, RunStatusGlyph, SectionLabel, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgentRuns, usePatchAgent } from "@/lib/api/agents";
 import { useEnvironments } from "@/lib/api/environments";

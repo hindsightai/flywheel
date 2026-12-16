@@ -14,8 +14,8 @@ import {
   workProductActivity,
   workProducts,
   type Executor,
-} from "@hindsight-os/db";
-import { ANSWERS_DOCUMENT, PLAN_DOCUMENT, can, type FunctionDashboardLifecycle, type MemberRole } from "@hindsight-os/shared";
+} from "@hindsightai/db";
+import { ANSWERS_DOCUMENT, PLAN_DOCUMENT, can, type FunctionDashboardLifecycle, type MemberRole } from "@hindsightai/shared";
 import { NotFoundError } from "../errors";
 import { findFunction, type BusinessFunctionRow } from "../repos/business-functions";
 import { leadOfFunction } from "../repos/function-of-task";

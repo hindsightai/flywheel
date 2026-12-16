@@ -64,7 +64,7 @@ const ctx = (over: Record<string, unknown> = {}) => ({
   companyId: "11111111-1111-7111-8111-111111111111",
   environmentId: "22222222-2222-7222-8222-222222222222",
   name: "Modal",
-  config: { appName: "hindsight-os", image: "node:24", tokenId: { secretKey: "MODAL_TOKEN_ID" }, tokenSecret: { secretKey: "MODAL_TOKEN_SECRET" }, ...over },
+  config: { appName: "flywheel", image: "node:24", tokenId: { secretKey: "MODAL_TOKEN_ID" }, tokenSecret: { secretKey: "MODAL_TOKEN_SECRET" }, ...over },
   credentials: { MODAL_TOKEN_ID: "ak-id", MODAL_TOKEN_SECRET: "as-secret" },
   log: silentLog,
 });
@@ -104,9 +104,9 @@ describe("the modal provider", () => {
     const lease = await createModalProvider({ transport: m.transport }).acquire(ctx(), { runId: "33333333-3333-7333-8333-333333333333", leasePolicy: "ephemeral" });
     expect(lease.providerLeaseId).toBe("sb-1");
     expect(m.created[0]!.params.tags).toMatchObject({
-      "hindsight-os-company": "11111111-1111-7111-8111-111111111111",
-      "hindsight-os-environment": "22222222-2222-7222-8222-222222222222",
-      "hindsight-os-run": "33333333-3333-7333-8333-333333333333",
+      "flywheel-company": "11111111-1111-7111-8111-111111111111",
+      "flywheel-environment": "22222222-2222-7222-8222-222222222222",
+      "flywheel-run": "33333333-3333-7333-8333-333333333333",
     });
   });
 
@@ -144,7 +144,7 @@ describe("the modal provider", () => {
     const lease = await provider.acquire(ctx(), { runId: null, leasePolicy: "ephemeral" });
     await provider.exec(ctx(), lease, { command: "cat", args: [], stdin: "the prompt", cwd: "/w", env: {}, timeoutMs: 1000, signal: new AbortController().signal });
     expect(m.execs[0]!.argv[2]).toContain("the prompt");
-    expect(m.execs[0]!.argv[2]).toMatch(/<< *'HOS_STDIN_/); // quoted delimiter: a prompt with $ or ` is not expanded
+    expect(m.execs[0]!.argv[2]).toMatch(/<< *'FLYWHEEL_STDIN_/); // quoted delimiter: a prompt with $ or ` is not expanded
   });
 
   it("every release terminates, because there is no reusable lease to detach for", async () => {

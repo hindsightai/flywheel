@@ -1,6 +1,6 @@
 import { and, eq, inArray, like } from "drizzle-orm";
-import { hypotheses, newId, type Database, type Executor } from "@hindsight-os/db";
-import { EVIDENCE_MAX, PACING_LABELS, pacingOf, Slug, slugify, type Hypothesis, type HypothesisCreate, type HypothesisEvidence, type HypothesisExpected, type HypothesisStatus } from "@hindsight-os/shared";
+import { hypotheses, newId, type Database, type Executor } from "@hindsightai/db";
+import { EVIDENCE_MAX, PACING_LABELS, pacingOf, Slug, slugify, type Hypothesis, type HypothesisCreate, type HypothesisEvidence, type HypothesisExpected, type HypothesisStatus } from "@hindsightai/shared";
 import { toActor } from "../db/actors";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";

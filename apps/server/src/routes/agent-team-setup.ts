@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, type z } from "@hono/zod-openapi";
-import { AgentStageAdd, AgentStageRemove, AgentStageUpdate, FunctionOfCallQuery, PersonNoteList, PersonNotesQuery, StageDefinition, StageDefinitionList, TeamRuleList } from "@hindsight-os/shared";
+import { AgentStageAdd, AgentStageRemove, AgentStageUpdate, FunctionOfCallQuery, PersonNoteList, PersonNotesQuery, StageDefinition, StageDefinitionList, TeamRuleList } from "@hindsightai/shared";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { TeamSetupService } from "../services/team-setup";

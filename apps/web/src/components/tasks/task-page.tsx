@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { FileText, Globe, Link2, ListChecks, Maximize2, Minimize2, MoreHorizontal, Paperclip, PanelRight, Trash2, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { interactionHoldsTask, isRequestWait, type TaskDetail } from "@hindsight-os/shared";
+import { interactionHoldsTask, isRequestWait, type TaskDetail } from "@hindsightai/shared";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -32,7 +32,7 @@ import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-} from "@hindsight-os/ui";
+} from "@hindsightai/ui";
 import { Link, useRouter } from "@/i18n/navigation";
 import { isApiError } from "@/lib/api/client";
 import { useMarkTaskRead } from "@/lib/api/inbox";

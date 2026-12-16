@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { PACING_DEFAULTS, PACING_LABELS, PacingSettings, type Agent, type BusinessFunction, type BusinessFunctionPatch, type PacingChange } from "@hindsight-os/shared";
-import { Button, Input, Label, SectionLabel, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsight-os/ui";
+import { PACING_DEFAULTS, PACING_LABELS, PacingSettings, type Agent, type BusinessFunction, type BusinessFunctionPatch, type PacingChange } from "@hindsightai/shared";
+import { Button, Input, Label, SectionLabel, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsightai/ui";
 import { fieldErrors } from "@/lib/api/client";
 import { useChangeFunctionPacing } from "@/lib/api/teams";
 import { formatCount } from "@/lib/format";

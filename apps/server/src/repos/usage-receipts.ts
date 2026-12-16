@@ -1,5 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
-import { runUsageReceipts, type Executor } from "@hindsight-os/db";
+import { runUsageReceipts, type Executor } from "@hindsightai/db";
 
 /** The next sequence for the run; receipts are numbered from one so a gap means a lost usage event. */
 export async function nextSequence(db: Executor, runId: string): Promise<number> {

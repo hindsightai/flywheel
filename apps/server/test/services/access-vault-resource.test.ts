@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { readAgentVaultResource } from "../../src/services/access-vault-resource";
-import { newId } from "@hindsight-os/db";
+import { newId } from "@hindsightai/db";
 import { boundAgent, createCompany, createTask, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -31,8 +31,8 @@ beforeAll(async () => {
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   origin = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
-  previousOrigins = process.env.HOS_VAULT_READ_INTERNAL_ORIGINS;
-  process.env.HOS_VAULT_READ_INTERNAL_ORIGINS = origin;
+  previousOrigins = process.env.FLYWHEEL_VAULT_READ_INTERNAL_ORIGINS;
+  process.env.FLYWHEEL_VAULT_READ_INTERNAL_ORIGINS = origin;
   ctx = await createTestContext({}, { databaseSuffix: "vaultresource" });
   await ctx.reset();
   companyId = (await createCompany(ctx)).id;
@@ -46,8 +46,8 @@ beforeAll(async () => {
   await ctx.services.secrets.put(companyId, "RESEARCH_BANK", "second-version");
 }, 120_000);
 afterAll(async () => {
-  if (previousOrigins === undefined) delete process.env.HOS_VAULT_READ_INTERNAL_ORIGINS;
-  else process.env.HOS_VAULT_READ_INTERNAL_ORIGINS = previousOrigins;
+  if (previousOrigins === undefined) delete process.env.FLYWHEEL_VAULT_READ_INTERNAL_ORIGINS;
+  else process.env.FLYWHEEL_VAULT_READ_INTERNAL_ORIGINS = previousOrigins;
   server?.closeAllConnections();
   if (server) await new Promise<void>(resolve => server.close(() => resolve()));
   await ctx?.close();

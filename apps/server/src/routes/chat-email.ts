@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { ChatEmailInstall, ChatEndpoint } from "@hindsight-os/shared";
+import { ChatEmailInstall, ChatEndpoint } from "@hindsightai/shared";
 import type { AppEnv } from "../env";
 import type { ChatEmailService } from "../services/chat-email";
 import { toErrorResponse } from "../errors";

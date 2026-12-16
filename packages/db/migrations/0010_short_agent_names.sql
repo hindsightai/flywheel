@@ -15,12 +15,12 @@ DECLARE
 BEGIN
   FOR candidate IN
     SELECT a.id, a.company_id, a.title
-    FROM hindsight_os.agents a
+    FROM flywheel.agents a
     WHERE a.team_id IS NOT NULL
       AND btrim(a.title) <> ''
       AND EXISTS (
         SELECT 1
-        FROM hindsight_os.business_functions f
+        FROM flywheel.business_functions f
         WHERE f.team_id = a.team_id
           AND f.company_id = a.company_id
           AND (
@@ -37,7 +37,7 @@ BEGIN
     n := 1;
     WHILE EXISTS (
       SELECT 1
-      FROM hindsight_os.agents other
+      FROM flywheel.agents other
       WHERE other.company_id = candidate.company_id
         AND other.id <> candidate.id
         AND (
@@ -48,6 +48,6 @@ BEGIN
       n := n + 1;
       wanted := btrim(candidate.title) || ' ' || n;
     END LOOP;
-    UPDATE hindsight_os.agents SET name = wanted WHERE id = candidate.id;
+    UPDATE flywheel.agents SET name = wanted WHERE id = candidate.id;
   END LOOP;
 END $$;

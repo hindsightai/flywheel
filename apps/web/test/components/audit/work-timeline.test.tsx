@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { WakeReason } from "@hindsight-os/shared";
+import { WakeReason } from "@hindsightai/shared";
 import messages from "@/messages/en.json";
 import { agent, api, company, ids, run, writer } from "@test/fixtures";
 import { mockFetch } from "@test/mock-fetch";

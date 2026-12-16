@@ -58,8 +58,8 @@
  * refusals quote a masked fragment of the API key back at you, and an MCP transport error carries the whole
  * response body.
  */
-import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
-import type { Database } from "@hindsight-os/db";
+import catalogue from "@hindsightai/shared/connectors/catalogue.json" with { type: "json" };
+import type { Database } from "@hindsightai/db";
 import {
   connectorIdentity,
   type AggregatorProvider,
@@ -68,7 +68,7 @@ import {
   type ConnectorConnectResult,
   type ConnectorDefinition,
   type ConnectorSetupStatus,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import type { McpSession } from "../mcp/client";

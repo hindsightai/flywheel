@@ -1,6 +1,6 @@
 import { findCompanyById } from "../../src/repos/companies";
 import { and, eq } from "drizzle-orm";
-import { businessFunctions, documentRevisions, legacyLookbackDocuments as legacy, newId, workProductLookbacks as receipts, workProductMemoryCases as cases } from "@hindsight-os/db";
+import { businessFunctions, documentRevisions, legacyLookbackDocuments as legacy, newId, workProductLookbacks as receipts, workProductMemoryCases as cases } from "@hindsightai/db";
 import { dispatchPendingLookbacks } from "../../src/services/work-product-lookbacks";
 import { refreshWorkMemoryWithin } from "../../src/services/work-product-memory";
 import { reconcileLegacyLookbacks } from "../../src/services/legacy-lookback-reconciliation";

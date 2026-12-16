@@ -1,6 +1,6 @@
 import { act } from "@testing-library/react";
 import { toast } from "sonner";
-import type { OrganizationEvent } from "@hindsight-os/shared";
+import type { OrganizationEvent } from "@hindsightai/shared";
 import { queryKeys } from "@/lib/api/keys";
 import { isStreamOpen, pollWhileClosed, SLOW_POLL_MS } from "@/lib/live/stream-state";
 import { ids } from "@test/fixtures";

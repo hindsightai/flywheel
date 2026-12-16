@@ -32,13 +32,13 @@ describe("SettingsPage", () => {
     renderWithProviders(<SettingsPage />, { company: company() });
     expect(screen.queryByTestId("memory-card")).toBeNull();
     expect(screen.queryByRole("slider")).toBeNull();
-    expect(screen.queryByText(/hos-acme|Hindsight(?! OS)|bank|Disposition|Skepticism/)).toBeNull();
+    expect(screen.queryByText(/flywheel-acme|Hindsight(?! OS)|bank|Disposition|Skepticism/)).toBeNull();
     expect(calls.some((c) => c.url.endsWith("/memory") || c.url.endsWith("/health"))).toBe(false);
   });
 
   it("deletes the company and its memory after confirmation, then goes to the start", async () => {
     const user = userEvent.setup();
-    document.cookie = "hos-last-company=acme; path=/";
+    document.cookie = "flywheel-last-company=acme; path=/";
     const calls = mockFetch([{ method: "DELETE", path: /\/api\/v1\/companies\/[^/?]+\?deleteBank=(true|false)$/ }]);
     renderWithProviders(<SettingsPage />, { company: company() });
     await user.click(screen.getByRole("button", { name: "Delete organization" }));
@@ -49,7 +49,7 @@ describe("SettingsPage", () => {
     await user.click(within(dialog).getByRole("button", { name: "Delete organization" }));
     await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/"));
     expect(calls.find((c) => c.method === "DELETE")?.url).toBe(`${companyPath}?deleteBank=true`);
-    expect(document.cookie).not.toContain("hos-last-company=acme");
+    expect(document.cookie).not.toContain("flywheel-last-company=acme");
     expect(toast.success).toHaveBeenCalledWith("Acme Video deleted");
   });
 

@@ -10,8 +10,8 @@ import {
   packageSubmissions as submissions,
   type Database,
   type Executor,
-} from "@hindsight-os/db";
-import type { LockedVariant, PackageLock } from "@hindsight-os/shared";
+} from "@hindsightai/db";
+import type { LockedVariant, PackageLock } from "@hindsightai/shared";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { lstat, mkdir, mkdtemp, rename, rm } from "node:fs/promises";

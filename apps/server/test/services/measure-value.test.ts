@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
-import { businessFunctions, deliverableTypes, facts, kpis, measures, newId, workProducts } from "@hindsight-os/db";
-import { MeasureDefine, PACING_DEFAULTS } from "@hindsight-os/shared";
+import { businessFunctions, deliverableTypes, facts, kpis, measures, newId, workProducts } from "@hindsightai/db";
+import { MeasureDefine, PACING_DEFAULTS } from "@hindsightai/shared";
 import { hoursAfterSentOut, isEarly, isSettled, measureValues, seriesOf, valueOn } from "../../src/services/measure-value";
 import { createBusinessFunction, createCompany, createTeam } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";

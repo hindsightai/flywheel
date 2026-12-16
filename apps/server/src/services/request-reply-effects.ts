@@ -1,7 +1,7 @@
 import {
   agentWakeupRequests, requestThreadAttempts, requestThreadCommands, requestThreadMessages,
   requestThreads, runs, taskInteractions, tasks, type Tx,
-} from "@hindsight-os/db";
+} from "@hindsightai/db";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
 /** A conversation run and a feedback task may both carry the same user message. Read its durable decision receipt. */

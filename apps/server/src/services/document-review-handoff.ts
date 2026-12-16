@@ -1,5 +1,5 @@
-import { agentWakeupRequests, documentAnnotationComments, documentAnnotations, documentReviewSubmissions, documentRevisions, requestThreadAttempts, requestThreads, newId, type Database, type Executor } from "@hindsight-os/db";
-import type { ReviewCommentResponse } from "@hindsight-os/shared";
+import { agentWakeupRequests, documentAnnotationComments, documentAnnotations, documentReviewSubmissions, documentRevisions, requestThreadAttempts, requestThreads, newId, type Database, type Executor } from "@hindsightai/db";
+import type { ReviewCommentResponse } from "@hindsightai/shared";
 import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import type { AgentPrincipal } from "../auth/current-actor";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";

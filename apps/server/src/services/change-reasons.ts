@@ -1,6 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
-import { rules, tasks, type Executor } from "@hindsight-os/db";
-import type { ChangeReason, ChangeReasonKind, TaskStatus, WakeReason } from "@hindsight-os/shared";
+import { rules, tasks, type Executor } from "@hindsightai/db";
+import type { ChangeReason, ChangeReasonKind, TaskStatus, WakeReason } from "@hindsightai/shared";
 import { REASON_WAKES, RULE_BEFORE_FACT } from "./lead-tasks";
 import type { PersonNotes } from "./person-notes";
 import { factOf } from "./triggered-tasks";

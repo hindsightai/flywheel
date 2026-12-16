@@ -1,6 +1,6 @@
 import { and, eq, isNull } from "drizzle-orm";
-import { rules, type Database, type Executor } from "@hindsight-os/db";
-import { ORGANIZATION_DEFAULT_RULES, ORGANIZATION_GUARDRAILS, STANDARD_GUARDRAILS, SYSTEM_ACTOR, type Actor } from "@hindsight-os/shared";
+import { rules, type Database, type Executor } from "@hindsightai/db";
+import { ORGANIZATION_DEFAULT_RULES, ORGANIZATION_GUARDRAILS, STANDARD_GUARDRAILS, SYSTEM_ACTOR, type Actor } from "@hindsightai/shared";
 import type { Logger } from "../log";
 import { listCompanyIds, lockCompany } from "../repos/companies";
 import type { RuleService } from "./rules";

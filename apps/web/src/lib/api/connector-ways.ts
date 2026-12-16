@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AccessRequest, ConnectTaskView, ConnectorConnectResult, Id, KindTools, PendingConnect, ToolWays, type ConnectTaskConnection, type PendingConnectCreate } from "@hindsight-os/shared";
+import { AccessRequest, ConnectTaskView, ConnectorConnectResult, Id, KindTools, PendingConnect, ToolWays, type ConnectTaskConnection, type PendingConnectCreate } from "@hindsightai/shared";
 import { ApiClientError, apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";

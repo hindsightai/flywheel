@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { Pipeline, PipelineTransition } from "@hindsight-os/shared";
-import { Button, Checkbox, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@hindsight-os/ui";
+import type { Pipeline, PipelineTransition } from "@hindsightai/shared";
+import { Button, Checkbox, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@hindsightai/ui";
 import { useCompany } from "@/components/company-context";
 import { usePutTransitions } from "@/lib/api/pipelines";
 

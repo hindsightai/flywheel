@@ -2,8 +2,8 @@
 
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { ToolPolicy } from "@hindsight-os/shared";
-import { Badge, IconButton, TableCell, TableRow } from "@hindsight-os/ui";
+import type { ToolPolicy } from "@hindsightai/shared";
+import { Badge, IconButton, TableCell, TableRow } from "@hindsightai/ui";
 import { describePolicy, type DescribablePolicy, type PolicyNames } from "@/lib/tool-policies";
 
 /**

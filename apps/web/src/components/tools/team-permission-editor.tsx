@@ -4,8 +4,8 @@ import { companyReturnPath } from "@/lib/company-return-path";
 
 import { useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
-import type { AccessRequest, BusinessFunction, ToolPermissionList, ToolPermissionSetting } from "@hindsight-os/shared";
-import { Badge, Button, Input, cn } from "@hindsight-os/ui";
+import type { AccessRequest, BusinessFunction, ToolPermissionList, ToolPermissionSetting } from "@hindsightai/shared";
+import { Badge, Button, Input, cn } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useCompany } from "@/components/company-context";
 import { ErrorState } from "@/components/error-state";
@@ -241,7 +241,7 @@ function FunctionPermissions({ fn, teamPath, params }: { fn: BusinessFunction; t
     id: tool.toolName, label: t(`web.${tool.toolName}.name`), override: tool.scope === "team",
     row: <WebToolRow tool={tool} businessFunctionId={fn.id} canChange={canChange} />
   })) });
-  if (data.hindsightOs) groups.push({ id: "hindsight-os", name: data.hindsightOs.name, actions: data.hindsightOs.acts.map(act => ({
+  if (data.flywheel) groups.push({ id: "flywheel", name: data.flywheel.name, actions: data.flywheel.acts.map(act => ({
     id: act.act, label: act.phrase, override: act.scope !== "everyTeam" && (act.permission === "allow" || !!act.ownRuleIds.length),
     row: <ActRow act={act} businessFunctionId={fn.id} canChange={canChangeRules} rulesHref={rulesHref} />
   })) });

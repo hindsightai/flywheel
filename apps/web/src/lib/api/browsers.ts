@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BrowserPage, BrowserProfileList, BrowserWindow, BrowserSettings, BrowserSignIn, BrowserViewer, CompanyBrowserList, TaskBrowser, TaskBrowserList, type BrowserControl, type BrowserOpen, type BrowserViewportPreset } from "@hindsight-os/shared";
+import { BrowserPage, BrowserProfileList, BrowserWindow, BrowserSettings, BrowserSignIn, BrowserViewer, CompanyBrowserList, TaskBrowser, TaskBrowserList, type BrowserControl, type BrowserOpen, type BrowserViewportPreset } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 

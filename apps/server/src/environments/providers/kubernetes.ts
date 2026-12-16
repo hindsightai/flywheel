@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { posix } from "node:path";
-import type { EnvironmentConfigField, SandboxProviderCapabilities } from "@hindsight-os/shared";
+import type { EnvironmentConfigField, SandboxProviderCapabilities } from "@hindsightai/shared";
 import { createRelayLauncher, type BrowserEndpoint, type BrowserLaunchOptions } from "../../services/browser-launcher";
 import type { LeasePolicy, ProviderContext, ProviderExecRequest, ProviderExecResult, ProviderLease, ProviderLeaseRef, ProviderProbe, SandboxProviderModule } from "../contract";
 import { buildRemoteScript } from "../shell";
@@ -25,7 +25,7 @@ export const KUBERNETES_REMOTE_CWD = "/workspace";
 
 const DEFAULT_IMAGE = "node:24";
 /** The browser image `scripts/build-browser-image.sh` builds: Chromium and the relay (D1), nothing else. */
-const DEFAULT_BROWSER_IMAGE = "hindsight-browser:dev";
+const DEFAULT_BROWSER_IMAGE = "flywheel-browser:dev";
 /** Where the relay listens inside its pod. The image fixes it; the manifest, the probe and the launch all say it once. */
 export const KUBERNETES_BROWSER_PORT = 9222;
 const DEFAULT_CPU = "500m";
@@ -51,14 +51,14 @@ const WATCH_GRACE_SECONDS = 30;
 
 /** The most of one pod log the server holds in memory. It matches the default run log cap of 8 MiB. */
 const POD_LOG_LIMIT_BYTES = 8 * 1024 * 1024;
-const POD_LOG_MARK = `[hindsight-os: the pod log stopped at ${POD_LOG_LIMIT_BYTES} bytes]`;
+const POD_LOG_MARK = `[flywheel: the pod log stopped at ${POD_LOG_LIMIT_BYTES} bytes]`;
 
 /** The container's name inside the Job. One container, and its name is never shown to an operator. */
-const CONTAINER_NAME = "hos";
+const CONTAINER_NAME = "flywheel";
 const BROWSER_CONTAINER_NAME = "browser";
 
 /** Where the Secret of one command is mounted in the agent's container. */
-const SCRIPT_DIR = "/run/hos";
+const SCRIPT_DIR = "/run/flywheel";
 /** The key in that Secret. The kubelet writes it as a file with this name. */
 const SCRIPT_KEY = "script";
 /** Owner and group can read the file. The pod's `fsGroup` sets the group. */
@@ -70,10 +70,10 @@ const API_REASON = /^[A-Z][A-Za-z]*$/;
 const scriptSecretName = (jobName: string): string => `${jobName}-script-${randomBytes(6).toString("hex")}`;
 
 /** The pod label `deploy/kubernetes/agent-networkpolicy.yaml` selects. */
-const ROLE_LABEL = "hindsight-os/role";
+const ROLE_LABEL = "flywheel/role";
 /** Every agent's pod runs as this uid and gid. The root filesystem is read-only, so these are the writable paths. */
 const AGENT_UID = 1000;
-const AGENT_HOME = "/home/hos";
+const AGENT_HOME = "/home/flywheel";
 const AGENT_TMP = "/tmp";
 const WORK_SIZE_LIMIT = "10Gi";
 const HOME_SIZE_LIMIT = "2Gi";
@@ -157,10 +157,10 @@ const MAX_BROWSER_POOL_SIZE = 20;
  * made for itself. A claimed pod is never returned: a browser somebody used is not clean, and the next sweep
  * makes a fresh one in its place.
  */
-const POOL_LABEL = "hindsight-os/browser-pool";
-const SESSION_LABEL = "hindsight-os/browser-session";
-const ENVIRONMENT_LABEL = "hindsight-os/environment";
-const COMPANY_LABEL = "hindsight-os/company";
+const POOL_LABEL = "flywheel/browser-pool";
+const SESSION_LABEL = "flywheel/browser-session";
+const ENVIRONMENT_LABEL = "flywheel/environment";
+const COMPANY_LABEL = "flywheel/company";
 /** The key the pool Secret keeps its relay token under. */
 const POOL_SECRET_KEY = "token";
 
@@ -421,8 +421,8 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
     deleteQuietly(ctx, settings, secretPath(settings.namespace, name), "Secret", name, redact);
 
   const labelsOf = (ctx: ProviderContext, lease: ProviderLeaseRef): Record<string, string> => {
-    const labels: Record<string, string> = { "hindsight-os/company": ctx.companyId, "hindsight-os/lease": lease.providerLeaseId };
-    if (ctx.environmentId !== null) labels["hindsight-os/environment"] = ctx.environmentId;
+    const labels: Record<string, string> = { "flywheel/company": ctx.companyId, "flywheel/lease": lease.providerLeaseId };
+    if (ctx.environmentId !== null) labels["flywheel/environment"] = ctx.environmentId;
     return labels;
   };
 
@@ -556,7 +556,7 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
   async function acquire(ctx: ProviderContext, _input: { runId: string | null; leasePolicy: LeasePolicy }): Promise<ProviderLease> {
     // Nothing is called. A Job backend holds nothing open between commands, so a lease is a name and a namespace
     // — and an acquire that made a pod here would be a pod billed for the whole of a lease nobody is using yet.
-    const id = `hos-${randomBytes(8).toString("hex")}`;
+    const id = `flywheel-${randomBytes(8).toString("hex")}`;
     return { providerLeaseId: id, metadata: { namespace: readSettings(ctx.config).namespace, jobName: id }, expiresAt: null, remoteCwd: KUBERNETES_REMOTE_CWD };
   }
 
@@ -743,7 +743,7 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
     const labels: Record<string, string> = { [COMPANY_LABEL]: ctx.companyId, [POOL_LABEL]: "pool" in session ? session.pool : "claimed" };
     if ("sessionId" in session) labels[SESSION_LABEL] = session.sessionId;
     if (ctx.environmentId !== null) labels[ENVIRONMENT_LABEL] = ctx.environmentId;
-    const env = "value" in token ? { name: "HOS_RELAY_TOKEN", value: token.value } : { name: "HOS_RELAY_TOKEN", valueFrom: { secretKeyRef: { name: token.secretName, key: POOL_SECRET_KEY } } };
+    const env = "value" in token ? { name: "FLYWHEEL_RELAY_TOKEN", value: token.value } : { name: "FLYWHEEL_RELAY_TOKEN", valueFrom: { secretKeyRef: { name: token.secretName, key: POOL_SECRET_KEY } } };
     return {
       apiVersion: "v1",
       kind: "Pod",
@@ -779,10 +779,10 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
   const podsPath = (ns: string): string => `/api/v1/namespaces/${encodeURIComponent(ns)}/pods`;
   const secretPath = (ns: string, name: string): string => `/api/v1/namespaces/${encodeURIComponent(ns)}/secrets/${encodeURIComponent(name)}`;
   /** One pool, one Secret, per environment: the name is derived so a claim on any replica finds it without a lookup. */
-  const poolSecretName = (environmentId: string): string => `hindsight-browser-pool-${environmentId}`;
+  const poolSecretName = (environmentId: string): string => `flywheel-browser-pool-${environmentId}`;
   const poolSelector = (environmentId: string): string => encodeURIComponent(`${POOL_LABEL}=free,${ENVIRONMENT_LABEL}=${environmentId}`);
   /**
-   * Pool pods are named by slot, `hos-browser-pool-<12 hex of the environment id>-<i>`, so that the create is
+   * Pool pods are named by slot, `flywheel-browser-pool-<12 hex of the environment id>-<i>`, so that the create is
    * what makes the pool exclusive: every replica runs the `browser-pools` phase against the same list, and
    * random names would let N replicas each fill the same gap. A slot name that already exists is a 409, which is
    * another replica's sweep having got there first and not an error. Twelve hex characters keep the name a DNS
@@ -790,7 +790,7 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
    * whose first twelve are its millisecond of creation, which two environments made in one request share. The
    * last twelve are random, and two environments sharing them is a 48-bit collision among a handful of rows.
    */
-  const poolPodPrefix = (environmentId: string): string => `hos-browser-pool-${environmentId.replace(/-/g, "").slice(-12)}-`;
+  const poolPodPrefix = (environmentId: string): string => `flywheel-browser-pool-${environmentId.replace(/-/g, "").slice(-12)}-`;
   const poolPodName = (environmentId: string, slot: number): string => `${poolPodPrefix(environmentId)}${slot}`;
   /** The slot a pool pod's name says it fills, or null for a pod from before slots were named, which the sweep retires. */
   const poolSlotOf = (environmentId: string, name: string): number | null => {
@@ -868,7 +868,7 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
       }
     }
 
-    const requested = `hos-browser-${randomBytes(6).toString("hex")}`;
+    const requested = `flywheel-browser-${randomBytes(6).toString("hex")}`;
     // Per pod, random, and never logged: it is the only thing between the relay and anything else in the namespace.
     const relayToken = randomBytes(24).toString("hex");
     const created = await readJson(ctx, settings, "POST", podsPath(settings.namespace), browserManifest(ctx, settings, requested, { value: relayToken }, { sessionId: input.sessionId }));
@@ -925,7 +925,7 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
 
   /**
    * The pool (D5): `browserPoolSize` warm pods per environment, labelled `free`, topped up by the `browser-pools`
-   * phase. Their relay token lives in one Secret per pool, `hindsight-browser-pool-<environmentId>`, made here
+   * phase. Their relay token lives in one Secret per pool, `flywheel-browser-pool-<environmentId>`, made here
    * the first time and never by the probe: a pod's env takes it by `secretKeyRef`, and `launchBrowser` reads it
    * back through the API when it claims a pod, so a replica that did not make the pool can still drive its
    * browsers. One Secret per pool rather than per pod because a per-pod Secret is a second object to reap for
@@ -1006,7 +1006,7 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
     try {
       const r = await exec(ctx, lease, {
         command: "printf",
-        args: ["hos-probe"],
+        args: ["flywheel-probe"],
         stdin: null,
         cwd: lease.remoteCwd,
         env: {},

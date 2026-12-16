@@ -1,5 +1,5 @@
 {
-  "name": "@hindsight-os/skills-catalog",
+  "name": "@hindsightai/skills-catalog",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -11,7 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@hindsight-os/shared": "workspace:*",
+    "@hindsightai/shared": "workspace:*",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
   },

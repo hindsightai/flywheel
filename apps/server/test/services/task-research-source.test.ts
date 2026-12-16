@@ -1,4 +1,4 @@
-import { accessRequests, agents, tasks, toolCatalogEntries, newId } from "@hindsight-os/db";
+import { accessRequests, agents, tasks, toolCatalogEntries, newId } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { aGrantedCatalog, createTask, createTeam, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -8,7 +8,7 @@ beforeAll(async () => { ctx = await createTestContext(); });
 beforeEach(() => ctx.reset());
 afterAll(() => ctx.close());
 
-it.each([["hindsight", "coding-agent::hindsight-os"], ["ledger", "coastal-purchasing"]])(
+it.each([["hindsight", "coding-agent::flywheel"], ["ledger", "coastal-purchasing"]])(
   "requires the research task to use the verified %s resource for its question", async (service, resourceId) => {
     const { agent, company, connection, entries } = await aGrantedCatalog(ctx, ["search_records"], { include: "search_records", withRun: false });
     const team = await createTeam(ctx, company.id, { name: "Research", slug: "research" });
@@ -31,7 +31,7 @@ it.each([["hindsight", "coding-agent::hindsight-os"], ["ledger", "coastal-purcha
     const run = await startRun(ctx, company.id, agent.id, delegated.id);
     async function read(observed: string, query: string) {
       ctx.fakeMcp.answer("search_records", { structuredContent: { rows: [] }, _meta: {
-        "hindsight-os/access-observation": { kind: "read", operation: "read", resourceId: observed, service },
+        "flywheel/access-observation": { kind: "read", operation: "read", resourceId: observed, service },
       } });
       const result = await ctx.services.toolInvocations.invoke({ companyId: company.id, agentId: agent.id, taskId: delegated.id,
         runId: run.id, name: "notion__search_records", arguments: { query } });

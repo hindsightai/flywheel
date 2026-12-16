@@ -3,8 +3,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { SkillDetail, SkillFile } from "@hindsight-os/shared";
-import { Badge, Button, Card, CardContent, Checkbox, cn, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea } from "@hindsight-os/ui";
+import type { SkillDetail, SkillFile } from "@hindsightai/shared";
+import { Badge, Button, Card, CardContent, Checkbox, cn, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import {

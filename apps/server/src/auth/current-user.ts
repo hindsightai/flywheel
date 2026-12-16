@@ -1,6 +1,6 @@
 import type { Context } from "hono";
-import type { Database } from "@hindsight-os/db";
-import type { IdentitySlot, User } from "@hindsight-os/shared";
+import type { Database } from "@hindsightai/db";
+import type { IdentitySlot, User } from "@hindsightai/shared";
 import type { AppEnv } from "../env";
 import { UnauthorizedError } from "../errors";
 import { findOperator } from "../repos/users";

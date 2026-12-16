@@ -1,20 +1,20 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { slugify } from "@hindsight-os/shared";
+import { slugify } from "@hindsightai/shared";
 
 // The stages page of a function. A stage shows the skill that its owner follows, in full, and the history of the
 // skill. The person picks the skill of a stage from "None", the skills of the organization and the skills of the
 // team of the function. The person compares 2 versions of the skill part by part.
-const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
+const apiUrl = `http://localhost:${process.env.FLYWHEEL_E2E_SERVER_PORT ?? "4810"}`;
 const stamp = Date.now().toString(36);
 const name = `E2E stage skill ${stamp}`;
 const company = { name, slug: slugify(name) };
 
-const shots = process.env.HOS_E2E_SHOTS;
+const shots = process.env.FLYWHEEL_E2E_SHOTS;
 
 /**
- * With `HOS_E2E_SHOTS` set to a folder, the screen is saved there at the width of the window, in the theme of the
+ * With `FLYWHEEL_E2E_SHOTS` set to a folder, the screen is saved there at the width of the window, in the theme of the
  * page. The main area scrolls inside the window, so the window gets the height of the content first. The page then
  * waits until each transition is done, so no color is caught in its transition.
  */
@@ -31,7 +31,7 @@ async function shot(page: Page, what: string) {
 
 /** The person chooses a theme in the product, and the product keeps the choice under this key. The page loads again in that theme. */
 async function loadInTheme(page: Page, theme: "light" | "dark") {
-  await page.evaluate((chosen) => localStorage.setItem("hos-theme", chosen), theme);
+  await page.evaluate((chosen) => localStorage.setItem("flywheel-theme", chosen), theme);
   await page.reload();
 }
 

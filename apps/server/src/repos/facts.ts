@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, sql } from "drizzle-orm";
-import { deliverableTypes, facts, kpis, measures, workProductActivity, workProducts, type Executor } from "@hindsight-os/db";
-import { isConnectorMetricSource, type MetricSourceDeclaration, type Actor, type Fact, type Kpi, type Measure } from "@hindsight-os/shared";
+import { deliverableTypes, facts, kpis, measures, workProductActivity, workProducts, type Executor } from "@hindsightai/db";
+import { isConnectorMetricSource, type MetricSourceDeclaration, type Actor, type Fact, type Kpi, type Measure } from "@hindsightai/shared";
 
 import { workOutcomeSql } from "./work-outcomes";
 

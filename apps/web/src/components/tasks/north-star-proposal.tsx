@@ -4,8 +4,8 @@ import { displayedApprovalAttempt } from "@/lib/approval-act";
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { ApprovePayload, type ApprovalSubject, type TaskInteraction } from "@hindsight-os/shared";
-import { Badge, Button, Label, Textarea, cn } from "@hindsight-os/ui";
+import { ApprovePayload, type ApprovalSubject, type TaskInteraction } from "@hindsightai/shared";
+import { Badge, Button, Label, Textarea, cn } from "@hindsightai/ui";
 import { useAcceptInteraction, useRequestChange } from "@/lib/api/interactions";
 import { useAgentLabel } from "@/components/actor-chip";
 import { Disclosure } from "@/components/disclosure";

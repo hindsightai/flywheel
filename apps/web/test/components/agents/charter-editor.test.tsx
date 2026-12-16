@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import type { DocumentRevisionSummary } from "@hindsight-os/shared";
+import type { DocumentRevisionSummary } from "@hindsightai/shared";
 import { api, cmo, company, documentRow, ids, me, writer } from "@test/fixtures";
 import { mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";

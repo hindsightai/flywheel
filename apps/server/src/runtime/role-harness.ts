@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import { toolApplications, toolConnections, type Database } from "@hindsight-os/db";
-import { RoleEnv, Slug } from "@hindsight-os/shared";
+import { toolApplications, toolConnections, type Database } from "@hindsightai/db";
+import { RoleEnv, Slug } from "@hindsightai/shared";
 import type { RoleMcpServer } from "../adapters/mcp-config";
 import { remoteUrl } from "../mcp/client";
 import { findTemplateByKey } from "../repos/tool-stdio-templates";

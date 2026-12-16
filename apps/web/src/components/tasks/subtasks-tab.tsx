@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { TaskChild } from "@hindsight-os/shared";
-import { cn, TaskStatusGlyph } from "@hindsight-os/ui";
+import type { TaskChild } from "@hindsightai/shared";
+import { cn, TaskStatusGlyph } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useActorLabel } from "@/components/actor-chip";
 

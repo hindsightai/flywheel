@@ -1,8 +1,8 @@
 import type { ConnectionReachService } from "../services/connection-reach";
 import type { InteractionService } from "../services/interactions";
 import type { PromptSkill } from "../services/skills";
-import type { Database } from "@hindsight-os/db";
-import type { UsageSlot } from "@hindsight-os/shared";
+import type { Database } from "@hindsightai/db";
+import type { UsageSlot } from "@hindsightai/shared";
 import type { AdapterRegistry } from "../adapters/registry";
 import type { Config } from "../config";
 import type { Logger } from "../log";

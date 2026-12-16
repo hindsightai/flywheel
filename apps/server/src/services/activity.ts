@@ -1,5 +1,5 @@
-import type { Database } from "@hindsight-os/db";
-import { ACTIVITY_FEED_LIMIT, type ActivityHub } from "@hindsight-os/shared";
+import type { Database } from "@hindsightai/db";
+import { ACTIVITY_FEED_LIMIT, type ActivityHub } from "@hindsightai/shared";
 import { utcDayWindow } from "../db/dates";
 import { NotFoundError } from "../errors";
 import { findCompanyById } from "../repos/companies";

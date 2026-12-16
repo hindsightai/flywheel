@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
-import type { ApprovalSubject } from "@hindsight-os/shared";
+import type { ApprovalSubject } from "@hindsightai/shared";
 import { useRevisions } from "@/lib/api/documents";
 import { planSections } from "@/lib/plan-sections";
 import { useCompany } from "@/components/company-context";

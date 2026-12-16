@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, type z } from "@hono/zod-openapi";
-import { ConnectionSuggestion, Improvement, ImprovementList } from "@hindsight-os/shared";
+import { ConnectionSuggestion, Improvement, ImprovementList } from "@hindsightai/shared";
 import { requireAgentPrincipal, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { ImprovementService } from "../services/improvements";

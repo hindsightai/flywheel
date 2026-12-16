@@ -1,4 +1,4 @@
-import type { FailureCode } from "@hindsight-os/shared";
+import type { FailureCode } from "@hindsightai/shared";
 import type { AdapterExecutionContext, AdapterFailureCode, AdapterModule } from "./contract";
 import { failed, summarizeChecks } from "./contract";
 
@@ -94,7 +94,7 @@ export function createFakeAdapter(
     label: "Fake (testing)",
     description: "Echoes the task back as a comment. For tests and demos only.",
     /** Every driver: this adapter calls the agent API in-process and never uses `ctx.exec`, so where it "runs" is
-     *  not a fact about it. It is registered only under HOS_FAKE_ADAPTER=1, so no operator is being promised
+     *  not a fact about it. It is registered only under FLYWHEEL_FAKE_ADAPTER=1, so no operator is being promised
      *  anything; what this does is let the lease seam be tested end to end without a real CLI. */
     drivers: ["local", "ssh", "sandbox"],
     coding: false,
@@ -153,24 +153,24 @@ export function createFakeAdapter(
       }
       // The one widening: see `failWith`. A runtime-written code reaches the finalizer the same way an adapter's does.
       if (b.failWith) return failed(b.failWith as AdapterFailureCode, b.failMessage ?? `fake failure ${b.failWith}`, { exitCode: 1, result: { error: b.failMessage ?? b.failWith, resumeAttempted } });
-      const headers = { authorization: `Bearer ${ctx.env.HOS_API_KEY}`, "x-hos-run-id": ctx.runId, "content-type": "application/json" };
+      const headers = { authorization: `Bearer ${ctx.env.FLYWHEEL_API_KEY}`, "x-flywheel-run-id": ctx.runId, "content-type": "application/json" };
       if (ctx.task && !b.noComment) {
         // The comment says the agent was woken and on what, and nothing else. It used to echo the first 500
         // characters of the prompt, which is fine on an ordinary task and wrong on the Chief's conversation: that
         // task *is* the Boss's chat, so a fake run dumped her system instructions into the thread he reads, under
         // her name, looking like something she had said to him. The prompt belongs in the run's log, where it is.
-        const res = await fetchImpl(`${ctx.env.HOS_API_URL}/api/v1/companies/${ctx.companyId}/tasks/${ctx.task.id}/comments`, { method: "POST", headers, body: JSON.stringify({ body: `Fake agent received ${ctx.task.identifier} (${ctx.prompt.length} characters of prompt).` }) });
+        const res = await fetchImpl(`${ctx.env.FLYWHEEL_API_URL}/api/v1/companies/${ctx.companyId}/tasks/${ctx.task.id}/comments`, { method: "POST", headers, body: JSON.stringify({ body: `Fake agent received ${ctx.task.identifier} (${ctx.prompt.length} characters of prompt).` }) });
         if (!res.ok) return failed("adapter_failed", `comment failed: HTTP ${res.status}`);
         await ctx.onEvent("tool_use", { tool: "add_comment", status: res.status });
       }
       if (ctx.task && b.markDone) {
-        const taskUrl = `${ctx.env.HOS_API_URL}/api/v1/companies/${ctx.companyId}/tasks/${ctx.task.id}`;
+        const taskUrl = `${ctx.env.FLYWHEEL_API_URL}/api/v1/companies/${ctx.companyId}/tasks/${ctx.task.id}`;
         const done = () => fetchImpl(taskUrl, { method: "PATCH", headers, body: JSON.stringify({ status: "done" }) });
         const first = await done();
         const refusal = first.status === 409 ? ((await first.json()) as { error?: { code?: string; details?: { workProductId?: string; stageKey?: string; stageName?: string } } }).error : undefined;
         if (refusal?.code === "next_task_not_written" && refusal.details?.stageKey) {
           // The agent that finishes a stage writes the task of the next stage. This fake writes it from the refusal.
-          const written = await fetchImpl(`${ctx.env.HOS_API_URL}/api/v1/agents/me/tasks`, { method: "POST", headers, body: JSON.stringify({ title: `${refusal.details.stageName}: after ${ctx.task.identifier}`, description: `Fake agent finished ${ctx.task.identifier}.`, workProductId: refusal.details.workProductId, stageKey: refusal.details.stageKey }) });
+          const written = await fetchImpl(`${ctx.env.FLYWHEEL_API_URL}/api/v1/agents/me/tasks`, { method: "POST", headers, body: JSON.stringify({ title: `${refusal.details.stageName}: after ${ctx.task.identifier}`, description: `Fake agent finished ${ctx.task.identifier}.`, workProductId: refusal.details.workProductId, stageKey: refusal.details.stageKey }) });
           if (!written.ok) return failed("adapter_failed", `the task of the next stage failed: HTTP ${written.status}`);
           await ctx.onEvent("tool_use", { tool: "create_task", status: written.status });
           await done();

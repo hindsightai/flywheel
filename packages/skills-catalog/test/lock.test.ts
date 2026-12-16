@@ -10,14 +10,14 @@ import { allSolutionSkills, shippedSkills, type CatalogSkill } from "../src/cata
  *
  * The lock holds the declared version of each shipped skill and a hash of its files. A test fails when the files of a
  * skill changed and its version did not. After a change with a new version, write the lock again and read its diff:
- * `UPDATE_SKILLS_LOCK=1 pnpm --filter @hindsight-os/skills-catalog test`. The flag does not write the lock while a
+ * `UPDATE_SKILLS_LOCK=1 pnpm --filter @hindsightai/skills-catalog test`. The flag does not write the lock while a
  * skill has new files under its old version.
  */
 type Lock = Record<string, { version: string | null; sha256: string }>;
 
 const path = join(import.meta.dirname, "shipped-skills.lock.json");
 const update = process.env.UPDATE_SKILLS_LOCK === "1";
-const UPDATE = "UPDATE_SKILLS_LOCK=1 pnpm --filter @hindsight-os/skills-catalog test";
+const UPDATE = "UPDATE_SKILLS_LOCK=1 pnpm --filter @hindsightai/skills-catalog test";
 
 function hashOf(skill: CatalogSkill): string {
   const hash = createHash("sha256");

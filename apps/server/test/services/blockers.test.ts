@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { newId, taskBlockers } from "@hindsight-os/db";
+import { newId, taskBlockers } from "@hindsightai/db";
 import { createCompany, createTask, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { createBlockerService } from "../../src/services/blockers";

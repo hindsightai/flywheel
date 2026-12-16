@@ -1,8 +1,8 @@
 import {
   agents, requestThreadAttempts, requestThreadMessages, requestThreads, slackInboxDeliveries, slackInboxMirrors,
   slackInboxPreferences, tasks, type Tx,
-} from "@hindsight-os/db";
-import { can, MailReply, RequestThreadReply, type TenancySlot } from "@hindsight-os/shared";
+} from "@hindsightai/db";
+import { can, MailReply, RequestThreadReply, type TenancySlot } from "@hindsightai/shared";
 import { and, desc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { ConflictError, DomainError, ForbiddenError, NotFoundError } from "../errors";
 import { findCompanyById } from "../repos/companies";
@@ -82,7 +82,7 @@ export async function routeSlackInboxReply(
   const link = slackInboxUrl(reply.publicUrl, company.slug, current?.attempt.threadId ?? mirror.sourceId, current && {
     id: current.attempt.id, revisionId: current.attempt.reviewedDocument?.revisionId ?? current.attempt.review?.revisionId ?? null,
   });
-  const guide = (message: string): Result => ({ guidance: `${message} <${link}|Open in Hindsight OS>.` });
+  const guide = (message: string): Result => ({ guidance: `${message} <${link}|Open in Flywheel>.` });
   if (open.length > 1) return guide("There are several requests in this conversation. Choose the one you want to answer in your inbox.");
   if (current && (!current.slackTs || Number(current.slackTs) > Number(reply.ts))) return guide("The request has changed. Check the latest message before replying.");
   if (current && (!await requestSourceIsActive(tx, actor, current.attempt.threadId, current.attempt.id) ||
@@ -90,7 +90,7 @@ export async function routeSlackInboxReply(
       !await isRequestFeedbackOpen(tx, company.id, actor.userId, current.attempt.sourceId)))) return guide("This request is closed.");
   if (current && !(current.attempt.actions.length === 1 && current.attempt.actions[0]?.key === "respond" &&
     current.attempt.actions[0].mode !== "source" && !current.attempt.review && !current.attempt.reviewedDocument)) {
-    return guide("This decision needs your review in Hindsight OS. It is still pending.");
+    return guide("This decision needs your review in Flywheel. It is still pending.");
   }
   if (!current) {
     // A delayed Slack reply must never turn a closed decision into a new ordinary comment and wake.

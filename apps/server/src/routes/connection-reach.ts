@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import type { createAgentToolInspection } from "../services/agent-tool-inspection";
-import { AgentToolAccessInspection, AgentToolSwitch, AgentToolSwitchList, AgentToolSwitchPut, ComposioToolkitList, ToolScope, ToolScopeList, ToolScopePut } from "@hindsight-os/shared";
+import { AgentToolAccessInspection, AgentToolSwitch, AgentToolSwitchList, AgentToolSwitchPut, ComposioToolkitList, ToolScope, ToolScopeList, ToolScopePut } from "@hindsightai/shared";
 import type { AppEnv } from "../env";
 import type { ConnectionReachService } from "../services/connection-reach";
 import { CompanyScopedIdParam } from "./params";

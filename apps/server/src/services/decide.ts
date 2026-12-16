@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { DECIDE_KINDS, decisions, newId, type Database, type DecideKind } from "@hindsight-os/db";
+import { DECIDE_KINDS, decisions, newId, type Database, type DecideKind } from "@hindsightai/db";
 import { z } from "zod";
 import type { Config } from "../config";
 import type { Logger } from "../log";
@@ -81,7 +81,7 @@ export interface DecideDeps {
   harness?: HarnessDecider;
 }
 
-/** The hosted model. With no key, HOS does not call it. */
+/** The hosted model. With no key, Flywheel does not call it. */
 export const HOSTED_DECIDE_URL = "https://inference.hindsight.vectorize.io";
 
 /** The request body of spec §5, for one question. */
@@ -101,7 +101,7 @@ export function createDecideService(deps: DecideDeps): DecideService {
   const doFetch = deps.fetch ?? fetch;
   const timeoutMs = deps.timeoutMs ?? DECIDE_TIMEOUT_MS;
   const { decideUrl, decideApiKey, decideMode } = deps.config;
-  /** With no key, HOS does not call the hosted model. Another URL is a model that a person runs. */
+  /** With no key, Flywheel does not call the hosted model. Another URL is a model that a person runs. */
   const modelConfigured = !(decideApiKey === undefined && decideUrl.replace(/\/+$/, "") === HOSTED_DECIDE_URL);
   const harness = decideMode === "real" ? deps.harness : undefined;
 
@@ -158,7 +158,7 @@ export function createDecideService(deps: DecideDeps): DecideService {
         }
       }
       if (input.record !== false) {
-        // The row lets a person read why HOS did a thing. A failed write must not stop the caller, so it is logged.
+        // The row lets a person read why Flywheel did a thing. A failed write must not stop the caller, so it is logged.
         await deps.db.insert(decisions).values({
           id: newId(),
           companyId: input.companyId,

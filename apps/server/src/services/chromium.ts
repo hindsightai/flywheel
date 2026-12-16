@@ -6,8 +6,8 @@ import { join } from "node:path";
 /**
  * Where a Chromium is, and how one is started for a browser session.
  *
- * Found in this order: `HOS_CHROMIUM_PATH`; the browsers this instance downloaded into its own data dir
- * (`hindsight-os browser install`, which `onboard` and `update` also run, downloads Chrome for Testing there);
+ * Found in this order: `FLYWHEEL_CHROMIUM_PATH`; the browsers this instance downloaded into its own data dir
+ * (`flywheel browser install`, which `onboard` and `update` also run, downloads Chrome for Testing there);
  * a Chrome for Testing in the user's puppeteer cache; the system's Chrome or Chromium; a name on PATH. The
  * server looks once, when it starts. The CLI calls `findChromium` too, so it finds what the server finds. Each
  * session is its own process with its own user-data-dir, headless, with remote debugging on an ephemeral
@@ -54,7 +54,7 @@ const forTesting = (root: string): string[] => {
 
 export function findChromium(env: NodeJS.ProcessEnv = process.env, dataDir?: string): string | null {
   const candidates = [
-    env.HOS_CHROMIUM_PATH,
+    env.FLYWHEEL_CHROMIUM_PATH,
     ...(dataDir ? forTesting(join(dataDir, "browsers")) : []),
     ...forTesting(join(homedir(), ".cache", "puppeteer")),
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -84,7 +84,7 @@ export function chromiumArgs(options: { userDataDir: string; width: number; heig
     "--headless=new",
     /*
      * Only where Chrome cannot use its sandbox: the server runs as root, or the kernel refuses the user namespace.
-     * `hindsight-os browser install` finds that and sets HOS_CHROMIUM_NO_SANDBOX. Only the local launcher passes it.
+     * `flywheel browser install` finds that and sets FLYWHEEL_CHROMIUM_NO_SANDBOX. Only the local launcher passes it.
      */
     ...(options.noSandbox ? ["--no-sandbox"] : []),
     /*

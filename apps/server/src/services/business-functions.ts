@@ -1,7 +1,7 @@
 import { retireFunctionWorkMemoryWithin } from "./work-product-memory";
 import { and, eq } from "drizzle-orm";
 import { entryInstalledBefore } from "../repos/browser-scope";
-import { deliverableTypes, newId, pipelineStages, pipelineTransitions, pipelines, teams, type Database, type Executor } from "@hindsight-os/db";
+import { deliverableTypes, newId, pipelineStages, pipelineTransitions, pipelines, teams, type Database, type Executor } from "@hindsightai/db";
 import type {
   Actor,
   MemberRole,
@@ -14,8 +14,8 @@ import type {
   CommitmentSlotRecord,
   CommitmentUpsert,
   DeliverableTypeCreate,
-} from "@hindsight-os/shared";
-import { findSolution, mergePacing, PacingChange, pacingOf } from "@hindsight-os/shared";
+} from "@hindsightai/shared";
+import { findSolution, mergePacing, PacingChange, pacingOf } from "@hindsightai/shared";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";

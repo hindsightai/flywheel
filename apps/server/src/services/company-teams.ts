@@ -1,6 +1,6 @@
-import { newId, type Database, type Executor } from "@hindsight-os/db";
+import { newId, type Database, type Executor } from "@hindsightai/db";
 import type { GettingStartedService } from "./getting-started";
-import { leadFirst, type Team, type TeamCreate, type TeamPatch } from "@hindsight-os/shared";
+import { leadFirst, type Team, type TeamCreate, type TeamPatch } from "@hindsightai/shared";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";

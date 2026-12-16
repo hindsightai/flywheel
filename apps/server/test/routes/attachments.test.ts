@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { createAttachmentService } from "../../src/services/attachments";
 import { createHash } from "node:crypto";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { assets } from "@hindsight-os/db";
+import { assets } from "@hindsightai/db";
 import { createBusinessFunction, createCompany, createTask, createTeam, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -344,7 +344,7 @@ describe("folders", () => {
 });
 
 it("reads a video's bytes across replica directories and still serves older local assets", async () => {
-  const root = await mkdtemp(join(tmpdir(), "hos-shared-assets-"));
+  const root = await mkdtemp(join(tmpdir(), "flywheel-shared-assets-"));
   try {
     const a = { db: ctx.db, dataDir: join(root, "api-a") };
     const sharedAssetDir = join(root, "shared");

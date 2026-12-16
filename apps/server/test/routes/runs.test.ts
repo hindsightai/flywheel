@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { newId, runs, tasks } from "@hindsight-os/db";
+import { newId, runs, tasks } from "@hindsightai/db";
 import { createCompany, createTask, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -86,7 +86,7 @@ describe("run routes", () => {
  * did on the card.
  */
 describe("the runs that worked on a task from elsewhere", () => {
-  const auth = (token: string, runId: string) => ({ authorization: `Bearer ${token}`, "x-hos-run-id": runId });
+  const auth = (token: string, runId: string) => ({ authorization: `Bearer ${token}`, "x-flywheel-run-id": runId });
 
   it("lists the runs on other tasks and the runs with no task that changed it, with their own task and the changes", async () => {
     const writer = await hireAgent(ctx, companyId, { name: "Scribe", title: "Writer" });

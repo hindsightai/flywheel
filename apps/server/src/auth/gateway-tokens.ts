@@ -5,10 +5,10 @@ import { createHash, randomBytes } from "node:crypto";
  * random bytes behind a prefix that says what it opens, sha256 at rest so a presented token is a lookup rather
  * than a comparison, and the plaintext returned once and then gone.
  *
- * The prefix is its own value rather than `hos_ak_`'s: a token that turns up in a log or a bug report should say
+ * The prefix is its own value rather than `flywheel_ak_`'s: a token that turns up in a log or a bug report should say
  * which door it opens, because revoking one gateway token is a different act from revoking an agent's key.
  */
-export const GATEWAY_TOKEN_PREFIX = "hos_gw_";
+export const GATEWAY_TOKEN_PREFIX = "flywheel_gw_";
 /** The prefix plus the first eight hex characters: enough to tell two tokens apart in a list, useless alone. */
 export const GATEWAY_TOKEN_PREFIX_LENGTH = GATEWAY_TOKEN_PREFIX.length + 8;
 
@@ -39,7 +39,7 @@ export function generateGatewayPublicId(): string {
  * protocol door presents the bearer token too — but it rides in a header on every one of them, and a value that
  * travels is stored the way a credential is stored.
  */
-export const GATEWAY_SESSION_PREFIX = "hos_gs_";
+export const GATEWAY_SESSION_PREFIX = "flywheel_gs_";
 
 export function generateGatewaySessionId(): { sessionId: string; sessionHash: string } {
   const sessionId = `${GATEWAY_SESSION_PREFIX}${randomBytes(24).toString("hex")}`;

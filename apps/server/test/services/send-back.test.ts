@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { newId, agentWakeupRequests, functionMilestones, taskInteractions, tasks as tasksTable, workProducts } from "@hindsight-os/db";
-import type { Task } from "@hindsight-os/shared";
+import { newId, agentWakeupRequests, functionMilestones, taskInteractions, tasks as tasksTable, workProducts } from "@hindsightai/db";
+import type { Task } from "@hindsightai/shared";
 import { writeTestDeliverable, shownRevision, boundAgent, createBusinessFunction, createCompany, createTeam, finishRun, hireAgent, stagesForType, startRun, aWorkProduct, aWrittenTask } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

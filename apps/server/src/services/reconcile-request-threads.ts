@@ -1,8 +1,8 @@
 import {
   workProducts, accessRequests, agentWakeupRequests, browserIdentities, budgetIncidents, companySecretProposals, documents, rules,
   taskActivity, taskComments, taskInteractions, tasks, requestThreadMessages, requestThreads, requestThreadSources, newId, type Database, type Executor, type Tx,
-} from "@hindsight-os/db";
-import { can, type ApprovePayload, type InboxDecision, type MailboxRow } from "@hindsight-os/shared";
+} from "@hindsightai/db";
+import { can, type ApprovePayload, type InboxDecision, type MailboxRow } from "@hindsightai/shared";
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { retryOnLockConflict } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
@@ -230,7 +230,7 @@ export function createRequestThreadReconciler(deps: {
         await retryOnLockConflict(() => db.transaction(async (tx) => {
           if (!await lockCompany(tx, companyId)) return;
           // A lazily materialized notice keeps its original opt-in boundary, including on a web read.
-          await tx.execute(sql`select set_config('hindsight_os.legacy_inbox_since', ${row.since}, true)`);
+          await tx.execute(sql`select set_config('flywheel.legacy_inbox_since', ${row.since}, true)`);
           let thread = await findRequestThreadBySource(tx, companyId, source);
           const alreadyMapped = !!thread;
           if (!thread) {

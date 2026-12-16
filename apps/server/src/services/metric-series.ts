@@ -1,8 +1,8 @@
 import { and, asc, desc, eq, gte, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
-import { deliverableTypes, facts, resultCheckMeasures, tasks, workProducts, type Executor } from "@hindsight-os/db";
-import { PROGRESS_MAX_DAYS } from "@hindsight-os/shared";
+import { deliverableTypes, facts, resultCheckMeasures, tasks, workProducts, type Executor } from "@hindsightai/db";
+import { PROGRESS_MAX_DAYS } from "@hindsightai/shared";
 import { ValidationError } from "../errors";
-import type { MetricResult, ProgressPoint, ProgressQuery } from "@hindsight-os/shared";
+import type { MetricResult, ProgressPoint, ProgressQuery } from "@hindsightai/shared";
 import type { FactRow, KpiRow, MeasureRow } from "../repos/facts";
 import { dayIn } from "./business-functions";
 import { checkpointSample } from "./metric-checkpoint";
@@ -16,7 +16,7 @@ export function shiftDay(day: string, days: number): string {
 
 /** Legacy definitions continue to use the original reader. Operators can switch back without rewriting facts. */
 export function classified(measure: MeasureRow, kpi?: KpiRow) {
-  return process.env.HOS_METRIC_READER !== "legacy" && !!measure.meaning && !!kpi?.calculation;
+  return process.env.FLYWHEEL_METRIC_READER !== "legacy" && !!measure.meaning && !!kpi?.calculation;
 }
 
 type SeriesQuery = Pick<ProgressQuery, "workProductId" | "campaign" | "currency" | "from" | "to" | "choice"> & {

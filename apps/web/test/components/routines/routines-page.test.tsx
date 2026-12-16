@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { Routine, RoutineRun, RoutineTrigger } from "@hindsight-os/shared";
+import type { Routine, RoutineRun, RoutineTrigger } from "@hindsightai/shared";
 import { api, company, ids } from "@test/fixtures";
 import { mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";

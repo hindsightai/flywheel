@@ -1,7 +1,7 @@
 import { bankSetupHints } from "./bank-setup-hints";
 import { createAccessReceiptReuse } from "./access-request-shared-receipts";
 import { classifyAccessRequest } from "./access-request-classification";
-import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
+import catalogue from "@hindsightai/shared/connectors/catalogue.json" with { type: "json" };
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
@@ -17,7 +17,7 @@ import {
   toolConnections,
   type Database,
   type Executor,
-} from "@hindsight-os/db";
+} from "@hindsightai/db";
 import {
   accessNeedKey, declaredAccessNeed, matchesRequiredAccount, accessRequestAttention,
   LOCAL_BROWSER_IDENTITY,
@@ -39,7 +39,7 @@ import {
   type RecheckAccessResource,
   type AccessRequestUseSavedLogin,
   type Actor,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import { readAgentVaultResource, type VaultResourceAccess } from "./access-vault-resource";
 import { readAssignedTeamBank, type TeamMemoryAccess } from "./access-team-memory";
 import { observationForCheck } from "./access-observations";

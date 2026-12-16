@@ -17,7 +17,7 @@ const server = createServer((req, res) => {
 });
 await new Promise(resolve => server.listen(18761, "127.0.0.1", resolve));
 const relay = "http://127.0.0.1:9222/sessions";
-const headers = { authorization: "Bearer " + process.env.HOS_RELAY_TOKEN, "content-type": "application/json" };
+const headers = { authorization: "Bearer " + process.env.FLYWHEEL_RELAY_TOKEN, "content-type": "application/json" };
 let browser, socket;
 try {
   const opened = await fetch(relay, { method: "POST", headers, body: JSON.stringify({ profileId, width: 800, height: 600 }) });

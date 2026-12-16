@@ -7,8 +7,8 @@ import { MeasureView } from "@/components/teams/team-progress";
 import { useMemo, useState } from "react";
 import { Check, ChevronDown, LayoutGrid } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { PROGRESS_MAX_DAYS } from "@hindsight-os/shared";
-import type { WorkProductActivity, WorkProductDetail, WorkProductStage, WorkProductTask } from "@hindsight-os/shared";
+import { PROGRESS_MAX_DAYS } from "@hindsightai/shared";
+import type { WorkProductActivity, WorkProductDetail, WorkProductStage, WorkProductTask } from "@hindsightai/shared";
 import {
   Button,
   cn,
@@ -27,7 +27,7 @@ import {
   RelativeTime,
   TaskStatusGlyph,
   Textarea,
-} from "@hindsight-os/ui";
+} from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { ApiClientError } from "@/lib/api/client";
 import { renderBlockedSentence } from "@/lib/blocked-reason";

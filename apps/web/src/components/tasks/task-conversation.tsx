@@ -5,7 +5,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { ArrowDown, ChevronDown, ChevronRight, Copy, MessageSquare, Pencil, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { BlockedReason, isRequestWait, type Artifact, type Run, type RunElsewhere, type SortedNote, type TaskComment, type TaskDetail, type ThreadItem } from "@hindsight-os/shared";
+import { BlockedReason, isRequestWait, type Artifact, type Run, type RunElsewhere, type SortedNote, type TaskComment, type TaskDetail, type ThreadItem } from "@hindsightai/shared";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -24,7 +24,7 @@ import {
   RelativeTime,
   RunStatusGlyph,
   Textarea,
-} from "@hindsight-os/ui";
+} from "@hindsightai/ui";
 import { useArtifacts } from "@/lib/api/artifacts";
 import { useTaskInteractions } from "@/lib/api/interactions";
 import { requestToReadFirst } from "@/lib/requested-documents";

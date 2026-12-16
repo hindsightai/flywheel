@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CODING_HARNESS_KINDS } from "@hindsight-os/shared";
+import { CODING_HARNESS_KINDS } from "@hindsightai/shared";
 import { probeTimedOut } from "../../src/adapters/contract";
 import { createAdapterRegistry } from "../../src/adapters/registry";
 import { makeContext } from "../../src/adapters/test-support";

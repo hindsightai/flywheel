@@ -1,7 +1,7 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import type { Tx } from "@hindsight-os/db";
+import type { Tx } from "@hindsightai/db";
 import type { Context } from "hono";
-import { CustomMcpDraftCreate, CustomMcpDraftResult, CustomMcpOAuth, CustomMcpOAuthResult, CustomMcpProbe, CustomMcpProbeResult, CustomMcpSave, CustomMcpSaveResult, type AccessConnectBinding } from "@hindsight-os/shared";
+import { CustomMcpDraftCreate, CustomMcpDraftResult, CustomMcpOAuth, CustomMcpOAuthResult, CustomMcpProbe, CustomMcpProbeResult, CustomMcpSave, CustomMcpSaveResult, type AccessConnectBinding } from "@hindsightai/shared";
 import { requireCapability, type CapabilityDeps } from "../auth/capabilities";
 import type { AppEnv } from "../env";
 import { customMcpCallbackPath, type CustomMcpService } from "../services/custom-mcp";

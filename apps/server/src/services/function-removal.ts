@@ -20,8 +20,8 @@ import {
   workProducts,
   type Database,
   type Executor,
-} from "@hindsight-os/db";
-import type { Actor, RemovalPreview } from "@hindsight-os/shared";
+} from "@hindsightai/db";
+import type { Actor, RemovalPreview } from "@hindsightai/shared";
 import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { decideAccessRequest } from "../repos/access-requests";

@@ -180,7 +180,7 @@ export function heldTitleShape(facts: HeldRequestFacts): HeldTitleShape {
   if (facts.kind === "hire") return { key: "hire", name: facts.name, title: facts.title };
   if (facts.runsCode) return { key: "runCode", connection: facts.connectionName };
   // A label such as "Google Search Console: list sites" names one tool and its act. A built-in tool's label gives
-  // its phrase: "Hindsight Browser: close a browser window". An act that starts with no verb, such as
+  // its phrase: "Flywheel Browser: close a browser window". An act that starts with no verb, such as
   // "browser end", does not read after "wants to", so the title quotes it.
   const parts = facts.tool.split(": ");
   if (parts.length === 2 && !facts.tool.includes(";") && parts[0]!.trim() && parts[1]!.trim()) {
@@ -228,7 +228,7 @@ export function heldRequestTitle(facts: HeldRequestFacts, agentName: string | nu
 export function explainHoldInstruction(task: { id: string; identifier: string }, act: "call" | "hire"): string {
   const what = act === "call" ? "what the call does, and what it changes or does not change" : "what the new agent will do, and what it costs or changes";
   return [
-    `Now post one comment on task ${task.identifier} with hos_add_comment, taskId ${task.id}.`,
+    `Now post one comment on task ${task.identifier} with flywheel_add_comment, taskId ${task.id}.`,
     "The boss reads it before the boss decides, and the boss is not technical.",
     `Say what you want to do, why you want it, and which task it serves. Say ${what}.`,
     "Use plain words. Do not name tools or paste code.",

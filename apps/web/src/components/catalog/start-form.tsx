@@ -3,8 +3,8 @@
 import styles from "./solution-detail.module.css";
 import { useId } from "react";
 import { useTranslations } from "next-intl";
-import { askIsShown, type Solution, type SolutionAsk, type SolutionInstantiate } from "@hindsight-os/shared";
-import { Input, Label, RadioGroup, RadioGroupItem, Textarea } from "@hindsight-os/ui";
+import { askIsShown, type Solution, type SolutionAsk, type SolutionInstantiate } from "@hindsightai/shared";
+import { Input, Label, RadioGroup, RadioGroupItem, Textarea } from "@hindsightai/ui";
 
 /** What the boss set on the Start form. */
 export interface StartChoice {

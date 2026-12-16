@@ -1,7 +1,7 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
-import type { Rule, TaskInteraction } from "@hindsight-os/shared";
+import type { Rule, TaskInteraction } from "@hindsightai/shared";
 import { agent, api, artifact, company, ids, interaction, me } from "@test/fixtures";
 import { mockFetch, type MockRoute, type RecordedCall } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";

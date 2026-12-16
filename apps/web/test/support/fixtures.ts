@@ -48,7 +48,7 @@ import type {
   TaskSummary,
   TaskThread,
   ToolPermissionList,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import {
   AccessRequest,
   CompanySecretBinding,
@@ -65,7 +65,7 @@ import {
   ToolConnection,
   ToolInvocationSummary,
   ToolPolicy,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import type { MockRoute } from "./mock-fetch";
 
 export const ids = {
@@ -149,14 +149,14 @@ export function company(overrides: Partial<Company> = {}): Company {
     taskKey: "ACME",
     nextTaskNumber: 1,
     pauseReason: null,
-    hindsightBankId: "hos-acme",
+    hindsightBankId: "flywheel-acme",
     createdAt: at,
     updatedAt: at,
     ...overrides,
   };
 }
 
-export const otherCompany = (): Company => company({ id: ids.other, slug: "northwind", name: "Northwind", taskKey: "NORTHW", hindsightBankId: "hos-northwind" });
+export const otherCompany = (): Company => company({ id: ids.other, slug: "northwind", name: "Northwind", taskKey: "NORTHW", hindsightBankId: "flywheel-northwind" });
 
 export function agent(overrides: Partial<Agent> = {}): Agent {
   return {
@@ -583,12 +583,12 @@ export function runEvent(overrides: Partial<RunEvent> = {}): RunEvent {
 }
 
 export function agentKey(overrides: Partial<AgentApiKey> = {}): AgentApiKey {
-  return { id: ids.key1, agentId: ids.writer, name: "default", purpose: "standing", keyPrefix: "hos_ak_wren", claims: [], createdAt: at, lastUsedAt: null, revokedAt: null, ...overrides };
+  return { id: ids.key1, agentId: ids.writer, name: "default", purpose: "standing", keyPrefix: "flywheel_ak_wren", claims: [], createdAt: at, lastUsedAt: null, revokedAt: null, ...overrides };
 }
 
 /** The 201 of a hire: the agent plus its standing key, whose plaintext the web app discards. */
 export function hired(agentRow: Agent = writer()): AgentHired {
-  return { ...agentRow, apiKey: { ...agentKey({ agentId: agentRow.id }), token: "hos_ak_wren_1234567890abcdef" } };
+  return { ...agentRow, apiKey: { ...agentKey({ agentId: agentRow.id }), token: "flywheel_ak_wren_1234567890abcdef" } };
 }
 
 export function detectedHarness(overrides: Partial<DetectedHarness> = {}): DetectedHarness {
@@ -1110,7 +1110,7 @@ export const environmentCapabilities = (): EnvironmentCapabilities => ({
       description: "Starts a Modal sandbox.",
       capabilities: { savedProbe: true, unsavedProbe: true, runExecution: true, reusableLeases: false, interactiveSetup: false, templateCapture: false, templateDelete: false, loginTerminal: false, browser: false },
       configFields: [
-        { key: "appName", label: "App", kind: "text", required: true, default: "hindsight-os" },
+        { key: "appName", label: "App", kind: "text", required: true, default: "flywheel" },
         { key: "image", label: "Image", kind: "text", required: true, default: "node:24" },
         { key: "tokenId", label: "Token ID", kind: "secret", required: true, derivedSecretKey: "MODAL_TOKEN_ID" },
         { key: "tokenSecret", label: "Token secret", kind: "secret", required: true, derivedSecretKey: "MODAL_TOKEN_SECRET" },

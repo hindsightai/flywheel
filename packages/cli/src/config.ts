@@ -76,7 +76,7 @@ export function defaultConfig(instanceId: string): ManagedConfig {
     server: { port: 4800 },
     web: { port: 3200 },
     database: { mode: "embedded", port: 54330 },
-    hindsight: { mode: "managed", port: 8888, package: MEMORY.memoryPackage, image: MEMORY.memoryImage, llmProvider: "openai", pg0Instance: `hindsight-os-${instanceId}`, pg0Port: 54331 },
+    hindsight: { mode: "managed", port: 8888, package: MEMORY.memoryPackage, image: MEMORY.memoryImage, llmProvider: "openai", pg0Instance: `flywheel-${instanceId}`, pg0Port: 54331 },
   };
 }
 
@@ -90,7 +90,7 @@ export class ConfigFileError extends Error {
     readonly file: string,
     readonly issues: readonly string[],
   ) {
-    super(`${file} cannot be used:\n${issues.map((i) => `  ${i}`).join("\n")}\nFix those fields, or delete the file and run \`hindsight-os onboard\` again.`);
+    super(`${file} cannot be used:\n${issues.map((i) => `  ${i}`).join("\n")}\nFix those fields, or delete the file and run \`flywheel onboard\` again.`);
     this.name = "ConfigFileError";
   }
 }
@@ -167,7 +167,7 @@ export function normalizePublicUrl(raw: string): string {
 }
 
 export function databaseUrl(config: InstanceConfig): string {
-  return config.database.mode === "external" ? config.database.url : `postgresql://hos:hos@127.0.0.1:${config.database.port}/hindsight_os`;
+  return config.database.mode === "external" ? config.database.url : `postgresql://flywheel:flywheel@127.0.0.1:${config.database.port}/flywheel`;
 }
 
 /** The address of Hindsight Cloud's API. */
@@ -185,7 +185,7 @@ export function hindsightUrl(config: InstanceConfig): string {
 /**
  * The environment every child (server, web, Hindsight) receives. Precedence: the process environment, then the
  * instance .env, then config.json, then defaults. `bin/` goes first on PATH so a downloaded uv is found.
- * HOS_VERSION is the exception. When the children run from the built package, it names that package's version, and
+ * FLYWHEEL_VERSION is the exception. When the children run from the built package, it names that package's version, and
  * nothing can change it. When they run from the workspace (`pnpm dev`, `start --dev`), it is not set, and the server
  * reports `development`.
  */
@@ -196,36 +196,36 @@ export function childEnv(
   options: { workspace?: boolean | undefined } = {},
 ): NodeJS.ProcessEnv {
   const fromConfig: Record<string, string> = {
-    HOS_INSTANCE_DIR: paths.root,
-    HOS_SERVER_PORT: String(config.server.port),
-    HOS_WEB_PORT: String(config.web.port),
+    FLYWHEEL_INSTANCE_DIR: paths.root,
+    FLYWHEEL_SERVER_PORT: String(config.server.port),
+    FLYWHEEL_WEB_PORT: String(config.web.port),
     // The server sends a browser back to the web app after an OAuth sign-in. The API is on another port.
-    HOS_WEB_URL: config.publicUrl ?? webUrl(config.web.port),
-    ...(config.publicUrl ? { HOS_PUBLIC_URL: config.publicUrl } : {}),
+    FLYWHEEL_WEB_URL: config.publicUrl ?? webUrl(config.web.port),
+    ...(config.publicUrl ? { FLYWHEEL_PUBLIC_URL: config.publicUrl } : {}),
     // Agents run on this machine. A firewall can refuse its call to its own public address.
-    HOS_AGENT_API_URL: `http://127.0.0.1:${config.server.port}`,
+    FLYWHEEL_AGENT_API_URL: `http://127.0.0.1:${config.server.port}`,
     // PORT and HOSTNAME are the web server's own: they are set on that child alone, in commands/start.ts. The
     // process environment wins here, and a PORT or HOSTNAME already in the operator's shell would otherwise move
     // the web app off the address the rest of this command probes and prints.
-    HOS_API_URL: `http://127.0.0.1:${config.server.port}`,
-    HOS_DATABASE_URL: databaseUrl(config),
-    HOS_HINDSIGHT_URL: hindsightUrl(config),
-    HOS_HINDSIGHT_MODE: config.hindsight.mode === "fake" ? "fake" : "real",
-    HOS_SECRETS_KEY_FILE: paths.secretsKey,
+    FLYWHEEL_API_URL: `http://127.0.0.1:${config.server.port}`,
+    FLYWHEEL_DATABASE_URL: databaseUrl(config),
+    FLYWHEEL_HINDSIGHT_URL: hindsightUrl(config),
+    FLYWHEEL_HINDSIGHT_MODE: config.hindsight.mode === "fake" ? "fake" : "real",
+    FLYWHEEL_SECRETS_KEY_FILE: paths.secretsKey,
     // What the daily check found. The server reads it and tells the web app when a new version exists.
-    HOS_RELEASE_FILE: releaseFile(paths),
+    FLYWHEEL_RELEASE_FILE: releaseFile(paths),
   };
   const merged: Record<string, string> = { ...fromConfig, ...readEnvFile(paths.envFile) };
   for (const [k, v] of Object.entries(processEnv)) if (v !== undefined) merged[k] = v;
   // The release notes of the running version are in the package.json of the built package. The workspace has none,
   // and it runs no release check.
   if (options.workspace) {
-    delete merged.HOS_VERSION;
-    delete merged.HOS_RELEASE_FILE;
-    delete merged.HOS_RELEASE_NOTES_FILE;
+    delete merged.FLYWHEEL_VERSION;
+    delete merged.FLYWHEEL_RELEASE_FILE;
+    delete merged.FLYWHEEL_RELEASE_NOTES_FILE;
   } else {
-    merged.HOS_VERSION = VERSION;
-    merged.HOS_RELEASE_NOTES_FILE = PACKAGE_JSON_PATH;
+    merged.FLYWHEEL_VERSION = VERSION;
+    merged.FLYWHEEL_RELEASE_NOTES_FILE = PACKAGE_JSON_PATH;
   }
   merged.PATH = [paths.bin, merged.PATH ?? ""].filter(Boolean).join(":");
   return merged;

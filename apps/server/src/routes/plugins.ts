@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { streamSSE } from "hono/streaming";
-import type { Database } from "@hindsight-os/db";
+import type { Database } from "@hindsightai/db";
 import {
   Plugin,
   PluginBridgeRequest,
@@ -20,7 +20,7 @@ import {
   PluginLogList,
   PluginManagedResourceList,
   PluginWebhookDeliveryList,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import { requireInstanceAdmin, type CapabilityDeps } from "../auth/capabilities";
 import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";

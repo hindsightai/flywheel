@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import type { KpiReading, Measure, ReportSource } from "@hindsight-os/shared";
+import type { KpiReading, Measure, ReportSource } from "@hindsightai/shared";
 import { api, company, ids } from "@test/fixtures";
 import { mockFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";

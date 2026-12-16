@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { InstanceInfo } from "@hindsight-os/shared";
-import { Badge, Button, SectionLabel } from "@hindsight-os/ui";
+import type { InstanceInfo } from "@hindsightai/shared";
+import { Badge, Button, SectionLabel } from "@hindsightai/ui";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { useInstanceInfo } from "@/lib/api/instance";
@@ -12,7 +12,7 @@ import { useInstallUpdate, useSkills, useUpdateUneditedSkills } from "@/lib/api/
 import { formatDateTime } from "@/lib/format";
 
 /** The one command that installs a new version. The web app cannot run it, because the update stops this service. */
-const UPDATE_COMMAND = "hindsight-os update";
+const UPDATE_COMMAND = "flywheel update";
 
 /**
  * The version that runs, and how to install a newer one.

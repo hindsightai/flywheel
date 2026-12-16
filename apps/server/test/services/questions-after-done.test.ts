@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { documents } from "@hindsight-os/db";
-import type { Actor } from "@hindsight-os/shared";
+import { documents } from "@hindsightai/db";
+import type { Actor } from "@hindsightai/shared";
 import { asAgent, boundAgent, createCompany, createTask, hireAgent, startRun, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -47,7 +47,7 @@ const answersBody = async (): Promise<string> => {
   return (await ctx.services.documents.get(companyId, doc!.id)).currentRevision.body;
 };
 /** The runs of the agent on the task. Another agent of the team may run too, for its own reasons. */
-const runsOnTheTask = () => ctx.fakeAdapter.calls.filter((call) => call.env.HOS_AGENT_ID === agent.id && call.env.HOS_TASK_ID === task.id);
+const runsOnTheTask = () => ctx.fakeAdapter.calls.filter((call) => call.env.FLYWHEEL_AGENT_ID === agent.id && call.env.FLYWHEEL_TASK_ID === task.id);
 /** Each run that the queue holds, to its end. */
 const run = async () => {
   await ctx.runtime.tick();

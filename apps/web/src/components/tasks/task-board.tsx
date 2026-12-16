@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useState, type DragEvent } from "react";
 import { useTranslations } from "next-intl";
-import { TaskStatus, type Task } from "@hindsight-os/shared";
-import { Button, cn, TaskStatusGlyph } from "@hindsight-os/ui";
+import { TaskStatus, type Task } from "@hindsightai/shared";
+import { Button, cn, TaskStatusGlyph } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useMoveTask } from "@/lib/api/tasks";
 import { renderBlockedSentence } from "@/lib/blocked-reason";
@@ -11,7 +11,7 @@ import { BOARD_PAGE, WARM_STATUSES, type BoardLanes } from "@/lib/task-view";
 import { ActorMark, useActorLabel } from "@/components/actor-chip";
 import { BlockedPill } from "@/components/inbox/blocked-pill";
 
-const DRAG_TYPE = "application/x-hos-task";
+const DRAG_TYPE = "application/x-flywheel-task";
 
 /** The column's hue, from the status tokens: the header's text and a faint wash on the body. Literal classes so Tailwind keeps them. */
 const TONE: Record<TaskStatus, { header: string; body: string; over: string }> = {

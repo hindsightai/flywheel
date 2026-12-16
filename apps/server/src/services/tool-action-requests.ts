@@ -1,8 +1,8 @@
 import { assertRequestAttemptOpenForSource, closeRequestAttemptForSource } from "../repos/request-threads";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { and, asc, eq } from "drizzle-orm";
-import { businessFunctions, newId, type Database, type Executor } from "@hindsight-os/db";
-import { ARGUMENT_PREVIEW_CHARS, SYSTEM_ACTOR, heldRequestFacts, heldRequestTitle, toolDisplayName, type Actor, type ApprovePayload, type ToolActionApprove, type ToolActionRequest, type ToolRiskLevel } from "@hindsight-os/shared";
+import { businessFunctions, newId, type Database, type Executor } from "@hindsightai/db";
+import { ARGUMENT_PREVIEW_CHARS, SYSTEM_ACTOR, heldRequestFacts, heldRequestTitle, toolDisplayName, type Actor, type ApprovePayload, type ToolActionApprove, type ToolActionRequest, type ToolRiskLevel } from "@hindsightai/shared";
 import { createSecretBox, type SecretBox } from "../crypto/secret-box";
 import { canonicalArgumentsHash } from "../crypto/tool-hashes";
 import { ConflictError, DomainError, NotFoundError, ValidationError } from "../errors";

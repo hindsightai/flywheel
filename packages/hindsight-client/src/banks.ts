@@ -1,4 +1,4 @@
-import type { Disposition } from "@hindsight-os/shared";
+import type { Disposition } from "@hindsightai/shared";
 
 export interface EnsureBankInput {
   bankId: string;
@@ -49,7 +49,7 @@ export interface ReflectResult {
  * The calls the server makes to Hindsight (spec §7). Implementations throw `HindsightError { operation, bankId }`
  * for transport and HTTP failures, which the server maps to 502 `hindsight_unavailable`. `createRealHindsight()`
  * implements it over the sibling checkout's client; `createFakeHindsight()` is the in-memory stand-in for tests and
- * `HOS_HINDSIGHT_MODE=fake`.
+ * `FLYWHEEL_HINDSIGHT_MODE=fake`.
  */
 export interface HindsightBanks {
   retainDocument(input: RetainDocumentInput, signal?: AbortSignal): Promise<void>;

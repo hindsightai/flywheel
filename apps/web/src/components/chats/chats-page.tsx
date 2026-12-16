@@ -2,7 +2,7 @@
 
 import { MessagesSquare } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { Button, Card, CardContent } from "@hindsight-os/ui";
+import { Button, Card, CardContent } from "@hindsightai/ui";
 import { Link, useRouter } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { useChats, useOpenBoardChat, useOpenChat } from "@/lib/api/chats";

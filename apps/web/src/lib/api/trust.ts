@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AgentTrust, type AgentTrustPatch } from "@hindsight-os/shared";
+import { AgentTrust, type AgentTrustPatch } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";

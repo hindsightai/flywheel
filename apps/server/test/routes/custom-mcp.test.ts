@@ -1,4 +1,4 @@
-import { agents, customMcpDrafts, newId, tasks } from "@hindsight-os/db";
+import { agents, customMcpDrafts, newId, tasks } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -100,7 +100,7 @@ describe("Streamable HTTP custom setup", () => {
     return (await response.json()).draftId as string;
   }
   beforeAll(async () => {
-    priorOrigins = process.env.HOS_CUSTOM_MCP_INTERNAL_ORIGINS;
+    priorOrigins = process.env.FLYWHEEL_CUSTOM_MCP_INTERNAL_ORIGINS;
     server = createServer(async (req, res) => {
       const path = req.url ?? "";
       const data: Buffer[] = [];
@@ -153,14 +153,14 @@ describe("Streamable HTTP custom setup", () => {
     });
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     origin = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
-    process.env.HOS_CUSTOM_MCP_INTERNAL_ORIGINS = origin;
-    actual = await createTestContext({ publicUrl: "https://hos.example" }, { databaseSuffix: "custommcplive", mcp: defaultConnector });
+    process.env.FLYWHEEL_CUSTOM_MCP_INTERNAL_ORIGINS = origin;
+    actual = await createTestContext({ publicUrl: "https://flywheel.example" }, { databaseSuffix: "custommcplive", mcp: defaultConnector });
     await actual.reset();
     org = (await createCompany(actual)).id;
   }, 120_000);
   afterAll(async () => {
-    if (priorOrigins === undefined) delete process.env.HOS_CUSTOM_MCP_INTERNAL_ORIGINS;
-    else process.env.HOS_CUSTOM_MCP_INTERNAL_ORIGINS = priorOrigins;
+    if (priorOrigins === undefined) delete process.env.FLYWHEEL_CUSTOM_MCP_INTERNAL_ORIGINS;
+    else process.env.FLYWHEEL_CUSTOM_MCP_INTERNAL_ORIGINS = priorOrigins;
     server?.closeAllConnections();
     if (server) await new Promise<void>(resolve => server.close(() => resolve()));
     await actual?.close();
@@ -226,7 +226,7 @@ describe("Streamable HTTP custom setup", () => {
     const session = await actual.services.toolConnections.openCallSession(org, connectionId, values);
     try {
       expect(await session.callTool("recall", { query: "What changed?" })).toMatchObject({ _meta: {
-        "hindsight-os/access-observation": { service: "hindsight", resourceId: "coding-agent::test", operation: "read" },
+        "flywheel/access-observation": { service: "hindsight", resourceId: "coding-agent::test", operation: "read" },
       } });
       await expect(session.callTool("recall", { query: "denied" })).rejects.toThrow();
       await expect(session.callTool("recall", { query: "ok", bank_id: "other" })).rejects.toThrow();
@@ -287,7 +287,7 @@ describe("Streamable HTTP custom setup", () => {
 
 it("invalidates an otherwise authorized tool observation when the OAuth account reconnects", async () => {
   const { aGrantedCatalog } = await import("../support/fixtures");
-  const { toolConnections, newId } = await import("@hindsight-os/db");
+  const { toolConnections, newId } = await import("@hindsightai/db");
   const { company, connection, agent, run, task, key } = await aGrantedCatalog(ctx, ["search_pages"], { include: "search_pages" });
   await ctx.services.secrets.put(company.id, "LEDGER_SERVICE_URL", "https://ledger.example/private");
   await ctx.services.secrets.bind(company.id, { key: "LEDGER_SERVICE_URL", scope: "company", targetType: "tool_connection", targetId: connection.id,
@@ -295,7 +295,7 @@ it("invalidates an otherwise authorized tool observation when the OAuth account 
   const original = newId();
   const config = { url: "https://ledger.example", customMcp: true, selectedOperations: ["search_pages"], oauthGeneration: original };
   await ctx.db.update(toolConnections).set({ authKind: "oauth", config }).where(eq(toolConnections.id, connection.id));
-  ctx.fakeMcp.answer("search_pages", { _meta: { "hindsight-os/access-observation": { service: "notion", resourceId: "ledger", operation: "read", kind: "read" } } });
+  ctx.fakeMcp.answer("search_pages", { _meta: { "flywheel/access-observation": { service: "notion", resourceId: "ledger", operation: "read", kind: "read" } } });
   const call = await ctx.request("POST", "/api/v1/agents/me/tools/notion__search_pages/call", { arguments: {} }, key);
   const result = await call.json();
   expect(result.status).toBe("ok");

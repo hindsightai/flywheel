@@ -16,21 +16,21 @@ const postgres = createRequire(new URL("../packages/db/package.json", import.met
 loadDotEnv();
 const env = withDefaults(process.env);
 const apply = process.argv.includes("--apply");
-const sql = postgres(env.HOS_DATABASE_URL, { max: 1 });
+const sql = postgres(env.FLYWHEEL_DATABASE_URL, { max: 1 });
 
 /** A `reported` event whose run's init record says the user's own login paid for it. */
 const subscriptionReported = sql`
   e.status = 'reported'
   and exists (
-    select 1 from hindsight_os.run_events v
+    select 1 from flywheel.run_events v
     where v.run_id = e.run_id and v.data->>'apiKeySource' = 'none'
   )`;
 
 try {
   const before = await sql`
     select c.slug, count(*)::int as events, round(sum(e.cost_cents) / 100.0, 2)::text as usd
-    from hindsight_os.cost_events e
-    join hindsight_os.companies c on c.id = e.company_id
+    from flywheel.cost_events e
+    join flywheel.companies c on c.id = e.company_id
     where ${subscriptionReported}
     group by c.slug
     order by sum(e.cost_cents) desc`;
@@ -53,7 +53,7 @@ try {
   // One statement, so a failure leaves the ledger as it was. `pricing` and `pricing_version` go too: they
   // described a rate that was never charged, and an included event rests on the login, not on a rate card.
   const updated = await sql`
-    update hindsight_os.cost_events e
+    update flywheel.cost_events e
     set status = 'included', cost_cents = 0, pricing = null, pricing_version = null
     where ${subscriptionReported}
     returning e.id`;

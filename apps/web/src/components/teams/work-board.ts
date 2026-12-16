@@ -1,4 +1,4 @@
-import type { BusinessFunction, DeliverableField, DeliverableType, Pipeline, PipelineStage, WorkProductFact, WorkProductListItem, WorkProductTask } from "@hindsight-os/shared";
+import type { BusinessFunction, DeliverableField, DeliverableType, Pipeline, PipelineStage, WorkProductFact, WorkProductListItem, WorkProductTask } from "@hindsightai/shared";
 
 /**
  * The pure parts of the Work page and the work product page. Spec 2026-11-03, section 4.

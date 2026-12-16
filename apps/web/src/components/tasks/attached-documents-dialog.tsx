@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { TaskDetail } from "@hindsight-os/shared";
-import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@hindsight-os/ui";
+import type { TaskDetail } from "@hindsightai/shared";
+import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@hindsightai/ui";
 import { usePatchTask } from "@/lib/api/tasks";
 import type { AttachableDocuments } from "@/lib/attachable-documents";
 import { DocumentChoice } from "@/components/documents/document-choice";

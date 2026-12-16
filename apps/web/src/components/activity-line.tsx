@@ -3,8 +3,8 @@
 import { useMemo } from "react";
 import { ArrowRight } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { BlockedReason, isNormalWait, RunBilling, RunOutcome, TaskStatus, toolDisplayName, toolNamesInWords, type TaskActivity, type TaskInteraction } from "@hindsight-os/shared";
-import { Badge } from "@hindsight-os/ui";
+import { BlockedReason, isNormalWait, RunBilling, RunOutcome, TaskStatus, toolDisplayName, toolNamesInWords, type TaskActivity, type TaskInteraction } from "@hindsightai/shared";
+import { Badge } from "@hindsightai/ui";
 import { activityChange, asActor, asNumber, asString } from "@/lib/activity";
 import { renderBlockedSentence } from "@/lib/blocked-reason";
 import { useProjects } from "@/lib/api/projects";

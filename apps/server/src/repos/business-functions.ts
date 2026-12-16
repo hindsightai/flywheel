@@ -1,6 +1,6 @@
 import { and, asc, count, eq, gte, inArray, lt, min } from "drizzle-orm";
-import { businessFunctions, commitmentSlots, commitments, deliverableTypes, tasks, type Executor } from "@hindsight-os/db";
-import type { PacingChange, BusinessFunctionStatus, Commitment, CommitmentSlot, CommitmentSlotStatus, DeliverableField, DeliverableType, FunctionTraits } from "@hindsight-os/shared";
+import { businessFunctions, commitmentSlots, commitments, deliverableTypes, tasks, type Executor } from "@hindsightai/db";
+import type { PacingChange, BusinessFunctionStatus, Commitment, CommitmentSlot, CommitmentSlotStatus, DeliverableField, DeliverableType, FunctionTraits } from "@hindsightai/shared";
 
 export type BusinessFunctionRow = typeof businessFunctions.$inferSelect;
 export type NewBusinessFunctionRow = typeof businessFunctions.$inferInsert;

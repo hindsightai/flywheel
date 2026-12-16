@@ -2,8 +2,8 @@ import { mkdtemp, mkdir, readFile, rename, rm, symlink, utimes, writeFile } from
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { artifacts, newId, runEvents, taskRelations } from "@hindsight-os/db";
-import { ArtifactCreate } from "@hindsight-os/shared";
+import { artifacts, newId, runEvents, taskRelations } from "@hindsightai/db";
+import { ArtifactCreate } from "@hindsightai/shared";
 import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, finishRun, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { agentWorkDir, companySharedDir } from "../../src/runtime/workdir";
@@ -13,7 +13,7 @@ let companyId: string;
 /** A handover reads a file off disk, so this suite gives the server a real instance directory of its own. */
 let instanceDir: string;
 beforeAll(async () => {
-  instanceDir = await mkdtemp(join(tmpdir(), "hos-artifacts-"));
+  instanceDir = await mkdtemp(join(tmpdir(), "flywheel-artifacts-"));
   ctx = await createTestContext({ instanceDir }, { runtime: "manual" });
 });
 afterAll(async () => {
@@ -194,7 +194,7 @@ describe("the artifact gallery", () => {
     for (const name of names.filter(name => name !== "not-attempted.svg")) {
       const id = newId();
       await ctx.db.insert(runEvents).values([
-        { id: newId(), companyId, runId: producer.id, seq: ++seq, kind: "tool_use", ...(name === "modified.svg" ? { createdAt: new Date(1000) } : {}), data: { id, tool: "mcp__hindsight_os__hos_attach_file", input: { path: join(own, name) } } },
+        { id: newId(), companyId, runId: producer.id, seq: ++seq, kind: "tool_use", ...(name === "modified.svg" ? { createdAt: new Date(1000) } : {}), data: { id, tool: "mcp__flywheel__flywheel_attach_file", input: { path: join(own, name) } } },
         { id: newId(), companyId, runId: producer.id, seq: ++seq, kind: "tool_result", data: { id, isError: true, content: name === "other-error.svg" ? "Forbidden" : denied } },
       ]);
     }

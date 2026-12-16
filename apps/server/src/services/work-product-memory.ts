@@ -12,8 +12,8 @@ import {
   workProducts,
   allWorkProductLookbacks as workProductLookbacks,
   type Executor,
-} from "@hindsight-os/db";
-import { ApprovePayload, SubmitWorkMemory, WorkMemoryPolicy, WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsight-os/shared";
+} from "@hindsightai/db";
+import { ApprovePayload, SubmitWorkMemory, WorkMemoryPolicy, WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsightai/shared";
 import { getViewSelectedFields, and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { lookbackEvidence } from "./lookback-evidence";

@@ -2,8 +2,8 @@
 
 import { useQueries } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import type { BusinessFunction, MeasureUnit } from "@hindsight-os/shared";
-import { SectionLabel, Skeleton } from "@hindsight-os/ui";
+import type { BusinessFunction, MeasureUnit } from "@hindsightai/shared";
+import { SectionLabel, Skeleton } from "@hindsightai/ui";
 import { progressQuery } from "@/lib/api/business-functions";
 import { useCompany } from "@/components/company-context";
 import { GoalTiles } from "@/components/teams/goal-tiles";

@@ -8,7 +8,7 @@ import {
   ToolMcpGatewayTokenCreate,
   ToolMcpGatewayTokenIssued,
   ToolMcpGatewayTokenList,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import type { AppEnv } from "../env";
 import type { ToolGatewaysService } from "../services/tool-gateways";
 import { CompanyIdParam, CompanyScopedIdParam } from "./params";

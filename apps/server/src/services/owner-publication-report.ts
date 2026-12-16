@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { and, desc, eq } from "drizzle-orm";
-import { taskActivity, taskComments, tasks, type Tx } from "@hindsight-os/db";
+import { taskActivity, taskComments, tasks, type Tx } from "@hindsightai/db";
 import { isDeepStrictEqual } from "node:util";
-import { manualPublicationEvidence, verifiesAfterHandoff, type EvidenceDefinition, type TenancySlot } from "@hindsight-os/shared";
+import { manualPublicationEvidence, verifiesAfterHandoff, type EvidenceDefinition, type TenancySlot } from "@hindsightai/shared";
 import { mailRecipient } from "../repos/mail-recipient";
 import { leadOfFunction } from "../repos/function-of-task";
 import { findUserById } from "../repos/users";

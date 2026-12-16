@@ -1,7 +1,7 @@
 import { render, type RenderOptions } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { Company } from "@hindsight-os/shared";
-import { TooltipProvider } from "@hindsight-os/ui";
+import type { Company } from "@hindsightai/shared";
+import { TooltipProvider } from "@hindsightai/ui";
 import { CompanyContext } from "@/components/company-context";
 import { ThemeProvider } from "@/lib/theme-context";
 

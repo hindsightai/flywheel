@@ -1,4 +1,4 @@
-import type { SolutionCategory } from "@hindsight-os/shared";
+import type { SolutionCategory } from "@hindsightai/shared";
 
 /**
  * The endings a person types that the catalog's words do not carry: competitive, competitors, battlecards.

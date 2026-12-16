@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
-import { newId, type Database, type Executor } from "@hindsight-os/db";
+import { newId, type Database, type Executor } from "@hindsightai/db";
 import type { OrganizationBanks } from "../slots/banks";
-import { can, BudgetPolicyUpsert, CompanyCreate, mergePacing, OrganizationPacingChange, deriveTaskKey, MANAGER_MONTHLY_BUDGET_CENTS, type Company, type CompanyPatch, type TenancySlot, type User } from "@hindsight-os/shared";
+import { can, BudgetPolicyUpsert, CompanyCreate, mergePacing, OrganizationPacingChange, deriveTaskKey, MANAGER_MONTHLY_BUDGET_CENTS, type Company, type CompanyPatch, type TenancySlot, type User } from "@hindsightai/shared";
 import { isUniqueViolation, retryOnLockConflict } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
@@ -74,7 +74,7 @@ export function createCompanyService(deps: CompanyServiceDeps) {
 
   return {
     async firstWithin(tx: Executor, user: User) {
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('hindsight_os.first_organization'))`);
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('flywheel.first_organization'))`);
       const rows = await repo.listCompanies(tx);
       const visible = await deps.tenancy.organizations(user, rows);
       const existing = rows.find(row => visible.some(org => org.id === row.id));
@@ -96,7 +96,7 @@ export function createCompanyService(deps: CompanyServiceDeps) {
     /**
      * The organization an install opens on.
      *
-     * The Boss installs Hindsight OS and there is an organization waiting. Nothing made one before, so a fresh
+     * The Boss installs Flywheel and there is an organization waiting. Nothing made one before, so a fresh
      * install had no screen to open and the product sent the person to a sign-in form.
      *
      * It goes through `create`, so the organization gets everything a real one gets, including the month budget

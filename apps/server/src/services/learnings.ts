@@ -1,6 +1,6 @@
 import { and, desc, eq, isNotNull, ne, or, sql } from "drizzle-orm";
-import { supervisorActions, taskActivity, taskInteractions, tasks, type Database } from "@hindsight-os/db";
-import type { LearningEvent, LearningEventList } from "@hindsight-os/shared";
+import { supervisorActions, taskActivity, taskInteractions, tasks, type Database } from "@hindsightai/db";
+import type { LearningEvent, LearningEventList } from "@hindsightai/shared";
 import { listAgents } from "../repos/agents";
 
 /** The feed of the Learnings page lists the acts of the job, the requests a person answered and the tasks a person moved. */

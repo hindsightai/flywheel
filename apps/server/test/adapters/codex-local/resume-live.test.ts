@@ -8,8 +8,8 @@ import { ensureAgentWorkDir, ensureHarnessHome } from "../../../src/runtime/work
 
 // Real CLI processes, separate adapters. The loopback model endpoint lets us check exactly
 // what the second process recovered, without credentials, outside calls or model variability.
-it.skipIf(!process.env.HOS_TEST_CODEX_BIN)("resumes a real Codex thread from the worker volume", { timeout: 60_000 }, async () => {
-  const root = await mkdtemp(join(tmpdir(), "hos-codex-resume-"));
+it.skipIf(!process.env.FLYWHEEL_TEST_CODEX_BIN)("resumes a real Codex thread from the worker volume", { timeout: 60_000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "flywheel-codex-resume-"));
   const requests: string[] = [];
   const server = createServer(async (req, res) => {
     if (req.method !== "POST" || !req.url?.endsWith("/responses")) {
@@ -36,7 +36,7 @@ it.skipIf(!process.env.HOS_TEST_CODEX_BIN)("resumes a real Codex thread from the
     if (!address || typeof address === "string") throw new Error("No fixture port");
     const scope = { instanceDir: root, companyId: "acme", agentId: "writer", taskId: "review" };
     const cwd = ensureAgentWorkDir(scope);
-    const config = { command: process.env.HOS_TEST_CODEX_BIN, sandbox: "read-only", model: "gpt-5", extraArgs: [
+    const config = { command: process.env.FLYWHEEL_TEST_CODEX_BIN, sandbox: "read-only", model: "gpt-5", extraArgs: [
       "-c", 'model_provider="fixture"', "-c", 'model_providers.fixture.name="Loopback fixture"',
       "-c", `model_providers.fixture.base_url="http://127.0.0.1:${address.port}/v1"`,
       "-c", 'model_providers.fixture.wire_api="responses"',

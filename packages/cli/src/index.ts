@@ -21,10 +21,10 @@ import { registerUpdateCommand } from "./commands/update";
 
 
 export function buildProgram(): Command {
-  const program = new Command("hindsight-os")
-    .description("Hindsight OS: teams of AI agents on your machine.")
+  const program = new Command("flywheel")
+    .description("Flywheel: teams of AI agents on your machine.")
     .version(VERSION)
-    .option("-i, --instance <id>", "instance id (default: default, or HOS_INSTANCE)");
+    .option("-i, --instance <id>", "instance id (default: default, or FLYWHEEL_INSTANCE)");
   registerOnboardCommand(program);
   registerCatalogCommand(program);
   registerConfigureCommand(program);

@@ -1,4 +1,4 @@
-import { PLAN_MAX_CHARS } from "@hindsight-os/shared";
+import { PLAN_MAX_CHARS } from "@hindsightai/shared";
 import type { PromptInput } from "./types";
 import { hasText, safeBody } from "./safe-text";
 

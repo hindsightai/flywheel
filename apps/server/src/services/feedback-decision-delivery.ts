@@ -1,8 +1,8 @@
 import { appliedEffect, visibleReport } from "./feedback-decision-evidence";
 import { shareableNote } from "./feedback-decision-scope";
 import { and, eq, lte, sql } from "drizzle-orm";
-import { feedbackDecisions as bindings, type Database } from "@hindsight-os/db";
-import type { FeedbackDecisionReport } from "@hindsight-os/shared";
+import { feedbackDecisions as bindings, type Database } from "@hindsightai/db";
+import type { FeedbackDecisionReport } from "@hindsightai/shared";
 import { findCompanyById } from "../repos/companies";
 import type { Logger } from "../log";
 import { appendReport, feedbackTags, latestReport } from "./feedback-decisions";

@@ -8,7 +8,7 @@ take.
 
 Engines:
   local       the default when GEMINI_API_KEY is not set. The Kokoro voice on this machine reads each take with
-              `hos-say` (on PATH from `hindsight-os media install`). It costs nothing and needs no account. The voice
+              `flywheel-say` (on PATH from `flywheel media install`). It costs nothing and needs no account. The voice
               and speed come from the channel (channel.json, engine/channels.py: narration.local, default af_heart at
               1.0), and NARRATION = {'engine': 'local', 'voice': ..., 'speed': ...} in script.py overrides them for one
               video ('local_voice' sets the voice without naming the engine).
@@ -128,7 +128,7 @@ class FileSettings(TypedDict):
 
 
 class LocalSettings(TypedDict):
-    """The Kokoro voice on this machine (hos-say)."""
+    """The Kokoro voice on this machine (flywheel-say)."""
     engine: Literal['local']
     voice: str
     speed: float
@@ -1006,16 +1006,16 @@ def align_take(wav: Path, text_file: Path) -> AlignResult:
 
 
 def say_command() -> str | None:
-    """The local voice's command (hos-say on PATH, or HOS_SAY), or None when it is not installed."""
-    named = os.environ.get('HOS_SAY', '').strip()
-    return named or shutil.which('hos-say')
+    """The local voice's command (flywheel-say on PATH, or FLYWHEEL_SAY), or None when it is not installed."""
+    named = os.environ.get('FLYWHEEL_SAY', '').strip()
+    return named or shutil.which('flywheel-say')
 
 
 def local_raw_take(text: str, cfg: LocalSettings, dest: Path) -> None:
     """Read one take with the Kokoro voice on this machine into dest (a WAV file)."""
     say = say_command()
     if say is None:
-        raise SystemExit('the local voice is not installed: hos-say is not on PATH. Run `hindsight-os media install`, '
+        raise SystemExit('the local voice is not installed: flywheel-say is not on PATH. Run `flywheel media install`, '
                          'or build with --no-voice for a silent draft with estimated timing.')
     print(f"  local take: {cfg['voice']} at speed {cfg['speed']:g} ({len(text)} chars)", flush=True)
     res = subprocess.run([say, '--out', str(dest), '--text', text, '--voice', cfg['voice'],
@@ -2209,8 +2209,8 @@ def run() -> int:
         print(f'error: {err}', file=sys.stderr)
         return 2
     except GeminiHeld as err:
-        print(f'error: {err}\nThe local voice (hos-say) is not installed, so nothing can read the narration. Run '
-              '`hindsight-os media install`, then build again.', file=sys.stderr)
+        print(f'error: {err}\nThe local voice (flywheel-say) is not installed, so nothing can read the narration. Run '
+              '`flywheel media install`, then build again.', file=sys.stderr)
         return EXIT_HELD
     except GeminiFailure as err:
         print(f'error: {err}', file=sys.stderr)

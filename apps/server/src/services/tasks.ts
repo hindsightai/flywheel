@@ -2,7 +2,7 @@ import { researchSourceInstructions, requireResearchRead, validateResearchSource
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { taskRequiresReview, withdrawReviewsForTask } from "../repos/request-reviews";
-import { agentWakeupRequests, decisions, taskNamespaces, workProductLookbacks, newId, runs, taskActivity, taskComments, tasks as taskRows, type Database, type Executor, type Tx } from "@hindsight-os/db";
+import { agentWakeupRequests, decisions, taskNamespaces, workProductLookbacks, newId, runs, taskActivity, taskComments, tasks as taskRows, type Database, type Executor, type Tx } from "@hindsightai/db";
 import { and, desc, eq, gte, isNull, inArray, notExists, notInArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type {
@@ -30,8 +30,8 @@ import type {
   TaskThread,
   ThreadItem,
   TenancySlot,
-} from "@hindsight-os/shared";
-import { SYSTEM_ACTOR, toolNamesInWords, type SolutionConnection, type WakeReason } from "@hindsight-os/shared";
+} from "@hindsightai/shared";
+import { SYSTEM_ACTOR, toolNamesInWords, type SolutionConnection, type WakeReason } from "@hindsightai/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { actorPair, sameActor, toActor } from "../db/actors";
 import { openTriggeredTask, type TriggeredTask } from "./triggered-tasks";

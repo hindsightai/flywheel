@@ -18,7 +18,7 @@ import {
   layoutFixture, lifecycleFixture,
 } from "@/components/teams/test-fixtures";
 import { inStage, workProductIds, publishedOutcome, workProductItem } from "@/components/work-products/test-fixtures";
-import type { Task, TaskListItem } from "@hindsight-os/shared";
+import type { Task, TaskListItem } from "@hindsightai/shared";
 import { claudePlanWait } from "@/components/teams/why-nothing-runs";
 import { TeamDeliverables } from "@/components/teams/team-deliverables";
 import { workProductDetail } from "@/components/work-products/test-fixtures";
@@ -223,7 +223,7 @@ describe("TeamDashboard", () => {
 
   /** WORKPR-46: a held tool call reads from its payload. The stored title "Approve <tool> for <team>" said nothing. */
   it("names a held tool call by who wants what, with the agent's reason under it", async () => {
-    const question = waitingQuestion({ kind: "approve", reads: "action", title: "Approve Composio remote workbench for Marketing team", taskIdentifier: "WORKPR-46", taskTitle: "Approve Composio remote workbench for Marketing team", agentName: "Editor", held: { kind: "tool_call" as const, agentId: null, connectionName: "Composio", tool: "Composio remote workbench", riskLevel: "destructive" as const, runsCode: true, reason: "Compare pages by clicks and read the window with the routine's exact page filter.", ruleAct: "delete_outside" as const, ruleText: "Ask me before you delete or overwrite anything outside Hindsight OS.", remembers: false } });
+    const question = waitingQuestion({ kind: "approve", reads: "action", title: "Approve Composio remote workbench for Marketing team", taskIdentifier: "WORKPR-46", taskTitle: "Approve Composio remote workbench for Marketing team", agentName: "Editor", held: { kind: "tool_call" as const, agentId: null, connectionName: "Composio", tool: "Composio remote workbench", riskLevel: "destructive" as const, runsCode: true, reason: "Compare pages by clicks and read the window with the routine's exact page filter.", ruleAct: "delete_outside" as const, ruleText: "Ask me before you delete or overwrite anything outside Flywheel.", remembers: false } });
     render({ groups: [waitingGroup({ questions: [question] })] });
     const next = await screen.findByTestId("next-action");
     expect(within(next).getByText("Editor wants to run code in Composio")).toBeInTheDocument();

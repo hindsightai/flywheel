@@ -1,8 +1,8 @@
 import { expect, test, type APIResponse } from "@playwright/test";
-import type { BusinessFunction, DashboardLayout, FunctionDashboardLifecycle, SolutionInstantiated } from "@hindsight-os/shared";
+import type { BusinessFunction, DashboardLayout, FunctionDashboardLifecycle, SolutionInstantiated } from "@hindsightai/shared";
 import { endEveryRun } from "./live-run";
 
-const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
+const apiUrl = `http://localhost:${process.env.FLYWHEEL_E2E_SERVER_PORT ?? "4810"}`;
 async function read<T>(response: Promise<APIResponse>): Promise<T> {
   const res = await response;
   if (!res.ok()) throw new Error(`${res.url()} returned ${res.status()}: ${await res.text()}`);
@@ -45,7 +45,7 @@ test("the lead's plan moves the team from kickoff to a configurable dashboard", 
       return !!runId;
     }, { timeout: 60_000 }).toBe(true);
     if (!runId) throw new Error("The plan task has no running lead agent");
-    const headers = { Authorization: "Bearer " + token, "x-hos-run-id": runId };
+    const headers = { Authorization: "Bearer " + token, "x-flywheel-run-id": runId };
     const agentApi = apiUrl + "/api/v1/agents/me";
     await read(
       request.post(agentApi + "/plan", {

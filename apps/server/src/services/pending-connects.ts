@@ -1,8 +1,8 @@
 import type { AccessRequestService } from "./access-requests";
-import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
+import catalogue from "@hindsightai/shared/connectors/catalogue.json" with { type: "json" };
 import { and, eq, lt } from "drizzle-orm";
-import { newId, pendingConnects, type Executor } from "@hindsight-os/db";
-import type { ConnectAggregator, ConnectorConnectResult, ConnectorDefinition, PendingConnect, PendingConnectCreate } from "@hindsight-os/shared";
+import { newId, pendingConnects, type Executor } from "@hindsightai/db";
+import type { ConnectAggregator, ConnectorConnectResult, ConnectorDefinition, PendingConnect, PendingConnectCreate } from "@hindsightai/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import type { ConnectTasksService } from "./connect-tasks";

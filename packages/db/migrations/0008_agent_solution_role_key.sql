@@ -1,1 +1,1 @@
-ALTER TABLE "hindsight_os"."agents" ADD COLUMN "solution_role_key" text;
+ALTER TABLE "flywheel"."agents" ADD COLUMN "solution_role_key" text;

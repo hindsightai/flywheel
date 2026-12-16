@@ -1,10 +1,10 @@
 import { directionAccountsForWrite } from "./direction-accounts";
 import { refreshWorkMemoryWithin } from "../services/work-product-memory";
-import { WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsight-os/shared";
+import { WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsightai/shared";
 import { supersedeReviewsForRevision } from "./request-reviews";
 import { and, asc, count, desc, eq, getTableColumns, max, sql } from "drizzle-orm";
-import { documentRevisions, documents, type Executor } from "@hindsight-os/db";
-import type { Document, DocumentListItem, DocumentOwnerKind, DocumentRevision, DocumentRevisionSummary, SourceTrust } from "@hindsight-os/shared";
+import { documentRevisions, documents, type Executor } from "@hindsightai/db";
+import type { Document, DocumentListItem, DocumentOwnerKind, DocumentRevision, DocumentRevisionSummary, SourceTrust } from "@hindsightai/shared";
 import { toActor } from "../db/actors";
 
 export type DocumentRow = typeof documents.$inferSelect;

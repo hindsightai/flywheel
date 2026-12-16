@@ -12,20 +12,20 @@ export interface RecordingContext extends AdapterExecutionContext {
   sessions: { sessionId: string; model: string | null }[];
 }
 
-/** An execution context for adapter unit tests: recording callbacks, a random run id, test HOS_* env (plus `env` extras for a fixture binary), an inert MCP spec, the local execution backend, and a never-aborting signal. */
+/** An execution context for adapter unit tests: recording callbacks, a random run id, test FLYWHEEL_* env (plus `env` extras for a fixture binary), an inert MCP spec, the local execution backend, and a never-aborting signal. */
 export function makeContext(overrides: Partial<Pick<AdapterExecutionContext, "prompt" | "resumePrompt" | "systemPrompt" | "config" | "task" | "signal" | "session" | "exec" | "defaultCwd" | "sharedDir" | "skillsDir" | "webTools">> & { env?: Record<string, string> | undefined } = {}): RecordingContext {
   const runId = randomUUID();
   const companyId = randomUUID();
   const agentId = randomUUID();
   const task = overrides.task === undefined ? { id: randomUUID(), identifier: "ACME-1", title: "Test task" } : overrides.task;
   const env: Record<string, string> = {
-    HOS_API_URL: "http://hos.test",
-    HOS_API_KEY: "hos_ak_test",
-    HOS_COMPANY_ID: companyId,
-    HOS_AGENT_ID: agentId,
-    HOS_RUN_ID: runId,
-    ...(task ? { HOS_TASK_ID: task.id } : {}),
-    HOS_WAKE_REASON: "manual",
+    FLYWHEEL_API_URL: "http://flywheel.test",
+    FLYWHEEL_API_KEY: "flywheel_ak_test",
+    FLYWHEEL_COMPANY_ID: companyId,
+    FLYWHEEL_AGENT_ID: agentId,
+    FLYWHEEL_RUN_ID: runId,
+    ...(task ? { FLYWHEEL_TASK_ID: task.id } : {}),
+    FLYWHEEL_WAKE_REASON: "manual",
     ...(overrides.env ?? {}),
   };
   const ctx: RecordingContext = {
@@ -38,13 +38,13 @@ export function makeContext(overrides: Partial<Pick<AdapterExecutionContext, "pr
     systemPrompt: overrides.systemPrompt ?? null,
     config: overrides.config ?? {},
     env,
-    mcp: { name: "hindsight_os", command: process.execPath, args: ["-e", ""], env },
+    mcp: { name: "flywheel", command: process.execPath, args: ["-e", ""], env },
     session: overrides.session ?? null,
     // A directory under the OS temp root, never the suite's own: an adapter that ignored this and reached for
     // `process.cwd()` would run inside the repo, which is the bug this seam exists to make impossible.
     skillsDir: overrides.skillsDir ?? null,
     webTools: overrides.webTools ?? { web_search: true, web_fetch: true },
-    defaultCwd: overrides.defaultCwd ?? mkdtempSync(join(tmpdir(), "hos-workdir-")),
+    defaultCwd: overrides.defaultCwd ?? mkdtempSync(join(tmpdir(), "flywheel-workdir-")),
     sharedDir: overrides.sharedDir ?? null,
     forceFreshSession: false,
     // The default is what every adapter did before the seam existed, so an existing adapter test needed no edit.

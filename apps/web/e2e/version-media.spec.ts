@@ -3,7 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { slugify } from "@hindsight-os/shared";
+import { slugify } from "@hindsightai/shared";
 import { endEveryRun, liveRunOf } from "./live-run";
 
 /*
@@ -12,9 +12,9 @@ import { endEveryRun, liveRunOf } from "./live-run";
  * newest video, for approval. A version now names its one file, and only a hand-over with `deliverable: true` sets
  * it. This flow runs the Editor's whole sequence through the agent API and reads the player's source at each step.
  */
-const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
+const apiUrl = `http://localhost:${process.env.FLYWHEEL_E2E_SERVER_PORT ?? "4810"}`;
 // The server reads files from its instance directory, as it does for a real run.
-const instanceDir = process.env.HOS_INSTANCE_DIR ?? join(homedir(), ".hindsight-os", "default");
+const instanceDir = process.env.FLYWHEEL_INSTANCE_DIR ?? join(homedir(), ".flywheel", "default");
 const SLEEP_MS = 240_000;
 const stamp = Date.now().toString(36);
 const name = `E2E media ${stamp}`;
@@ -51,7 +51,7 @@ test("the review page plays the file each version names, through drafts, a later
     const wake = () => json(request.post(at("/tasks"), { data: { title: "Build Short 6", workProductId: workProduct.id, assignee: { kind: "agent", id: hired.id } } }));
     // The first call to liveRunOf wakes the Editor. The spec used to wake the Editor first. When the scheduler had not
     // made that run yet, liveRunOf woke the Editor again. The second task had its own run and its own working directory.
-    const asEditor = async () => ({ Authorization: `Bearer ${hired.apiKey.token}`, "x-hos-run-id": await liveRunOf({ request, apiUrl, companyId: companyId!, agentId: hired.id, sleepMs: SLEEP_MS, wake }) });
+    const asEditor = async () => ({ Authorization: `Bearer ${hired.apiKey.token}`, "x-flywheel-run-id": await liveRunOf({ request, apiUrl, companyId: companyId!, agentId: hired.id, sleepMs: SLEEP_MS, wake }) });
     /** The task of the run that the headers name. Its directory is where the run reads a file it hands over. */
     const taskOf = async (headers: Record<string, string>) => (await json<{ taskId: string }>(request.get(`${apiUrl}/api/v1/agents/me`, { headers }))).taskId;
     const runTask = await taskOf(await asEditor());

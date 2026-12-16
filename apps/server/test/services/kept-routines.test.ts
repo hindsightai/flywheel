@@ -1,5 +1,5 @@
-import { agentSkills, businessFunctions, routines as routinesTable, routineSkills, routineTriggers, skills } from "@hindsight-os/db";
-import type { Routine } from "@hindsight-os/shared";
+import { agentSkills, businessFunctions, routines as routinesTable, routineSkills, routineTriggers, skills } from "@hindsightai/db";
+import type { Routine } from "@hindsightai/shared";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { createBusinessFunction, createCompany, createTeam, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";

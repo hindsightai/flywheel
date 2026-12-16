@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { definePlugin, runWorker } from "@hindsight-os/plugin-sdk";
+import { definePlugin, runWorker } from "@hindsightai/plugin-sdk";
 
 runWorker(
   definePlugin({

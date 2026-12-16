@@ -1,5 +1,5 @@
 import { and, asc, eq, type SQL } from "drizzle-orm";
-import { companySecretBindings, type Executor } from "@hindsight-os/db";
+import { companySecretBindings, type Executor } from "@hindsightai/db";
 
 export type CompanySecretBindingRow = typeof companySecretBindings.$inferSelect;
 export type NewCompanySecretBindingRow = typeof companySecretBindings.$inferInsert;

@@ -1,4 +1,4 @@
-import { requestReviewObligations, requestThreads, tasks } from "@hindsight-os/db";
+import { requestReviewObligations, requestThreads, tasks } from "@hindsightai/db";
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { mailRecipient } from "../repos/mail-recipient";
 

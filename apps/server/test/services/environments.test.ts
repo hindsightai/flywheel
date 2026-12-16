@@ -44,7 +44,7 @@ describe("the backend an environment becomes", () => {
     const company = (await createCompany(ctx)) as { id: string };
     await ctx.services.secrets.put(company.id, "BUILD_BOX_KEY", "-----BEGIN OPENSSH PRIVATE KEY-----\n");
     const env = await anEnvironment(ctx, company.id, {
-      config: { host: "build.internal", user: "hos", remoteCwd: "/srv/work", privateKey: { secretKey: "BUILD_BOX_KEY" } },
+      config: { host: "build.internal", user: "flywheel", remoteCwd: "/srv/work", privateKey: { secretKey: "BUILD_BOX_KEY" } },
     });
     const backend = await ctx.services.environments.backendFor(await rowOf(company.id, env.id));
     expect(backend).toMatchObject({ kind: "ssh", cwd: "/srv/work" });
@@ -80,7 +80,7 @@ describe("the browser launcher an environment answers with", () => {
     // The harness builds its context with no browser host, which is the machine with no Chromium and no relay.
     const failure = await ctx.services.environments.browserLauncherFor(await rowOf(company.id, local.id)).then(() => null, (err: Error & { status?: number }) => err);
     expect(failure).toMatchObject({ status: 409 });
-    expect(failure?.message).toBe("No Chromium was found on this machine. Run hindsight-os browser install, then restart Hindsight OS. You can also install Google Chrome or Chromium, or set HOS_CHROMIUM_PATH.");
+    expect(failure?.message).toBe("No Chromium was found on this machine. Run flywheel browser install, then restart Flywheel. You can also install Google Chrome or Chromium, or set FLYWHEEL_CHROMIUM_PATH.");
   });
 
   it("an ssh row answers the tunnelling launcher over the resolved credentials", async () => {
@@ -145,7 +145,7 @@ describe("the browser pool phase", () => {
     const disabled = await aSandboxEnvironment(ctx, company.id, { name: "Disabled", config: { token: { secretKey: "FAKE_TOKEN" }, browserPoolSize: 2 } });
     await ctx.request("PATCH", `/api/v1/companies/${company.id}/environments/${disabled.id}`, { status: "disabled" });
     await ctx.services.secrets.put(company.id, "BUILD_BOX_KEY", "-----BEGIN OPENSSH PRIVATE KEY-----\n");
-    await anEnvironment(ctx, company.id, { name: "Build box", config: { host: "build.internal", user: "hos", privateKey: { secretKey: "BUILD_BOX_KEY" }, browserPoolSize: 2 } });
+    await anEnvironment(ctx, company.id, { name: "Build box", config: { host: "build.internal", user: "flywheel", privateKey: { secretKey: "BUILD_BOX_KEY" }, browserPoolSize: 2 } });
 
     ctx.fakeProvider.poolCreated = 2;
     // Three visits — the pool, the disabled pool and the zero — each answering the fake's two; the place whose

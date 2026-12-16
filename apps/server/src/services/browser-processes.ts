@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
-import { environmentLeases, type Executor } from "@hindsight-os/db";
+import { environmentLeases, type Executor } from "@hindsightai/db";
 
 /** A probe leases its process slot until the check finishes or the environment reaper releases the lease. */
 export async function probeBrowserProfiles(tx: Executor, companyId: string): Promise<Set<string>> {

@@ -1,4 +1,4 @@
-import { MeasureDefine } from "@hindsight-os/shared";
+import { MeasureDefine } from "@hindsightai/shared";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { aGrantedCatalog, createBusinessFunction, createTeam } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -12,7 +12,7 @@ import { createTestContext, type TestContext } from "../support/harness";
  */
 let ctx: TestContext;
 beforeAll(async () => {
-  ctx = await createTestContext({ publicUrl: "https://hos.test" }, { databaseSuffix: "factsconnector" });
+  ctx = await createTestContext({ publicUrl: "https://flywheel.test" }, { databaseSuffix: "factsconnector" });
 }, 120_000);
 afterAll(() => ctx.close());
 beforeEach(() => ctx.reset());

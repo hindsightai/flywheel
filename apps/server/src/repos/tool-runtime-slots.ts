@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, isNotNull, lte } from "drizzle-orm";
-import { toolConnections, toolRuntimeSlots, type Executor } from "@hindsight-os/db";
+import { toolConnections, toolRuntimeSlots, type Executor } from "@hindsightai/db";
 
 export type ToolRuntimeSlotRow = typeof toolRuntimeSlots.$inferSelect;
 export type NewToolRuntimeSlotRow = typeof toolRuntimeSlots.$inferInsert;

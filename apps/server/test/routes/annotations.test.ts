@@ -1,7 +1,7 @@
-import { documentAnnotations } from "@hindsight-os/db";
+import { documentAnnotations } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import type { DocumentAnnotation } from "@hindsight-os/shared";
+import type { DocumentAnnotation } from "@hindsightai/shared";
 import { createCompany } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

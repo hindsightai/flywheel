@@ -19,7 +19,7 @@ export function schemaNameFor(pluginKey: string): string {
  *
  * Isolation rule 1: a plugin's database handle can only reach its own namespace. The query runs with
  * `search_path` pinned to the plugin's schema, so an unqualified name resolves there and nowhere else — but
- * a *qualified* name (`hindsight_os.tasks`, `public.users`, `pg_catalog.pg_shadow`) would resolve anyway,
+ * a *qualified* name (`flywheel.tasks`, `public.users`, `pg_catalog.pg_shadow`) would resolve anyway,
  * and `SET search_path` inside the query would unpin it. So the text is checked first: any `schema.name`
  * reference whose schema is not the plugin's own is refused, and so is any statement that touches
  * `search_path`, `SET ROLE`, `SECURITY DEFINER`, `COPY … FROM/TO PROGRAM` or `pg_read_file`. The refusal
@@ -30,7 +30,7 @@ export function schemaNameFor(pluginKey: string): string {
  * a false acceptance costs the company its data.
  */
 export function checkPluginSql(sql: string, schemaName: string): void {
-  // Strip string literals and comments so a legitimate `'hindsight_os.x'` in data does not trip the check,
+  // Strip string literals and comments so a legitimate `'flywheel.x'` in data does not trip the check,
   // while anything inside a dollar-quoted body still does: a function body is code.
   const uncommented = sql.replace(/--[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
   // The phrase check keeps string literals: `set_config('search_path', …)` names the path inside a literal and
@@ -60,7 +60,7 @@ export function checkPluginSql(sql: string, schemaName: string): void {
     // `table.column` inside the plugin's own query is a column reference, not a schema; a schema reference
     // is only refused when the left side names a schema that exists for somebody else. The ones that matter
     // are named here; a plugin's own table names cannot collide with them because of the `plugin_` prefix.
-    if (/^(hindsight_os|public|pg_catalog|information_schema|pg_temp|pg_toast|drizzle)$/.test(schema) || schema.startsWith("plugin_")) {
+    if (/^(flywheel|public|pg_catalog|information_schema|pg_temp|pg_toast|drizzle)$/.test(schema) || schema.startsWith("plugin_")) {
       throw new Error(`A plugin's SQL may only reach its own schema; it named ${schema}.${(match[0].split(".")[1] ?? "").trim()}`);
     }
   }

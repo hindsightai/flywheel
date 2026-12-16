@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gte, inArray, lt, ne, sql } from "drizzle-orm";
-import { agentActionAudit, agentPermissionChanges, agents, companyNotes, newId, runs, taskActivity, taskInteractions, tasks, users, type Database } from "@hindsight-os/db";
-import { onBehalfOfRun, type AgentAction, type AgentActionOnBehalfOf, type AgentActionResultFilter, type RunTaskIds, type RunTaskTouchKind, type TimelineEntry, type WakeReason } from "@hindsight-os/shared";
+import { agentActionAudit, agentPermissionChanges, agents, companyNotes, newId, runs, taskActivity, taskInteractions, tasks, users, type Database } from "@hindsightai/db";
+import { onBehalfOfRun, type AgentAction, type AgentActionOnBehalfOf, type AgentActionResultFilter, type RunTaskIds, type RunTaskTouchKind, type TimelineEntry, type WakeReason } from "@hindsightai/shared";
 import { NotFoundError } from "../errors";
 import { findCompanyById } from "../repos/companies";
 import { originOfTask } from "./task-origin";

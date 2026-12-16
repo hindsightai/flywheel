@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { documentRevisions, newId } from "@hindsight-os/db";
+import { documentRevisions, newId } from "@hindsightai/db";
 import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun, writeTestDeliverable } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

@@ -1,7 +1,7 @@
 import { and, eq, notInArray, sql } from "drizzle-orm";
-import { businessFunctions, routineTriggers, routines, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
-import type { Actor, InteractionStatus, SetupAsk, Task, TaskComment, TaskCommentCreate } from "@hindsight-os/shared";
-import { InteractionCreate, SYSTEM_ACTOR, skippedResolution } from "@hindsight-os/shared";
+import { businessFunctions, routineTriggers, routines, taskInteractions, tasks, type Executor } from "@hindsightai/db";
+import type { Actor, InteractionStatus, SetupAsk, Task, TaskComment, TaskCommentCreate } from "@hindsightai/shared";
+import { InteractionCreate, SYSTEM_ACTOR, skippedResolution } from "@hindsightai/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ValidationError } from "../errors";
 import type { Logger } from "../log";

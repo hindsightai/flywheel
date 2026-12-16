@@ -7,7 +7,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
  * it opens, sha256 at rest, and compared in constant time. The prefix matters for a secret that will be
  * pasted into somebody else's system — when it turns up in a log six months later, it says what it is.
  */
-export const ROUTINE_SECRET_PREFIX = "hos_rt_";
+export const ROUTINE_SECRET_PREFIX = "flywheel_rt_";
 
 /** The public address. Not a uuid: it is pasted into other systems and read aloud, so it is short and typeable. */
 export function mintPublicId(): string {
@@ -40,7 +40,7 @@ export function secretMatches(presented: string | null | undefined, storedHash: 
 /**
  * The secret out of a request to the public endpoint.
  *
- * Two spellings, both headers: a bearer token, and `x-hos-routine-secret` for the systems that reserve
+ * Two spellings, both headers: a bearer token, and `x-flywheel-routine-secret` for the systems that reserve
  * `Authorization` for something of their own.
  *
  * **Not a query parameter, on purpose.** A secret in a URL is written to every access log it passes through,

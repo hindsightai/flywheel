@@ -10,8 +10,8 @@ const base = api(`/companies/${ids.company}`);
 const routes = (items = [plugin()], extra: MockRoute[] = []): MockRoute[] => [
   ...extra,
   { path: api(`/plugins?companyId=${ids.company}`), body: { items } },
-  { path: `${base}/plugins/${pluginKey}/config`, body: { values: { greeting: "Hello" }, secrets: { token: { set: true, vaultKey: "PLUGIN_HINDSIGHT_HELLO_DASHBOARD_TOKEN" } } } },
-  { method: "PUT", path: `${base}/plugins/${pluginKey}/config`, status: 200, body: { values: { greeting: "Hi" }, secrets: { token: { set: true, vaultKey: "PLUGIN_HINDSIGHT_HELLO_DASHBOARD_TOKEN" } } } },
+  { path: `${base}/plugins/${pluginKey}/config`, body: { values: { greeting: "Hello" }, secrets: { token: { set: true, vaultKey: "PLUGIN_FLYWHEEL_HELLO_DASHBOARD_TOKEN" } } } },
+  { method: "PUT", path: `${base}/plugins/${pluginKey}/config`, status: 200, body: { values: { greeting: "Hi" }, secrets: { token: { set: true, vaultKey: "PLUGIN_FLYWHEEL_HELLO_DASHBOARD_TOKEN" } } } },
   { method: "POST", path: `${base}/plugins/${pluginKey}/config/test`, status: 200, body: { ok: true, message: "Reached it." } },
   { method: "POST", path: `${base}/plugins/${pluginKey}/enable`, status: 200, body: plugin() },
   { method: "POST", path: `${base}/plugins/${pluginKey}/disable`, status: 200, body: plugin({ enabledForCompany: false }) },

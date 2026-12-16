@@ -1,6 +1,6 @@
 import { and, asc, eq, ilike, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
-import { agents, documentRevisions, documents, tasks, type Database } from "@hindsight-os/db";
-import type { SearchResult, SearchResults } from "@hindsight-os/shared";
+import { agents, documentRevisions, documents, tasks, type Database } from "@hindsightai/db";
+import type { SearchResult, SearchResults } from "@hindsightai/shared";
 
 export interface SearchServiceDeps {
   db: Database;

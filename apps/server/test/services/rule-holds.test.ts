@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
-import { newId } from "@hindsight-os/db";
-import { agents, requestThreads, requestThreadAttempts, workProducts, workProductActivity, agentWakeupRequests, artifacts, businessFunctions, companies, deliverableTypes, rules, taskActivity, taskComments, taskInteractions, toolPermissions } from "@hindsight-os/db";
-import { PACING_DEFAULTS, RULE_CANNOT_ALLOW_A_TOOL, SERVER_HELD_ACTS, type Rule, type RuleSetting, type Task } from "@hindsight-os/shared";
+import { newId } from "@hindsightai/db";
+import { agents, requestThreads, requestThreadAttempts, workProducts, workProductActivity, agentWakeupRequests, artifacts, businessFunctions, companies, deliverableTypes, rules, taskActivity, taskComments, taskInteractions, toolPermissions } from "@hindsightai/db";
+import { PACING_DEFAULTS, RULE_CANNOT_ALLOW_A_TOOL, SERVER_HELD_ACTS, type Rule, type RuleSetting, type Task } from "@hindsightai/shared";
 import { deliverableBase, aConnection, aWorkProduct, aWrittenTask, asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, finishRun, hireAgent, stagesForType, startRun, writeNextTask } from "../support/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
 import * as rulesRepo from "../../src/repos/rules";
@@ -1404,7 +1404,7 @@ describe("allow rules", () => {
 describe("holdsToolCall with an allow rule, which the permission replaces", () => {
   const connA = newId();
   const connB = newId();
-  const ASK_BEFORE_DELETE = "Ask me before you delete anything outside Hindsight OS.";
+  const ASK_BEFORE_DELETE = "Ask me before you delete anything outside Flywheel.";
   const EXECUTE = "COMPOSIO_MULTI_EXECUTE_TOOL";
 
   /** One rule row, written straight to the store, as the install and the person write them. */

@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
-import { actSamples, pipelineStages, rules, type Executor } from "@hindsight-os/db";
-import type { Rule } from "@hindsight-os/shared";
+import { actSamples, pipelineStages, rules, type Executor } from "@hindsightai/db";
+import type { Rule } from "@hindsightai/shared";
 
 export type RuleRow = typeof rules.$inferSelect;
 export type NewRuleRow = typeof rules.$inferInsert;

@@ -7,7 +7,7 @@ import { writeEnvValue } from "../harness-setup";
 import { currentPaths, type InstancePaths } from "../home";
 
 /** The variable in the instance .env that the server and the web app read. */
-export const ACCESS_TOKEN_KEY = "HOS_ACCESS_TOKEN";
+export const ACCESS_TOKEN_KEY = "FLYWHEEL_ACCESS_TOKEN";
 
 /** 32 random bytes in base64url: 43 characters. */
 export function generateAccessToken(): string {
@@ -35,7 +35,7 @@ export function accessLink(config: InstanceConfig, token: string): string {
   return `${shownUrl(config).replace(/\/+$/, "")}/?token=${token}`;
 }
 
-const RESTART = `Restart Hindsight OS to use it: ${pc.cyan("hindsight-os service restart")}. A restart stops the runs that are in progress.`;
+const RESTART = `Restart Flywheel to use it: ${pc.cyan("flywheel service restart")}. A restart stops the runs that are in progress.`;
 
 export function registerAccessTokenCommand(program: Command): void {
   program
@@ -46,11 +46,11 @@ export function registerAccessTokenCommand(program: Command): void {
     .action((opts: { new: boolean; off: boolean }) => {
       const paths = currentPaths(program.opts<{ instance?: string }>().instance);
       const config = readConfig(paths);
-      if (!config) throw new Error(`This instance is not set up. Run ${pc.cyan("hindsight-os onboard")} first.`);
+      if (!config) throw new Error(`This instance is not set up. Run ${pc.cyan("flywheel onboard")} first.`);
       if (opts.off) {
         if (!readAccessToken(paths)) return console.log("This instance does not ask for an access token.");
         removeAccessToken(paths);
-        console.log(`Removed the access token. Anyone who reaches ${shownUrl(config)} can use Hindsight OS.`);
+        console.log(`Removed the access token. Anyone who reaches ${shownUrl(config)} can use Flywheel.`);
         return console.log(RESTART);
       }
       const existing = opts.new ? null : readAccessToken(paths);
@@ -58,7 +58,7 @@ export function registerAccessTokenCommand(program: Command): void {
       if (!existing) writeAccessToken(paths, token);
       console.log(existing ? "This instance asks for an access token. Share this link:" : "Made an access token. Share this link:");
       console.log(`  ${pc.cyan(accessLink(config, token))}`);
-      console.log(pc.dim("Each person opens it once per browser. Anyone with the link can use Hindsight OS as you."));
+      console.log(pc.dim("Each person opens it once per browser. Anyone with the link can use Flywheel as you."));
       if (!existing) console.log(RESTART);
     });
 }

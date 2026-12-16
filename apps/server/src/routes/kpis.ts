@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import { z } from "@hono/zod-openapi";
-import { ConnectorMetricSource, Id, KpiReadingList, KpiTargetSet, KpiTargetSetResult, Measure, MeasureDefine, MeasureList, ProgressQuery } from "@hindsight-os/shared";
+import { ConnectorMetricSource, Id, KpiReadingList, KpiTargetSet, KpiTargetSetResult, Measure, MeasureDefine, MeasureList, ProgressQuery } from "@hindsightai/shared";
 import { requireAgentPrincipal, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { FactService } from "../services/facts";

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AgentApiKeyIssued, AgentApiKeyList, type AgentApiKey } from "@hindsight-os/shared";
+import { AgentApiKeyIssued, AgentApiKeyList, type AgentApiKey } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";

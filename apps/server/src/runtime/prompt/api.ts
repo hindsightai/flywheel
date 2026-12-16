@@ -2,9 +2,9 @@ import type { PromptInput } from "./types";
 
 /** 1 route of the agent API: what it reads or writes, the method with the path, and the body when it has one. */
 const ROUTES: ReadonlyArray<readonly [what: string, route: string, body?: string]> = [
-  ["A comment on this task", "POST /api/v1/companies/$HOS_COMPANY_ID/tasks/$HOS_TASK_ID/comments", '{"body": "..."}'],
-  ["The status of this task", "PATCH /api/v1/companies/$HOS_COMPANY_ID/tasks/$HOS_TASK_ID", '{"status": "done"}'],
-  ["A document of this task", "POST /api/v1/companies/$HOS_COMPANY_ID/documents", '{"ownerKind":"task","ownerId":"$HOS_TASK_ID","title":"...","body":"..."}'],
+  ["A comment on this task", "POST /api/v1/companies/$FLYWHEEL_COMPANY_ID/tasks/$FLYWHEEL_TASK_ID/comments", '{"body": "..."}'],
+  ["The status of this task", "PATCH /api/v1/companies/$FLYWHEEL_COMPANY_ID/tasks/$FLYWHEEL_TASK_ID", '{"status": "done"}'],
+  ["A document of this task", "POST /api/v1/companies/$FLYWHEEL_COMPANY_ID/documents", '{"ownerKind":"task","ownerId":"$FLYWHEEL_TASK_ID","title":"...","body":"..."}'],
   ["Your tasks", "GET /api/v1/agents/me/inbox"],
   ["A new task", "POST /api/v1/agents/me/tasks", '{"title": "...", "description": "...", "assigneeAgentId": "...", "parentTaskId": "...", "blockedByTaskIds": ["..."], "businessFunctionId": "...", "moves": "<key of the measure>", "workProductId": "...", "stageKey": "<key of the next stage>"}'],
   ["The plan of a function", "POST /api/v1/agents/me/plan", '{"businessFunctionId": "...", "body": "...", "reason": "..."}'],
@@ -24,7 +24,7 @@ export function apiSection(input: PromptInput): string[] {
   return [
     "",
     "## The API of this run",
-    "This run has no tool server. Each request to the Hindsight OS HTTP API carries `Authorization: Bearer $HOS_API_KEY` and `x-hos-run-id: $HOS_RUN_ID`. The base URL is $HOS_API_URL.",
+    "This run has no tool server. Each request to the Flywheel HTTP API carries `Authorization: Bearer $FLYWHEEL_API_KEY` and `x-flywheel-run-id: $FLYWHEEL_RUN_ID`. The base URL is $FLYWHEEL_API_URL.",
     ...ROUTES.map(([what, route, body]) => `- ${what}: ${route}${body ? `  ${body}` : ""}`),
   ];
 }

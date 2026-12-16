@@ -1,4 +1,4 @@
-import { ACT_KINDS, ActKind, HINDSIGHT_OS_GUARDRAILS, ORGANIZATION_DEFAULT_RULES, ORGANIZATION_GUARDRAILS, RuleSetting, SERVER_HELD_ACTS, STANDARD_GUARDRAILS } from "../../src/domain/guardrails";
+import { ACT_KINDS, ActKind, FLYWHEEL_GUARDRAILS, ORGANIZATION_DEFAULT_RULES, ORGANIZATION_GUARDRAILS, RuleSetting, SERVER_HELD_ACTS, STANDARD_GUARDRAILS } from "../../src/domain/guardrails";
 
 const BANNED = ["objective", "key result", "assumption", "org proposal", "workstream", "chief of staff", "company"];
 
@@ -128,9 +128,9 @@ describe("standard guardrails", () => {
   });
 });
 
-describe("the guardrails of the Hindsight OS group (Task C2)", () => {
-  it("are the standard guardrails on acts inside Hindsight OS, in order, each with a phrase", () => {
-    expect(HINDSIGHT_OS_GUARDRAILS.map((guardrail) => guardrail.act)).toEqual(["accept_plan", "cancel_task", "change_testing", "retire_agent", "change_pacing", "change_north_star", "set_goal"]);
+describe("the guardrails of the Flywheel group (Task C2)", () => {
+  it("are the standard guardrails on acts inside Flywheel, in order, each with a phrase", () => {
+    expect(FLYWHEEL_GUARDRAILS.map((guardrail) => guardrail.act)).toEqual(["accept_plan", "cancel_task", "change_testing", "retire_agent", "change_pacing", "change_north_star", "set_goal"]);
     for (const guardrail of STANDARD_GUARDRAILS) expect(guardrail.phrase !== undefined, guardrail.key).toBe(SERVER_HELD_ACTS.includes(guardrail.act));
   });
 });

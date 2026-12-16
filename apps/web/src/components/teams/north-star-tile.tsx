@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { MeasureUnit, ProgressNorthStar } from "@hindsight-os/shared";
-import { cn } from "@hindsight-os/ui";
+import type { MeasureUnit, ProgressNorthStar } from "@hindsightai/shared";
+import { cn } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { formatMeasureChange, formatMeasureValue } from "@/lib/format";
 

@@ -1,8 +1,8 @@
 import { findTask, type TaskRow } from "../repos/tasks";
 import { requireAttachable } from "./attached-documents";
 import { findWorkProduct } from "../repos/work-products";
-import { agents, artifacts, businessFunctions, documentRevisions, documents, pipelineStages, tasks, workProducts, type Executor } from "@hindsight-os/db";
-import { type ReviewScope, WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsight-os/shared";
+import { agents, artifacts, businessFunctions, documentRevisions, documents, pipelineStages, tasks, workProducts, type Executor } from "@hindsightai/db";
+import { type ReviewScope, WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsightai/shared";
 import { and, eq, isNull, notInArray } from "drizzle-orm";
 import { ConflictError, ForbiddenError } from "../errors";
 import { mailRecipient } from "../repos/mail-recipient";

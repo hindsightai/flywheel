@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { createRealHindsight } from "../src/real";
 
-it.skipIf(process.env.HOS_RUN_RECALL_CONTRACT !== "1")("replaces scoped facts and deletes every passage in a disposable live bank", async () => {
-  const baseUrl = process.env.HOS_HINDSIGHT_URL;
-  if (!baseUrl) throw new Error("Set HOS_HINDSIGHT_URL for the live contract");
-  const hs = createRealHindsight({ baseUrl, apiKey: process.env.HOS_HINDSIGHT_API_KEY });
-  const bankId = `hos-contract-recall-${randomUUID()}`;
+it.skipIf(process.env.FLYWHEEL_RUN_RECALL_CONTRACT !== "1")("replaces scoped facts and deletes every passage in a disposable live bank", async () => {
+  const baseUrl = process.env.FLYWHEEL_HINDSIGHT_URL;
+  if (!baseUrl) throw new Error("Set FLYWHEEL_HINDSIGHT_URL for the live contract");
+  const hs = createRealHindsight({ baseUrl, apiKey: process.env.FLYWHEEL_HINDSIGHT_API_KEY });
+  const bankId = `flywheel-contract-recall-${randomUUID()}`;
   const scope = ["kind:work_product", "team:contract", "business_function:editorial"];
   const documentId = "work_product:case-1";
   const query = "What is the current Vela project disposition and its mechanism?";

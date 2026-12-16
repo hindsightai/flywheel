@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { blockedKind, stoppedFor, type BlockedReason } from "@hindsight-os/shared";
-import { Badge, cn, type BadgeProps } from "@hindsight-os/ui";
+import { blockedKind, stoppedFor, type BlockedReason } from "@hindsightai/shared";
+import { Badge, cn, type BadgeProps } from "@hindsightai/ui";
 
 const TONE: Record<ReturnType<typeof blockedKind>, BadgeProps["variant"]> = {
   needs_decision: "destructive",

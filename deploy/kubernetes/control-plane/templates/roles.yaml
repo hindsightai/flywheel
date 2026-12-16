@@ -7,7 +7,7 @@ kind: {{ ternary "Job" "Deployment" $job }}
 metadata:
   name: {{ $.Release.Name }}-{{ $role }}
   labels:
-    {{- include "hos.labels" $ | nindent 4 }}
+    {{- include "flywheel.labels" $ | nindent 4 }}
     app.kubernetes.io/component: {{ $role }}
   {{- if $job }}
   annotations:
@@ -28,7 +28,7 @@ spec:
   template:
     metadata:
       labels:
-        {{- include "hos.labels" $ | nindent 8 }}
+        {{- include "flywheel.labels" $ | nindent 8 }}
         app.kubernetes.io/component: {{ $role }}
     spec:
       {{- with $.Values.nodeSelector }}
@@ -62,7 +62,7 @@ spec:
           image: {{ $.Values.image | quote }}
           imagePullPolicy: {{ $.Values.pullPolicy }}
           command: ["node"]
-          args: [{{ printf "%s/%s" (include "hos.dist" $) (ternary "web/apps/web/server.js" "server.js" $web) | quote }}]
+          args: [{{ printf "%s/%s" (include "flywheel.dist" $) (ternary "web/apps/web/server.js" "server.js" $web) | quote }}]
           resources:
             {{- toYaml $.Values.resources | nindent 12 }}
           securityContext:
@@ -73,13 +73,13 @@ spec:
             - {name: NODE_ENV, value: production}
             - {name: HOSTNAME, value: "0.0.0.0"}
             - {name: PORT, value: "3200"}
-            - {name: HOS_API_URL, value: "http://{{ $.Release.Name }}-api:4800"}
-            - name: HOS_ACCESS_TOKEN
+            - {name: FLYWHEEL_API_URL, value: "http://{{ $.Release.Name }}-api:4800"}
+            - name: FLYWHEEL_ACCESS_TOKEN
               valueFrom:
-                secretKeyRef: {name: {{ $.Values.secretName }}, key: HOS_ACCESS_TOKEN}
+                secretKeyRef: {name: {{ $.Values.secretName }}, key: FLYWHEEL_ACCESS_TOKEN}
           {{- else }}
           env:
-            {{- include "hos.serverEnv" (dict "root" $ "role" $role) | nindent 12 }}
+            {{- include "flywheel.serverEnv" (dict "root" $ "role" $role) | nindent 12 }}
           envFrom:
             - secretRef: { name: {{ $.Values.secretName }} }
           volumeMounts:

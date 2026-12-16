@@ -1,5 +1,5 @@
-import { newId, type Database, type Executor } from "@hindsight-os/db";
-import { WEB_TOOL_DEFAULT, WEB_TOOLS, decidingWebToolRow, webToolAccess, type WebTool, type WebToolAccess, type WebToolPermission, type WebToolSetting } from "@hindsight-os/shared";
+import { newId, type Database, type Executor } from "@hindsightai/db";
+import { WEB_TOOL_DEFAULT, WEB_TOOLS, decidingWebToolRow, webToolAccess, type WebTool, type WebToolAccess, type WebToolPermission, type WebToolSetting } from "@hindsightai/shared";
 import { NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction } from "../repos/business-functions";

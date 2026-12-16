@@ -14,14 +14,14 @@ import { currentPaths, type InstancePaths } from "./home";
  * module asks the same function, with the same environment and the same data dir, so the CLI and the server agree.
  *
  * When the server would find none, `ensureBrowser` downloads Chrome for Testing into `<instance>/browsers`, which is
- * where `findChromium` looks first after HOS_CHROMIUM_PATH. On Linux it then installs the shared libraries that
+ * where `findChromium` looks first after FLYWHEEL_CHROMIUM_PATH. On Linux it then installs the shared libraries that
  * Chrome needs, and it starts Chrome once to prove that it runs. No step throws: a browser that is missing stops
  * nothing else, and each failure prints the command that fixes it.
  */
 
-export const INSTALL_COMMAND = "hindsight-os browser install";
+export const INSTALL_COMMAND = "flywheel browser install";
 
-/** The browsers this instance downloaded. The server's data dir is the instance root (HOS_INSTANCE_DIR). */
+/** The browsers this instance downloaded. The server's data dir is the instance root (FLYWHEEL_INSTANCE_DIR). */
 export function browsersDir(paths: InstancePaths): string {
   return join(paths.root, "browsers");
 }
@@ -41,7 +41,7 @@ export function findBrowser(
   env: NodeJS.ProcessEnv,
   find: (env: NodeJS.ProcessEnv, dataDir: string) => string | null = findChromium,
 ): FoundBrowser | null {
-  const relay = env.HOS_BROWSER_RELAY_URL?.trim();
+  const relay = env.FLYWHEEL_BROWSER_RELAY_URL?.trim();
   if (relay) return { kind: "relay", url: relay };
   const path = find(env, paths.root);
   if (!path) return null;
@@ -79,7 +79,7 @@ async function installSystemChromium(o: { exec: Exec; say: (line: string) => voi
   for (const kind of ["dnf", "yum"]) if ((await exec(kind, ["--version"])).code === 0) options.push([{ file: kind, args: ["install", "-y", "chromium"] }]);
   if ((await exec("snap", ["version"])).code === 0) options.push([{ file: "snap", args: ["install", "chromium"] }]);
   if (options.length === 0) {
-    say(`This machine has no apt-get, dnf, yum or snap, so Hindsight OS cannot install Chromium. Install Google Chrome or Chromium yourself, then run ${pc.cyan(INSTALL_COMMAND)}.`);
+    say(`This machine has no apt-get, dnf, yum or snap, so Flywheel cannot install Chromium. Install Google Chrome or Chromium yourself, then run ${pc.cyan(INSTALL_COMMAND)}.`);
     return false;
   }
   const prefix = await rootPrefix({ ...o, what: "Chromium" });
@@ -244,7 +244,7 @@ async function installLibraries(binary: string, missing: string[], o: { exec: Ex
   const manager = await detectPackageManager(exec, binary);
   const fix = manualCommand(manager, o.root);
   if (!manager) {
-    say(`This machine has no apt-get, dnf or yum, so Hindsight OS cannot install them. Install them yourself. On Debian or Ubuntu, run: ${pc.cyan(fix)}`);
+    say(`This machine has no apt-get, dnf or yum, so Flywheel cannot install them. Install them yourself. On Debian or Ubuntu, run: ${pc.cyan(fix)}`);
     return false;
   }
   const prefix = await rootPrefix({ ...o, what: "them" });
@@ -292,8 +292,8 @@ async function startsOnce(exec: Exec, binary: string, noSandbox = false): Promis
 }
 
 /** The variable that makes the server start the local Chromium with `--no-sandbox`. */
-export const NO_SANDBOX_ENV = "HOS_CHROMIUM_NO_SANDBOX";
-export const APPARMOR_PROFILE = "/etc/apparmor.d/hindsight-os-chrome";
+export const NO_SANDBOX_ENV = "FLYWHEEL_CHROMIUM_NO_SANDBOX";
+export const APPARMOR_PROFILE = "/etc/apparmor.d/flywheel-chrome";
 
 /**
  * The AppArmor profile that lets `binary` make user namespaces, which Chrome's sandbox needs. Ubuntu 23.10 and later
@@ -304,10 +304,10 @@ export function appArmorProfile(binary: string): string {
     "abi <abi/4.0>,",
     "include <tunables/global>",
     "",
-    `profile hindsight-os-chrome "${binary}" flags=(unconfined) {`,
+    `profile flywheel-chrome "${binary}" flags=(unconfined) {`,
     "  userns,",
     "",
-    "  include if exists <local/hindsight-os-chrome>",
+    "  include if exists <local/flywheel-chrome>",
     "}",
     "",
   ].join("\n");
@@ -325,7 +325,7 @@ async function userNamespacesRestricted(exec: Exec): Promise<boolean> {
  */
 async function installAppArmorProfile(paths: InstancePaths, binary: string, o: { exec: Exec; say: (line: string) => void; root: boolean; interactive: boolean }): Promise<boolean> {
   const { exec, say } = o;
-  const local = join(browsersDir(paths), "hindsight-os-chrome.apparmor");
+  const local = join(browsersDir(paths), "flywheel-chrome.apparmor");
   mkdirSync(dirname(local), { recursive: true });
   writeFileSync(local, appArmorProfile(binary));
   const steps = [
@@ -354,8 +354,8 @@ async function installAppArmorProfile(paths: InstancePaths, binary: string, o: {
 /**
  * Decides whether the server starts Chrome with its sandbox, and records the answer in the instance `.env`.
  *
- * The sandbox works: HOS_CHROMIUM_NO_SANDBOX goes away. Only `--no-sandbox` works and AppArmor is the cause: the
- * profile is installed and the sandbox is tried again. Root, or a sandbox that still fails: HOS_CHROMIUM_NO_SANDBOX=1,
+ * The sandbox works: FLYWHEEL_CHROMIUM_NO_SANDBOX goes away. Only `--no-sandbox` works and AppArmor is the cause: the
+ * profile is installed and the sandbox is tried again. Root, or a sandbox that still fails: FLYWHEEL_CHROMIUM_NO_SANDBOX=1,
  * so agents have a browser, and the person reads why.
  */
 async function settleSandbox(
@@ -369,19 +369,19 @@ async function settleSandbox(
     if (removed) say(`Chrome's sandbox works now, so ${NO_SANDBOX_ENV} is gone from ${paths.envFile}.`);
     // A browser that was found and works as before needs no more lines.
     if (o.quiet && !removed) return { outcome: "found", path: binary };
-    say("Chrome starts with its sandbox. Agents use it from the next start of Hindsight OS.");
+    say("Chrome starts with its sandbox. Agents use it from the next start of Flywheel.");
     return { outcome: "installed", path: binary };
   };
   const first = await startsOnce(exec, binary);
   if (first.ok) return sandboxed();
   if (!(await startsOnce(exec, binary, true)).ok) {
     say(pc.yellow(`Chrome is at ${binary}, but it did not start: ${first.detail}.`));
-    say(`When that is fixed, run ${pc.cyan("hindsight-os doctor")} to check the browser again.`);
+    say(`When that is fixed, run ${pc.cyan("flywheel doctor")} to check the browser again.`);
     return { outcome: "incomplete", path: binary };
   }
   let reason: string;
   if (o.root) {
-    reason = "Hindsight OS runs as root, and Chrome refuses its sandbox for root. To keep the sandbox, run Hindsight OS as a user that is not root";
+    reason = "Flywheel runs as root, and Chrome refuses its sandbox for root. To keep the sandbox, run Flywheel as a user that is not root";
   } else if (o.platform === "linux" && o.downloaded && (await userNamespacesRestricted(exec))) {
     say("Chrome starts only with --no-sandbox, because AppArmor on this machine stops programs from making user namespaces. Chrome's sandbox needs them.");
     if ((await installAppArmorProfile(paths, binary, o)) && (await startsOnce(exec, binary)).ok) return sandboxed();
@@ -396,12 +396,12 @@ async function settleSandbox(
   }
   writeEnvValue(paths.envFile, NO_SANDBOX_ENV, "1");
   say(pc.yellow(`Agents' browser runs without Chrome's sandbox on this machine. ${reason}.`));
-  say(`${paths.envFile} now holds ${NO_SANDBOX_ENV}=1, so the server starts Chrome with --no-sandbox. Agents use it from the next start of Hindsight OS.`);
+  say(`${paths.envFile} now holds ${NO_SANDBOX_ENV}=1, so the server starts Chrome with --no-sandbox. Agents use it from the next start of Flywheel.`);
   return { outcome: "installed", path: binary };
 }
 
 /**
- * Makes sure the server finds a browser. Used by `onboard`, by `update`, and by `hindsight-os browser install`.
+ * Makes sure the server finds a browser. Used by `onboard`, by `update`, and by `flywheel browser install`.
  * It never throws.
  */
 export async function ensureBrowser(paths: InstancePaths, deps: EnsureBrowserDeps = {}): Promise<EnsureBrowserResult> {
@@ -417,8 +417,8 @@ export async function ensureBrowser(paths: InstancePaths, deps: EnsureBrowserDep
       say(`Agents use the browser relay at ${found.url}. Nothing to install.`);
       return { outcome: "found" };
     }
-    if (env.HOS_CHROMIUM_PATH && found?.path !== env.HOS_CHROMIUM_PATH) {
-      say(pc.yellow(`HOS_CHROMIUM_PATH names ${env.HOS_CHROMIUM_PATH}, but no program runs there.`));
+    if (env.FLYWHEEL_CHROMIUM_PATH && found?.path !== env.FLYWHEEL_CHROMIUM_PATH) {
+      say(pc.yellow(`FLYWHEEL_CHROMIUM_PATH names ${env.FLYWHEEL_CHROMIUM_PATH}, but no program runs there.`));
     }
     let binary: string;
     if (found && !found.downloaded) {
@@ -459,16 +459,16 @@ export async function ensureBrowser(paths: InstancePaths, deps: EnsureBrowserDep
   }
 }
 
-/** `hindsight-os browser install`. It exits 1 when agents still have no browser that runs. */
+/** `flywheel browser install`. It exits 1 when agents still have no browser that runs. */
 export function registerBrowserInstallCommand(browser: Command, program: Command): void {
   browser
     .command("install")
     .description("Find the browser agents use, or download Chrome for Testing and the libraries it needs")
     .action(async () => {
       const paths = currentPaths(program.opts<{ instance?: string }>().instance);
-      if (!readConfig(paths)) throw new Error(`There is no ${paths.config}. Run \`hindsight-os onboard\` first.`);
+      if (!readConfig(paths)) throw new Error(`There is no ${paths.config}. Run \`flywheel onboard\` first.`);
       const result = await ensureBrowser(paths, { interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY) });
-      if (result.outcome === "installed") console.log(`Run ${pc.cyan("hindsight-os service restart")} so a running server finds it.`);
+      if (result.outcome === "installed") console.log(`Run ${pc.cyan("flywheel service restart")} so a running server finds it.`);
       if (result.outcome === "failed" || result.outcome === "incomplete") process.exitCode = 1;
     });
 }

@@ -10,7 +10,7 @@ import {
   EnvironmentPatch,
   EnvironmentProbeConfig,
   EnvironmentProbeResult,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import type { AppEnv } from "../env";
 import type { EnvironmentService } from "../services/environments";
 import { CompanyIdParam, CompanyScopedIdParam } from "./params";

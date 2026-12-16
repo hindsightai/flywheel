@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { accessRequests, browserIdentities, browserSessions, browserSettings, type Database } from "@hindsight-os/db";
+import { accessRequests, browserIdentities, browserSessions, browserSettings, type Database } from "@hindsightai/db";
 import { ConflictError } from "../errors";
 import { requestContextForSource, getOpenRequestAttempt } from "../repos/request-threads";
 import { browserScopeOfCaller, browserScopeOfTask, loginInScope } from "../repos/browser-scope";

@@ -1,6 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
-import { businessFunctions, teams, type Database } from "@hindsight-os/db";
-import { ConnectAggregator, type AgentToolAccessInspection } from "@hindsight-os/shared";
+import { businessFunctions, teams, type Database } from "@hindsightai/db";
+import { ConnectAggregator, type AgentToolAccessInspection } from "@hindsightai/shared";
 import { findAgent } from "../repos/agents";
 import { scopeOfCall, type CallScope } from "../repos/function-of-task";
 import { listEntriesWithApplication } from "../repos/tool-catalog-entries";

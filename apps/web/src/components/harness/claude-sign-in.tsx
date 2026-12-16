@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
-import { Button, Input } from "@hindsight-os/ui";
+import { Button, Input } from "@hindsightai/ui";
 import { useClaudeLoginSession, useStartClaudeLogin, useSubmitClaudeCode } from "@/lib/api/harnesses";
 import { Field } from "@/components/field";
 

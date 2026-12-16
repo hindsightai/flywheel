@@ -7,7 +7,7 @@ import { join } from "node:path";
  * something new to pick up: it carries the key that changed and the time, never a value, and the supervisor restarts
  * the memory service with the sign-in it then reads out of the database itself.
  *
- * Nothing happens when HOS_INSTANCE_DIR is unset (a server someone started by hand, or a test): there is no
+ * Nothing happens when FLYWHEEL_INSTANCE_DIR is unset (a server someone started by hand, or a test): there is no
  * supervisor to tell.
  */
 export function createCredentialSignal(instanceDir: string | undefined, onError: (message: string) => void): (key: string) => void {

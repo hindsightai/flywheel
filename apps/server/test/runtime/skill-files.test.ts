@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SkillFrontmatter, renderSkillMarkdown } from "@hindsight-os/skills-catalog";
+import { SkillFrontmatter, renderSkillMarkdown } from "@hindsightai/skills-catalog";
 import { readsSkillFiles, removeSkillFiles, writeSkillFiles } from "../../src/runtime/skill-files";
 
 const newDir = () => join(mkdtempSync(join(tmpdir(), "skills-")), "r1");

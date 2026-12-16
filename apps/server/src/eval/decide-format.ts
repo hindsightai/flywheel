@@ -5,7 +5,7 @@
  * `instructions`. A case with no instructions uses the instructions of its decision below. The runner is
  * `eval/decide-calibration/run.ts`. This file has no I/O, so a unit test reads it.
  */
-import { DECIDE_KINDS, type DecideKind } from "@hindsight-os/db";
+import { DECIDE_KINDS, type DecideKind } from "@hindsightai/db";
 import { z } from "zod";
 import { D1_INSTRUCTIONS } from "../services/decide-instructions";
 

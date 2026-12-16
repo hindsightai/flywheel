@@ -53,19 +53,14 @@ export interface UpdateDeps {
   ensureMedia?: ((paths: InstancePaths, o: { exec: Exec; say: (line: string) => void; interactive: boolean; env: NodeJS.ProcessEnv }) => Promise<unknown>) | undefined;
 }
 
-/** npm found no package. Most often `~/.npmrc` has no line that sends the scope to GitHub Packages. */
 function sayNoAccess(say: (line: string) => void): void {
-  const scope = PACKAGE_NAME.split("/")[0];
-  say(`npm cannot find ${PACKAGE_NAME}. The package is on GitHub Packages.`);
-  say("Add these two lines to ~/.npmrc. The token must have the read:packages scope.");
-  say(`  ${scope}:registry=https://npm.pkg.github.com`);
-  say("  //npm.pkg.github.com/:_authToken=<your token>");
-  say("Section 4 of deploy/gce/README.md has the steps.");
+  say(`npm could not read ${PACKAGE_NAME} from the configured registry.`);
+  say(`Check the public package with npm view ${PACKAGE_NAME} dist-tags --registry=https://registry.npmjs.org`);
 }
 
 type FailedCheck = Exclude<ChannelCheck, { version: string } | { problem: "no-version" }>;
 
-/** Why the check of this channel gave no answer: the lines for `~/.npmrc`, or npm's own error. */
+/** Why the check of this channel gave no answer: registry access guidance, or npm's own error. */
 function sayCheckProblem(say: (line: string) => void, check: FailedCheck, channel: Channel): void {
   if (check.problem === "no-access") return sayNoAccess(say);
   say(`The check for a new version on the ${channel} channel failed.`);
@@ -82,9 +77,9 @@ async function sayOtherChannel(exec: Exec, say: (line: string) => void, channel:
   const check = await checkChannel(exec, other);
   if (check.version !== null) {
     say(`There is no version on the ${channel} channel yet. The ${other} channel has ${check.version}.`);
-    say(`To install it, run ${pc.cyan(`hindsight-os update --channel ${other}`)}. Later updates then come from the ${other} channel too.`);
+    say(`To install it, run ${pc.cyan(`flywheel update --channel ${other}`)}. Later updates then come from the ${other} channel too.`);
   } else if (check.problem === "no-version") {
-    say("No version of Hindsight OS is published yet. The latest channel and the next channel are both empty.");
+    say("No version of Flywheel is published yet. The latest channel and the next channel are both empty.");
   } else {
     say(`There is no version on the ${channel} channel yet.`);
     sayCheckProblem(say, check, other);
@@ -105,7 +100,7 @@ export interface UpdateOptions {
   skipBackup?: boolean | undefined;
   /** Install this package tarball. No registry is asked. The upgrade test uses it. */
   fromTarball?: string | undefined;
-  /** The shell command that starts Hindsight OS, for a machine with no service manager. See `withRestartCommand`. */
+  /** The shell command that starts Flywheel, for a machine with no service manager. See `withRestartCommand`. */
   restartCommand?: string | undefined;
 }
 
@@ -246,7 +241,7 @@ export function upgradeContext(paths: InstancePaths, config: InstanceConfig, dep
 
 export async function managerFor(paths: InstancePaths, deps: UpdateDeps, exec: Exec): Promise<ServiceControl | null> {
   if (deps.manager !== undefined) return deps.manager;
-  return detectServiceManager({ instanceId: paths.instanceId, userHome: deps.userHome ?? process.env.HOME ?? "", cli: paths.managedCli, hosHome: paths.home, logDir: paths.logs, exec });
+  return detectServiceManager({ instanceId: paths.instanceId, userHome: deps.userHome ?? process.env.HOME ?? "", cli: paths.managedCli, flywheelHome: paths.home, logDir: paths.logs, exec });
 }
 
 /** Whether an instance has a service: the platform's own service manager answers, unless a test does. */
@@ -254,7 +249,7 @@ export function serviceInstalledFor(paths: InstancePaths, deps: UpdateDeps, exec
   return (
     deps.serviceInstalled ??
     (async (instanceId) => {
-      const manager = await detectServiceManager({ instanceId, userHome: deps.userHome ?? process.env.HOME ?? "", cli: paths.managedCli, hosHome: paths.home, logDir: paths.logs, exec });
+      const manager = await detectServiceManager({ instanceId, userHome: deps.userHome ?? process.env.HOME ?? "", cli: paths.managedCli, flywheelHome: paths.home, logDir: paths.logs, exec });
       return manager ? (await manager.status()).installed : false;
     })
   );
@@ -293,7 +288,7 @@ export async function runUpdate(options: UpdateOptions, given: UpdateDeps = {}):
   if (local) {
     latest = local.version;
     if (compareVersions(latest, current) <= 0) {
-      say(`${tarball} holds ${latest}. Hindsight OS ${current} is the same or newer, so nothing changed.`);
+      say(`${tarball} holds ${latest}. Flywheel ${current} is the same or newer, so nothing changed.`);
       return { installed: null, latest, current };
     }
   } else {
@@ -306,21 +301,21 @@ export async function runUpdate(options: UpdateOptions, given: UpdateDeps = {}):
     latest = check.version;
   }
   if (compareVersions(latest, current) <= 0) {
-    say(`Hindsight OS ${current} is the newest version on the ${channel} channel.`);
-    if (compareVersions(latest, current) < 0) say(`The ${channel} channel has ${latest}, which is older. To go back to the version before this one, run ${pc.cyan("hindsight-os rollback")}.`);
+    say(`Flywheel ${current} is the newest version on the ${channel} channel.`);
+    if (compareVersions(latest, current) < 0) say(`The ${channel} channel has ${latest}, which is older. To go back to the version before this one, run ${pc.cyan("flywheel rollback")}.`);
     return { installed: null, latest, current };
   }
   if (options.check) {
-    say(`Hindsight OS ${latest} is available. You have ${current}. Install it with ${pc.cyan("hindsight-os update")}.`);
+    say(`Flywheel ${latest} is available. You have ${current}. Install it with ${pc.cyan("flywheel update")}.`);
     return { installed: null, latest, current };
   }
-  if (!config) throw new Error(`There is no ${paths.config}. Run \`hindsight-os onboard\` first.`);
+  if (!config) throw new Error(`There is no ${paths.config}. Run \`flywheel onboard\` first.`);
   if (config.database.mode === "external" && !options.skipBackup) {
     throw new Error("Your database is external, so update cannot back it up. Back it up yourself, then run the update again with --skip-backup.");
   }
   await assertOneInstance(paths.home, serviceInstalledFor(paths, deps, exec));
 
-  say(`Hindsight OS ${latest} is available. You have ${current}.`);
+  say(`Flywheel ${latest} is available. You have ${current}.`);
   const notes = local ? local.notes : await notesOf(exec, latest);
   if (notes && notes.length > 0) {
     say("What changes:");
@@ -332,7 +327,7 @@ export async function runUpdate(options: UpdateOptions, given: UpdateDeps = {}):
     return { installed: null, latest, current };
   }
 
-  const staging = mkdtempSync(join(tmpdir(), "hos-update-"));
+  const staging = mkdtempSync(join(tmpdir(), "flywheel-update-"));
   let nextMemory: MemoryRelease | null = null;
   try {
     say(tarball ? `Unpacking ${tarball}` : `Downloading ${latest}`);
@@ -369,7 +364,7 @@ export async function runUpdate(options: UpdateOptions, given: UpdateDeps = {}):
     // `start` runs this instance in a terminal, or nothing runs it. Only its own process can stop it.
     const running = (deps.supervisorRunning ?? (() => readPid(paths) !== null))();
     if (running) {
-      say("No backup was taken, because the database runs. To get a backup, stop Hindsight OS before the update.");
+      say("No backup was taken, because the database runs. To get a backup, stop Flywheel before the update.");
     } else if (!options.skipBackup) {
       await takeBackup(paths, config, current, { ...ctx.backup, announce: (dir) => say(`Backing up your data to ${dir}`) });
     }
@@ -377,11 +372,11 @@ export async function runUpdate(options: UpdateOptions, given: UpdateDeps = {}):
     const waitBrowser = running && nextBrowser !== null;
     writeConfig(paths, waitBrowser ? { ...configForTo, browser: config.browser! } : configForTo);
     activateManagedCli(paths, latest);
-    if (waitBrowser) say(`After the restart, run \`hindsight-os browser start\` to move the browser to ${latest}.`);
+    if (waitBrowser) say(`After the restart, run \`flywheel browser start\` to move the browser to ${latest}.`);
     else await moveBrowser?.();
     pruneManagedCli(paths, 3);
     await pruneBackups(paths, 3, ctx.backup);
-    say(`Installed ${latest}. To run it, ${running ? "stop Hindsight OS and start it again" : "start Hindsight OS"}: ${pc.cyan("hindsight-os start")}.`);
+    say(`Installed ${latest}. To run it, ${running ? "stop Flywheel and start it again" : "start Flywheel"}: ${pc.cyan("flywheel start")}.`);
     return { installed: latest, latest, current };
   }
 
@@ -454,11 +449,11 @@ export async function swapVersion(
         if (draining) await endDrainWhenUp(ctx);
         say(`The ${o.command} stopped. Nothing changed, and new work starts again.`);
       } else {
-        say(`The ${o.command} stopped after Hindsight OS stopped.${backup ? ` Your backup is in ${backup.dir}.` : ""}`);
-        if (!moved) say(`To start ${o.from} again, run \`hindsight-os service start\`.`);
+        say(`The ${o.command} stopped after Flywheel stopped.${backup ? ` Your backup is in ${backup.dir}.` : ""}`);
+        if (!moved) say(`To start ${o.from} again, run \`flywheel service start\`.`);
         // A rollback moves the shim with no previous version, so a second rollback has nowhere to go.
-        else if (o.command === "rollback") say(`${o.to} is in place. To start it, run \`hindsight-os service start\`. To return to ${o.from}, run \`hindsight-os update\`.`);
-        else say(`To go back to ${o.from}, run \`hindsight-os rollback\`.`);
+        else if (o.command === "rollback") say(`${o.to} is in place. To start it, run \`flywheel service start\`. To return to ${o.from}, run \`flywheel update\`.`);
+        else say(`To go back to ${o.from}, run \`flywheel rollback\`.`);
       }
       ctx.exit(130);
     })();
@@ -484,9 +479,9 @@ export async function swapVersion(
         }
         drained = true;
       } else {
-        say(`Hindsight OS was stopped. The ${o.command} starts it.`);
+        say(`Flywheel was stopped. The ${o.command} starts it.`);
       }
-      say("Stopping Hindsight OS");
+      say("Stopping Flywheel");
       stopped = true;
       await manager.stop();
       await databasesDown(config);
@@ -521,7 +516,7 @@ export async function swapVersion(
       await endDrainWhenUp(ctx);
       pruneManagedCli(paths, 3);
       await pruneBackups(paths, 3, ctx.backup);
-      say(`Hindsight OS ${o.to} is running. Your agents start work again now.`);
+      say(`Flywheel ${o.to} is running. Your agents start work again now.`);
       return "running";
     }
 
@@ -535,7 +530,7 @@ export async function swapVersion(
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
       say(`The restore did not finish: ${reason}`);
-      if (backup) say(`Your backup is in ${backup.dir}. Run \`hindsight-os rollback\` to try the restore again.`);
+      if (backup) say(`Your backup is in ${backup.dir}. Run \`flywheel rollback\` to try the restore again.`);
       if (drained) await endDrainWhenUp(ctx);
       throw new Error(`${o.to} did not start, and the restore did not finish: ${reason}. The log is at ${serverLog(paths)}.`);
     }
@@ -546,7 +541,7 @@ export async function swapVersion(
     // until it ends.
     await endDrainWhenUp(ctx);
     if (!again.ok) throw new Error(`${o.from} did not start either: ${again.reason}. The log is at ${serverLog(paths)}.`);
-    say(`Hindsight OS ${o.from} is running again. ${backup ? "Nothing was lost. " : ""}The log is at ${serverLog(paths)}.`);
+    say(`Flywheel ${o.from} is running again. ${backup ? "Nothing was lost. " : ""}The log is at ${serverLog(paths)}.`);
     return "restored";
   } finally {
     ctx.signals.off("SIGINT", onSignal);
@@ -582,7 +577,7 @@ export async function replaceBrowser(ctx: UpgradeContext, version: string, confi
   if (from === to) return;
   const token = relayToken(paths);
   if (!token) {
-    say(`The browser stays on ${from}, because ${paths.envFile} has no HOS_BROWSER_RELAY_TOKEN. Run ${pc.cyan("hindsight-os browser start")} to start it again.`);
+    say(`The browser stays on ${from}, because ${paths.envFile} has no FLYWHEEL_BROWSER_RELAY_TOKEN. Run ${pc.cyan("flywheel browser start")} to start it again.`);
     writeConfig(paths, { ...config, browser: { image: from } });
     return;
   }
@@ -597,7 +592,7 @@ export async function replaceBrowser(ctx: UpgradeContext, version: string, confi
   try {
     await runBrowserContainer(exec, config, from, { token, seccomp: ctx.seccomp() });
   } catch (err) {
-    say(`${reason(err)}. Run ${pc.cyan("hindsight-os browser start")} to start the browser.`);
+    say(`${reason(err)}. Run ${pc.cyan("flywheel browser start")} to start the browser.`);
   }
   writeConfig(paths, { ...config, browser: { image: from } });
 }
@@ -607,13 +602,13 @@ async function endDrainWhenUp(ctx: UpgradeContext): Promise<void> {
   try {
     await endDrain(apiUrlOf(ctx.config), ctx.fetch);
   } catch {
-    ctx.say("New work still waits. When Hindsight OS runs again, end the pause on the instance settings page.");
+    ctx.say("New work still waits. When Flywheel runs again, end the pause on the instance settings page.");
   }
 }
 
-/** Hidden: a machine with no service manager, such as a CI runner, names the command that starts Hindsight OS. */
+/** Hidden: a machine with no service manager, such as a CI runner, names the command that starts Flywheel. */
 export function restartCommandOption(): Option {
-  return new Option("--restart-command <command>", "start Hindsight OS with this shell command, which must return once it runs in the background").hideHelp();
+  return new Option("--restart-command <command>", "start Flywheel with this shell command, which must return once it runs in the background").hideHelp();
 }
 
 export function registerUpdateCommand(program: Command): void {

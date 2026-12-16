@@ -1,5 +1,5 @@
-import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
-import type { ConnectorDefinition } from "@hindsight-os/shared";
+import catalogue from "@hindsightai/shared/connectors/catalogue.json" with { type: "json" };
+import type { ConnectorDefinition } from "@hindsightai/shared";
 
 /** A URL cut down to its scheme and host, which is what a saved login holds. Null for anything that is not a URL. */
 export function originOf(url: string | null | undefined): string | null {

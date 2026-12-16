@@ -1,9 +1,9 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { createAgentMcpServer } from "@hindsight-os/agent-mcp";
-import { businessFunctions, facts, kpis, measures, teams, newId } from "@hindsight-os/db";
+import { createAgentMcpServer } from "@hindsightai/agent-mcp";
+import { businessFunctions, facts, kpis, measures, teams, newId } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
-import { RUN_A_YOUTUBE_CHANNEL, type DashboardLayout, type DashboardWidget } from "@hindsight-os/shared";
+import { RUN_A_YOUTUBE_CHANNEL, type DashboardLayout, type DashboardWidget } from "@hindsightai/shared";
 import { initializeDashboardLayout } from "../../src/services/dashboard-layout";
 import { boundAgent, startRun } from "../support/fixtures";
 import { setUpArticleStages } from "../support/article-stages";
@@ -78,7 +78,7 @@ it("reads, edits and reloads a custom dashboard through the lead's MCP session",
   const token = (a: { id: string }) => (a as { apiKey?: { token: string } }).apiKey!.token;
   const server = createAgentMcpServer(
     {
-      apiUrl: "http://hos.test",
+      apiUrl: "http://flywheel.test",
       companyId: t.companyId,
       apiKey: token(t.writer),
       agentId: t.writer.id,
@@ -92,7 +92,7 @@ it("reads, edits and reloads a custom dashboard through the lead's MCP session",
   await server.connect(b);
   await client.connect(a);
   const call = async (name: string, args: Record<string, unknown>) => {
-    const reply = await client.callTool({ name: "hos_" + name, arguments: { businessFunctionId: t.functionId, ...args } });
+    const reply = await client.callTool({ name: "flywheel_" + name, arguments: { businessFunctionId: t.functionId, ...args } });
     const result = JSON.parse((reply.content as { text: string }[])[0]!.text);
     expect(reply.isError, JSON.stringify(result)).not.toBe(true);
     return result as DashboardLayout;

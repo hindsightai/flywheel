@@ -11,6 +11,6 @@
 -- This file deletes each Ask me first row that a migration wrote. Each such tool then takes its default. A row that a
 -- person set stays. An Allow row stays. An Off row stays: it came from a block policy, so a person turned the tool
 -- off. On start, the server releases each held call that the settings now allow.
-DELETE FROM "hindsight_os"."tool_permissions"
+DELETE FROM "flywheel"."tool_permissions"
 WHERE "set_by_kind" = 'migration'
   AND "permission" = 'ask';

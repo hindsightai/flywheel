@@ -1,6 +1,6 @@
 "use client";
 
-import { cn } from "@hindsight-os/ui";
+import { cn } from "@hindsightai/ui";
 import { useCompanyMaybe } from "@/components/company-context";
 import { useAgents } from "@/lib/api/agents";
 import { AgentGlyph } from "./agent-glyph";

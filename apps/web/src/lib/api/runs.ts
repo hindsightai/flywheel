@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { LiveRuns, Run, RunElsewhereList, RunTaskIds, RunEventList, RunList, RunLogChunk, WakeupResult, WatchdogDecision, type RunStatus, type WatchdogDecisionCreate } from "@hindsight-os/shared";
+import { LiveRuns, Run, RunElsewhereList, RunTaskIds, RunEventList, RunList, RunLogChunk, WakeupResult, WatchdogDecision, type RunStatus, type WatchdogDecisionCreate } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";

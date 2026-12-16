@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
-import { finalStagePolicies, evidenceTypes, evidenceTypeVersions, accessRequests, agentSkills, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, skills, taskInteractions, tasks, teams, users, workProducts } from "@hindsight-os/db";
-import { ORDER_TO_CASH, ORGANIZATION_DEFAULT_RULES, ORGANIZATION_GUARDRAILS, RUN_A_YOUTUBE_CHANNEL, STANDARD_GUARDRAILS, Solution, WATCH_COMPETITORS, findSolution, pacingOf, teamSizeOf, type SolutionInstantiate, type SolutionInstantiated } from "@hindsight-os/shared";
+import { finalStagePolicies, evidenceTypes, evidenceTypeVersions, accessRequests, agentSkills, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, skills, taskInteractions, tasks, teams, users, workProducts } from "@hindsightai/db";
+import { ORDER_TO_CASH, ORGANIZATION_DEFAULT_RULES, ORGANIZATION_GUARDRAILS, RUN_A_YOUTUBE_CHANNEL, STANDARD_GUARDRAILS, Solution, WATCH_COMPETITORS, findSolution, pacingOf, teamSizeOf, type SolutionInstantiate, type SolutionInstantiated } from "@hindsightai/shared";
 import {createMailThreads} from "../../src/services/mail-threads";
 import {createMailFeedback} from "../../src/services/mail-feedback";
 import { listCommentsForTask } from "../../src/repos/task-comments";
@@ -1754,9 +1754,9 @@ describe("what a setup answer did", () => {
     await answerSetupRequest(ctx, companyId, site.request, "https://example.com");
     // Legacy activity used transaction time for both writes and did not record the started task ID.
     const legacy = await ctx.db.execute(sql`
-      update hindsight_os.task_activity as answer
+      update flywheel.task_activity as answer
       set data = answer.data - 'startedTaskId', created_at = creation.created_at
-      from hindsight_os.task_activity as creation
+      from flywheel.task_activity as creation
       where answer.task_id = ${site.task.id} and answer.kind = 'question_answered'
         and creation.task_id = (answer.data->>'startedTaskId')::uuid and creation.kind = 'created'
       returning answer.id

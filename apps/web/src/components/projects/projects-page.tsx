@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { FolderKanban, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { Button } from "@hindsight-os/ui";
+import { Button } from "@hindsightai/ui";
 import { useProjects } from "@/lib/api/projects";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";

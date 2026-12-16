@@ -1,5 +1,5 @@
-import type { BlockedReason, Task, TaskListItem, TaskStatus, TaskWorkProduct } from "@hindsight-os/shared";
-import { blockedKind, isNeedsYou } from "@hindsight-os/shared";
+import type { BlockedReason, Task, TaskListItem, TaskStatus, TaskWorkProduct } from "@hindsightai/shared";
+import { blockedKind, isNeedsYou } from "@hindsightai/shared";
 
 /** What the person owes on a task: an answer to a question, or a thing to do. */
 export type AskVerb = "decide" | "do";

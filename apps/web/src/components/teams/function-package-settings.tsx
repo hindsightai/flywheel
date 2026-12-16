@@ -3,10 +3,10 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { PackageAdoption, InstalledPackage, PackageRevisionResult, UpgradePreview } from "@hindsight-os/shared";
+import { PackageAdoption, InstalledPackage, PackageRevisionResult, UpgradePreview } from "@hindsightai/shared";
 import { usePackagePreview, useSolution } from "@/lib/api/solutions";
 import { useToolConnections } from "@/lib/api/tool-access";
-import { Button } from "@hindsight-os/ui";
+import { Button } from "@hindsightai/ui";
 import { apiFetch, ApiClientError } from "@/lib/api/client";
 import { PackageOptionsForm, type PackageOptions } from "../catalog/package-options";
 

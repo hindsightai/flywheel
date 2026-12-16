@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AgentTrust, AgentTrustPatch, PromotionArtifactKind, PromotionList } from "@hindsight-os/shared";
+import { AgentTrust, AgentTrustPatch, PromotionArtifactKind, PromotionList } from "@hindsightai/shared";
 import { requireUser, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { TrustService } from "../services/trust";

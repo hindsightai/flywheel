@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { PLUGIN_UI_CSP, pluginUiRoutes, resolveInside } from "../../src/plugins/ui";
 
 function fixture() {
-  const root = mkdtempSync(join(tmpdir(), "hos-plugin-ui-"));
+  const root = mkdtempSync(join(tmpdir(), "flywheel-plugin-ui-"));
   const uiDir = join(root, "plugin", "ui");
   mkdirSync(join(uiDir, "assets"), { recursive: true });
   writeFileSync(join(uiDir, "index.html"), "<!doctype html><h1>Hello</h1>");

@@ -13,7 +13,7 @@ import {
   SolutionInstantiate,
   SolutionInstantiated,
   SolutionSummaryList,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import { requireCapability, type CapabilityDeps } from "../auth/capabilities";
 import { requireUser, type CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";

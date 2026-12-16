@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
-import type { BrowserIdentity } from "@hindsight-os/shared";
+import type { BrowserIdentity } from "@hindsightai/shared";
 import { useRouter } from "@/i18n/navigation";
 import { api, company, ids } from "@test/fixtures";
 import { mockFetch } from "@test/mock-fetch";

@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
-import { decisions, newId, pipelines, rules, skillFiles, skillVersions, stageChanges, tasks, teams } from "@hindsight-os/db";
-import { TaskCreate, type ReasonChanges, type StageHistory, type Task, type TaskDetail, type TaskThread, type TeamChange, type WakeReason } from "@hindsight-os/shared";
+import { decisions, newId, pipelines, rules, skillFiles, skillVersions, stageChanges, tasks, teams } from "@hindsightai/db";
+import { TaskCreate, type ReasonChanges, type StageHistory, type Task, type TaskDetail, type TaskThread, type TeamChange, type WakeReason } from "@hindsightai/shared";
 import { TOOL_SET_TO_ALLOW, TOOL_SET_TO_ALLOW_EARLIER } from "../../src/services/rules";
 import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";

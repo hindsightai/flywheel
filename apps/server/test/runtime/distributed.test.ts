@@ -3,7 +3,7 @@ import type { AppEnv } from "../../src/env";
 import { fenceAgentWrites } from "../../src/auth/current-actor";
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
-import { agentApiKeys } from "@hindsight-os/db";
+import { agentApiKeys } from "@hindsightai/db";
 import { findRunById } from "../../src/repos/runs";
 import { assertDistributedUpgradeDrained, recoverExpiredRun, startDistributedScheduler } from "../../src/runtime/distributed";
 import { asCurrentOwner, asRunOwner, bindRunCredential, claimQueuedRun, renewClaim } from "../../src/runtime/run-leases";
@@ -67,13 +67,13 @@ describe("distributed run ownership", () => {
       const agentId = (await hireAgent(ctx, companyId, { name: "Analyst", title: "Analyst", harness: { kind: "fake", config: {} } })).id;
       const preferred = randomUUID();
       const task = await createTask(ctx, companyId, { title: "Compute a forecast", assignee: { kind: "agent", id: agentId }, status: "todo" });
-      await ctx.db.execute(sql`update hindsight_os.agent_wakeup_requests set payload = jsonb_build_object('shellRecoveryWorkerId', ${preferred}::text) where task_id = ${task.id}`);
+      await ctx.db.execute(sql`update flywheel.agent_wakeup_requests set payload = jsonb_build_object('shellRecoveryWorkerId', ${preferred}::text) where task_id = ${task.id}`);
       await ctx.runtime.tick();
       expect(await claimQueuedRun(ctx.db, randomUUID(), 30_000)).toBeNull();
       const first = await claimQueuedRun(ctx.db, preferred, 30_000);
       expect(first).toBeTruthy();
-      await ctx.db.execute(sql`update hindsight_os.runs set created_at = clock_timestamp() - interval '2 minutes' where id = ${first!.runId}`);
-      await ctx.db.execute(sql`update hindsight_os.run_worker_leases set expires_at = clock_timestamp() - interval '1 second' where run_id = ${first!.runId}`);
+      await ctx.db.execute(sql`update flywheel.runs set created_at = clock_timestamp() - interval '2 minutes' where id = ${first!.runId}`);
+      await ctx.db.execute(sql`update flywheel.run_worker_leases set expires_at = clock_timestamp() - interval '1 second' where run_id = ${first!.runId}`);
       expect(await claimQueuedRun(ctx.db, randomUUID(), 30_000)).toMatchObject({ runId: first!.runId });
     } finally { await ctx.close(); }
   }, 60_000);
@@ -91,7 +91,7 @@ describe("distributed run ownership", () => {
       const winners = claims.filter(c => c !== null);
       expect(winners).toHaveLength(1);
       const first = winners[0]!;
-      const expire = () => ctx.db.execute(sql`update hindsight_os.run_worker_leases set expires_at = clock_timestamp() - interval '1 second' where run_id = ${first.runId}`);
+      const expire = () => ctx.db.execute(sql`update flywheel.run_worker_leases set expires_at = clock_timestamp() - interval '1 second' where run_id = ${first.runId}`);
       await expire();
       const second = (await claimQueuedRun(ctx.db, randomUUID(), 30_000))!;
       expect(second).toMatchObject({ runId: first.runId, generation: first.generation + 1 });
@@ -101,7 +101,7 @@ describe("distributed run ownership", () => {
       await asRunOwner(second, () => asCurrentOwner(ctx.db, second.runId, () => ctx.runtime.runs.start(second.runId)));
       const key = await ctx.services.keys.issueForAgent(companyId, agentId, `run ${second.runId}`, "run");
       await asRunOwner(second, () => bindRunCredential(ctx.db, key.id));
-      const asAgent = () => ctx.request("GET", "/api/v1/agents/me", undefined, { authorization: `Bearer ${key.token}`, "x-hos-run-id": second.runId });
+      const asAgent = () => ctx.request("GET", "/api/v1/agents/me", undefined, { authorization: `Bearer ${key.token}`, "x-flywheel-run-id": second.runId });
       expect((await asAgent()).status).toBe(200);
       await ctx.runtime.recovery.reconcileOrphans();
       expect(await recoverExpiredRun(ctx.db, ctx.runtime)).toBe(false);
@@ -113,7 +113,7 @@ describe("distributed run ownership", () => {
       const surface = new Hono<AppEnv>();
       surface.use("*", fenceAgentWrites(ctx.db, ctx.services.principal));
       surface.post("/", async c => { started(); await acknowledged; return c.text("accepted"); });
-      const active = surface.request("/", { method: "POST", headers: { authorization: `Bearer ${key.token}`, "x-hos-run-id": second.runId } });
+      const active = surface.request("/", { method: "POST", headers: { authorization: `Bearer ${key.token}`, "x-flywheel-run-id": second.runId } });
       await admitted;
       await expire();
       try {

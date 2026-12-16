@@ -1,4 +1,4 @@
-import type { BrowserInputEvent } from "@hindsight-os/shared";
+import type { BrowserInputEvent } from "@hindsightai/shared";
 import type { RelayFetch } from "./browser-launcher";
 import type { ScreencastFrame } from "./browser-local";
 

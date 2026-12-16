@@ -1,6 +1,6 @@
 import postgres from "postgres";
-import type { ProbeResult } from "@hindsight-os/shared";
-import { describeError } from "@hindsight-os/shared";
+import type { ProbeResult } from "@hindsightai/shared";
+import { describeError } from "@hindsightai/shared";
 
 export interface Db {
   sql: postgres.Sql;

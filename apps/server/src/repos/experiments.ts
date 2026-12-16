@@ -1,6 +1,6 @@
 import { and, asc, eq, lte, notInArray, sql } from "drizzle-orm";
-import { experiments, tasks, type Executor } from "@hindsight-os/db";
-import type { Experiment } from "@hindsight-os/shared";
+import { experiments, tasks, type Executor } from "@hindsightai/db";
+import type { Experiment } from "@hindsightai/shared";
 
 export type ExperimentRow = typeof experiments.$inferSelect;
 export type NewExperimentRow = typeof experiments.$inferInsert;

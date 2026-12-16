@@ -1,4 +1,4 @@
-import { tasks as taskTable, type Executor } from "@hindsight-os/db";
+import { tasks as taskTable, type Executor } from "@hindsightai/db";
 import { and, eq, notInArray } from "drizzle-orm";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import { findAgent } from "../repos/agents";

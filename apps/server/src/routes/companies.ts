@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { Company, CompanyCreate, CompanyList, CompanyPatch } from "@hindsight-os/shared";
+import { Company, CompanyCreate, CompanyList, CompanyPatch } from "@hindsightai/shared";
 import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { CompanyService } from "../services/companies";

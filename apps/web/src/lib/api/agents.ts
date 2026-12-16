@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Agent, AgentHired, AgentList, EnvironmentTest, RunList, WakeupResult, type AgentHireInput, type AgentPatch } from "@hindsight-os/shared";
+import { Agent, AgentHired, AgentList, EnvironmentTest, RunList, WakeupResult, type AgentHireInput, type AgentPatch } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";

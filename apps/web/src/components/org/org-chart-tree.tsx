@@ -1,7 +1,7 @@
 "use client";
 
-import type { OrgChartNode } from "@hindsight-os/shared";
-import { Identity } from "@hindsight-os/ui";
+import type { OrgChartNode } from "@hindsightai/shared";
+import { Identity } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { AgentStatusBadge } from "@/components/agent-status-badge";
 import { AgentAvatar } from "@/components/agent-character/agent-avatar";

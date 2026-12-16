@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { connectorAppSnapshots, connectorAppSyncs, newId, users } from "@hindsight-os/db";
+import { connectorAppSnapshots, connectorAppSyncs, newId, users } from "@hindsightai/db";
 import type { Logger } from "../../src/log";
 import { createCompany } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";

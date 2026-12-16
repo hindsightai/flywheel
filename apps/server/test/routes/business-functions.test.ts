@@ -1,7 +1,7 @@
 import { createRequestThread } from "../../src/repos/request-threads";
-import { ORGANIZATION_DEFAULT_RULES, ORGANIZATION_GUARDRAILS, PACING_DEFAULTS, STANDARD_GUARDRAILS, type CommitmentSlotRecord } from "@hindsight-os/shared";
+import { ORGANIZATION_DEFAULT_RULES, ORGANIZATION_GUARDRAILS, PACING_DEFAULTS, STANDARD_GUARDRAILS, type CommitmentSlotRecord } from "@hindsightai/shared";
 import { eq } from "drizzle-orm";
-import { agents, businessFunctions, deliverableTypes, functionPathSteps, newId, pipelineStages, pipelineTransitions, pipelines, rules, taskInteractions, teams } from "@hindsight-os/db";
+import { agents, businessFunctions, deliverableTypes, functionPathSteps, newId, pipelineStages, pipelineTransitions, pipelines, rules, taskInteractions, teams } from "@hindsightai/db";
 import { FIRST_TASK, aWorkProduct, asAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

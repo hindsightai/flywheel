@@ -1,2 +1,2 @@
-ALTER TABLE "hindsight_os"."access_requests" ADD COLUMN "task_id" uuid;--> statement-breakpoint
-ALTER TABLE "hindsight_os"."access_requests" ADD CONSTRAINT "access_requests_task_id_tasks_id_fk" FOREIGN KEY ("task_id") REFERENCES "hindsight_os"."tasks"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "flywheel"."access_requests" ADD COLUMN "task_id" uuid;--> statement-breakpoint
+ALTER TABLE "flywheel"."access_requests" ADD CONSTRAINT "access_requests_task_id_tasks_id_fk" FOREIGN KEY ("task_id") REFERENCES "flywheel"."tasks"("id") ON DELETE set null ON UPDATE no action;

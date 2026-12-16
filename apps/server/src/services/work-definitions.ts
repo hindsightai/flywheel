@@ -14,8 +14,8 @@ import {
   workTypeVersions,
   type Executor,
   type Tx,
-} from "@hindsight-os/db";
-import type { ChangeWorkDefinition, DeliverableField } from "@hindsight-os/shared";
+} from "@hindsightai/db";
+import type { ChangeWorkDefinition, DeliverableField } from "@hindsightai/shared";
 import { and, asc, desc, count, eq, isNull, or, gte, lte } from "drizzle-orm";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError } from "../errors";

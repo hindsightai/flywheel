@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
-import { agentWakeupRequests, instanceSettings, newId, runs } from "@hindsight-os/db";
+import { agentWakeupRequests, instanceSettings, newId, runs } from "@hindsightai/db";
 import { createCompany, createTask, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -98,7 +98,7 @@ describe("backups", () => {
     const backup = await res.json();
     // pg_dump is not installed in the test environment, so the honest outcome here is a recorded failure.
     expect(["running", "succeeded", "failed"]).toContain(backup.status);
-    expect(backup.path).toContain("hindsight-os-");
+    expect(backup.path).toContain("flywheel-");
     const listed = await (await ctx.request("GET", "/api/v1/instance/database-backups")).json();
     expect(listed.items).toHaveLength(1);
   });

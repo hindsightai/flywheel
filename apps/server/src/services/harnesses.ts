@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { DetectedHarness, DetectedHarnessKind, DetectedHarnessList, HarnessModel } from "@hindsight-os/shared";
+import type { DetectedHarness, DetectedHarnessKind, DetectedHarnessList, HarnessModel } from "@hindsightai/shared";
 import type { AdapterRegistry } from "../adapters/registry";
 
 export interface ExecResult {

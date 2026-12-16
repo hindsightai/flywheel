@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { agentWakeupRequests, budgetIncidents, costEvents } from "@hindsight-os/db";
-import type { RunUsage } from "@hindsight-os/shared";
+import { agentWakeupRequests, budgetIncidents, costEvents } from "@hindsightai/db";
+import type { RunUsage } from "@hindsightai/shared";
 import { createCompany, createProject, createTask, finishRun, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

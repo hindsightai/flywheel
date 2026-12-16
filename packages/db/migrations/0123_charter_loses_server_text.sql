@@ -5,11 +5,11 @@
 --
 -- The column "charter" of an agent equals the current revision of its charter document, so both get the same cut.
 -- An earlier revision keeps its text.
-UPDATE "hindsight_os"."document_revisions" r
+UPDATE "flywheel"."document_revisions" r
 SET "body" = regexp_replace(regexp_replace(r."body", '(^|\n)## How you work\r?(\n.*)?$', ''), '\s+$', '')
-FROM "hindsight_os"."documents" d
+FROM "flywheel"."documents" d
 WHERE d."current_revision_id" = r."id" AND d."owner_kind" = 'agent' AND d."key" = 'charter' AND r."body" ~ '(^|\n)## How you work\r?(\n|$)';
 --> statement-breakpoint
-UPDATE "hindsight_os"."agents"
+UPDATE "flywheel"."agents"
 SET "charter" = regexp_replace(regexp_replace("charter", '(^|\n)## How you work\r?(\n.*)?$', ''), '\s+$', '')
 WHERE "charter" ~ '(^|\n)## How you work\r?(\n|$)';

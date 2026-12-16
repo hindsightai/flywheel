@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { agentWakeupRequests, businessFunctions, deliverableTypes, facts, goalPaces, goals, hypotheses, measures, newId, northStarDays, northStars, routineRuns, routines as routinesTable, routineTriggers, rules, runs, taskComments, taskInteractions, tasks, workProducts } from "@hindsight-os/db";
-import { MeasureDefine, PACING_DEFAULTS, RoutineCreate, type RoutineSchedule, type TaskStatus } from "@hindsight-os/shared";
+import { agentWakeupRequests, businessFunctions, deliverableTypes, facts, goalPaces, goals, hypotheses, measures, newId, northStarDays, northStars, routineRuns, routines as routinesTable, routineTriggers, rules, runs, taskComments, taskInteractions, tasks, workProducts } from "@hindsightai/db";
+import { MeasureDefine, PACING_DEFAULTS, RoutineCreate, type RoutineSchedule, type TaskStatus } from "@hindsightai/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, startRun, firstTaskOf } from "../support/fixtures";
 import { expectFactLines } from "../support/fact-lines";
 import { createTestContext, type TestContext } from "../support/harness";

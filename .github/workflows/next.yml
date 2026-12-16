@@ -1,7 +1,7 @@
 name: next
 
 # Every push to develop publishes a build to the `next` channel. An install follows that channel after
-# `hindsight-os update --channel next`, and each later `hindsight-os update` installs the newest build.
+# `flywheel update --channel next`, and each later `flywheel update` installs the newest build.
 #
 # The version is the next patch after packages/cli/package.json, with `-next.<run number>`: 0.1.0 gives 0.1.1-next.42.
 # A later release 0.1.1 sorts above every 0.1.1-next build. The release notes are the commit subjects since the last
@@ -57,6 +57,8 @@ jobs:
       contents: read
       packages: write
     uses: ./.github/workflows/release.yml
+    secrets:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
     with:
       version: ${{ needs.version.outputs.version }}
       notes: ${{ needs.version.outputs.notes }}

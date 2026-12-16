@@ -6,7 +6,7 @@ import { assertDataRemains, assertOutcome, higherVersion, parseArgs, restartComm
 test("parseArgs defaults to the fake harness and a temp home", () => {
   const a = parseArgs([]);
   assert.equal(a.harness, "fake");
-  assert.match(a.home, /hindsight-os-verify-/);
+  assert.match(a.home, /flywheel-verify-/);
   assert.equal(a.keep, false);
   assert.equal(parseArgs(["--harness", "claude_local", "--home", "/tmp/x"]).home, "/tmp/x");
   assert.equal(parseArgs(["--keep"]).keep, true);
@@ -40,17 +40,17 @@ test("the upgrade migration is the next entry in the journal, newer than the las
   assert.equal(journal.entries.length, 1, "the journal it was given does not change");
   assert.deepEqual(migrationProblems(`${m.tag}.sql`, m.sql), []);
   assert.deepEqual(unsafeEnumUse(m.sql), []);
-  assert.match(m.sql, /CREATE TABLE IF NOT EXISTS "hindsight_os"\."verify_upgrade"/);
+  assert.match(m.sql, /CREATE TABLE IF NOT EXISTS "flywheel"\."verify_upgrade"/);
 });
 
 test("variantManifest sets the version and the release notes, and keeps every other field", () => {
-  const out = JSON.parse(variantManifest(JSON.stringify({ name: "@vectorize-io/hindsight-os", version: "0.1.0", files: ["dist"] }), "0.1.1"));
-  assert.deepEqual(out, { name: "@vectorize-io/hindsight-os", version: "0.1.1", files: ["dist"], releaseNotes: ["The upgrade test built 0.1.1."] });
+  const out = JSON.parse(variantManifest(JSON.stringify({ name: "@hindsightai/flywheel", version: "0.1.0", files: ["dist"] }), "0.1.1"));
+  assert.deepEqual(out, { name: "@hindsightai/flywheel", version: "0.1.1", files: ["dist"], releaseNotes: ["The upgrade test built 0.1.1."] });
 });
 
 test("restartCommandFor starts the shim in the background, and quotes each path for the shell", () => {
-  assert.equal(restartCommandFor("/h/bin/hindsight-os", "/h/logs/start.log"), "nohup '/h/bin/hindsight-os' start --foreground >> '/h/logs/start.log' 2>&1 < /dev/null &");
-  assert.match(restartCommandFor("/a b/it's/hindsight-os", "/l"), /^nohup '\/a b\/it'\\''s\/hindsight-os' /);
+  assert.equal(restartCommandFor("/h/bin/flywheel", "/h/logs/start.log"), "nohup '/h/bin/flywheel' start --foreground >> '/h/logs/start.log' 2>&1 < /dev/null &");
+  assert.match(restartCommandFor("/a b/it's/flywheel", "/l"), /^nohup '\/a b\/it'\\''s\/flywheel' /);
 });
 
 test("assertDataRemains names the first record that is gone", () => {

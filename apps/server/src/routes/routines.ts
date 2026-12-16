@@ -12,7 +12,7 @@ import {
   RoutineTriggerCreate,
   RoutineTriggerPatch,
   RoutineTriggerSecret,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { FireLimiter } from "../services/fire-limit";
@@ -171,7 +171,7 @@ export function routineRoutes(deps: RoutineRouteDeps) {
     const declared = Number.parseInt(c.req.header("content-length") ?? "0", 10);
     if (Number.isFinite(declared) && declared > MAX_PUBLIC_FIRE_BYTES) return c.json({ ok: false }, 413);
     // A header only: a secret in a query string is logged by everything it passes through. See `routine-secrets.ts`.
-    const secret = secretFromRequest({ authorization: c.req.header("authorization"), routineSecret: c.req.header("x-hos-routine-secret") });
+    const secret = secretFromRequest({ authorization: c.req.header("authorization"), routineSecret: c.req.header("x-flywheel-routine-secret") });
     const { accepted } = await routines.firePublic(publicId, secret);
     // One refusal for every reason there could be. The caller learns about its own request and nothing else.
     return accepted ? c.json({ ok: true }, 202) : c.json({ ok: false }, 401);

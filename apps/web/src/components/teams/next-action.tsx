@@ -2,8 +2,8 @@
 
 import { ArrowRight } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { TaskWorkProduct, WaitingGroup, WaitingQuestion, WaitingRule, WaitingSignIn } from "@hindsight-os/shared";
-import { Button } from "@hindsight-os/ui";
+import type { TaskWorkProduct, WaitingGroup, WaitingQuestion, WaitingRule, WaitingSignIn } from "@hindsightai/shared";
+import { Button } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useWaitingWords, waitingAction, waitingHref, waitingRuleHref, waitingSignInHref } from "@/components/teams/waiting-card";
 import { useApprovedInARow } from "@/components/teams/stop-asking";

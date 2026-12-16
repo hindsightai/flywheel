@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { Company, CompanyList, type BrowserEgressPut, type CompanyCreateInput, type CompanyPatch } from "@hindsight-os/shared";
+import { Company, CompanyList, type BrowserEgressPut, type CompanyCreateInput, type CompanyPatch } from "@hindsightai/shared";
 import { apiFetch, isApiError } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";

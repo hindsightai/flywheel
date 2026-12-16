@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { ToolActionApprove, ToolActionRequest, ToolActionRequestList } from "@hindsight-os/shared";
+import { ToolActionApprove, ToolActionRequest, ToolActionRequestList } from "@hindsightai/shared";
 import { requireCapability, type CapabilityDeps } from "../auth/capabilities";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";

@@ -14,7 +14,7 @@ import {
   ChatSlackInstallStarted,
   ChatTeamsInstallStart,
   ChatTelegramInstallStart,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { NATIVE_CHAT_PROVIDERS, type ChatChannelsService, type NativeChatProvider } from "../services/chat-channels";

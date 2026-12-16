@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import type { EventEmitter } from "node:events";
 import { EventEmitter as NodeEventEmitter } from "node:events";
-import type { ClaudeLoginSession, ClaudeLoginStatus } from "@hindsight-os/shared";
+import type { ClaudeLoginSession, ClaudeLoginStatus } from "@hindsightai/shared";
 import { ConflictError, NotFoundError } from "../errors";
 
 /** A pseudo-terminal child: `data` events carry the terminal stream, `exit` the code; write() sends keystrokes. */

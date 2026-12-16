@@ -1,5 +1,5 @@
-import { accessRequests, agents, agentWakeupRequests, browserCapacityWaits as waits, browserIdentities, browserSessions, browserSettings, newId, runs, taskActivity, taskBlockers, toolCatalogEntries, toolConnections, toolInvocations, type Database, type Executor } from "@hindsight-os/db";
-import { decideToolAccess, NEEDS_YOU_CODES } from "@hindsight-os/shared";
+import { accessRequests, agents, agentWakeupRequests, browserCapacityWaits as waits, browserIdentities, browserSessions, browserSettings, newId, runs, taskActivity, taskBlockers, toolCatalogEntries, toolConnections, toolInvocations, type Database, type Executor } from "@hindsightai/db";
+import { decideToolAccess, NEEDS_YOU_CODES } from "@hindsightai/shared";
 import { and, asc, desc, eq, gt, inArray, isNotNull, like, ne, or, sql } from "drizzle-orm";
 import { browserScopeOfCaller, loginInScope, resolveBrowserProfile } from "../repos/browser-scope";
 import { lockCompany, settingsOf } from "../repos/companies";
@@ -83,12 +83,12 @@ async function stillAuthorized(tx: Executor, w: Wait) {
   const [agent] = await tx.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, agentId)));
   if (!agent || agent.status === "retired" || !(await grantedClaims(tx, companyId, agent)).includes("tools:use")) return false;
   const decision = decideToolAccess({
-    entry: { ...entry, connectionId, applicationKey: "hindsight_browser", toolName: "browser_start", status: "active" },
+    entry: { ...entry, connectionId, applicationKey: "flywheel_browser", toolName: "browser_start", status: "active" },
     agent: { id: agentId, preset: agent.permissions.preset, boundary: agent.permissions.boundary },
     profiles: await effectiveProfilesFor(tx, companyId, agentId), policies: await listEnabledPolicyInputs(tx, companyId), counters: {}, now: new Date(),
   });
   if (decision.decision === "deny") return false;
-  if (await refusalOfCall(tx, companyId, agentId, { connectionId, applicationKey: "hindsight_browser", toolName: "browser_start" })) return false;
+  if (await refusalOfCall(tx, companyId, agentId, { connectionId, applicationKey: "flywheel_browser", toolName: "browser_start" })) return false;
   const call = await scopeOfCall(tx, companyId, w);
   if ((await offTools(tx, { companyId, functionIds: call.functionIds, tools: [{ connectionId, toolName: "browser_start" }] })).size) return false;
   if (!identityId) return (await resolveBrowserProfile(tx, companyId, connectionId, null, w.scope)).profileId === w.profileId;
@@ -198,11 +198,11 @@ export async function repairStrandedBrowser(db: Database, queue: Queue, blocker:
     const [hold] = await tx.select({ id: taskBlockers.id }).from(taskBlockers).where(and(eq(taskBlockers.taskId, taskId), gt(taskBlockers.since, since), inArray(taskBlockers.cause, NEEDS_YOU_CODES.filter(c => c !== "stranded")))).limit(1);
     if (later || human || hold) return true;
     const [recovered] = await tx.select({ id: toolInvocations.id }).from(toolInvocations).where(and(eq(toolInvocations.companyId, companyId),
-      eq(toolInvocations.taskId, taskId), eq(toolInvocations.toolName, "hindsight_browser__browser_start"), eq(toolInvocations.status, "succeeded"),
+      eq(toolInvocations.taskId, taskId), eq(toolInvocations.toolName, "flywheel_browser__browser_start"), eq(toolInvocations.status, "succeeded"),
       gt(toolInvocations.completedAt, since))).limit(1);
     if (recovered) return true;
     const [call] = await tx.select().from(toolInvocations).where(and(eq(toolInvocations.companyId, companyId), eq(toolInvocations.runId, runId), eq(toolInvocations.taskId, taskId),
-      eq(toolInvocations.toolName, "hindsight_browser__browser_start"))).orderBy(desc(toolInvocations.createdAt)).limit(1);
+      eq(toolInvocations.toolName, "flywheel_browser__browser_start"))).orderBy(desc(toolInvocations.createdAt)).limit(1);
     // Argument values were never retained. An identity-specific start cannot safely be reconstructed.
     if (!call?.connectionId || call.status !== "failed" || !call.argumentsSummary || call.argumentsSummary.keys.some(k => k === "identityId" || k === "profileId")) return true;
     const scope = await browserScopeOfCaller(tx, companyId, { taskId, agentId: run.agentId });

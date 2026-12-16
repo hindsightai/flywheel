@@ -2,8 +2,8 @@
 
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { Agent, Environment } from "@hindsight-os/shared";
-import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsight-os/ui";
+import type { Agent, Environment } from "@hindsightai/shared";
+import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsightai/ui";
 import { usePatchAgent } from "@/lib/api/agents";
 import { useEnvironmentCapabilities, useEnvironments } from "@/lib/api/environments";
 import { useHarnesses } from "@/lib/api/harnesses";

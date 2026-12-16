@@ -1,4 +1,4 @@
-import type { ChangeReason, Pipeline, PipelineStage, PipelineTransition, StageDefinition, StageHistory, StageHistoryItem } from "@hindsight-os/shared";
+import type { ChangeReason, Pipeline, PipelineStage, PipelineTransition, StageDefinition, StageHistory, StageHistoryItem } from "@hindsightai/shared";
 
 /** A function's stages: Triage, Working and Done, with an edge from each to the next. */
 export const stageIds = {

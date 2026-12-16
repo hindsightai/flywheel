@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { toolRuntimeSlots } from "@hindsight-os/db";
+import { toolRuntimeSlots } from "@hindsightai/db";
 import { aStdioConnection, createCompany } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

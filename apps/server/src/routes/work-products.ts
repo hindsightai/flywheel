@@ -1,6 +1,6 @@
 import { ForbiddenError } from "../errors";
 import { createRoute, OpenAPIHono, type z } from "@hono/zod-openapi";
-import { ConfirmPublication, WorkProductCreate, WorkProductDetail, WorkProductHistoryPage, WorkProductHistoryQuery, WorkProductList, WorkProductListQuery, WorkProductMove, WorkProductPatch, WorkProductStop } from "@hindsight-os/shared";
+import { ConfirmPublication, WorkProductCreate, WorkProductDetail, WorkProductHistoryPage, WorkProductHistoryQuery, WorkProductList, WorkProductListQuery, WorkProductMove, WorkProductPatch, WorkProductStop } from "@hindsightai/shared";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import { actingMember, type CapabilityDeps } from "../auth/capabilities";
 import type { AppEnv } from "../env";

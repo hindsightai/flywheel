@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { AGGREGATOR_MESSAGE_CODES, AGGREGATOR_PROVIDERS, type AggregatorAccount, type PendingConnect } from "@hindsight-os/shared";
+import { AGGREGATOR_MESSAGE_CODES, AGGREGATOR_PROVIDERS, type AggregatorAccount, type PendingConnect } from "@hindsightai/shared";
 import messages from "@/messages/en.json";
 import { api, company, ids } from "@test/fixtures";
 import { mockFetch, type MockRoute } from "@test/mock-fetch";

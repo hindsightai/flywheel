@@ -29,9 +29,9 @@ describe("spawnWithStreams", () => {
 });
 
 describe("childEnvironment", () => {
-  it("passes through the login, proxy, certificate, locale, and provider-key variables and nothing else, with the run's own HOS_* on top", () => {
-    const base = { PATH: "/bin", HOME: "/Users/me", ANTHROPIC_API_KEY: "sk", OPENAI_API_KEY: "ok", CLAUDE_CONFIG_DIR: "/cfg", XDG_CONFIG_HOME: "/xdg", HTTPS_PROXY: "p", no_proxy: "localhost", SSL_CERT_FILE: "/ca.pem", NODE_EXTRA_CA_CERTS: "/extra.pem", TZ: "UTC", LOGNAME: "me", HOS_DATABASE_URL: "postgres://secret", HOS_API_KEY: "parent", CLAUDECODE: "1", AWS_SECRET_ACCESS_KEY: "nope" };
-    const env = childEnvironment({ HOS_API_KEY: "child", HOS_RUN_ID: "r" }, base);
-    expect(env).toEqual({ PATH: "/bin", HOME: "/Users/me", ANTHROPIC_API_KEY: "sk", OPENAI_API_KEY: "ok", CLAUDE_CONFIG_DIR: "/cfg", XDG_CONFIG_HOME: "/xdg", HTTPS_PROXY: "p", no_proxy: "localhost", SSL_CERT_FILE: "/ca.pem", NODE_EXTRA_CA_CERTS: "/extra.pem", TZ: "UTC", LOGNAME: "me", HOS_API_KEY: "child", HOS_RUN_ID: "r" });
+  it("passes through the login, proxy, certificate, locale, and provider-key variables and nothing else, with the run's own FLYWHEEL_* on top", () => {
+    const base = { PATH: "/bin", HOME: "/Users/me", ANTHROPIC_API_KEY: "sk", OPENAI_API_KEY: "ok", CLAUDE_CONFIG_DIR: "/cfg", XDG_CONFIG_HOME: "/xdg", HTTPS_PROXY: "p", no_proxy: "localhost", SSL_CERT_FILE: "/ca.pem", NODE_EXTRA_CA_CERTS: "/extra.pem", TZ: "UTC", LOGNAME: "me", FLYWHEEL_DATABASE_URL: "postgres://secret", FLYWHEEL_API_KEY: "parent", CLAUDECODE: "1", AWS_SECRET_ACCESS_KEY: "nope" };
+    const env = childEnvironment({ FLYWHEEL_API_KEY: "child", FLYWHEEL_RUN_ID: "r" }, base);
+    expect(env).toEqual({ PATH: "/bin", HOME: "/Users/me", ANTHROPIC_API_KEY: "sk", OPENAI_API_KEY: "ok", CLAUDE_CONFIG_DIR: "/cfg", XDG_CONFIG_HOME: "/xdg", HTTPS_PROXY: "p", no_proxy: "localhost", SSL_CERT_FILE: "/ca.pem", NODE_EXTRA_CA_CERTS: "/extra.pem", TZ: "UTC", LOGNAME: "me", FLYWHEEL_API_KEY: "child", FLYWHEEL_RUN_ID: "r" });
   });
 });

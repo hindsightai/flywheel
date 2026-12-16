@@ -1,4 +1,4 @@
-CREATE TABLE "hindsight_os"."request_thread_commands" (
+CREATE TABLE "flywheel"."request_thread_commands" (
 	"company_id" uuid NOT NULL,
 	"thread_id" uuid NOT NULL,
 	"delivery_key" uuid NOT NULL,
@@ -11,15 +11,15 @@ CREATE TABLE "hindsight_os"."request_thread_commands" (
 	CONSTRAINT "request_thread_commands_company_id_delivery_key_pk" PRIMARY KEY("company_id","delivery_key")
 );
 --> statement-breakpoint
-UPDATE "hindsight_os"."request_thread_attempts" AS attempt
+UPDATE "flywheel"."request_thread_attempts" AS attempt
 SET "source_kind" = source."source_kind", "source_id" = source."source_id"
 FROM (
 	SELECT "thread_id", min("source_kind") AS "source_kind", min("source_id") AS "source_id"
-	FROM "hindsight_os"."request_thread_sources"
+	FROM "flywheel"."request_thread_sources"
 	GROUP BY "thread_id"
 	HAVING count(*) = 1
 ) AS source
 WHERE attempt."thread_id" = source."thread_id";--> statement-breakpoint
-ALTER TABLE "hindsight_os"."request_thread_commands" ADD CONSTRAINT "request_thread_commands_company_id_companies_id_fk" FOREIGN KEY ("company_id") REFERENCES "hindsight_os"."companies"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "hindsight_os"."request_thread_commands" ADD CONSTRAINT "request_command_thread_fk" FOREIGN KEY ("company_id","thread_id") REFERENCES "hindsight_os"."request_threads"("company_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-CREATE INDEX "request_command_wake_due_idx" ON "hindsight_os"."request_thread_commands" USING btree ("next_wake_at") WHERE "hindsight_os"."request_thread_commands"."next_wake_at" is not null;
+ALTER TABLE "flywheel"."request_thread_commands" ADD CONSTRAINT "request_thread_commands_company_id_companies_id_fk" FOREIGN KEY ("company_id") REFERENCES "flywheel"."companies"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "flywheel"."request_thread_commands" ADD CONSTRAINT "request_command_thread_fk" FOREIGN KEY ("company_id","thread_id") REFERENCES "flywheel"."request_threads"("company_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "request_command_wake_due_idx" ON "flywheel"."request_thread_commands" USING btree ("next_wake_at") WHERE "flywheel"."request_thread_commands"."next_wake_at" is not null;

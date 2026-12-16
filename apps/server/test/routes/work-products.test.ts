@@ -1,6 +1,6 @@
 import { eq, sql } from "drizzle-orm";
-import { artifacts, deliverableTypes, facts, measures, newId, taskInteractions, tasks as tasksTable, workProductActivity, workProducts } from "@hindsight-os/db";
-import type { TaskDetail, TaskList, WorkProductDetail, WorkProductHistoryPage, WorkProductList } from "@hindsight-os/shared";
+import { artifacts, deliverableTypes, facts, measures, newId, taskInteractions, tasks as tasksTable, workProductActivity, workProducts } from "@hindsightai/db";
+import type { TaskDetail, TaskList, WorkProductDetail, WorkProductHistoryPage, WorkProductList } from "@hindsightai/shared";
 import { FIRST_TASK, aWorkProduct, aWrittenTask, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

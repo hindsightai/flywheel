@@ -149,7 +149,7 @@ async function assertStopped(paths: InstancePaths, config: InstanceConfig, deps:
     const found = (await inContainer(deps.exec ?? realExec, [`${store.volume}:/from`], ["find", "/from", "-name", "postmaster.pid"])).trim();
     if (found) pids.push(`${found.split("\n")[0]} in the volume ${store.volume}`);
   }
-  if (pids.length > 0) throw new Error(`A database still runs, so its files can change during the copy. Found ${pids.join(" and ")} (postmaster.pid). Stop Hindsight OS and try again.`);
+  if (pids.length > 0) throw new Error(`A database still runs, so its files can change during the copy. Found ${pids.join(" and ")} (postmaster.pid). Stop Flywheel and try again.`);
 }
 
 function stamp(date: Date): string {

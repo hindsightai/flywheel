@@ -1,4 +1,4 @@
-import type { MeasureUnit } from "@hindsight-os/shared";
+import type { MeasureUnit } from "@hindsightai/shared";
 
 /** A number as a person or an agent reads it: at most two decimals. */
 export const numberWords = (value: number): string => String(Number(value.toFixed(2)));

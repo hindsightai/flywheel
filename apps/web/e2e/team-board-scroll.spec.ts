@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test("team task board keeps short and empty column headings visible at the last card", async ({ page, request }) => {
-  const api = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}/api/v1`;
+  const api = `http://localhost:${process.env.FLYWHEEL_E2E_SERVER_PORT ?? "4810"}/api/v1`;
   const slug = `board-scroll-${Date.now()}`;
   async function create(url: string, data: Record<string, unknown>) {
     const response = await request.post(url, { data });

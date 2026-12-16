@@ -1,8 +1,8 @@
-import type { ReviewScope } from "@hindsight-os/shared";
+import type { ReviewScope } from "@hindsightai/shared";
 import { deliveryScopeForProduct } from "../services/delivery-scope";
 import { closeRequestAttemptForSource, requestThreadVisibleTo, type RequestThreadActor } from "./request-threads";
 import { mailRecipient } from "./mail-recipient";
-import { agents, agentWakeupRequests, documentReviewSubmissions, requestThreadMessages, runs, tasks, workProducts, requestThreads, requestReviewObligations, requestThreadAttempts, taskInteractions, type Executor } from "@hindsight-os/db";
+import { agents, agentWakeupRequests, documentReviewSubmissions, requestThreadMessages, runs, tasks, workProducts, requestThreads, requestReviewObligations, requestThreadAttempts, taskInteractions, type Executor } from "@hindsightai/db";
 import { and, eq, exists, inArray, ne, or, sql, type SQL } from "drizzle-orm";
 
 /** A late submission from the stage task or its assigned child can read the owner's exact receipt. */

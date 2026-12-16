@@ -2,12 +2,12 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
-import { agentSkills, businessFunctions, pipelineStages, pipelineTransitions, skills, tasks, workProducts } from "@hindsight-os/db";
+import { agentSkills, businessFunctions, pipelineStages, pipelineTransitions, skills, tasks, workProducts } from "@hindsightai/db";
 import { aWorkProduct, createBusinessFunction, createCompany, createTask, createTeam, hireAgent } from "../support/fixtures";
 import { functionOfTask } from "../../src/repos/function-of-task";
 import { createTestContext, type TestContext } from "../support/harness";
 import { runSkillsDir } from "../../src/runtime/workdir";
-import { RoutineCreate } from "@hindsight-os/shared";
+import { RoutineCreate } from "@hindsightai/shared";
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -16,7 +16,7 @@ let ctx: TestContext;
 let companyId: string;
 let agentId: string;
 let teamId: string;
-const instanceDir = mkdtempSync(join(tmpdir(), "hos-executormemory-"));
+const instanceDir = mkdtempSync(join(tmpdir(), "flywheel-executormemory-"));
 
 beforeAll(async () => {
   // The suite's own instance directory, so the skill files of a run never land in the home directory.
@@ -36,7 +36,7 @@ const run = async () => {
 };
 const promptOfTask = async (taskId: string) => {
   await run();
-  const call = ctx.fakeAdapter.calls.filter((c) => c.env.HOS_TASK_ID === taskId).at(-1);
+  const call = ctx.fakeAdapter.calls.filter((c) => c.env.FLYWHEEL_TASK_ID === taskId).at(-1);
   expect(call, "a run on the task").toBeDefined();
   return call!.prompt;
 };
@@ -59,7 +59,7 @@ describe("the skills of a run as files", () => {
       await ctx.runtime.tick();
       // The run sleeps inside the fake, so the file is read while the run is live.
       const call = await vi.waitFor(() => {
-        const found = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === task.id);
+        const found = ctx.fakeAdapter.calls.find((c) => c.env.FLYWHEEL_TASK_ID === task.id);
         if (!found) throw new Error("no run on the task yet");
         return found;
       });
@@ -85,7 +85,7 @@ describe("the skills of a run as files", () => {
     ctx.fakeAdapter.behave({ failWith: "adapter_failed" });
     try {
       await run();
-      const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === task.id);
+      const call = ctx.fakeAdapter.calls.find((c) => c.env.FLYWHEEL_TASK_ID === task.id);
       expect(call?.prompt).toContain("- counting-a: Use when a task asks for a count.");
       expect(existsSync(runSkillsDir({ instanceDir, companyId, runId: call!.runId }))).toBe(false);
     } finally {
@@ -169,7 +169,7 @@ describe("the skill of the stage of a task", () => {
       ctx.fakeAdapter.behave({ sleepMs: 60_000 });
       await ctx.runtime.tick();
       const live = await vi.waitFor(() => {
-        const found = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === inStage.id);
+        const found = ctx.fakeAdapter.calls.find((c) => c.env.FLYWHEEL_TASK_ID === inStage.id);
         if (!found) throw new Error("no run on the task yet");
         return found;
       });
@@ -240,7 +240,7 @@ describe("the skill of the next stage", () => {
     let inspected = false;
     const failures: unknown[] = [];
     const observer = vi.spyOn(ctx.fakeAdapter, "execute").mockImplementation((call) => {
-      if (call.env.HOS_TASK_ID === taskId) {
+      if (call.env.FLYWHEEL_TASK_ID === taskId) {
         inspected = true;
         try {
           read(call);

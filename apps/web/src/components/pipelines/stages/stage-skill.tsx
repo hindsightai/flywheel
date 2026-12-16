@@ -2,8 +2,8 @@
 
 import { BookOpen, BookOpenCheck, ChevronDown } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { PipelineStage, Skill, StageHistory } from "@hindsight-os/shared";
-import { Badge, DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@hindsight-os/ui";
+import type { PipelineStage, Skill, StageHistory } from "@hindsightai/shared";
+import { Badge, DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useCompany } from "@/components/company-context";
 import { Markdown } from "@/components/markdown";

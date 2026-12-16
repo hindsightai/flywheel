@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { manualPublicationEvidence, slugify } from "@hindsight-os/shared";
+import { manualPublicationEvidence, slugify } from "@hindsightai/shared";
 import { endEveryRun, liveRunOf } from "./live-run";
 
 /*
@@ -7,7 +7,7 @@ import { endEveryRun, liveRunOf } from "./live-run";
  * The entry gives 5 stages, each with its skill. The Editor puts the article on the schedule. The agent that finishes
  * a stage writes the task of the next stage. The person approves the article 1 time, on the review page.
  */
-const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
+const apiUrl = `http://localhost:${process.env.FLYWHEEL_E2E_SERVER_PORT ?? "4810"}`;
 const ENTRY = "automate-seo-strategy";
 const TITLE = "Vector database pricing";
 const BODY = `# ${TITLE}\n\nThe page of the flow.\n`;
@@ -70,7 +70,7 @@ test("an article of the SEO entry goes from the schedule to out, and the person 
     const key = await json<{ token: string }>(request.post(at(`/agents/${editor}/api-keys`), { data: { name: "flow" } }));
     let wakes = 0;
     const wake = () => json(request.post(at("/tasks"), { data: { title: `Keep the Editor's run live ${(wakes += 1)}`, assignee: { kind: "agent", id: editor } } }));
-    const asEditor = async () => ({ Authorization: `Bearer ${key.token}`, "x-hos-run-id": await liveRunOf({ request, apiUrl, companyId: companyId!, agentId: editor, sleepMs: SLEEP_MS, wake }) });
+    const asEditor = async () => ({ Authorization: `Bearer ${key.token}`, "x-flywheel-run-id": await liveRunOf({ request, apiUrl, companyId: companyId!, agentId: editor, sleepMs: SLEEP_MS, wake }) });
 
     await test.step("the function starts with 5 stages, each with an owner and a skill", async () => {
       // The function started at install. The person connects the tool the setup offers.

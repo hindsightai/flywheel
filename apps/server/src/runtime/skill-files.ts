@@ -1,6 +1,6 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { SkillFrontmatter, renderSkillMarkdown } from "@hindsight-os/skills-catalog";
+import { SkillFrontmatter, renderSkillMarkdown } from "@hindsightai/skills-catalog";
 
 /** A skill as a run reads it. */
 export interface SkillToWrite {

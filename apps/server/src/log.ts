@@ -13,7 +13,7 @@ const RANK: Record<Level, number> = { debug: 10, info: 20, warn: 30, error: 40 }
 
 /**
  * One line of JSON per event so the operator can grep and a log shipper can parse.
- * Levels below the configured one are dropped, which is what HOS_LOG_LEVEL buys you.
+ * Levels below the configured one are dropped, which is what FLYWHEEL_LOG_LEVEL buys you.
  */
 export function createLogger(level: Level, sink: Pick<Console, "log" | "error"> = console): Logger {
   const min = RANK[level];

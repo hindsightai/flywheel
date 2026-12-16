@@ -1,7 +1,7 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
-import { rules, type Executor } from "@hindsight-os/db";
-import { HINDSIGHT_OS_GUARDRAILS, ToolPermissionClear, ToolPermissionList, ToolPermissionWrite, ToolPermissionWriteResult, WebToolPermissionClear, WebToolPermissionWrite, WebToolSetting, type HindsightOsGroup } from "@hindsight-os/shared";
+import { rules, type Executor } from "@hindsightai/db";
+import { FLYWHEEL_GUARDRAILS, ToolPermissionClear, ToolPermissionList, ToolPermissionWrite, ToolPermissionWriteResult, WebToolPermissionClear, WebToolPermissionWrite, WebToolSetting, type FlywheelGroup } from "@hindsightai/shared";
 import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { ToolPermissionService } from "../services/tool-permissions";
@@ -78,11 +78,11 @@ const deleteWebRoute = createRoute({
   responses: { 200: json("The setting after the clear", WebToolSetting), 400: errorResponse("Validation failed"), 403: personOnly, 404: notFound },
 });
 
-/** The name of the group of Hindsight OS's own acts. It is the product's name. */
-export const HINDSIGHT_OS_GROUP = "Hindsight OS";
+/** The name of the group of Flywheel's own acts. It is the product's name. */
+export const FLYWHEEL_GROUP = "Flywheel";
 
 /**
- * Task C2: the group "Hindsight OS" of one team. One row for each standard guardrail on an act inside Hindsight OS,
+ * Task C2: the group "Flywheel" of one team. One row for each standard guardrail on an act inside Flywheel,
  * in guardrail order. The rules decide each row: an active hold of the act for the team, or for every team, is Ask me
  * first. Else the row is Allow. One query, whatever the count of acts.
  *
@@ -90,16 +90,16 @@ export const HINDSIGHT_OS_GROUP = "Hindsight OS";
  * the team's removed guardrail. A rule of the person on the act is listed apart, and the page never drops it. This
  * route writes nothing.
  */
-export async function hindsightOsGroup(db: Executor, companyId: string, businessFunctionId: string): Promise<HindsightOsGroup> {
-  const acts = HINDSIGHT_OS_GUARDRAILS.map((guardrail) => guardrail.act);
+export async function flywheelGroup(db: Executor, companyId: string, businessFunctionId: string): Promise<FlywheelGroup> {
+  const acts = FLYWHEEL_GUARDRAILS.map((guardrail) => guardrail.act);
   const rows = await db
     .select({ id: rules.id, businessFunctionId: rules.businessFunctionId, act: rules.act, effect: rules.effect, source: rules.source, status: rules.status })
     .from(rules)
     .where(and(eq(rules.companyId, companyId), isNull(rules.retiredAt), inArray(rules.act, acts), or(isNull(rules.businessFunctionId), eq(rules.businessFunctionId, businessFunctionId))))
     .orderBy(asc(rules.createdAt), asc(rules.id));
   return {
-    name: HINDSIGHT_OS_GROUP,
-    acts: HINDSIGHT_OS_GUARDRAILS.map((guardrail) => {
+    name: FLYWHEEL_GROUP,
+    acts: FLYWHEEL_GUARDRAILS.map((guardrail) => {
       const own = rows.filter((row) => row.act === guardrail.act);
       const holding = own.filter((row) => row.status === "active" && row.effect === "hold");
       const ofTeam = holding.filter((row) => row.businessFunctionId === businessFunctionId);
@@ -134,7 +134,7 @@ export function toolPermissionRoutes(deps: { db: Executor; toolPermissions: Tool
     const businessFunctionId = c.req.valid("query").businessFunctionId ?? null;
     // The list checks the team first, so a team of another organization gets 404 before the rules are read.
     const list = await deps.toolPermissions.list(companyId, businessFunctionId);
-    return c.json({ ...list, hindsightOs: businessFunctionId ? await hindsightOsGroup(deps.db, companyId, businessFunctionId) : null }, 200);
+    return c.json({ ...list, flywheel: businessFunctionId ? await flywheelGroup(deps.db, companyId, businessFunctionId) : null }, 200);
   });
   app.openapi(putRoute, async (c) => {
     const by = await person(c);

@@ -62,7 +62,7 @@ describe("TasksPage", () => {
     expect(within(todo).getByRole("link", { name: /ACME-1/ })).toBeInTheDocument();
     // P5: a lane that holds tasks is open, Done included.
     expect(within(screen.getByRole("region", { name: "Done" })).getByRole("link", { name: /OPS-1/ })).toBeInTheDocument();
-    expect(window.localStorage.getItem("hos-tasks-view")).toBe("board");
+    expect(window.localStorage.getItem("flywheel-tasks-view")).toBe("board");
     first.unmount();
 
     mockFetch(routes());
@@ -220,7 +220,7 @@ describe("TasksPage", () => {
 
   /** P9b: the card is the row turned sideways — the pill, not the sentence; the sentence is the card's title and on the task. */
   it("puts the pill on the board card, the sentence in its title, and folds the empty lanes", async () => {
-    window.localStorage.setItem("hos-tasks-view", "board");
+    window.localStorage.setItem("flywheel-tasks-view", "board");
     mockFetch(routes([task({ blockedReason: blocked("slot_full", { agent: "Wren Ito" }) })]));
     renderWithProviders(<TasksPage />, { company: company() });
     const todo = await screen.findByRole("region", { name: "Todo" });
@@ -240,7 +240,7 @@ describe("TasksPage", () => {
 
   /** A different agent holding the slot is news, so the chip names them. */
   it("names the agent on the board card when the one that is busy is not this card's assignee", async () => {
-    window.localStorage.setItem("hos-tasks-view", "board");
+    window.localStorage.setItem("flywheel-tasks-view", "board");
     mockFetch(routes([task({ blockedReason: blocked("slot_full", { agent: "Someone Else" }) })]));
     renderWithProviders(<TasksPage />, { company: company() });
     const todo = await screen.findByRole("region", { name: "Todo" });
@@ -250,7 +250,7 @@ describe("TasksPage", () => {
   /** P5: the Done lane folded while it held 6 tasks. Only an empty lane folds, and it opens on a click. */
   it("folds only the empty lanes, and keeps Done open while it holds tasks", async () => {
     const user = userEvent.setup();
-    window.localStorage.setItem("hos-tasks-view", "board");
+    window.localStorage.setItem("flywheel-tasks-view", "board");
     mockFetch(routes());
     renderWithProviders(<TasksPage />, { company: company() });
     expect(await screen.findByRole("region", { name: "Todo" })).toBeInTheDocument();
@@ -262,13 +262,13 @@ describe("TasksPage", () => {
 
   it("folds the quiet lanes from the toolbar and remembers it", async () => {
     const user = userEvent.setup();
-    window.localStorage.setItem("hos-tasks-view", "board");
+    window.localStorage.setItem("flywheel-tasks-view", "board");
     mockFetch(routes());
     renderWithProviders(<TasksPage />, { company: company() });
     await screen.findByRole("region", { name: "Todo" });
     await user.click(screen.getByRole("button", { name: "Fold the quiet lanes" }));
     expect(screen.queryByRole("region", { name: "Todo" })).toBeNull();
     expect(screen.getByRole("region", { name: "In review" })).toBeInTheDocument();
-    expect(window.localStorage.getItem("hos-tasks-board-lanes")).toBe("warm");
+    expect(window.localStorage.getItem("flywheel-tasks-board-lanes")).toBe("warm");
   });
 });

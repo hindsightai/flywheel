@@ -15,7 +15,7 @@ import {
   taskInteractions,
   tasks,
   workProducts,
-} from "@hindsight-os/db";
+} from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { finishRun, startRun } from "../support/fixtures";
 import { setUpArticleStages } from "../support/article-stages";
@@ -114,7 +114,7 @@ async function delivery(connectionId?: string) {
 it("binds one outgoing call to its revision and reconciles a lost reply from evidence", async () => {
   const { claimDeliveryCall } = await import("../../src/services/delivery-calls");
   const { aConnection } = await import("../support/fixtures");
-  const { toolInvocations } = await import("@hindsight-os/db");
+  const { toolInvocations } = await import("@hindsightai/db");
   const { connection: { id: connectionId } } = await aConnection(t.ctx, { companyId: t.companyId });
   const item = await delivery(connectionId);
   const create = async () => {

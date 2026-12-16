@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
-import { agents, decisions, deliverableTypes, documentRevisions, documents, pipelineStages, rules, skillFiles, skillVersions, skills, stageChanges, tasks, users, type Database, type StageChangeField } from "@hindsight-os/db";
-import { STAGE_HISTORY_PAGE, type ChangeReason, type ChangeWriter, type PartCounts, type ReasonChanges, type ReasonChangesQuery, type StageHistory, type StageHistoryItem, type StageHistoryQuery, type StageOfSkill, type TeamChange } from "@hindsight-os/shared";
+import { agents, decisions, deliverableTypes, documentRevisions, documents, pipelineStages, rules, skillFiles, skillVersions, skills, stageChanges, tasks, users, type Database, type StageChangeField } from "@hindsightai/db";
+import { STAGE_HISTORY_PAGE, type ChangeReason, type ChangeWriter, type PartCounts, type ReasonChanges, type ReasonChangesQuery, type StageHistory, type StageHistoryItem, type StageHistoryQuery, type StageOfSkill, type TeamChange } from "@hindsightai/shared";
 import { NotFoundError, ValidationError } from "../errors";
 import { functionOfPipeline } from "../repos/function-of-task";
 import { listActiveRules } from "../repos/rules";

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The scripted install, taken the way a stranger takes it: `npm pack` the CLI, `npm install` that tarball into an
-// empty directory (what `npx @vectorize-io/hindsight-os` does), then `onboard` and `start` under a clean HOS_HOME, then the four
+// empty directory (what `npx @hindsightai/flywheel` does), then `onboard` and `start` under a clean FLYWHEEL_HOME, then the four
 // calls that create an organization, an agent and a task, and finally the assertions: the web app answers and one run
 // completed. Nothing from this checkout is on the path the installed program takes, so a packaging mistake — a file left out of `files`, a lifecycle script the installer skipped, a
 // version that cannot be read — fails here rather than on someone's machine.
@@ -25,14 +25,14 @@
 // Postgres, the migrations, the secrets key, the bundled API server, the bundled web app, the scheduler — is the
 // real thing.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 export function parseArgs(argv) {
-  const out = { home: mkdtempSync(join(tmpdir(), "hindsight-os-verify-")), harness: "fake", keep: false, managed: false, tarball: null, upgrade: false };
+  const out = { home: mkdtempSync(join(tmpdir(), "flywheel-verify-")), harness: "fake", keep: false, managed: false, tarball: null, upgrade: false };
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === "--home") out.home = argv[++i];
     else if (argv[i] === "--harness") out.harness = argv[++i];
@@ -56,7 +56,7 @@ export function higherVersion(version, step) {
 }
 
 /** The table that the upgrade migration adds. It holds no rows. Its presence says which schema the database has. */
-export const UPGRADE_TABLE = "hindsight_os.verify_upgrade";
+export const UPGRADE_TABLE = "flywheel.verify_upgrade";
 
 /**
  * The migration that the upgrade test adds to a built tarball, and the journal with its entry. The migrator applies an
@@ -119,7 +119,7 @@ function run(command, args, options) {
  * recreates the names the binaries load).
  * With `given`, it installs that tarball and packs nothing.
  */
-function installFromTarball(packDir, installDir, given) {
+function installFromTarball(packDir, installDir, given, globalInstall) {
   let tarballPath = given ? resolve(given) : null;
   if (tarballPath && !existsSync(tarballPath)) throw new Error(`The tarball ${tarballPath} does not exist`);
   if (!tarballPath) {
@@ -132,12 +132,13 @@ function installFromTarball(packDir, installDir, given) {
     tarballPath = join(packDir, tarball);
   }
   mkdirSync(installDir, { recursive: true });
-  writeFileSync(join(installDir, "package.json"), `${JSON.stringify({ name: "hindsight-os-verify", private: true }, null, 2)}\n`);
-  run("npm", ["install", "--no-audit", "--no-fund", tarballPath], { cwd: installDir });
-  const bin = join(installDir, "node_modules/.bin/hindsight-os");
-  if (!existsSync(bin)) throw new Error("the installed package exposes no hindsight-os command");
+  // The upgrade check starts from a global install. The ordinary smoke test uses a local install like npx.
+  const installArgs = globalInstall ? ["--global", "--prefix", installDir] : [];
+  run("npm", ["install", ...installArgs, "--no-audit", "--no-fund", tarballPath], { cwd: installDir });
+  const bin = join(installDir, globalInstall ? "bin" : "node_modules/.bin", "flywheel");
+  if (!existsSync(bin)) throw new Error("the installed package exposes no flywheel command");
   if ((statSync(bin).mode & 0o111) === 0) throw new Error(`${bin} is not executable`);
-  return { cli: join(installDir, "node_modules/@vectorize-io/hindsight-os/dist/index.js"), tarball: tarballPath };
+  return { cli: bin, tarball: tarballPath };
 }
 
 /**
@@ -204,7 +205,7 @@ function assertAgentToolsStart(bundle) {
   const request = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "verify-install", version: "0" } } };
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [bundle], {
-      env: { ...process.env, HOS_API_URL: "http://127.0.0.1:9", HOS_API_KEY: "verify", HOS_COMPANY_ID: "verify", HOS_AGENT_ID: "verify", HOS_AGENT_CLAIMS: "" },
+      env: { ...process.env, FLYWHEEL_API_URL: "http://127.0.0.1:9", FLYWHEEL_API_KEY: "verify", FLYWHEEL_COMPANY_ID: "verify", FLYWHEEL_AGENT_ID: "verify", FLYWHEEL_AGENT_CLAIMS: "" },
       stdio: ["pipe", "pipe", "pipe"],
     });
     let out = "";
@@ -267,7 +268,7 @@ async function verifyPackedTeamInstalls(port, cli, env) {
       const file = join(directory, publisher, entry, "catalog-entry.yaml");
       return existsSync(file) ? [parse(readFileSync(file, "utf8"))] : [];
     }));
-  const teamReleases = manifests(join(dirname(cli), "entries"));
+  const teamReleases = manifests(join(dirname(realpathSync(cli)), "entries"));
   const identities = (items) => items.map(release => release.id + "@" + release.version).sort();
   const expected = identities(manifests(join(root, "packages/skills-catalog/entries")));
   if (JSON.stringify(identities(teamReleases)) !== JSON.stringify(expected)) throw new Error("Published catalog releases differ from source");
@@ -310,12 +311,12 @@ async function verifyPackedTeamInstalls(port, cli, env) {
 /** Materialize the packed catalog without dispatching external work or target downloads.
  * Keep these installations out of the support instance whose upgrade and rollback we verify. */
 async function verifyCatalogOffline(workDir, cli, baseEnv) {
-  const env = { ...baseEnv, HOS_HOME: join(workDir, "catalog-instance"), HOS_RUNTIME: "off", HOS_HINDSIGHT_MODE: "fake" };
+  const env = { ...baseEnv, FLYWHEEL_HOME: join(workDir, "catalog-instance"), FLYWHEEL_RUNTIME: "off", FLYWHEEL_HINDSIGHT_MODE: "fake" };
   run(process.execPath, [cli, "onboard", "--yes", "--no-service", "--no-browser", "--no-start"], { env });
-  const config = JSON.parse(readFileSync(join(env.HOS_HOME, "default", "config.json"), "utf8"));
+  const config = JSON.parse(readFileSync(join(env.FLYWHEEL_HOME, "default", "config.json"), "utf8"));
   // Onboard records the next free ports when the primary instance already occupies the hints.
   // Clear the hints before start so childEnv uses those resolved config values.
-  for (const key of ["HOS_SERVER_PORT", "HOS_WEB_PORT", "HOS_PG_PORT", "HOS_HINDSIGHT_PORT"]) delete env[key];
+  for (const key of ["FLYWHEEL_SERVER_PORT", "FLYWHEEL_WEB_PORT", "FLYWHEEL_PG_PORT", "FLYWHEEL_HINDSIGHT_PORT"]) delete env[key];
   const child = spawn(process.execPath, [cli, "start", "--foreground"], {env,stdio:"inherit"});
   try {
     await waitUntil(async () => (await fetch(`http://127.0.0.1:${config.server.port}/api/v1/health`)).ok,
@@ -336,25 +337,25 @@ async function stopChild(child) {
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const fake = args.harness === "fake";
-  const workDir = mkdtempSync(join(tmpdir(), "hindsight-os-verify-pkg-"));
+  const workDir = mkdtempSync(join(tmpdir(), "flywheel-verify-pkg-"));
   // Ports well away from anything a developer runs; `onboard` moves up from each one if it is taken and records what
   // it chose, which is what this script then reads rather than assuming.
   const env = {
     ...process.env,
-    HOS_HOME: args.home,
-    HOS_INSTANCE: "default",
+    FLYWHEEL_HOME: args.home,
+    FLYWHEEL_INSTANCE: "default",
     // The supervisor runs the bundled server with NODE_ENV=production, where the test adapter is registered only
     // when it is asked for by name.
-    HOS_FAKE_ADAPTER: "1",
-    HOS_HINDSIGHT_MODE: fake ? "fake" : (process.env.HOS_HINDSIGHT_MODE ?? "real"),
-    HOS_SERVER_PORT: process.env.HOS_VERIFY_SERVER_PORT ?? "4890",
-    HOS_WEB_PORT: process.env.HOS_VERIFY_WEB_PORT ?? "3290",
-    HOS_PG_PORT: process.env.HOS_VERIFY_PG_PORT ?? "54390",
-    HOS_HINDSIGHT_PORT: process.env.HOS_VERIFY_HINDSIGHT_PORT ?? "8890",
+    FLYWHEEL_FAKE_ADAPTER: "1",
+    FLYWHEEL_HINDSIGHT_MODE: fake ? "fake" : (process.env.FLYWHEEL_HINDSIGHT_MODE ?? "real"),
+    FLYWHEEL_SERVER_PORT: process.env.FLYWHEEL_VERIFY_SERVER_PORT ?? "4890",
+    FLYWHEEL_WEB_PORT: process.env.FLYWHEEL_VERIFY_WEB_PORT ?? "3290",
+    FLYWHEEL_PG_PORT: process.env.FLYWHEEL_VERIFY_PG_PORT ?? "54390",
+    FLYWHEEL_HINDSIGHT_PORT: process.env.FLYWHEEL_VERIFY_HINDSIGHT_PORT ?? "8890",
   };
   // Whatever this machine's shell says about databases, memory services, and web ports is none of this install's
   // business: a verification that adopted them would not be verifying an install.
-  for (const key of ["HOS_DATABASE_URL", "HOS_HINDSIGHT_URL", "HOS_HINDSIGHT_API_KEY", "HOS_API_URL", "HOS_PUBLIC_URL", "PORT", "HOSTNAME"]) delete env[key];
+  for (const key of ["FLYWHEEL_DATABASE_URL", "FLYWHEEL_HINDSIGHT_URL", "FLYWHEEL_HINDSIGHT_API_KEY", "FLYWHEEL_API_URL", "FLYWHEEL_PUBLIC_URL", "PORT", "HOSTNAME"]) delete env[key];
   if (args.upgrade) {
     // update and rollback read HOME for the service definitions and ~/.pg0. A HOME of its own keeps this machine's
     // services and data out of reach. npm keeps its cache in HOME, so the real cache stays in use.
@@ -365,17 +366,17 @@ async function main() {
   }
 
   say(`packing and installing the CLI into ${workDir}`);
-  const { cli, tarball } = installFromTarball(join(workDir, "pack"), join(workDir, "install"), args.tarball);
-  const version = spawnSync(process.execPath, [cli, "--version"], { encoding: "utf8", env });
+  const { cli, tarball } = installFromTarball(join(workDir, "pack"), join(workDir, "install"), args.tarball, args.upgrade);
+  const version = spawnSync(cli, ["--version"], { encoding: "utf8", env });
   const expected = JSON.parse(readFileSync(join(root, "packages/cli/package.json"), "utf8")).version;
   if (version.stdout.trim() !== expected) throw new Error(`the installed command reports version "${version.stdout.trim()}", not ${expected}`);
-  say(`installed hindsight-os ${expected}`);
+  say(`installed flywheel ${expected}`);
 
   say(`onboard --yes into ${args.home}`);
   run(process.execPath, [cli, "onboard", "--yes", "--no-service", "--no-browser", "--no-start"], { env });
   if (existsSync(join(args.home, "default", "media"))) throw new Error("Onboarding created a media installation before selecting a package");
   const config = JSON.parse(readFileSync(join(args.home, "default", "config.json"), "utf8"));
-  if (fake && config.hindsight.mode !== "fake") throw new Error(`onboard wrote hindsight.mode "${config.hindsight.mode}" with HOS_HINDSIGHT_MODE=fake`);
+  if (fake && config.hindsight.mode !== "fake") throw new Error(`onboard wrote hindsight.mode "${config.hindsight.mode}" with FLYWHEEL_HINDSIGHT_MODE=fake`);
   const port = config.server.port;
   const webUrl = `http://127.0.0.1:${config.web.port}`;
 
@@ -386,7 +387,7 @@ async function main() {
   if (args.managed) {
     say("the managed copy");
     run(process.execPath, [cli, "install-managed"], { env });
-    command = join(args.home, "bin", "hindsight-os");
+    command = join(args.home, "bin", "flywheel");
     startArgs = ["start"];
   }
   const instanceDir = join(args.home, "default");
@@ -422,7 +423,7 @@ async function main() {
     say(`the web app answers at ${webUrl} (${page.status})`);
 
     say("the agents' tool server, as a harness starts it");
-    await assertAgentToolsStart(join(dirname(cli), "agent-mcp.js"));
+    await assertAgentToolsStart(join(dirname(realpathSync(cli)), "agent-mcp.js"));
     say("ok: the tool server answered");
 
     say("a company, an agent, and one task");
@@ -476,7 +477,7 @@ async function main() {
 
     if (args.upgrade) {
       const runId = runs.find((r) => r.status === "completed").id;
-      await verifyUpgrade({ env, workDir, tarball, shim: command, restart, port, dbPort: config.database.port, version: expected, support: {scope, teamId:support.teamId, revisionId:installation.revisionId}, kept: { companyId: company.id, taskId: task.id, runId } });
+      await verifyUpgrade({ env, workDir, tarball, globalCli: cli, shim: command, restart, port, dbPort: config.database.port, version: expected, support: {scope, teamId:support.teamId, revisionId:installation.revisionId}, kept: { companyId: company.id, taskId: task.id, runId } });
       if (existsSync(join(instanceDir, "media")) || existsSync(join(instanceDir, "packages/environments"))) throw new Error("Support-only update installed media software");
     }
   } finally {
@@ -491,7 +492,7 @@ async function main() {
 async function upgradeTableExists(dbPort) {
   // The CLI package has the client as a development dependency, so this needs nothing new.
   const postgres = createRequire(join(root, "packages/cli/package.json"))("postgres");
-  const sql = postgres(`postgresql://hos:hos@127.0.0.1:${dbPort}/hindsight_os`, { max: 1, onnotice: () => {} });
+  const sql = postgres(`postgresql://flywheel:flywheel@127.0.0.1:${dbPort}/flywheel`, { max: 1, onnotice: () => {} });
   try {
     const [row] = await sql`select to_regclass(${UPGRADE_TABLE}) is not null as present`;
     return row.present;
@@ -529,8 +530,8 @@ async function assertDrainEnded(o, when) {
 }
 
 /**
- * A good update, a bad update and a rollback, on the instance that `main` started and gave data. Each step runs the
- * managed shim, as a person does.
+ * A good update, a bad update and a rollback, on the instance that `main` started and gave data. Upgrade from the global npm
+ * command, then exercise the managed shim selected by that upgrade.
  */
 async function verifyUpgrade(o) {
   const good = higherVersion(o.version, 1);
@@ -539,10 +540,10 @@ async function verifyUpgrade(o) {
   const variants = join(o.workDir, "variants");
   const goodTarball = buildVariant(o.tarball, variants, { version: good });
   const badTarball = buildVariant(o.tarball, variants, { version: bad, serverExits: true });
-  const cli = (...args) => spawnSync(o.shim, [...args, "--yes", "--restart-command", o.restart], { stdio: "inherit", env: o.env }).status;
+  const cli = (entry, ...args) => spawnSync(entry, [...args, "--yes", "--restart-command", o.restart], { stdio: "inherit", env: o.env }).status;
 
   say(`update from ${o.version} to ${good}`);
-  const updated = cli("update", "--from-tarball", goodTarball);
+  const updated = cli(o.globalCli, "update", "--from-tarball", goodTarball);
   if (updated !== 0) throw new Error(`The update to ${good} exited ${updated}`);
   const info = await assertRunning(o, good);
   if (info.updated?.version !== good) throw new Error(`GET /api/v1/instance returns updated ${JSON.stringify(info.updated)}. It should name ${good}`);
@@ -553,7 +554,7 @@ async function verifyUpgrade(o) {
   say(`ok: ${good} runs, its migration applied, the organization, the task and the run remain, and the server says it was updated`);
 
   say(`update from ${good} to ${bad}, whose server exits at start`);
-  const failed = cli("update", "--from-tarball", badTarball);
+  const failed = cli(o.shim, "update", "--from-tarball", badTarball);
   if (failed === 0) throw new Error(`The update to ${bad} exited 0, but its server cannot start`);
   await assertRunning(o, good);
   if (!(await upgradeTableExists(o.dbPort))) throw new Error(`The data of ${good} did not come back after the failed update`);
@@ -562,7 +563,7 @@ async function verifyUpgrade(o) {
   say(`ok: the update to ${bad} rolled back by itself, ${good} runs on its data, and new work starts again`);
 
   say(`rollback from ${good} to ${o.version}`);
-  const rolledBack = cli("rollback");
+  const rolledBack = cli(o.shim, "rollback");
   if (rolledBack !== 0) throw new Error(`The rollback to ${o.version} exited ${rolledBack}`);
   await assertRunning(o, o.version);
   if (await upgradeTableExists(o.dbPort)) throw new Error(`The data is not the backup of ${o.version}: the table of the ${good} migration remains`);

@@ -1,9 +1,9 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { WorkProductListItem } from "@hindsight-os/shared";
+import type { WorkProductListItem } from "@hindsightai/shared";
 import { api, company, ids, me } from "@test/fixtures";
 import { mockFetch } from "@test/mock-fetch";
-import { connectionWorkTitle } from "@hindsight-os/shared";
+import { connectionWorkTitle } from "@hindsightai/shared";
 import { renderWithProviders } from "@test/render";
 import { businessFunction, deliverable, deliverableType, solution, sreFunction, teamRoutes, typeIds, videoArtifact, withTrait, workProduct } from "@/components/teams/test-fixtures";
 import { inStage, workProductIds, publishedOutcome, workProductItem } from "@/components/work-products/test-fixtures";

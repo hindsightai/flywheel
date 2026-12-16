@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { ToolPolicy, ToolPolicyCreate, ToolPolicyList, ToolPolicyPatch, ToolPolicyReorder, ToolPolicyTest, ToolPolicyTestResult } from "@hindsight-os/shared";
+import { ToolPolicy, ToolPolicyCreate, ToolPolicyList, ToolPolicyPatch, ToolPolicyReorder, ToolPolicyTest, ToolPolicyTestResult } from "@hindsightai/shared";
 import type { AppEnv } from "../env";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import type { ToolPoliciesService } from "../services/tool-policies";

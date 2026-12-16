@@ -72,19 +72,19 @@ export type MemoryChoice = { kind: "embedded"; model?: MemoryModel | undefined }
 /** The line that says which model Embedded Hindsight reads runs with. */
 export function embeddedModelNote(model: Pick<MemoryModel, "provider" | "model" | "baseUrl"> | null | undefined): string {
   if (model) return describeMemoryModel(model);
-  return `Embedded Hindsight has no model yet, so it learns nothing from runs. Run ${pc.cyan("hindsight-os configure --memory embedded")} to choose one.`;
+  return `Embedded Hindsight has no model yet, so it learns nothing from runs. Run ${pc.cyan("flywheel configure --memory embedded")} to choose one.`;
 }
 
 /** Why a memory service did not take an API key, as a person reads it. Null when it took the key. */
 export function accessProblem(access: MemoryAccess, service: string, url: string, apiKey: string | undefined): string | null {
   if (access.ok) return null;
   if (access.reason === "unreachable") return `Nothing answers at ${url}. Check the address and this computer's internet connection.`;
-  if (access.reason === "status") return `${service} answered ${access.status} when Hindsight OS asked for its banks.`;
+  if (access.reason === "status") return `${service} answered ${access.status} when Flywheel asked for its banks.`;
   return apiKey ? `${service} refused the API key. Check the key and enter it again.` : `${service} needs an API key.`;
 }
 
 /**
- * What this instance uses now, so `hindsight-os configure` starts there. A saved key is kept when the person presses
+ * What this instance uses now, so `flywheel configure` starts there. A saved key is kept when the person presses
  * Enter at its prompt: a person who keeps the same memory service never types its key again.
  */
 export interface SavedMemory {
@@ -103,7 +103,7 @@ export async function askMemory(
 ): Promise<MemoryChoice | null> {
   const now = (kind: MemoryChoice["kind"]) => (saved?.kind === kind ? " (what it uses now)" : "");
   const kind = await p.select<MemoryChoice["kind"]>({
-    message: "Where should Hindsight OS keep memory?",
+    message: "Where should Flywheel keep memory?",
     initialValue: saved?.kind ?? "embedded",
     options: [
       { value: "embedded", label: `Embedded Hindsight${now("embedded")}`, hint: "runs on this computer" },
@@ -179,7 +179,7 @@ export async function planManagedHindsight(
 ): Promise<{ hindsight: ManagedHindsight }> {
   const isPortFree = deps.isPortFree ?? realIsPortFree;
   const base = defaultConfig(input.instanceId).hindsight;
-  const port = await pickPort(Number(input.env.HOS_HINDSIGHT_PORT) || base.port, isPortFree);
+  const port = await pickPort(Number(input.env.FLYWHEEL_HINDSIGHT_PORT) || base.port, isPortFree);
   const pg0Port = await pickPort((input.database.mode === "embedded" ? input.database.port : 54330) + 1, isPortFree);
   const model = input.model;
   return { hindsight: { ...base, port, pg0Port, ...(model ? { llmProvider: model.provider, llmModel: model.model, ...(model.baseUrl ? { llmBaseUrl: model.baseUrl } : {}) } : {}) } };
@@ -194,20 +194,20 @@ export async function planOnboard(
   const healthy = deps.healthy ?? realHealthy;
   const notes: string[] = [];
   const config: InstanceConfig = defaultConfig(input.instanceId);
-  config.server.port = await pickPort(Number(input.env.HOS_SERVER_PORT) || config.server.port, isPortFree);
-  config.web.port = await pickPort(Number(input.env.HOS_WEB_PORT) || config.web.port, isPortFree);
-  if (input.env.HOS_DATABASE_URL) {
-    config.database = { mode: "external", url: input.env.HOS_DATABASE_URL };
-    notes.push(`database: ${hidePassword(input.env.HOS_DATABASE_URL)} (HOS_DATABASE_URL)`);
+  config.server.port = await pickPort(Number(input.env.FLYWHEEL_SERVER_PORT) || config.server.port, isPortFree);
+  config.web.port = await pickPort(Number(input.env.FLYWHEEL_WEB_PORT) || config.web.port, isPortFree);
+  if (input.env.FLYWHEEL_DATABASE_URL) {
+    config.database = { mode: "external", url: input.env.FLYWHEEL_DATABASE_URL };
+    notes.push(`database: ${hidePassword(input.env.FLYWHEEL_DATABASE_URL)} (FLYWHEEL_DATABASE_URL)`);
   } else {
-    config.database = { mode: "embedded", port: await pickPort(Number(input.env.HOS_PG_PORT) || 54330, isPortFree) };
+    config.database = { mode: "embedded", port: await pickPort(Number(input.env.FLYWHEEL_PG_PORT) || 54330, isPortFree) };
     notes.push(`database: embedded Postgres on :${config.database.port}`);
   }
   // Memory simulated in memory, which is what CI, offline work on the web app, and the install verification ask for.
   // Nothing is probed and no model is needed: there is no memory service to find or to give one to.
-  if (input.env.HOS_HINDSIGHT_MODE === "fake") {
+  if (input.env.FLYWHEEL_HINDSIGHT_MODE === "fake") {
     config.hindsight = { mode: "fake" };
-    notes.push("memory service: simulated in memory (HOS_HINDSIGHT_MODE=fake)");
+    notes.push("memory service: simulated in memory (FLYWHEEL_HINDSIGHT_MODE=fake)");
     return { config, notes };
   }
   // A Hindsight that runs somewhere else, chosen at the terminal. Its own model reads the runs.
@@ -219,17 +219,17 @@ export async function planOnboard(
   }
   // The memory service, in order: something the operator named, then one already answering on the conventional port
   // (the user's own is used, never replaced, and nothing is downloaded), else the bundled one.
-  const preferredPort = Number(input.env.HOS_HINDSIGHT_PORT) || 8888;
-  const external = input.env.HOS_HINDSIGHT_URL;
+  const preferredPort = Number(input.env.FLYWHEEL_HINDSIGHT_PORT) || 8888;
+  const external = input.env.FLYWHEEL_HINDSIGHT_URL;
   const local = `http://127.0.0.1:${preferredPort}`;
   if (external && (await healthy(external))) {
     config.hindsight = { mode: "external", url: external };
-    notes.push(`memory: your Hindsight at ${external} (HOS_HINDSIGHT_URL)`);
+    notes.push(`memory: your Hindsight at ${external} (FLYWHEEL_HINDSIGHT_URL)`);
     return { config, notes };
   }
   if (await healthy(local)) {
     config.hindsight = { mode: "external", url: local };
-    notes.push(`memory: your Hindsight, already running at ${local}. Hindsight OS uses it and never replaces it.`);
+    notes.push(`memory: your Hindsight, already running at ${local}. Flywheel uses it and never replaces it.`);
     return { config, notes };
   }
   const model = input.memory?.kind === "embedded" ? input.memory.model : undefined;
@@ -302,14 +302,14 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
     const imagesChanged = started && interactive && !options.dev ? await imageStep() : false;
     if (!options.dev) await ensureCodexSandbox(exec, say);
     if (started && (harnessChanged || imagesChanged)) {
-      const manager = await detectServiceManager({ instanceId: paths.instanceId, userHome: options.env.HOME ?? process.env.HOME ?? "", cli: paths.managedCli, hosHome: paths.home, logDir: paths.logs, exec });
+      const manager = await detectServiceManager({ instanceId: paths.instanceId, userHome: options.env.HOME ?? process.env.HOME ?? "", cli: paths.managedCli, flywheelHome: paths.home, logDir: paths.logs, exec });
       // The definition is written again first: a coding agent installed since then is on a PATH the old one lacks.
       const reinstall = async (m: ServiceManager) => {
         if (!(await m.install({ startNow: true, startOnLogin: true })).changed) await m.restart();
       };
       const restart = deps.restartService ?? (manager && (await manager.status()).installed ? () => reinstall(manager) : null);
       if (restart) await restart();
-      else say(`Restart it so the new sign-in or key is used: ${pc.cyan("hindsight-os stop")}, then ${pc.cyan("hindsight-os start")}.`);
+      else say(`Restart it so the new sign-in or key is used: ${pc.cyan("flywheel stop")}, then ${pc.cyan("flywheel start")}.`);
     }
     say(started ? `Already running at ${pc.cyan(webUrl(started.web.port))} (pid ${running}). Nothing to start.` : `Instance ${paths.instanceId} is already running (pid ${running}). Nothing to start.`);
     return;
@@ -327,12 +327,12 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
     }
   } else {
     // A memory service the environment names, or a simulated one, is already decided. Otherwise a person chooses.
-    const decided = Boolean(options.env.HOS_HINDSIGHT_URL) || options.env.HOS_HINDSIGHT_MODE === "fake";
+    const decided = Boolean(options.env.FLYWHEEL_HINDSIGHT_URL) || options.env.FLYWHEEL_HINDSIGHT_MODE === "fake";
     const memory = interactive && !decided ? await (deps.chooseMemory ?? askMemory)(deps.healthy ?? realHealthy) : null;
     const plan = await planOnboard({ instanceId: paths.instanceId, env: options.env, dev: options.dev ?? false, memory: memory ?? undefined }, { ...deps, exec });
     config = publicUrl ? { ...plan.config, publicUrl } : plan.config;
     writeConfig(paths, config);
-    if (memory && memory.kind !== "embedded" && memory.apiKey) writeEnvValue(paths.envFile, "HOS_HINDSIGHT_API_KEY", memory.apiKey);
+    if (memory && memory.kind !== "embedded" && memory.apiKey) writeEnvValue(paths.envFile, "FLYWHEEL_HINDSIGHT_API_KEY", memory.apiKey);
     if (memory?.kind === "embedded" && memory.model?.apiKey) writeEnvValue(paths.envFile, MEMORY_MODEL_KEY, memory.model.apiKey);
     for (const note of plan.notes) say(note);
   }
@@ -343,7 +343,7 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
   if (!accessToken) {
     const suggested = Boolean(config.publicUrl);
     const confirmAccess = deps.confirmAccessToken ?? (async (initialValue: boolean) => {
-      const answer = await p.confirm({ message: "Ask for an access token before anyone can open Hindsight OS? Choose yes when other people reach it over the internet.", initialValue });
+      const answer = await p.confirm({ message: "Ask for an access token before anyone can open Flywheel? Choose yes when other people reach it over the internet.", initialValue });
       return !p.isCancel(answer) && answer;
     });
     if (interactive ? await confirmAccess(suggested) : suggested) {
@@ -353,7 +353,7 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
     }
   }
   if (interactive) config = (await harnessStep(config)).config;
-  else if (!(await (deps.harnessLogin ?? detectHarnessLogin)(exec))) say(`No harness is signed in, so agents cannot run yet. Run ${pc.cyan("hindsight-os onboard")} in a terminal, or sign in from the web app.`);
+  else if (!(await (deps.harnessLogin ?? detectHarnessLogin)(exec))) say(`No harness is signed in, so agents cannot run yet. Run ${pc.cyan("flywheel onboard")} in a terminal, or sign in from the web app.`);
   if (config.hindsight.mode === "managed") say(pc.dim("The memory service downloads several GB on its first start; later starts take seconds."));
   // Agents need a browser, and the server looks for one when it starts. A developer stack uses the developer's own.
   if (!options.dev) await (deps.ensureBrowser ?? ensureBrowser)(paths, { exec, say, interactive, env: options.env });
@@ -366,12 +366,12 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
   // The service runs a managed copy, never an npx cache path.
   let manager: ServiceManager | null = null;
   if (options.service && !options.dev) {
-    manager = await detectServiceManager({ instanceId: paths.instanceId, userHome: options.env.HOME ?? process.env.HOME ?? "", cli: paths.managedCli, hosHome: paths.home, logDir: paths.logs, exec });
-    if (!manager) say(pc.yellow(`No background service manager on this platform; start it with ${pc.cyan("hindsight-os start")} in a terminal.`));
+    manager = await detectServiceManager({ instanceId: paths.instanceId, userHome: options.env.HOME ?? process.env.HOME ?? "", cli: paths.managedCli, flywheelHome: paths.home, logDir: paths.logs, exec });
+    if (!manager) say(pc.yellow(`No background service manager on this platform; start it with ${pc.cyan("flywheel start")} in a terminal.`));
   }
   let installService = manager !== null;
   if (manager && interactive) {
-    const answer = await p.confirm({ message: "Start Hindsight OS at login and keep it running in the background?", initialValue: true });
+    const answer = await p.confirm({ message: "Start Flywheel at login and keep it running in the background?", initialValue: true });
     installService = !p.isCancel(answer) && answer;
   }
   const url = webUrl(config.web.port);
@@ -379,18 +379,18 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
   if (manager && installService) {
     if (isEphemeralNpx() || readManifest(paths)?.version !== VERSION) {
       const manifest = installManagedCli(paths, { version: VERSION, packageRoot: packageRoot() });
-      say(`Installed hindsight-os ${manifest.version} at ${pc.dim(paths.managedCli)}`);
+      say(`Installed flywheel ${manifest.version} at ${pc.dim(paths.managedCli)}`);
     }
     await (deps.installService ?? (async (m: ServiceManager) => void (await m.install({ startNow: true, startOnLogin: true }))))(manager);
     say(`Running in the background from now on, and after every login (${manager.name}).`);
     const ready = await (deps.waitForUrl ?? webReachable)(url, READY_TIMEOUT_MS);
-    if (!ready) throw new Error(`It did not finish starting within 20 minutes. ${paths.logs}/supervisor.log says what it was doing; \`hindsight-os doctor\` checks the rest.`);
+    if (!ready) throw new Error(`It did not finish starting within 20 minutes. ${paths.logs}/supervisor.log says what it was doing; \`flywheel doctor\` checks the rest.`);
     if (options.browser) await (deps.openBrowser ?? openUrl)(shown);
     say(`Open ${pc.cyan(shown)} to name your organization.`);
     return;
   }
   if (!options.start) {
-    say(`Configured. Start it with ${pc.cyan("hindsight-os start")}.`);
+    say(`Configured. Start it with ${pc.cyan("flywheel start")}.`);
     return;
   }
   if (options.browser) {
@@ -405,7 +405,7 @@ export function registerOnboardCommand(program: Command): void {
   // What a background service runs, with no service around it. The install test starts this copy.
   program.command("install-managed", { hidden: true }).action(() => {
     const paths = currentPaths(program.opts<{ instance?: string }>().instance);
-    console.log(`Installed hindsight-os ${installManagedCli(paths, { version: VERSION, packageRoot: packageRoot() }).version} at ${paths.managedCli}`);
+    console.log(`Installed flywheel ${installManagedCli(paths, { version: VERSION, packageRoot: packageRoot() }).version} at ${paths.managedCli}`);
   });
   program
     .command("onboard")

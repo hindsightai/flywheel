@@ -11,7 +11,7 @@ test("resolveTestDrive uses a fresh data dir, defaults, and the best detected ha
   assert.equal(r.companyName, "Test Company");
   assert.equal("ceoName" in r, false);
   assert.equal(r.harness, "codex_local");
-  assert.match(r.dataDir, /hindsight-os-test-drive-/);
+  assert.match(r.dataDir, /flywheel-test-drive-/);
 });
 
 test("resolveTestDrive fails clearly with no harness and no explicit choice", () => {
@@ -87,6 +87,6 @@ test("runTestDrive stops before hiring when the chosen harness cannot run an age
           say: () => {},
         },
       ),
-    /not signed in[\s\S]*hindsight-os doctor/,
+    /not signed in[\s\S]*flywheel doctor/,
   );
 });

@@ -27,8 +27,8 @@ function instance(id: string) {
 test("checkForRelease writes the newer version and its notes to release.json", async () => {
   const paths = instance("newer");
   const exec = fakeExec({
-    "npm view @vectorize-io/hindsight-os@latest version": { stdout: "0.3.0\n" },
-    "npm view @vectorize-io/hindsight-os@0.3.0 releaseNotes --json": { stdout: '["Agents retry a failed run once."]' },
+    "npm view @hindsightai/flywheel@latest version": { stdout: "0.3.0\n" },
+    "npm view @hindsightai/flywheel@0.3.0 releaseNotes --json": { stdout: '["Agents retry a failed run once."]' },
   });
   await checkForRelease(paths, defaultConfig("newer"), exec, { current: "0.2.1", now: () => NOW });
   assert.equal(releaseFile(paths), `${paths.root}/release.json`);
@@ -44,17 +44,17 @@ test("checkForRelease writes the newer version and its notes to release.json", a
 
 test("checkForRelease writes null for latest and notes when the current version is the newest", async () => {
   const paths = instance("newest");
-  const exec = fakeExec({ "npm view @vectorize-io/hindsight-os@latest version": { stdout: "0.2.1\n" } });
+  const exec = fakeExec({ "npm view @hindsightai/flywheel@latest version": { stdout: "0.2.1\n" } });
   await checkForRelease(paths, defaultConfig("newest"), exec, { current: "0.2.1", now: () => NOW });
   assert.deepEqual(readReleaseFile(paths), { checkedAt: NOW.toISOString(), channel: "latest", current: "0.2.1", latest: null, notes: null });
-  assert.deepEqual(exec.calls, ["npm view @vectorize-io/hindsight-os@latest version"], "no notes are read for no new version");
+  assert.deepEqual(exec.calls, ["npm view @hindsightai/flywheel@latest version"], "no notes are read for no new version");
 });
 
 test("checkForRelease follows the channel in config.json", async () => {
   const paths = instance("next");
   const exec = fakeExec({
-    "npm view @vectorize-io/hindsight-os@next version": { stdout: "0.3.0-next.1\n" },
-    "npm view @vectorize-io/hindsight-os@0.3.0-next.1 releaseNotes --json": { code: 1 },
+    "npm view @hindsightai/flywheel@next version": { stdout: "0.3.0-next.1\n" },
+    "npm view @hindsightai/flywheel@0.3.0-next.1 releaseNotes --json": { code: 1 },
   });
   await checkForRelease(paths, { ...defaultConfig("next"), release: { channel: "next" } }, exec, { current: "0.2.1", now: () => NOW });
   assert.deepEqual(readReleaseFile(paths), { checkedAt: NOW.toISOString(), channel: "next", current: "0.2.1", latest: "0.3.0-next.1", notes: [] });
@@ -63,8 +63,8 @@ test("checkForRelease follows the channel in config.json", async () => {
 test("a failed check keeps the previous answer and records when it failed", async () => {
   const paths = instance("failed");
   const ok = fakeExec({
-    "npm view @vectorize-io/hindsight-os@latest version": { stdout: "0.3.0\n" },
-    "npm view @vectorize-io/hindsight-os@0.3.0 releaseNotes --json": { stdout: '["One change."]' },
+    "npm view @hindsightai/flywheel@latest version": { stdout: "0.3.0\n" },
+    "npm view @hindsightai/flywheel@0.3.0 releaseNotes --json": { stdout: '["One change."]' },
   });
   await checkForRelease(paths, defaultConfig("failed"), ok, { current: "0.2.1", now: () => NOW });
   await checkForRelease(paths, defaultConfig("failed"), fakeExec({}), { current: "0.2.1", now: () => LATER });
@@ -170,15 +170,15 @@ test("a check that throws before it returns a promise does not stop the schedule
 
 test("a failed check records why it failed, and a good check clears it", async () => {
   const paths = instance("problem");
-  const denied = fakeExec({ "npm view @vectorize-io/hindsight-os@latest version": { code: 1, stderr: "npm error code E404\nnpm error 404 Not Found" } });
+  const denied = fakeExec({ "npm view @hindsightai/flywheel@latest version": { code: 1, stderr: "npm error code E404\nnpm error 404 Not Found" } });
   await checkForRelease(paths, defaultConfig("problem"), denied, { current: "0.2.1", now: () => NOW });
   assert.equal(readReleaseFile(paths)?.checkProblem, "no-access");
   await checkForRelease(paths, defaultConfig("problem"), fakeExec({}), { current: "0.2.1", now: () => LATER });
   assert.equal(readReleaseFile(paths)?.checkProblem, "failed");
   // npm answers and prints nothing while the channel has no version.
-  await checkForRelease(paths, defaultConfig("problem"), fakeExec({ "npm view @vectorize-io/hindsight-os@latest version": { stdout: "" } }), { current: "0.2.1", now: () => LATER });
+  await checkForRelease(paths, defaultConfig("problem"), fakeExec({ "npm view @hindsightai/flywheel@latest version": { stdout: "" } }), { current: "0.2.1", now: () => LATER });
   assert.equal(readReleaseFile(paths)?.checkProblem, "no-version");
-  const ok = fakeExec({ "npm view @vectorize-io/hindsight-os@latest version": { stdout: "0.2.1\n" } });
+  const ok = fakeExec({ "npm view @hindsightai/flywheel@latest version": { stdout: "0.2.1\n" } });
   await checkForRelease(paths, defaultConfig("problem"), ok, { current: "0.2.1", now: () => LATER });
   assert.equal(readReleaseFile(paths)?.checkProblem, undefined);
   assert.equal(readReleaseFile(paths)?.checkFailedAt, undefined);
@@ -187,10 +187,10 @@ test("a failed check records why it failed, and a good check clears it", async (
 test("childEnv names the release file and the notes of the running package", () => {
   const paths = instance("env");
   const env = childEnv(paths, defaultConfig("env"), {});
-  assert.equal(env.HOS_RELEASE_FILE, releaseFile(paths));
-  assert.ok(env.HOS_RELEASE_NOTES_FILE?.endsWith("package.json"));
-  assert.ok(existsSync(env.HOS_RELEASE_NOTES_FILE!));
+  assert.equal(env.FLYWHEEL_RELEASE_FILE, releaseFile(paths));
+  assert.ok(env.FLYWHEEL_RELEASE_NOTES_FILE?.endsWith("package.json"));
+  assert.ok(existsSync(env.FLYWHEEL_RELEASE_NOTES_FILE!));
   const workspace = childEnv(paths, defaultConfig("env"), {}, { workspace: true });
-  assert.equal(workspace.HOS_RELEASE_NOTES_FILE, undefined, "the workspace has no release notes");
-  assert.equal(workspace.HOS_RELEASE_FILE, undefined, "the workspace runs no release check");
+  assert.equal(workspace.FLYWHEEL_RELEASE_NOTES_FILE, undefined, "the workspace has no release notes");
+  assert.equal(workspace.FLYWHEEL_RELEASE_FILE, undefined, "the workspace runs no release check");
 });

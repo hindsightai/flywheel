@@ -1,6 +1,6 @@
 import { and, asc, count, eq, inArray, ne, sql } from "drizzle-orm";
-import { agents, environmentLeases, environments, type Executor } from "@hindsight-os/db";
-import type { Environment, EnvironmentConfig, EnvironmentDriver, EnvironmentProbeResult, EnvironmentStatus, SandboxProviderKey } from "@hindsight-os/shared";
+import { agents, environmentLeases, environments, type Executor } from "@hindsightai/db";
+import type { Environment, EnvironmentConfig, EnvironmentDriver, EnvironmentProbeResult, EnvironmentStatus, SandboxProviderKey } from "@hindsightai/shared";
 
 export type EnvironmentRow = typeof environments.$inferSelect;
 export type NewEnvironmentRow = typeof environments.$inferInsert;

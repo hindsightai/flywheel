@@ -4,7 +4,7 @@ import { actsThatCannotBeUndone, detailBeforeRule, explainHoldInstruction, heldA
 const WORKPR_46 = {
   call: { agentId: "01a1a448-0497-7063-8351-167be2b48c91", ruleAct: "delete_outside", scopeKey: "function:01a1a448-0516-758d-9454-2bd1c5180434", versionHash: "64865f2e", connectionId: "01a1a943-92dd-7797-9c54-c5a1b76ddbaf", invocationId: "01a1b0f2-b0ad-76b8-86f5-3c1b560dd5ee", catalogEntryId: "01a1a943-9719-7342-be2f-5814a9c30a2a", ruleChangedDecision: true },
   title: "Approve Composio remote workbench for Marketing team",
-  detail: "The rule says: Ask me before you delete or overwrite anything outside Hindsight OS.",
+  detail: "The rule says: Ask me before you delete or overwrite anything outside Flywheel.",
   effect: { kind: "run_tool_call", toolActionRequestId: "01a1b0f2-b0d1-700f-bef2-a6fdfe291735" },
   ruleId: "01a1a448-0524-7658-b8ac-63d55a0d46c6",
   subject: {
@@ -33,7 +33,7 @@ describe("held request facts", () => {
       runsCode: true,
       reason: "Compare pages by clicks and read the window with the routine's exact page filter.",
       ruleAct: "delete_outside",
-      ruleText: "Ask me before you delete or overwrite anything outside Hindsight OS.",
+      ruleText: "Ask me before you delete or overwrite anything outside Flywheel.",
       remembers: false,
     });
     expect(heldRequestTitle(facts!, "Editor")).toBe("Editor wants to run code in Composio");
@@ -51,9 +51,9 @@ describe("held request facts", () => {
   });
 
   it("names a built-in tool by its phrase", () => {
-    const payload = { ...WORKPR_46, subject: { ...WORKPR_46.subject, toolName: "hindsight_browser__browser_end", label: "Hindsight Browser: close a browser window", connectionName: "Hindsight Browser", argumentsPreview: [] } };
-    expect(heldTitleShape(heldRequestFacts(payload)!)).toEqual({ key: "toolAction", action: "close a browser window", where: "Hindsight Browser" });
-    expect(heldRequestTitle(heldRequestFacts(payload)!, "Team lead")).toBe("Team lead wants to close a browser window in Hindsight Browser");
+    const payload = { ...WORKPR_46, subject: { ...WORKPR_46.subject, toolName: "flywheel_browser__browser_end", label: "Flywheel Browser: close a browser window", connectionName: "Flywheel Browser", argumentsPreview: [] } };
+    expect(heldTitleShape(heldRequestFacts(payload)!)).toEqual({ key: "toolAction", action: "close a browser window", where: "Flywheel Browser" });
+    expect(heldRequestTitle(heldRequestFacts(payload)!, "Team lead")).toBe("Team lead wants to close a browser window in Flywheel Browser");
   });
 
   it("keeps the act of a label whose first word is a verb", () => {
@@ -62,14 +62,14 @@ describe("held request facts", () => {
   });
 
   it("quotes the label of a tool whose first word is not a verb", () => {
-    const payload = { ...WORKPR_46, subject: { ...WORKPR_46.subject, toolName: "hindsight_browser__browser_end", label: "Hindsight Browser: browser end", connectionName: "Hindsight Browser", argumentsPreview: [] } };
-    expect(heldTitleShape(heldRequestFacts(payload)!)).toEqual({ key: "useTool", tool: "browser end", connection: "Hindsight Browser" });
-    expect(heldRequestTitle(heldRequestFacts(payload)!, "Team lead")).toBe('Team lead wants to use "browser end" in Hindsight Browser');
+    const payload = { ...WORKPR_46, subject: { ...WORKPR_46.subject, toolName: "flywheel_browser__browser_end", label: "Flywheel Browser: browser end", connectionName: "Flywheel Browser", argumentsPreview: [] } };
+    expect(heldTitleShape(heldRequestFacts(payload)!)).toEqual({ key: "useTool", tool: "browser end", connection: "Flywheel Browser" });
+    expect(heldRequestTitle(heldRequestFacts(payload)!, "Team lead")).toBe('Team lead wants to use "browser end" in Flywheel Browser');
   });
 
   it("names the tool and its place for the card's setting, a code runner too", () => {
     const facts = (subject: Record<string, unknown>) => heldRequestFacts({ ...WORKPR_46, subject: { ...WORKPR_46.subject, ...subject } }) as HeldToolCallFacts;
-    expect(heldSettingWords(facts({ label: "Hindsight Browser: close a browser window", argumentsPreview: [] }))).toEqual({ tool: "close a browser window", where: "Hindsight Browser" });
+    expect(heldSettingWords(facts({ label: "Flywheel Browser: close a browser window", argumentsPreview: [] }))).toEqual({ tool: "close a browser window", where: "Flywheel Browser" });
     expect(heldSettingWords(facts({ label: "Sandbox: run code" }))).toEqual({ tool: "run code", where: "Sandbox" });
     expect(heldSettingWords(facts({ label: "Gmail: send email; Slack: post message", argumentsPreview: [] }))).toEqual({ tool: "Gmail: send email; Slack: post message", where: "Composio" });
     expect(heldRequestFacts({ ...WORKPR_46, call: { ...WORKPR_46.call, ruleAct: null, permission: { permission: "ask", source: "default", effect: "delete" } } })).toMatchObject({ setting: { permission: "ask", source: "default", effect: "delete" } });
@@ -113,7 +113,7 @@ describe("held request facts", () => {
     const text = explainHoldInstruction({ id: "01a1b0f2-b104-766b-bf05-559d1c6124c6", identifier: "WORKPR-46" }, "call");
     expect(text).toContain("task WORKPR-46");
     expect(text).toContain("taskId 01a1b0f2-b104-766b-bf05-559d1c6124c6");
-    expect(text).toContain("hos_add_comment");
+    expect(text).toContain("flywheel_add_comment");
     expect(text).toContain("not technical");
   });
 });

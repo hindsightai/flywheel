@@ -1,6 +1,6 @@
 import { and, asc, eq, or } from "drizzle-orm";
-import { budgetPolicies, type Executor } from "@hindsight-os/db";
-import type { BudgetPolicy, BudgetScopeKind, BudgetWindowKind, UnpricedUsagePolicy } from "@hindsight-os/shared";
+import { budgetPolicies, type Executor } from "@hindsightai/db";
+import type { BudgetPolicy, BudgetScopeKind, BudgetWindowKind, UnpricedUsagePolicy } from "@hindsightai/shared";
 
 export type PolicyRow = typeof budgetPolicies.$inferSelect;
 export type NewPolicyRow = typeof budgetPolicies.$inferInsert;

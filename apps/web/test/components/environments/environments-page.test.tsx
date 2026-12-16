@@ -17,7 +17,7 @@ const cloud = environment({
   driver: "sandbox",
   provider: "modal",
   isDefault: false,
-  config: { appName: "hindsight-os", image: "node:24", tokenId: { secretKey: "MODAL_TOKEN_ID" } },
+  config: { appName: "flywheel", image: "node:24", tokenId: { secretKey: "MODAL_TOKEN_ID" } },
   lastProbe: probeResult(),
   activeLeases: 1,
   agentCount: 2,
@@ -181,7 +181,7 @@ describe("the environments page", () => {
    * `failed` row is a pod for one and a sandbox for the other, and names the task so the operator can get to it.
    */
   it("a browser's lease says so and links the task it was opened on; a run's does not say browser", async () => {
-    const browser = environmentLease({ id: ids.lease2, browserSessionId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6a01", taskId: ids.task1, providerLeaseId: "hos-browser-7" });
+    const browser = environmentLease({ id: ids.lease2, browserSessionId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6a01", taskId: ids.task1, providerLeaseId: "flywheel-browser-7" });
     mockFetch(
       routes([cloud], [
         { path: `${base}/${cloud.id}/leases`, body: { items: [environmentLease({ runId: ids.run1 }), browser] } },
@@ -189,7 +189,7 @@ describe("the environments page", () => {
       ]),
     );
     open();
-    const row = await screen.findByRole("row", { name: /hos-browser-7/ });
+    const row = await screen.findByRole("row", { name: /flywheel-browser-7/ });
     expect(within(row).getByText("Browser")).toBeInTheDocument();
     expect(await within(row).findByRole("link", { name: "ACME-1" })).toHaveAttribute("href", `/c/${co.slug}/tasks/ACME-1`);
     const runRow = screen.getByRole("row", { name: /sb-1/ });

@@ -111,7 +111,7 @@ describe("the stages page", () => {
   it("shows a history row for each version of the skill", async () => {
     show();
     expect(await screen.findByText("Editor wrote version 2 of the skill.")).toBeInTheDocument();
-    expect(screen.getByText("Hindsight OS installed version 1 of the skill.")).toBeInTheDocument();
+    expect(screen.getByText("Flywheel installed version 1 of the skill.")).toBeInTheDocument();
   });
 
   it("loads the next page of the history when the person asks for more", async () => {
@@ -185,7 +185,7 @@ describe("the stages page", () => {
     expect(within(section).getByText("A rule stops the work here. You get a request in Waiting on you. The work moves to Done when you approve it.")).toBeInTheDocument();
     expect(within(section).getByText("“Hold every video for my approval before it goes out.”")).toBeInTheDocument();
     expect(within(section).queryByText(/A rule for the prompt/)).toBeNull();
-    expect(within(section).getByText("This rule came with the setup of the function. Hindsight OS stops the work itself. It does not depend on an agent.")).toBeInTheDocument();
+    expect(within(section).getByText("This rule came with the setup of the function. Flywheel stops the work itself. It does not depend on an agent.")).toBeInTheDocument();
     expect(within(section).getByRole("link", { name: "Change the rules" })).toHaveAttribute("href", "/c/acme/teams/video-production/settings/rules");
   });
 });

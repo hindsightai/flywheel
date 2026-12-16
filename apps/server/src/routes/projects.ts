@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { Project, ProjectCreate, ProjectList, ProjectPatch } from "@hindsight-os/shared";
+import { Project, ProjectCreate, ProjectList, ProjectPatch } from "@hindsightai/shared";
 import type { AppEnv } from "../env";
 import type { ProjectService } from "../services/projects";
 import { CompanyIdParam, CompanyScopedIdParam } from "./params";

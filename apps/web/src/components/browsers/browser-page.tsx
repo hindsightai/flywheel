@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { Globe, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { LOCAL_BROWSER_IDENTITY, LOCAL_BROWSER_METHOD, type CompanyBrowser } from "@hindsight-os/shared";
-import { Button, Card, Input, Label } from "@hindsight-os/ui";
+import { LOCAL_BROWSER_IDENTITY, LOCAL_BROWSER_METHOD, type CompanyBrowser } from "@hindsightai/shared";
+import { Button, Card, Input, Label } from "@hindsightai/ui";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { BrowserSettingsSection, browserProviderOf } from "@/components/connectors/browser-settings-section";
 import { useCompany } from "@/components/company-context";

@@ -1,4 +1,4 @@
-import type { DetectedHarness, DetectedHarnessKind, DetectedHarnessList } from "@hindsight-os/shared";
+import type { DetectedHarness, DetectedHarnessKind, DetectedHarnessList } from "@hindsightai/shared";
 import { createClaudeLocalAdapter } from "./claude-local";
 import { createCodexLocalAdapter } from "./codex-local";
 import type { AdapterModule } from "./contract";
@@ -19,7 +19,7 @@ export interface RegistryOptions {
   includeFake: boolean;
   /** The harness passes its own instance so tests can steer it. */
   fake?: AdapterModule;
-  /** HOS_FAKE_ADAPTER=1: the fake is the recommendation, so a flow with no CLI setup (Playwright) never picks claude_local. */
+  /** FLYWHEEL_FAKE_ADAPTER=1: the fake is the recommendation, so a flow with no CLI setup (Playwright) never picks claude_local. */
   preferFake?: boolean;
   /** false in tests: no PATH probe, no hello probe, every CLI reports `missing`. */
   detect?: boolean;

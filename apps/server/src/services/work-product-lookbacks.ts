@@ -16,8 +16,8 @@ import {
   workProducts,
   type Database,
   type Executor,
-} from "@hindsight-os/db";
-import { SYSTEM_ACTOR } from "@hindsight-os/shared";
+} from "@hindsightai/db";
+import { SYSTEM_ACTOR } from "@hindsightai/shared";
 import { and, eq, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { lookbacksEnabledFor } from "../repos/business-functions";
 import type { WorkProductRow } from "../repos/work-products";

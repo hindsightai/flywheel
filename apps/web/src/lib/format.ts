@@ -1,4 +1,4 @@
-import type { MeasureUnit } from "@hindsight-os/shared";
+import type { MeasureUnit } from "@hindsightai/shared";
 
 /**
  * An instant, in the reader's own clock. No `timeZone`, so `Intl` uses the runtime's — the browser's, for every

@@ -1,18 +1,18 @@
 import { defaultBankId } from "../../src/slots/defaults";
-import { createRealHindsight, health } from "@hindsight-os/hindsight-client";
+import { createRealHindsight, health } from "@hindsightai/hindsight-client";
 import { createTestContext, type TestContext } from "../support/harness";
 
-// Spec §11: verifies the provisioning calls over a live Hindsight; skipped unless HOS_HINDSIGHT_URL is set and answers.
-const url = process.env.HOS_HINDSIGHT_URL ?? "";
+// Spec §11: verifies the provisioning calls over a live Hindsight; skipped unless FLYWHEEL_HINDSIGHT_URL is set and answers.
+const url = process.env.FLYWHEEL_HINDSIGHT_URL ?? "";
 const probe = url ? await health(url, { timeoutMs: 2000 }) : null;
-if (!url) console.log("hindsight-live.test.ts: HOS_HINDSIGHT_URL is not set; the live server test is skipped");
+if (!url) console.log("hindsight-live.test.ts: FLYWHEEL_HINDSIGHT_URL is not set; the live server test is skipped");
 else if (probe && !probe.ok) console.log(`hindsight-live.test.ts: Hindsight at ${url} is not reachable (${probe.error}); skipped`);
 
 describe.skipIf(!url || !probe?.ok)(`companies and agents over a live Hindsight at ${url}`, () => {
   const slug = `live-${Date.now().toString(36)}-${process.pid}`;
   /** Part A: the bank of the team "Video". */
   let bankId: string;
-  const apiKey = process.env.HOS_HINDSIGHT_API_KEY;
+  const apiKey = process.env.FLYWHEEL_HINDSIGHT_API_KEY;
   // The raw fetches below bypass the client, so they carry the same key it would send.
   const headers: HeadersInit = apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
   let ctx: TestContext;

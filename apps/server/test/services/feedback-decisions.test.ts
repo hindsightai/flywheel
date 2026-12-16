@@ -1,5 +1,5 @@
-import { businessFunctions, newId, taskComments, rules } from "@hindsight-os/db";
-import { RoutineCreate } from "@hindsight-os/shared";
+import { businessFunctions, newId, taskComments, rules } from "@hindsightai/db";
+import { RoutineCreate } from "@hindsightai/shared";
 import { startRun } from "../support/fixtures";
 import { eq } from "drizzle-orm";
 import { setUpArticleStages } from "../support/article-stages";
@@ -87,7 +87,7 @@ it("rejects invented feedback quotes, unknown stages, and other agents", async (
 
 it("keeps each instruction's authority and reads its original even when a long reflection is shortened", async () => {
   const { p, input, service } = await example();
-  const { documentRevisions, documents, feedbackDecisions } = await import("@hindsight-os/db");
+  const { documentRevisions, documents, feedbackDecisions } = await import("@hindsightai/db");
   const docId = newId(),
     id = newId();
   await t.ctx.db
@@ -139,7 +139,7 @@ it("keeps each instruction's authority and reads its original even when a long r
 
 it("keeps local edits out of the bank and suppresses private feedback from delivery", async () => {
   const { p, input, service, ruleId } = await example();
-  const { tasks } = await import("@hindsight-os/db");
+  const { tasks } = await import("@hindsightai/db");
   await t.ctx.services.rules.accept(t.companyId, ruleId, t.by());
   const local = { ...input, changes: input.changes.map((c) => ({ ...c, scope: "local" as const })) };
   expect((await service.record(p, local)).revision).toBe(0);
@@ -151,7 +151,7 @@ it("keeps local edits out of the bank and suppresses private feedback from deliv
 
 it("does not turn a deliverable edit into an ongoing instruction", async () => {
   const { p, input, service } = await example();
-  const { documents, documentRevisions, tasks } = await import("@hindsight-os/db");
+  const { documents, documentRevisions, tasks } = await import("@hindsightai/db");
   const [task] = await t.ctx.db.select().from(tasks).where(eq(tasks.id, p.taskId));
   const docId = newId(),
     id = newId();
@@ -166,7 +166,7 @@ it("does not turn a deliverable edit into an ongoing instruction", async () => {
 
 it("rechecks the visibility of each cited revision before delivery", async () => {
   const { p, input, service } = await example();
-  const { documents, documentRevisions } = await import("@hindsight-os/db");
+  const { documents, documentRevisions } = await import("@hindsightai/db");
   const docId = newId(),
     id = newId();
   await t.ctx.db
@@ -220,7 +220,7 @@ it("accepts a held skill only after the approval applied its exact revision", as
 
 it("links a reversal to one change while preserving the sibling instruction and original decision", async () => {
   const { p, input, service, ruleId } = await example();
-  const { documentRevisions, documents } = await import("@hindsight-os/db");
+  const { documentRevisions, documents } = await import("@hindsightai/db");
   const docId = newId(),
     firstId = newId(),
     secondId = newId();
@@ -292,7 +292,7 @@ it("delivers the newest revision after an acknowledgement is lost while the lead
   const sending = service.deliverPending();
   try {
     await arrived;
-    const { documentRevisions, documents } = await import("@hindsight-os/db");
+    const { documentRevisions, documents } = await import("@hindsightai/db");
     const docId = newId(),
       id = newId(),
       change = "Include the final link.";
@@ -326,7 +326,7 @@ it("delivers the newest revision after an acknowledgement is lost while the lead
 
 it("retains the four-reading decision and its plan edit after a fifth reading is scheduled", async () => {
   const { p, input, service } = await example("Give us fresher readings during the day.");
-  const { documents, documentRevisions, routineRevisions, feedbackDecisionRevisions } = await import("@hindsight-os/db");
+  const { documents, documentRevisions, routineRevisions, feedbackDecisionRevisions } = await import("@hindsightai/db");
   const run = await startRun(t.ctx, p.companyId, p.agentId, p.taskId);
   const actor = { kind: "agent" as const, id: p.agentId, runId: run.id };
   const schedule = (hours: string) => ({ kind: "cron" as const, expression: `0 ${hours} * * *`, timeZone: "America/Denver" });
@@ -452,7 +452,7 @@ it("retains the four-reading decision and its plan edit after a fifth reading is
 
 it("lets legacy callers quote decoded routine instructions on a revision without a clock receipt", async () => {
   const { p, input, service } = await example();
-  const { routineRevisions } = await import("@hindsight-os/db");
+  const { routineRevisions } = await import("@hindsightai/db");
   const run = await startRun(t.ctx, p.companyId, p.agentId, p.taskId);
   const { routine } = await t.ctx.services.routines.create(
     p.companyId,
@@ -490,7 +490,7 @@ it("lets legacy callers quote decoded routine instructions on a revision without
 
 it.each(["accept", "reject"] as const)("settles a proposed file removal when the boss chooses %s", async (choice) => {
   const { p, input, service } = await example();
-  const { AgentSkillWrite } = await import("@hindsight-os/shared");
+  const { AgentSkillWrite } = await import("@hindsightai/shared");
   const [fn] = await t.ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, t.functionId));
   const slug = "reviewing-the-checklist";
   const main = { path: "SKILL.md", body: `---\nname: ${slug}\ndescription: Review the checklist.\n---\n\nCheck the scope.\n` };
@@ -518,7 +518,7 @@ it.each(["accept", "reject"] as const)("settles a proposed file removal when the
   expect(held).toBe(true);
   const effect = { kind: "held_skill" as const, id: result.request!.id };
   // A revision of a waiting proposal keeps the original interaction ID and creation date.
-  const { taskInteractions } = await import("@hindsight-os/db");
+  const { taskInteractions } = await import("@hindsightai/db");
   const originalDate = new Date(0);
   const [original] = await t.ctx.db.select().from(taskInteractions).where(eq(taskInteractions.id, effect.id));
   const originalPayload = original!.payload as Record<string, unknown>;
@@ -562,7 +562,7 @@ it.each(["accept", "reject"] as const)("settles a proposed file removal when the
 
 it.each(["applied", "refused", "unapplied"] as const)("settles a pre-upgrade pending removal as %s", async (outcome) => {
   const { p, input, service, ruleId } = await example();
-  const { feedbackDecisions, feedbackDecisionRevisions } = await import("@hindsight-os/db");
+  const { feedbackDecisions, feedbackDecisionRevisions } = await import("@hindsightai/db");
   const [fn] = await t.ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, t.functionId));
   const source = (await service.context(p)).sources.find((s) => s.sourceId === input.sourceId)!;
   const slug = "writing-the-final-report";

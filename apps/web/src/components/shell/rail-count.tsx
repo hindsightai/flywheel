@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { cn } from "@hindsight-os/ui";
+import { cn } from "@hindsightai/ui";
 
 /**
  * A number on a rail row or a menu item.

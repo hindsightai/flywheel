@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { BudgetIncident, BudgetIncidentResolve, BudgetOverview, BudgetPolicy, BudgetPolicyUpsert, BudgetScopeQuery } from "@hindsight-os/shared";
+import { BudgetIncident, BudgetIncidentResolve, BudgetOverview, BudgetPolicy, BudgetPolicyUpsert, BudgetScopeQuery } from "@hindsightai/shared";
 import type { AppEnv } from "../env";
 import type { BudgetService } from "../services/budgets";
 import { CompanyIdParam, CompanyScopedIdParam } from "./params";

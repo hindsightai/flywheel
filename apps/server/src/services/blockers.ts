@@ -1,5 +1,5 @@
-import { newId, type Database, type Executor } from "@hindsight-os/db";
-import type { BlockedReasonCode, BlockedReasonParams } from "@hindsight-os/shared";
+import { newId, type Database, type Executor } from "@hindsightai/db";
+import type { BlockedReasonCode, BlockedReasonParams } from "@hindsightai/shared";
 import { lockAgent, setAgentBlocked } from "../repos/agents";
 import { insertActivity } from "../repos/task-activity";
 import { findOpenBlocker, insertBlocker, listBlockersForTask, resolveBlocker, resolveOpenBlockers, toTaskBlocker, updateBlockerParams, type BlockerRow } from "../repos/task-blockers";

@@ -1,5 +1,5 @@
 import { and, asc, eq, isNull } from "drizzle-orm";
-import { agents, newId, connectorScopes, rules, taskInteractions, toolAuditEvents, toolCatalogEntries, toolConnections, toolInvocations, toolPermissions } from "@hindsight-os/db";
+import { agents, newId, connectorScopes, rules, taskInteractions, toolAuditEvents, toolCatalogEntries, toolConnections, toolInvocations, toolPermissions } from "@hindsightai/db";
 import { aGrantedCatalog, asAgent, createBusinessFunction, createBusinessFunctionWithNoGuardrails, createCompany, createTeam } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { LOCAL_BROWSER_URL } from "../../src/services/browsers";
@@ -64,7 +64,7 @@ describe("GET /tool-permissions", () => {
   });
 
   it("gives a built-in browser tool its phrase from the browser phrases", async () => {
-    const { connection, toolsOf } = await aTeam(["browser_end"], { applicationKey: "hindsight_browser" });
+    const { connection, toolsOf } = await aTeam(["browser_end"], { applicationKey: "flywheel_browser" });
     await ctx.db.update(toolConnections).set({ config: { url: LOCAL_BROWSER_URL } }).where(eq(toolConnections.id, connection.id));
     await ctx.db.update(toolCatalogEntries).set({ riskLevel: "destructive", annotations: null }).where(eq(toolCatalogEntries.connectionId, connection.id));
     expect(await toolsOf()).toEqual([
@@ -295,8 +295,8 @@ describe("the slugs that a past call stores", () => {
   });
 });
 
-/** Task C2: Hindsight OS's own acts, in the same table, backed by the team's guardrails. */
-describe("the group Hindsight OS", () => {
+/** Task C2: Flywheel's own acts, in the same table, backed by the team's guardrails. */
+describe("the group Flywheel", () => {
   interface Act {
     act: string;
     phrase: string;
@@ -317,17 +317,17 @@ describe("the group Hindsight OS", () => {
     const group = async (functionId: string | null = fn.id): Promise<{ name: string; acts: Act[] } | null> => {
       const res = await ctx.request("GET", `/api/v1/companies/${company.id}/tool-permissions${functionId ? `?businessFunctionId=${functionId}` : ""}`);
       expect(res.status, await res.clone().text()).toBe(200);
-      return ((await res.json()) as { hindsightOs: { name: string; acts: Act[] } | null }).hindsightOs;
+      return ((await res.json()) as { flywheel: { name: string; acts: Act[] } | null }).flywheel;
     };
     const actOf = async (act: string) => (await group())!.acts.find((one) => one.act === act)!;
     const rulesBase = `/api/v1/companies/${company.id}/rules`;
     return { companyId: company.id, functionId: fn.id, group, actOf, rulesBase };
   }
 
-  it("lists one row for each guardrail on an act inside Hindsight OS, in order, each with a verb phrase, and Ask me first while the guardrail is active", async () => {
+  it("lists one row for each guardrail on an act inside Flywheel, in order, each with a verb phrase, and Ask me first while the guardrail is active", async () => {
     const { group, companyId, functionId } = await aGuardedTeam();
     const found = (await group())!;
-    expect(found.name).toBe("Hindsight OS");
+    expect(found.name).toBe("Flywheel");
     expect(found.acts.map((one) => one.act)).toEqual(INSIDE);
     expect(found.acts.find((one) => one.act === "retire_agent")).toMatchObject({ phrase: "retire another agent", text: "Ask me before an agent retires another agent.", permission: "ask", scope: "team", restoreRuleId: null });
     expect(found.acts.find((one) => one.act === "cancel_task")?.phrase).toBe("cancel a task it did not create");

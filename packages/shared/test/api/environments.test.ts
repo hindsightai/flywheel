@@ -47,7 +47,7 @@ describe("EnvironmentLease", () => {
     status: "active",
     leasePolicy: "ephemeral",
     provider: "kubernetes",
-    providerLeaseId: "hos-browser-abc",
+    providerLeaseId: "flywheel-browser-abc",
     failureReason: null,
     acquiredAt: "2026-10-23T10:00:00.000Z",
     lastUsedAt: "2026-10-23T10:00:00.000Z",

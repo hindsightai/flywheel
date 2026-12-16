@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ClaudeLoginSession, DetectedHarnessList } from "@hindsight-os/shared";
+import { ClaudeLoginSession, DetectedHarnessList } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";

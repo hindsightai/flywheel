@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { HealthResponse, RuntimeHealth } from "@hindsight-os/shared";
+import { HealthResponse, RuntimeHealth } from "@hindsightai/shared";
 import { apiFetch, API_PREFIX, isApiError, ApiClientError } from "./client";
 import { queryKeys } from "./keys";
 

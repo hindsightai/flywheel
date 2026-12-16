@@ -18,7 +18,7 @@ import {
   toolConnections,
   allWorkProductLookbacks as workProductLookbacks,
   type Database,
-} from "@hindsight-os/db";
+} from "@hindsightai/db";
 import {
   BUNDLE_SCHEMA,
   CompanyBundle,
@@ -37,7 +37,7 @@ import {
   type ImportResult,
   type Company,
   type User,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import type { z } from "zod";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -165,7 +165,7 @@ export function createPortabilityService(deps: PortabilityDeps) {
       code: "result_checks_not_exported", severity: "info",
       message: `${checks} expected result-check ${checks === 1 ? "reading stays" : "readings stay"} in this instance.`,
     });
-    return { schema: "hindsight-export-fidelity/1", companyId, counts, warnings, generatedAt: new Date().toISOString() };
+    return { schema: "flywheel-export-fidelity/1", companyId, counts, warnings, generatedAt: new Date().toISOString() };
   }
 
   // ---- export ----
@@ -503,7 +503,7 @@ export function createPortabilityService(deps: PortabilityDeps) {
     async content(companyId: string, exportId: string): Promise<{ bundle: Bundle; filename: string }> {
       const row = await requireExport(companyId, exportId);
       const bundle = row.bundle as unknown as Bundle;
-      return { bundle, filename: `${bundle.source?.companySlug ?? "company"}-${row.createdAt.toISOString().slice(0, 10)}.hindsight.json` };
+      return { bundle, filename: `${bundle.source?.companySlug ?? "company"}-${row.createdAt.toISOString().slice(0, 10)}.flywheel.json` };
     },
 
     async previewImport(companyId: string, request: ImportRequest, user: User): Promise<ImportPreview> {

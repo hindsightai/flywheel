@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { ACCESS_COOKIE, ACCESS_HEADER, accessCookieValue } from "@hindsight-os/shared";
+import { ACCESS_COOKIE, ACCESS_HEADER, accessCookieValue } from "@hindsightai/shared";
 import type { AppEnv } from "../../src/env";
 import { accessGate, isDirectLocalCall, isOpenPath } from "../../src/auth/access-gate";
 
@@ -18,7 +18,7 @@ function gated(token: string | undefined) {
 
 /** A request the way Caddy sends it: from loopback, with X-Forwarded-For. */
 const throughProxy = (path: string, headers: Record<string, string> = {}) =>
-  new Request(`http://hos.test${path}`, { headers: { "x-forwarded-for": "203.0.113.7", ...headers } });
+  new Request(`http://flywheel.test${path}`, { headers: { "x-forwarded-for": "203.0.113.7", ...headers } });
 const fromSocket = (remoteAddress: string) => ({ incoming: { socket: { remoteAddress } } });
 
 describe("the access gate", () => {
@@ -41,7 +41,7 @@ describe("the access gate", () => {
   });
 
   it("leaves an agent key on /api/v1 to the key check, and nothing else", async () => {
-    const bearer = { authorization: "Bearer hos_agent_key" };
+    const bearer = { authorization: "Bearer flywheel_agent_key" };
     expect((await gated(TOKEN).fetch(throughProxy("/api/v1/agents/me", bearer), fromSocket("127.0.0.1"))).status).toBe(200);
     expect((await gated(TOKEN).fetch(throughProxy("/_plugins/x/ui/index.html", bearer), fromSocket("127.0.0.1"))).status).toBe(401);
   });

@@ -1,8 +1,8 @@
 import type { WakeService } from "./wakes";
 import { mailRecipient } from "../repos/mail-recipient";
 import { and, asc, desc, eq, inArray, isNotNull, lt, notExists, sql } from "drizzle-orm";
-import { newId, agentWakeupRequests, runs, inboxSubjects, businessFunctions, agents, tasks, taskComments, teams, taskReadStates, type Database, type Executor, type Tx } from "@hindsight-os/db";
-import { SYSTEM_ACTOR, type MailThread, type MailCompose, type MailReply } from "@hindsight-os/shared";
+import { newId, agentWakeupRequests, runs, inboxSubjects, businessFunctions, agents, tasks, taskComments, teams, taskReadStates, type Database, type Executor, type Tx } from "@hindsightai/db";
+import { SYSTEM_ACTOR, type MailThread, type MailCompose, type MailReply } from "@hindsightai/shared";
 import type { z } from "zod";
 import type { TaskService } from "./tasks";
 import { ConflictError, NotFoundError } from "../errors";

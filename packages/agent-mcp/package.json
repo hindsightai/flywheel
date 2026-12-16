@@ -1,13 +1,13 @@
 {
-  "name": "@hindsight-os/agent-mcp",
+  "name": "@hindsightai/agent-mcp",
   "version": "0.0.0",
   "private": true,
   "type": "module",
   "exports": { ".": "./src/index.ts" },
-  "bin": { "hos-agent-mcp": "./bin/hos-agent-mcp.mjs" },
+  "bin": { "flywheel-agent-mcp": "./bin/flywheel-agent-mcp.mjs" },
   "scripts": { "typecheck": "tsc --noEmit", "test": "vitest run" },
   "dependencies": {
-    "@hindsight-os/shared": "workspace:*",
+    "@hindsightai/shared": "workspace:*",
     "@modelcontextprotocol/sdk": "1.32.1",
     "tsx": "^4.23.15",
     "zod": "^4.6.7"

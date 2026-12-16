@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Points the firewall rule at this computer's current IPv4 address. Run it when your home IP changes.
 #
-#   PROJECT=hindsight-os-dev deploy/gce/allow-my-ip.sh
+#   PROJECT=flywheel-dev deploy/gce/allow-my-ip.sh
 set -euo pipefail
 
 : "${PROJECT:?set PROJECT}"
-NAME="${NAME:-hindsight-os}"
+NAME="${NAME:-flywheel}"
 
 # -4: the rule holds one IPv4 address, and an IPv6 answer would not fit it.
 MY_IP="$(curl -4 -fsS https://ifconfig.me)"

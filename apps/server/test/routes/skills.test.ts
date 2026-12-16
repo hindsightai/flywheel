@@ -1,8 +1,8 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
-import { skillTestRuns, skillVersions, tasks } from "@hindsight-os/db";
-import type { AgentSkillList, CatalogEntry, Skill, SkillDetail, SkillSource, SkillTestRun, SkillVersionCompare } from "@hindsight-os/shared";
-import type { CatalogSkill } from "@hindsight-os/skills-catalog";
+import { skillTestRuns, skillVersions, tasks } from "@hindsightai/db";
+import type { AgentSkillList, CatalogEntry, Skill, SkillDetail, SkillSource, SkillTestRun, SkillVersionCompare } from "@hindsightai/shared";
+import type { CatalogSkill } from "@hindsightai/skills-catalog";
 import { createSkillGit, type GitRunner } from "../../src/services/skill-git";
 import { createCompany, createTask, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -76,7 +76,7 @@ beforeAll(async () => {
   const { mkdtempSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
-  const fake = fakeGit(mkdtempSync(join(tmpdir(), "hos-skill-sources-")));
+  const fake = fakeGit(mkdtempSync(join(tmpdir(), "flywheel-skill-sources-")));
   gitCalls = fake.calls;
   ctx = await createTestContext({}, { runtime: "manual", skillGit: fake.git, skillCatalog: catalog, skillSolutionCatalog: solutionCatalog });
 });

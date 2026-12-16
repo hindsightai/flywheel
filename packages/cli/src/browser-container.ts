@@ -17,10 +17,10 @@ import { VERSION } from "./version";
  * 9222 on loopback. `update` moves it to the new release's image.
  */
 
-const REPOSITORY = "ghcr.io/vectorize-io/hindsight-browser";
+const REPOSITORY = "ghcr.io/vectorize-io/flywheel-browser";
 export const BROWSER_PORT = 9222;
 /** The container name in docker/compose.yaml. VMs that followed the older README run it. */
-const COMPOSE_CONTAINER = "hindsight-os-browser";
+const COMPOSE_CONTAINER = "flywheel-browser";
 export const BROWSER_RELAY_URL = `http://127.0.0.1:${BROWSER_PORT}`;
 
 /** The full image of a release: a virtual display and a Chromium with no `--headless`. */
@@ -29,12 +29,12 @@ export function browserImage(version: string): string {
 }
 
 export function browserContainer(config: InstanceConfig): string {
-  return `hindsight-os-${config.instanceId}-browser`;
+  return `flywheel-${config.instanceId}-browser`;
 }
 
 /** The volume for the browser profiles. It stays when the container is replaced. */
 export function browserVolume(config: InstanceConfig): string {
-  return `hindsight-os-${config.instanceId}-browser-data`;
+  return `flywheel-${config.instanceId}-browser-data`;
 }
 
 /**
@@ -45,7 +45,7 @@ export function seccompProfile(dir?: string): string {
   const here = dirname(fileURLToPath(import.meta.url));
   const candidates = [...(dir ? [join(dir, "seccomp.json")] : []), join(here, "seccomp.json"), join(here, "..", "..", "..", "docker", "browser", "seccomp.json")];
   const found = candidates.find((file) => existsSync(file));
-  if (!found) throw new Error(`The browser's seccomp profile is missing. Looked in ${candidates.join(" and ")}. Install Hindsight OS again.`);
+  if (!found) throw new Error(`The browser's seccomp profile is missing. Looked in ${candidates.join(" and ")}. Install Flywheel again.`);
   return found;
 }
 
@@ -82,29 +82,29 @@ export async function runBrowserContainer(exec: Exec, config: InstanceConfig, im
     "--security-opt",
     `seccomp=${o.seccomp}`,
     "-e",
-    "HOS_RELAY_TOKEN",
+    "FLYWHEEL_RELAY_TOKEN",
     "-e",
-    "HOS_BROWSER_MODE=full",
+    "FLYWHEEL_BROWSER_MODE=full",
     image,
   ];
-  const r = await exec("docker", args, { timeoutMs: 120_000, env: { ...process.env, HOS_RELAY_TOKEN: o.token } });
+  const r = await exec("docker", args, { timeoutMs: 120_000, env: { ...process.env, FLYWHEEL_RELAY_TOKEN: o.token } });
   if (r.code !== 0) throw new Error(`Docker could not start ${image}: ${lastLine(r)}`);
 }
 
 /** The relay token in the instance `.env`. Null when `browser start` never ran. */
 export function relayToken(paths: InstancePaths): string | null {
-  return readEnvFile(paths.envFile).HOS_BROWSER_RELAY_TOKEN?.trim() || null;
+  return readEnvFile(paths.envFile).FLYWHEEL_BROWSER_RELAY_TOKEN?.trim() || null;
 }
 
 /**
- * `hindsight-os browser start`: pulls this release's image and starts the container. It writes the relay's address
+ * `flywheel browser start`: pulls this release's image and starts the container. It writes the relay's address
  * and token to the instance `.env`, and records the image in `config.json`. A second start keeps the token.
  */
 export async function startBrowser(paths: InstancePaths, deps: { exec?: Exec | undefined; say?: ((line: string) => void) | undefined; version?: string | undefined } = {}): Promise<void> {
   const exec = deps.exec ?? realExec;
   const say = deps.say ?? ((line: string) => console.log(line));
   const config = readConfig(paths);
-  if (!config) throw new Error(`There is no ${paths.config}. Run \`hindsight-os onboard\` first.`);
+  if (!config) throw new Error(`There is no ${paths.config}. Run \`flywheel onboard\` first.`);
   if ((await exec("docker", ["--version"])).code !== 0) throw new Error("Docker is not installed. Install Docker, then run this command again.");
   if ((await exec("docker", ["info", "--format", "{{.ServerVersion}}"], { timeoutMs: 30_000 })).code !== 0) {
     throw new Error("Docker is installed, but its daemon does not run. Start Docker, then run this command again.");
@@ -119,11 +119,11 @@ export async function startBrowser(paths: InstancePaths, deps: { exec?: Exec | u
   const token = relayToken(paths) ?? randomBytes(32).toString("hex");
   say(`Starting the browser on ${BROWSER_RELAY_URL}`);
   await runBrowserContainer(exec, config, image, { token, seccomp: seccompProfile() });
-  writeEnvValue(paths.envFile, "HOS_BROWSER_RELAY_URL", BROWSER_RELAY_URL);
-  writeEnvValue(paths.envFile, "HOS_BROWSER_RELAY_TOKEN", token);
+  writeEnvValue(paths.envFile, "FLYWHEEL_BROWSER_RELAY_URL", BROWSER_RELAY_URL);
+  writeEnvValue(paths.envFile, "FLYWHEEL_BROWSER_RELAY_TOKEN", token);
   writeConfig(paths, { ...config, browser: { image } });
   say(`The browser runs. ${paths.envFile} holds its address and token.`);
-  say(`Run ${pc.cyan("hindsight-os service restart")} so the server reads them.`);
+  say(`Run ${pc.cyan("flywheel service restart")} so the server reads them.`);
 }
 
 export function registerBrowserCommand(program: Command): void {

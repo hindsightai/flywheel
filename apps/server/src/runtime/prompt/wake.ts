@@ -1,5 +1,5 @@
 import { OWNER_FEEDBACK_DIRECTIONS } from "./review-recovery";
-import type { WakeReason } from "@hindsight-os/shared";
+import type { WakeReason } from "@hindsightai/shared";
 import { payloadOf } from "./payload";
 import { fence } from "./safe-text";
 import type { PromptInput } from "./types";

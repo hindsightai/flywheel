@@ -1,5 +1,5 @@
-import type { Executor } from "@hindsight-os/db";
-import { BLOCKED_REASON_CODES, type BlockedReasonCode, type BlockedReasonParams } from "@hindsight-os/shared";
+import type { Executor } from "@hindsightai/db";
+import { BLOCKED_REASON_CODES, type BlockedReasonCode, type BlockedReasonParams } from "@hindsightai/shared";
 import { isAgentCapacityWait, lockTask } from "../repos/tasks";
 import type { BlockerService, ClearInput } from "./blockers";
 

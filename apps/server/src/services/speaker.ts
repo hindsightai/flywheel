@@ -1,4 +1,4 @@
-import type { Executor } from "@hindsight-os/db";
+import type { Executor } from "@hindsightai/db";
 import { findAgent } from "../repos/agents";
 import { findUserById } from "../repos/users";
 
@@ -9,7 +9,7 @@ export interface Speaker {
 }
 
 /** A server sweep or a job speaks as the system. */
-export const SYSTEM_SPEAKER: Speaker = { kind: "system", name: "Hindsight OS" };
+export const SYSTEM_SPEAKER: Speaker = { kind: "system", name: "Flywheel" };
 
 /** The speaker for a person, an agent or the system. A person or an agent the server cannot find keeps its kind. */
 export async function speakerOf(db: Executor, companyId: string, actor: { kind: "user" | "agent" | "system"; id: string | null } | null): Promise<Speaker> {

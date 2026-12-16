@@ -1,4 +1,4 @@
-import type { AccessRequest, ConversationList, MailboxRow } from "@hindsight-os/shared";
+import type { AccessRequest, ConversationList, MailboxRow } from "@hindsightai/shared";
 
 export function conversationIdForRow(row: MailboxRow, aliases: Record<string, string>) {
   return aliases[row.key] ?? (row.access && (aliases[`access_request:${row.access.id}`] ?? row.access.requestThreadId));

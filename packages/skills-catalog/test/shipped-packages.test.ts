@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import legacyReleases from "./legacy-catalog-releases.json";
 import { describe, expect, it, vi } from "vitest";
-import { SOLUTIONS, compilePackage } from "@hindsight-os/shared";
+import { SOLUTIONS, compilePackage } from "@hindsightai/shared";
 import { shippedPackage, shippedPackages } from "../src/shipped-packages";
 import * as packageReader from "../src/package-reader";
 import { solutionSkills } from "../src/catalog";

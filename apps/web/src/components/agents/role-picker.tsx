@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { AGENT_ROLES, AgentRole } from "@hindsight-os/shared";
-import { cn, RadioGroup, RadioGroupItem } from "@hindsight-os/ui";
+import { AGENT_ROLES, AgentRole } from "@hindsightai/shared";
+import { cn, RadioGroup, RadioGroupItem } from "@hindsightai/ui";
 
 /**
  * Every role the product knows is offered.

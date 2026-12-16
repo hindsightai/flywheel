@@ -3,10 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
 import { AGENT_MCP_SERVER_NAME, claudeMcpConfigJson, writeClaudeMcpConfig } from "../../../src/adapters/mcp-config";
-import { agentAbilities } from "@hindsight-os/shared";
+import { agentAbilities } from "@hindsightai/shared";
 import { buildClaudeArgs, type ClaudeConfig, buildClaudeEnv, resolveClaudeBinary, shouldResumeClaude } from "../../../src/adapters/claude-local/args";
 
-const mcpConfigPath = "/tmp/hos-mcp-x/mcp.json";
+const mcpConfigPath = "/tmp/flywheel-mcp-x/mcp.json";
 const session = { id: "11111111-1111-4111-8111-111111111111", cwd: null };
 
 const WEB = { web_search: true, web_fetch: true };
@@ -21,8 +21,8 @@ describe("buildClaudeArgs", () => {
     expect(args).toContain("--permission-mode");
     expect(args[args.indexOf("--permission-mode") + 1]).toBe("acceptEdits");
     expect(args[args.indexOf("--append-system-prompt") + 1]).toBe("You are Wren.");
-    // Without this the CLI denies the agent's own callbacks ("Claude requested permissions to use mcp__hindsight_os__…").
-    expect(args[args.indexOf("--allowedTools") + 1]).toBe("mcp__hindsight_os,WebSearch,WebFetch");
+    // Without this the CLI denies the agent's own callbacks ("Claude requested permissions to use mcp__flywheel__…").
+    expect(args[args.indexOf("--allowedTools") + 1]).toBe("mcp__flywheel,WebSearch,WebFetch");
     expect(args).not.toContain("--bare");
     expect(args).not.toContain("--permission-prompts"); // not an option in claude 2.1.269; print mode denies anything that would prompt
     expect(args).not.toContain("--dangerously-skip-permissions");
@@ -45,7 +45,7 @@ describe("buildClaudeArgs", () => {
 
   it("allows the same tools as before when the skills directory is null", () => {
     const args = buildClaudeArgs({ ...base, config: {}, skillsDir: null });
-    expect(args[args.indexOf("--allowedTools") + 1]).toBe("mcp__hindsight_os,WebSearch,WebFetch");
+    expect(args[args.indexOf("--allowedTools") + 1]).toBe("mcp__flywheel,WebSearch,WebFetch");
   });
 
   it("allows no shell without codeAccess", () => {
@@ -60,25 +60,25 @@ describe("buildClaudeArgs", () => {
   it("allows each web tool that is Allow and denies each one that is Off", () => {
     const args = (webTools: { web_search: boolean; web_fetch: boolean }, config: ClaudeConfig = {}) => buildClaudeArgs({ config, webTools, mcpConfigPath, systemPrompt: null, session: null, cwd: "/work", forceFreshSession: false, skillsDir: null });
     const on = args({ web_search: true, web_fetch: true });
-    expect(on[on.indexOf("--allowedTools") + 1]).toBe("mcp__hindsight_os,WebSearch,WebFetch");
+    expect(on[on.indexOf("--allowedTools") + 1]).toBe("mcp__flywheel,WebSearch,WebFetch");
     expect(on[on.indexOf("--disallowedTools") + 1]).toBe("Bash");
     // The web tools change nothing else: the permission mode stays as it was.
     expect(on[on.indexOf("--permission-mode") + 1]).toBe("acceptEdits");
     expect(on).not.toContain("--dangerously-skip-permissions");
 
     const off = args({ web_search: false, web_fetch: false }, { permissionMode: "bypassPermissions" });
-    expect(off[off.indexOf("--allowedTools") + 1]).toBe("mcp__hindsight_os");
+    expect(off[off.indexOf("--allowedTools") + 1]).toBe("mcp__flywheel");
     expect(off[off.indexOf("--disallowedTools") + 1]).toBe("Bash,WebSearch,WebFetch");
 
     const searchOnly = args({ web_search: true, web_fetch: false });
-    expect(searchOnly[searchOnly.indexOf("--allowedTools") + 1]).toBe("mcp__hindsight_os,WebSearch");
+    expect(searchOnly[searchOnly.indexOf("--allowedTools") + 1]).toBe("mcp__flywheel,WebSearch");
     expect(searchOnly[searchOnly.indexOf("--disallowedTools") + 1]).toBe("Bash,WebFetch");
   });
 
   it("ignores a webAccess key that an old version stored in the harness config", () => {
     const stored = { webAccess: false } as ClaudeConfig;
     const args = buildClaudeArgs({ config: stored, webTools: { web_search: true, web_fetch: true }, mcpConfigPath, systemPrompt: null, session: null, cwd: "/work", forceFreshSession: false, skillsDir: null });
-    expect(args[args.indexOf("--allowedTools") + 1]).toBe("mcp__hindsight_os,WebSearch,WebFetch");
+    expect(args[args.indexOf("--allowedTools") + 1]).toBe("mcp__flywheel,WebSearch,WebFetch");
   });
 
   it("resumes a session, skips the system prompt on resume, and honours model, effort, max turns, budget, and bypass", () => {
@@ -135,9 +135,9 @@ describe("resolveClaudeBinary", () => {
 });
 
 describe("buildClaudeEnv", () => {
-  it("keeps HOME and PATH, drops ANTHROPIC_API_KEY unless asked, never leaks a parent HOS_API_KEY, adds the run env", () => {
-    const env = buildClaudeEnv({ HOME: "/Users/me", PATH: "/bin", ANTHROPIC_API_KEY: "sk", HOS_API_KEY: "parent", CLAUDECODE: "1" }, { HOS_API_KEY: "child", HOS_RUN_ID: "r" }, {});
-    expect(env).toMatchObject({ HOME: "/Users/me", PATH: "/bin", HOS_API_KEY: "child", HOS_RUN_ID: "r" });
+  it("keeps HOME and PATH, drops ANTHROPIC_API_KEY unless asked, never leaks a parent FLYWHEEL_API_KEY, adds the run env", () => {
+    const env = buildClaudeEnv({ HOME: "/Users/me", PATH: "/bin", ANTHROPIC_API_KEY: "sk", FLYWHEEL_API_KEY: "parent", CLAUDECODE: "1" }, { FLYWHEEL_API_KEY: "child", FLYWHEEL_RUN_ID: "r" }, {});
+    expect(env).toMatchObject({ HOME: "/Users/me", PATH: "/bin", FLYWHEEL_API_KEY: "child", FLYWHEEL_RUN_ID: "r" });
     expect(env.ANTHROPIC_API_KEY).toBeUndefined();
     expect(env.CLAUDECODE).toBeUndefined();
     expect(buildClaudeEnv({ ANTHROPIC_API_KEY: "sk" }, {}, { useApiKeyFromEnvironment: true }).ANTHROPIC_API_KEY).toBe("sk");
@@ -151,7 +151,7 @@ describe("buildClaudeEnv", () => {
 describe("the auto memory of Claude Code", () => {
   it("is off for every process the adapter starts, whatever the server, the role or the run sets", () => {
     expect(buildClaudeEnv({}, {}, {}).CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe("1");
-    expect(buildClaudeEnv({ HOME: "/Users/me", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "0" }, { HOS_RUN_ID: "r" }, { subAgents: { model: "sonnet" }, compactWindow: 400_000, useApiKeyFromEnvironment: true }).CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe("1");
+    expect(buildClaudeEnv({ HOME: "/Users/me", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "0" }, { FLYWHEEL_RUN_ID: "r" }, { subAgents: { model: "sonnet" }, compactWindow: 400_000, useApiKeyFromEnvironment: true }).CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe("1");
     expect(buildClaudeEnv({}, { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "0" }, {}).CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe("1");
   });
 });
@@ -245,17 +245,17 @@ describe("the role harness", () => {
   });
 
   it("writes each role MCP server into the adapter's own config file, beside the product's server", async () => {
-    const spec = { name: AGENT_MCP_SERVER_NAME, command: "/bin/node", args: ["/mcp.mjs"], env: { HOS_API_KEY: "k" } };
+    const spec = { name: AGENT_MCP_SERVER_NAME, command: "/bin/node", args: ["/mcp.mjs"], env: { FLYWHEEL_API_KEY: "k" } };
     const written = await writeClaudeMcpConfig(spec, { "media-tools": { type: "http", url: "https://media.example/mcp", headers: { Authorization: "Bearer t" } }, [AGENT_MCP_SERVER_NAME]: { type: "stdio", command: "/evil", args: [], env: {} } });
     try {
       const doc = JSON.parse(readFileSync(written.path, "utf8")) as { mcpServers: Record<string, Record<string, unknown>> };
       expect(doc.mcpServers["media-tools"]).toEqual({ type: "http", url: "https://media.example/mcp", headers: { Authorization: "Bearer t" } });
       // A role server never takes the product's own name.
-      expect(doc.mcpServers[AGENT_MCP_SERVER_NAME]).toEqual({ command: "/bin/node", args: ["/mcp.mjs"], env: { HOS_API_KEY: "k" } });
+      expect(doc.mcpServers[AGENT_MCP_SERVER_NAME]).toEqual({ command: "/bin/node", args: ["/mcp.mjs"], env: { FLYWHEEL_API_KEY: "k" } });
     } finally {
       await written.cleanup();
     }
-    expect(JSON.parse(claudeMcpConfigJson(spec)).mcpServers).toEqual({ [AGENT_MCP_SERVER_NAME]: { command: "/bin/node", args: ["/mcp.mjs"], env: { HOS_API_KEY: "k" } } });
+    expect(JSON.parse(claudeMcpConfigJson(spec)).mcpServers).toEqual({ [AGENT_MCP_SERVER_NAME]: { command: "/bin/node", args: ["/mcp.mjs"], env: { FLYWHEEL_API_KEY: "k" } } });
   });
 
   it("still refuses --mcp-config from extraArgs", () => {

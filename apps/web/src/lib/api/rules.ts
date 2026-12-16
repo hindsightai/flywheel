@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Rule, RuleHolding, RuleList, type RuleChange, type RuleCreateInput, type RuleSetting } from "@hindsight-os/shared";
+import { Rule, RuleHolding, RuleList, type RuleChange, type RuleCreateInput, type RuleSetting } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";

@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { TaskComment, TaskInteraction } from "@hindsight-os/shared";
+import type { TaskComment, TaskInteraction } from "@hindsightai/shared";
 import { api, cmo, comment, company, documentDetail, ids, inbox, interaction, me, project, revision, taskDetail, writer } from "@test/fixtures";
 import { mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";

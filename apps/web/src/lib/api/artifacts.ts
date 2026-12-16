@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Artifact, ArtifactGallery, type ArtifactKind } from "@hindsight-os/shared";
+import { Artifact, ArtifactGallery, type ArtifactKind } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
 

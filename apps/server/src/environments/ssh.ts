@@ -1,13 +1,13 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SSH_DEFAULT_PORT } from "@hindsight-os/shared";
+import { SSH_DEFAULT_PORT } from "@hindsightai/shared";
 import { spawnWithStreams, type SpawnResult } from "../adapters/spawn";
 import type { ExecRequest, ExecutionBackend } from "./backend";
 import { buildRemoteScript } from "./shell";
 
 /**
- * The field list of an `ssh` environment is in `@hindsight-os/shared`. The create form of the operator is
+ * The field list of an `ssh` environment is in `@hindsightai/shared`. The create form of the operator is
  * **generated** from the same array that this backend reads, so `apps/web` holds no second copy that can drift.
  * This file exports the list again, so the backend and its fields are read in one place.
  *
@@ -15,7 +15,7 @@ import { buildRemoteScript } from "./shell";
  * operator-facing sentence lives in en.json": they are about the configuration, never about the operator's
  * situation, and they name no run, task, agent, company or time.
  */
-export { SSH_CONFIG_FIELDS } from "@hindsight-os/shared";
+export { SSH_CONFIG_FIELDS } from "@hindsightai/shared";
 
 export interface SshBackendInput {
   config: Record<string, unknown>;
@@ -82,7 +82,7 @@ export function sshPrivateKeyOf(config: Record<string, unknown>, credentials: Re
  * ssh refuses a key file other users can read, and a key without its trailing newline is "invalid format".
  */
 export async function stageSshKey(privateKey: string): Promise<{ keyPath: string; remove(): Promise<void> }> {
-  const directory = await mkdtemp(join(tmpdir(), "hos-ssh-"));
+  const directory = await mkdtemp(join(tmpdir(), "flywheel-ssh-"));
   const keyPath = join(directory, "id");
   await writeFile(keyPath, privateKey.endsWith("\n") ? privateKey : `${privateKey}\n`, { mode: 0o600 });
   return { keyPath, remove: () => rm(directory, { recursive: true, force: true }) };

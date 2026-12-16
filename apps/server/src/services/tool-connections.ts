@@ -1,6 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
-import { connectorScopes, connectorScopeTeams, toolConnections, newId, type Database, type Executor, type Tx } from "@hindsight-os/db";
-import { connectorIdentity, classifyRisk, type Actor, type ConnectionGrant, type ConnectionGrantCreate, type ConnectionGrantDelegationCreate, type ToolApplication, type ToolApplicationCreate, type ToolCatalogEntry, type ToolCatalogEntryStatus, type ToolCatalogRefresh, type ToolConnection, type ToolConnectionCreate, type ToolConnectionPatch, type ToolRiskLevel } from "@hindsight-os/shared";
+import { connectorScopes, connectorScopeTeams, toolConnections, newId, type Database, type Executor, type Tx } from "@hindsightai/db";
+import { connectorIdentity, classifyRisk, type Actor, type ConnectionGrant, type ConnectionGrantCreate, type ConnectionGrantDelegationCreate, type ToolApplication, type ToolApplicationCreate, type ToolCatalogEntry, type ToolCatalogEntryStatus, type ToolCatalogRefresh, type ToolConnection, type ToolConnectionCreate, type ToolConnectionPatch, type ToolRiskLevel } from "@hindsightai/shared";
 import { toolVersionHash } from "../crypto/tool-hashes";
 import { ConflictError, DomainError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";

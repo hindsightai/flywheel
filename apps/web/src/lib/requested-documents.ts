@@ -1,4 +1,4 @@
-import { ApprovePayload, type ApprovalSubject, type TaskInteraction } from "@hindsight-os/shared";
+import { ApprovePayload, type ApprovalSubject, type TaskInteraction } from "@hindsightai/shared";
 
 /** A document that a request on a task names. Another owner may hold it, as a pipeline holds a plan. */
 export interface RequestedDocument {

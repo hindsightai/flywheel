@@ -1,1 +1,1 @@
-ALTER TABLE "hindsight_os"."routine_revisions" ADD COLUMN "task_id" uuid;
+ALTER TABLE "flywheel"."routine_revisions" ADD COLUMN "task_id" uuid;

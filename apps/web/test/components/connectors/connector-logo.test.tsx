@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import catalogue from "@hindsight-os/shared/connectors/catalogue.json";
-import type { ConnectorDefinition } from "@hindsight-os/shared";
+import catalogue from "@hindsightai/shared/connectors/catalogue.json";
+import type { ConnectorDefinition } from "@hindsightai/shared";
 import { ConnectorLogo } from "../../../src/components/connectors/connector-logo";
 
 /**

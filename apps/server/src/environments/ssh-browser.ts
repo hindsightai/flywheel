@@ -57,7 +57,7 @@ const KILL_GRACE_MS = 5_000;
 /** The names a Chromium answers to on a Linux or macOS PATH, in the order a packager is likely to have used. */
 const CHROMIUM_NAMES = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome"];
 /** Where kept profiles live on the remote host, under the login's home: the same layout as this instance's data dir. */
-const REMOTE_PROFILES_DIR = '"$HOME"/.hindsight-os/browsers/profiles';
+const REMOTE_PROFILES_DIR = '"$HOME"/.flywheel/browsers/profiles';
 
 /** A loopback port nothing is on right now; the listener is closed before ssh takes it, so the gap is the race. */
 function freeLocalPort(): Promise<number> {
@@ -88,9 +88,9 @@ export function remoteBrowserScript(input: { candidates: string[]; remotePort: n
   return [
     "B=''",
     `for c in ${input.candidates.map(shellQuote).join(" ")}; do if command -v "$c" >/dev/null 2>&1; then B="$c"; break; fi; done`,
-    `[ -n "$B" ] || { echo ${shellQuote("No Chromium was found on the remote host; set HOS_CHROMIUM_PATH in the environment's variables")} >&2; exit 127; }`,
+    `[ -n "$B" ] || { echo ${shellQuote("No Chromium was found on the remote host; set FLYWHEEL_CHROMIUM_PATH in the environment's variables")} >&2; exit 127; }`,
     dataDir,
-    ...(profile ? ['[ ! -f "$D/Local State" ] || echo HOS_BROWSER_PROFILE_WARM >&2'] : []),
+    ...(profile ? ['[ ! -f "$D/Local State" ] || echo FLYWHEEL_BROWSER_PROFILE_WARM >&2'] : []),
     // The port is an integer this process chose, so it needs no quoting — and the trap body is itself single-quoted.
     // The backstop pattern is anchored to the binary so it never matches the shell running this script, whose own
     // argv carries the same port.
@@ -157,7 +157,7 @@ export function createSshBrowserLauncher(input: SshBrowserLauncherInput): Browse
       }), READY_TIMEOUT_MS);
       child.stderr?.on("data", (chunk: Buffer | string) => {
         stderr += chunk.toString();
-        warmProfile = stderr.includes("HOS_BROWSER_PROFILE_WARM");
+        warmProfile = stderr.includes("FLYWHEEL_BROWSER_PROFILE_WARM");
         const match = stderr.match(DEVTOOLS_LISTENING);
         if (match) settle(() => resolve(match[1]!));
       });

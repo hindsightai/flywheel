@@ -1,4 +1,4 @@
-import { ACT_KINDS, SERVER_HELD_ACTS } from "@hindsight-os/shared";
+import { ACT_KINDS, SERVER_HELD_ACTS } from "@hindsightai/shared";
 import { HOLD_NOW_CHECKS } from "../../src/services/rule-release";
 
 /**

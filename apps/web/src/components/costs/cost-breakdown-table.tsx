@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { CostBreakdownRow } from "@hindsight-os/shared";
-import { formatCompact, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@hindsight-os/ui";
+import type { CostBreakdownRow } from "@hindsightai/shared";
+import { formatCompact, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@hindsightai/ui";
 import { formatMoney } from "@/lib/format";
 
 /**

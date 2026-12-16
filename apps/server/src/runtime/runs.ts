@@ -1,5 +1,5 @@
-import { newId, type Database, type Executor } from "@hindsight-os/db";
-import type { Actor, FailureCode, LiveRuns, Run, RunEffects, RunElsewhereList, RunEventKind, RunList, RunListQuery, RunLogChunk, RunOutcome, RunStatus, RunUsage, TaskRunChange, TaskRunChangeKind, WakeReason, WakeupResult } from "@hindsight-os/shared";
+import { newId, type Database, type Executor } from "@hindsightai/db";
+import type { Actor, FailureCode, LiveRuns, Run, RunEffects, RunElsewhereList, RunEventKind, RunList, RunListQuery, RunLogChunk, RunOutcome, RunStatus, RunUsage, TaskRunChange, TaskRunChangeKind, WakeReason, WakeupResult } from "@hindsightai/shared";
 import { decodeCursor, encodeCursor } from "../db/cursor";
 import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
@@ -17,7 +17,7 @@ export interface RunServiceDeps {
   db: Database;
   log: Logger;
   bus: RunEventBus;
-  /** HOS_RUN_LOG_MAX_BYTES; beyond it the log keeps a truncation marker and drops the rest. */
+  /** FLYWHEEL_RUN_LOG_MAX_BYTES; beyond it the log keeps a truncation marker and drops the rest. */
   logMaxBytes: number;
   /** retry-now enqueues a `retry` wake. */
   wakes: Pick<WakeService, "enqueue">;

@@ -6,12 +6,12 @@ import { deliveryAuthorization } from "./rule-holds";
 import { createHash, randomUUID } from "node:crypto";
 import { alias } from "drizzle-orm/pg-core";
 import { requireIndependentReviewTask, resolveReviewScope } from "./product-review-scope";
-import type { RequiredResearchSource, DirectionAccount, RequestEffect, RequestMessageDraft, ReviewScope } from "@hindsight-os/shared";
-import { tasks, taskComments, agentWakeupRequests, artifacts, assets, runs, deliverableTypes, documentWriteOperations, documentRevisions, newId, workProductCommissions, workProducts, type Database, type Executor } from "@hindsight-os/db";
+import type { RequiredResearchSource, DirectionAccount, RequestEffect, RequestMessageDraft, ReviewScope } from "@hindsightai/shared";
+import { tasks, taskComments, agentWakeupRequests, artifacts, assets, runs, deliverableTypes, documentWriteOperations, documentRevisions, newId, workProductCommissions, workProducts, type Database, type Executor } from "@hindsightai/db";
 import { checkpointBeforeReview, checkpointOwedWithin } from "./getting-started";
 import { and, asc, eq, inArray, lte, notExists, sql } from "drizzle-orm";
-import { WORK_PRODUCT_DELIVERABLE_KEY, type AgentDeliverableRead } from "@hindsight-os/shared";
-import type { Actor, AgentInbox, AgentMe, Artifact, AttachedCount, TaskAttachment, DocumentDetail, DocumentEdited, DocumentOwnerKind, QueuedComment, QueuedCommentCreate, Task, TaskCheckout, TaskComment, TaskDetail, WakeupResult, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
+import { WORK_PRODUCT_DELIVERABLE_KEY, type AgentDeliverableRead } from "@hindsightai/shared";
+import type { Actor, AgentInbox, AgentMe, Artifact, AttachedCount, TaskAttachment, DocumentDetail, DocumentEdited, DocumentOwnerKind, QueuedComment, QueuedCommentCreate, Task, TaskCheckout, TaskComment, TaskDetail, WakeupResult, WorkProductDetail, WorkProductList } from "@hindsightai/shared";
 import type { AgentPrincipal, RequestActor } from "../auth/current-actor";
 import { toActor } from "../db/actors";
 import { retryOnLockConflict } from "../db/errors";
@@ -578,7 +578,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
      * the agent and moves it to in_progress; an agent checking itself out inside its own run wakes nobody.
      */
     async checkout(p: AgentPrincipal, taskId: string): Promise<TaskCheckout> {
-      if (!p.runId) throw new UnauthorizedError("Checkout needs the run id header (x-hos-run-id)");
+      if (!p.runId) throw new UnauthorizedError("Checkout needs the run id header (x-flywheel-run-id)");
       const runId = p.runId;
       return db.transaction(async (tx) => {
         const task = await lockTask(tx, p.companyId, taskId);

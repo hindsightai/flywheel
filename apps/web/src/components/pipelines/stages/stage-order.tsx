@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { ArrowDown, Plus, Undo2, UserCheck } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { Pipeline, PipelineStage } from "@hindsight-os/shared";
-import { Button, Card, Identity, Input, Label, cn } from "@hindsight-os/ui";
+import type { Pipeline, PipelineStage } from "@hindsightai/shared";
+import { Button, Card, Identity, Input, Label, cn } from "@hindsightai/ui";
 import { useCompany } from "@/components/company-context";
 import { useAddStage } from "@/lib/api/pipelines";
 import { StageTransitions } from "./stage-transitions";

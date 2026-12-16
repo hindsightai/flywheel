@@ -45,7 +45,7 @@ async function runStream(api, path, headers, after, done) {
 }
 
 export async function verifyTwoApis(first, second, replaceFirstApi, addWorker) {
-  const headers = process.env.HOS_ACCESS_TOKEN ? { "x-hos-access-token": process.env.HOS_ACCESS_TOKEN } : {};
+  const headers = process.env.FLYWHEEL_ACCESS_TOKEN ? { "x-flywheel-access-token": process.env.FLYWHEEL_ACCESS_TOKEN } : {};
   async function json(host, path, body) {
     const response = await fetch(host + "/api/v1" + path, {
       method: body === undefined ? "GET" : "POST", headers: { ...headers, "content-type": "application/json" },

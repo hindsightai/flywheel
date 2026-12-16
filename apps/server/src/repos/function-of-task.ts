@@ -1,9 +1,9 @@
 import { productBaselines } from "./owner-decision-baselines";
 import { functionDefinition } from "../repos/function-definition";
-import { workTypeVersions } from "@hindsight-os/db";
+import { workTypeVersions } from "@hindsightai/db";
 import { and, asc, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
-import { agents, businessFunctions, deliverableTypes, documentRevisions, documents, kpis, measures, pipelineStages, pipelineTransitions, pipelines, routineRuns, routines, skills, taskInteractions, tasks, teams, users, workProductActivity, workProducts, type Executor } from "@hindsight-os/db";
-import { declaredTypesOf, WORK_PRODUCT_DELIVERABLE_KEY, type DeliverableField, type MeasureUnit, type Solution, type StageReview } from "@hindsight-os/shared";
+import { agents, businessFunctions, deliverableTypes, documentRevisions, documents, kpis, measures, pipelineStages, pipelineTransitions, pipelines, routineRuns, routines, skills, taskInteractions, tasks, teams, users, workProductActivity, workProducts, type Executor } from "@hindsightai/db";
+import { declaredTypesOf, WORK_PRODUCT_DELIVERABLE_KEY, type DeliverableField, type MeasureUnit, type Solution, type StageReview } from "@hindsightai/shared";
 import { wipCapOfFunction } from "./business-functions";
 import { counterFor } from "./facts";
 import { listActiveRules } from "./rules";
@@ -201,7 +201,7 @@ export interface TaskStage {
   skill: string | null;
 }
 
-const skillOfStageOfTask = sql<string | null>`(select ps.skill_id from hindsight_os.pipeline_stages ps where ps.id = "tasks"."work_product_stage_id")`;
+const skillOfStageOfTask = sql<string | null>`(select ps.skill_id from flywheel.pipeline_stages ps where ps.id = "tasks"."work_product_stage_id")`;
 
 /**
  * The skill of a task, as a column. It is the skill that the stage of the task has now. A task with no stage, or with

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AnnouncementList } from "@hindsight-os/shared";
+import { AnnouncementList } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
 

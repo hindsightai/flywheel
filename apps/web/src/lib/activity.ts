@@ -1,4 +1,4 @@
-import { Actor, type TaskActivity } from "@hindsight-os/shared";
+import { Actor, type TaskActivity } from "@hindsightai/shared";
 
 /** Typed readers over `TaskActivity.data` (`Record<string, unknown>`); each returns null when the value is not what the kind promises. */
 export function asString(value: unknown): string | null {

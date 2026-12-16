@@ -12,7 +12,7 @@ describe("UpdatedBanner", () => {
   it("says the new version, and shows what changed behind a button", async () => {
     mockFetch([instanceRoute({ version: "0.3.0", updated })]);
     renderWithProviders(<UpdatedBanner />);
-    expect(await screen.findByText("Hindsight OS is now 0.3.0")).toBeInTheDocument();
+    expect(await screen.findByText("Flywheel is now 0.3.0")).toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole("button", { name: "What changed" }));
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("Agents retry a failed run once.");
@@ -24,7 +24,7 @@ describe("UpdatedBanner", () => {
     renderWithProviders(<UpdatedBanner />);
     await waitFor(() => expect(calls.length).toBeGreaterThan(0));
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(screen.queryByText(/Hindsight OS is now/)).toBeNull();
+    expect(screen.queryByText(/Flywheel is now/)).toBeNull();
   });
 
   it("closing it acknowledges the version, and it does not come back", async () => {
@@ -42,9 +42,9 @@ describe("UpdatedBanner", () => {
       },
     ]);
     renderWithProviders(<UpdatedBanner />);
-    await screen.findByText("Hindsight OS is now 0.3.0");
+    await screen.findByText("Flywheel is now 0.3.0");
     await userEvent.setup().click(screen.getByRole("button", { name: "Dismiss" }));
-    await waitFor(() => expect(screen.queryByText("Hindsight OS is now 0.3.0")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Flywheel is now 0.3.0")).toBeNull());
     expect(calls.some((call) => call.method === "POST" && call.url === api("/instance/acknowledge-version"))).toBe(true);
   });
 });

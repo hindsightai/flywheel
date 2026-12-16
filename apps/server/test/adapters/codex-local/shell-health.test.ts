@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { probeCodexShellHealth } from "../../../src/adapters/codex-local/shell-health";
 
 it("requires the configured CLI to actually execute the command with the task's shell settings", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "hos-shell-test-"));
+  const dir = await mkdtemp(join(tmpdir(), "flywheel-shell-test-"));
   try {
     const command = join(dir, "codex");
     await writeFile(command, `#!/bin/sh

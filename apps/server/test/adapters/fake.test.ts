@@ -31,7 +31,7 @@ describe("fake adapter", () => {
     expect(comment.body).toContain(task.identifier);
     expect(comment.body).not.toContain("Write the hook");
     expect(comment.body).not.toContain("How to work");
-    expect(ctx.fakeAdapter.calls[0]?.env.HOS_RUN_ID).toBe(runs.items[0].id);
+    expect(ctx.fakeAdapter.calls[0]?.env.FLYWHEEL_RUN_ID).toBe(runs.items[0].id);
   });
   it("can fail with a chosen code", async () => {
     const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "W", harness: { kind: "fake", config: {} } });

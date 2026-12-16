@@ -3,7 +3,7 @@
  * server (see "Decisions": localStorage would force a client-side redirect after first paint).
  * Written by the client only: CompanyProvider on resolve, the switcher on change, delete clears it.
  */
-export const LAST_COMPANY_COOKIE = "hos-last-company";
+export const LAST_COMPANY_COOKIE = "flywheel-last-company";
 
 const ONE_YEAR_SECONDS = 60 * 60 * 24 * 365;
 

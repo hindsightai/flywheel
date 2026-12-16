@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type APIResponse } from "@playwright/test";
 import { endEveryRun, liveRunOf } from "./live-run";
-const api = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}/api/v1`;
+const api = `http://localhost:${process.env.FLYWHEEL_E2E_SERVER_PORT ?? "4810"}/api/v1`;
 for (const width of [1280, 390]) {
   test(`the boss can reply to the catalog introduction at ${width}px`, async ({ request, page }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -42,7 +42,7 @@ test("write optional feedback and answer a required question from Inbox", async 
       await request.post(base + "/tasks", { data: { title: "Choose the first audience", assignee: { kind: "agent", id: agent.id } } });
     };
     const runId = await liveRunOf({ request, apiUrl, companyId, agentId: agent.id, sleepMs, wake });
-    const headers = { Authorization: "Bearer " + agent.apiKey.token, "x-hos-run-id": runId };
+    const headers = { Authorization: "Bearer " + agent.apiKey.token, "x-flywheel-run-id": runId };
     const { taskId } = await (await request.get(api + "/agents/me", { headers })).json();
     const ask = async (stopsTheTask: boolean, title: string) => {
       const res = await request.post(api + `/agents/me/tasks/${taskId}/interactions`, {
@@ -140,13 +140,13 @@ test("a fresh review plays both cuts and approves the revised video from Inbox",
     const runId = await liveRunOf({ request, apiUrl, companyId, agentId: editor.id, sleepMs, wake: () => successful(request.post(base + "/tasks", {
       data: { title: "Edit the pilot", workProductId: product.id, assignee: { kind: "agent", id: editor.id } },
     })) });
-    const headers = { Authorization: "Bearer " + editor.apiKey.token, "x-hos-run-id": runId };
+    const headers = { Authorization: "Bearer " + editor.apiKey.token, "x-flywheel-run-id": runId };
     const { taskId } = await successful<{ taskId: string }>(request.get(api + "/agents/me", { headers }));
     const readDeliverable = () => successful<{ bodyRevisionId: string | null }>(
       request.get(api + "/agents/me/deliverable?workProductId=" + product.id, { headers }),
     );
     const handOver = async (filename: string) => {
-      const instance = process.env.HOS_INSTANCE_DIR ?? join(homedir(), ".hindsight-os", "default");
+      const instance = process.env.FLYWHEEL_INSTANCE_DIR ?? join(homedir(), ".flywheel", "default");
       const work = join(instance, "workspaces", companyId, taskId);
       await mkdir(work, { recursive: true });
       await writeFile(join(work, filename), await readFile(join(__dirname, "fixtures", filename)));
@@ -247,7 +247,7 @@ test("an upgraded Gopher request keeps its legacy link and opens typed controls 
     const runId = await liveRunOf({ request, apiUrl, companyId, agentId: agent.id, sleepMs, wake: () => successful(request.post(base + "/tasks", {
       data: { title: "Read video retention", assignee: { kind: "agent", id: agent.id } },
     })) });
-    const headers = { Authorization: "Bearer " + agent.apiKey.token, "x-hos-run-id": runId };
+    const headers = { Authorization: "Bearer " + agent.apiKey.token, "x-flywheel-run-id": runId };
     const { taskId } = await successful<{ taskId: string }>(request.get(api + "/agents/me", { headers }));
     await successful(request.post(api + `/agents/me/tasks/${taskId}/block`, {
       headers, data: { reason: "I need someone to sign in to Gopher in Studio.", needsPerson: true },
@@ -291,7 +291,7 @@ test("reviews a written proposal in the reader and replies from the inbox", asyn
     const runId = await liveRunOf({ request, apiUrl, companyId: id, agentId: agent.id, sleepMs, wake: () => successful(request.post(base + "/tasks", {
       data: { title: "Review the support proposal", assignee: { kind: "agent", id: agent.id } },
     })) });
-    const headers = { Authorization: "Bearer " + agent.apiKey.token, "x-hos-run-id": runId };
+    const headers = { Authorization: "Bearer " + agent.apiKey.token, "x-flywheel-run-id": runId };
     const { taskId } = await successful<{ taskId: string }>(request.get(api + "/agents/me", { headers }));
     const { requestThreadId } = await successful<{ requestThreadId: string }>(request.post(api + "/agents/me/approvals", { headers, data: {
       title: "Review the support proposal", taskIds: [taskId],
@@ -348,7 +348,7 @@ test("requesting a cut hands the script back until its revised document is attac
     await successful(request.patch(base + "/agents/" + agent.id, { data: { harness: { kind: "fake", config: { sleepMs } } } }));
     const runId = await liveRunOf({ request, apiUrl, companyId: id, agentId: agent.id, sleepMs,
       wake: () => successful(request.post(base + "/tasks", { data: { title: "Review the script", assignee: { kind: "agent", id: agent.id } } })) });
-    const headers = { Authorization: "Bearer " + agent.apiKey.token, "x-hos-run-id": runId };
+    const headers = { Authorization: "Bearer " + agent.apiKey.token, "x-flywheel-run-id": runId };
     const { taskId } = await successful<{ taskId: string }>(request.get(api + "/agents/me", { headers }));
     const subject = "Review the baby carrots script";
     const shortened = "That’s the baby carrot.";

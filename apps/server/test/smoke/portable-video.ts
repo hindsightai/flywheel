@@ -6,20 +6,20 @@ import { execFile } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, readdir, stat, symlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { createTestDatabase } from "@hindsight-os/db/testing";
-import { readPackage } from "@hindsight-os/skills-catalog";
+import { createTestDatabase } from "@hindsightai/db/testing";
+import { readPackage } from "@hindsightai/skills-catalog";
 import { localTarget, environmentDirectory } from "../../src/services/package-local-target";
 import { mediaEnv } from "../../src/runtime/media-env";
 
 const run = promisify(execFile);
 const [folder, cliArg, legacyArg] = process.argv.slice(2);
 if (!folder || !cliArg || !legacyArg) throw new Error("Pass scratch-dir packed-cli disposable-legacy-instance");
-if (!process.env.HOS_DATABASE_URL) throw new Error("Set HOS_DATABASE_URL to a disposable test PostgreSQL server");
+if (!process.env.FLYWHEEL_DATABASE_URL) throw new Error("Set FLYWHEEL_DATABASE_URL to a disposable test PostgreSQL server");
 const packedCli = resolve(cliArg);
 const legacy = resolve(legacyArg);
 await stat(join(legacy, "media", "tools", "COMMIT"));
 const scratch = await mkdtemp(join(resolve(folder), "video-comparison-"));
-const entry = resolve(dirname(packedCli), "../@vectorize-io/hindsight-os/dist/entries/hindsight/run-a-youtube-channel");
+const entry = resolve(dirname(packedCli), "../@hindsightai/flywheel/dist/entries/hindsight/run-a-youtube-channel");
 const release = await readPackage(entry, 1);
 const db = await createTestDatabase({ suffix: "video_" + process.pid, fresh: true });
 try {
@@ -30,7 +30,7 @@ try {
   ] as const) {
     const homeBin = join(dirname(instance), "bin");
     await mkdir(homeBin, { recursive: true });
-    await symlink(packedCli, join(homeBin, "hindsight-os")).catch((e: NodeJS.ErrnoException) => {
+    await symlink(packedCli, join(homeBin, "flywheel")).catch((e: NodeJS.ErrnoException) => {
       if (e.code !== "EEXIST") throw e;
     });
     const target = localTarget(instance, release, db.db);

@@ -1,5 +1,5 @@
 import { and, desc, eq, sql } from "drizzle-orm";
-import { agentTaskSessions, runs, type Executor } from "@hindsight-os/db";
+import { agentTaskSessions, runs, type Executor } from "@hindsightai/db";
 
 export type SessionRow = typeof agentTaskSessions.$inferSelect;
 

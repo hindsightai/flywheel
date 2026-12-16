@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { BusinessFunction } from "@hindsight-os/shared";
-import { SectionLabel } from "@hindsight-os/ui";
+import type { BusinessFunction } from "@hindsightai/shared";
+import { SectionLabel } from "@hindsightai/ui";
 import { PlanBlock } from "@/components/business-functions/plan";
 
 /**

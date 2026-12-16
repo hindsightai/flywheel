@@ -1,5 +1,5 @@
 import { asc, eq } from "drizzle-orm";
-import { newId, secretProviderConfigs, type Executor } from "@hindsight-os/db";
+import { newId, secretProviderConfigs, type Executor } from "@hindsightai/db";
 
 export type SecretProviderConfigRow = typeof secretProviderConfigs.$inferSelect;
 

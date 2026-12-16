@@ -1,4 +1,4 @@
-import { ApiError, type ApiErrorCode } from "@hindsight-os/shared";
+import { ApiError, type ApiErrorCode } from "@hindsightai/shared";
 
 /** The server's codes plus two the client adds: fetch rejected, or the body was not what the schema expects. */
 export type ApiClientErrorCode = ApiErrorCode | "network" | "unexpected_response";
@@ -72,7 +72,7 @@ export const API_PREFIX = "/api/v1";
 /** In the browser the API is same-origin through the Next rewrite; a server component calls the server directly. */
 export function apiOrigin(): string {
   if (typeof window !== "undefined") return "";
-  return (process.env.HOS_API_URL ?? "http://localhost:4800").replace(/\/+$/, "");
+  return (process.env.FLYWHEEL_API_URL ?? "http://localhost:4800").replace(/\/+$/, "");
 }
 
 export async function apiFetch<T = void>(path: string, options: ApiRequestOptions<T> = {}): Promise<T> {

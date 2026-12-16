@@ -1,4 +1,4 @@
-import { WakeReason } from "@hindsight-os/shared";
+import { WakeReason } from "@hindsightai/shared";
 import type { StageInFull } from "../../../src/repos/stage-definitions";
 import { buildRunPrompt, type PromptInput, type TaskWorkProduct } from "../../../src/runtime/prompt";
 

@@ -156,9 +156,9 @@ describe("LiveRunBlock", () => {
   describe("how the work was done", () => {
     const work = () => [
       runEvent({ seq: 1, data: { text: "I am reviewing the card." } }),
-      runEvent({ seq: 2, kind: "tool_use", data: { tool: "hos_get_task_context", input: {} } }),
+      runEvent({ seq: 2, kind: "tool_use", data: { tool: "flywheel_get_task_context", input: {} } }),
       runEvent({ seq: 3, kind: "tool_result", data: { content: { content: [{ text: '{"identifier":"BATTLE-11"}' }] }, isError: false } }),
-      runEvent({ seq: 4, kind: "tool_use", data: { tool: "hos_list_documents", input: {} } }),
+      runEvent({ seq: 4, kind: "tool_use", data: { tool: "flywheel_list_documents", input: {} } }),
       runEvent({ seq: 5, kind: "tool_result", data: { content: { items: [] }, isError: false } }),
       runEvent({ seq: 6, kind: "tool_use", data: { tool: "web_search", input: { query: "mem0 pricing" } } }),
       runEvent({ seq: 7, kind: "tool_result", data: { content: { pages: [{ url: "https://mem0.ai/pricing", title: "Mem0 pricing" }, { url: "javascript:alert(1)", title: "Not a page" }] }, isError: false } }),
@@ -196,7 +196,7 @@ describe("LiveRunBlock", () => {
       // The result comes out of its wrapper as readable text.
       expect(details).toHaveTextContent('"identifier": "BATTLE-11"');
       expect(details).toHaveTextContent("Get task context");
-      expect(details).not.toHaveTextContent("hos_get_task_context");
+      expect(details).not.toHaveTextContent("flywheel_get_task_context");
     });
 
     it("names a web search by its words and links the pages it found", async () => {

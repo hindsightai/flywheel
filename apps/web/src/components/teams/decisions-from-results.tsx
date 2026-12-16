@@ -2,8 +2,8 @@
 
 import { useQueries } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import type { BusinessFunction, DecisionList, MeasureUnit } from "@hindsight-os/shared";
-import { cn, SectionLabel } from "@hindsight-os/ui";
+import type { BusinessFunction, DecisionList, MeasureUnit } from "@hindsightai/shared";
+import { cn, SectionLabel } from "@hindsightai/ui";
 import { decisionsQuery, progressQuery } from "@/lib/api/business-functions";
 import { formatCalendarDay, formatMeasureValue } from "@/lib/format";
 import { useCompany } from "@/components/company-context";

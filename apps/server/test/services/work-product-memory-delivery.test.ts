@@ -1,4 +1,4 @@
-import { createFakeHindsight } from "@hindsight-os/hindsight-client";
+import { createFakeHindsight } from "@hindsightai/hindsight-client";
 import {
   businessFunctions,
   tasks,
@@ -8,7 +8,7 @@ import {
   teams,
   workProductMemoryCases as cases,
   workProducts,
-} from "@hindsight-os/db";
+} from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { createWorkProductMemoryDelivery } from "../../src/services/work-product-memory-delivery";
 import { createWorkProductMemorySearch } from "../../src/services/work-product-memory-search";
@@ -103,7 +103,7 @@ async function ticket(title: string, stop = false) {
   return { row: await rowFor(id), doc };
 }
 
-it("retries an accepted write after worker restart and obtains the current safe account from HOS", async () => {
+it("retries an accepted write after worker restart and obtains the current safe account from Flywheel", async () => {
   const p = await setup();
   const { row, doc: original } = await ticket("Meat on the rails");
   const bank = t.ctx.hindsight;

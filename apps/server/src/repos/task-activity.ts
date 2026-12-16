@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
-import { taskActivity, tasks, type Executor } from "@hindsight-os/db";
-import type { TaskActivity } from "@hindsight-os/shared";
+import { taskActivity, tasks, type Executor } from "@hindsightai/db";
+import type { TaskActivity } from "@hindsightai/shared";
 import { toActor } from "../db/actors";
 import { notifyOrganization } from "./organization-notify";
 import type { TaskRow } from "./tasks";

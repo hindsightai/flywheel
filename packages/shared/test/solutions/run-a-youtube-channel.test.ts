@@ -219,7 +219,7 @@ describe("run a YouTube channel", () => {
 
   /**
    * An agent makes the channel under the business Google login. The channel, its handle and its verification are
-   * never a step for the boss. `hindsight-os media install` puts the media tools on the machine, so the boss
+   * never a step for the boss. `flywheel media install` puts the media tools on the machine, so the boss
    * connects nothing for them. The boss may skip each question of the Start form.
    */
   it("asks for the channel or a topic, one pick and the channels the boss likes, and names one account", () => {

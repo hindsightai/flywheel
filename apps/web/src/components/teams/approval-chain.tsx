@@ -2,8 +2,8 @@
 
 import { Check, Circle, CircleDot } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { TaskInteraction } from "@hindsight-os/shared";
-import { cn } from "@hindsight-os/ui";
+import type { TaskInteraction } from "@hindsightai/shared";
+import { cn } from "@hindsightai/ui";
 
 type StepState = "done" | "here" | "ahead";
 

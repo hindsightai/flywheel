@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { agents, decisions, feedbackDecisions, newId, pipelineStages, ruleHits, rules, taskComments, taskInteractions, taskRelations, tasks, teams, agentWakeupRequests } from "@hindsight-os/db";
-import { InteractionCreate, TaskCreate, type Task } from "@hindsight-os/shared";
+import { agents, decisions, feedbackDecisions, newId, pipelineStages, ruleHits, rules, taskComments, taskInteractions, taskRelations, tasks, teams, agentWakeupRequests } from "@hindsightai/db";
+import { InteractionCreate, TaskCreate, type Task } from "@hindsightai/shared";
 import { writeTestDeliverable, aWorkProduct, aWrittenTask, boundAgent, createBusinessFunction, createCompany, createTeam, finishRun, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
 import { createDecideService, HOSTED_DECIDE_URL, type DecideService, type ModelAnswer } from "../../src/services/decide";
@@ -718,7 +718,7 @@ describe("a note that sends back the work of a stage", () => {
     expect(await leadTasks()).toEqual([]);
     expect(await blocksOn(task.id)).toEqual([]);
     await tick();
-    expect(ctx.fakeAdapter.calls.some((call) => call.env.HOS_TASK_ID === task.id && call.prompt.includes("Note thirty-six."))).toBe(true);
+    expect(ctx.fakeAdapter.calls.some((call) => call.env.FLYWHEEL_TASK_ID === task.id && call.prompt.includes("Note thirty-six."))).toBe(true);
   });
 
   it.each([["paused"], ["retired"]])("with a %s lead, the lead's task opens and the fix starts at once", async (status) => {
@@ -729,7 +729,7 @@ describe("a note that sends back the work of a stage", () => {
     expect(await leadTasks(sourceId)).toHaveLength(1);
     expect(await blocksOn(task.id)).toEqual([]);
     await tick();
-    expect(ctx.fakeAdapter.calls.some((call) => call.env.HOS_TASK_ID === task.id && call.prompt.includes("Note thirty-seven."))).toBe(true);
+    expect(ctx.fakeAdapter.calls.some((call) => call.env.FLYWHEEL_TASK_ID === task.id && call.prompt.includes("Note thirty-seven."))).toBe(true);
   });
 
   it("two send-backs of one piece open 2 lead tasks, the fix waits for both, and is woken once", async () => {
@@ -747,7 +747,7 @@ describe("a note that sends back the work of a stage", () => {
     expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${one!.id}`, { status: "done", resolution: "Changed the skill." })).status).toBe(200);
     expect(await clearedWakes(writer.id, task.id)).toEqual([]);
     await tick();
-    expect(ctx.fakeAdapter.calls.some((call) => call.env.HOS_TASK_ID === task.id)).toBe(false);
+    expect(ctx.fakeAdapter.calls.some((call) => call.env.FLYWHEEL_TASK_ID === task.id)).toBe(false);
     expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${two!.id}`, { status: "done", resolution: "Changed the skill." })).status).toBe(200);
     const cleared = await clearedWakes(writer.id, task.id);
     expect(cleared).toHaveLength(1);
@@ -756,7 +756,7 @@ describe("a note that sends back the work of a stage", () => {
 });
 
 it("binds distinct direct feedback to the same lead task and deduplicates retries", async () => {
-  const { feedbackDecisions } = await import("@hindsight-os/db");
+  const { feedbackDecisions } = await import("@hindsightai/db");
   const task = await aTask(lead.id);
   const first = await comment(task.id, "Send the final text.");
   const second = await comment(task.id, "Include the source.");

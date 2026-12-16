@@ -1,6 +1,6 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { CompanyBrowser } from "@hindsight-os/shared";
+import type { CompanyBrowser } from "@hindsightai/shared";
 import { api, company, ids, toolConnection } from "@test/fixtures";
 import { mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
@@ -11,7 +11,7 @@ const base = api(`/companies/${ids.company}`);
 const sessionId = "0b1f4e1e-5a7c-4a0e-9a2e-0d5f3c6b7a82";
 
 /** The company's own browser, which is what the page is about: a connection whose address is the local marker. */
-const browserConnection = () => toolConnection({ applicationKey: "hindsight_browser", name: "Hindsight Browser", config: { url: "hindsight://browser" }, credentialKeys: [] });
+const browserConnection = () => toolConnection({ applicationKey: "flywheel_browser", name: "Flywheel Browser", config: { url: "flywheel://browser" }, credentialKeys: [] });
 
 const browser = (over: Partial<CompanyBrowser> = {}): CompanyBrowser => ({
   id: "0b1f4e1e-5a7c-4a0e-9a2e-0d5f3c6b7a81",
@@ -52,7 +52,7 @@ const routes = (input: { connections?: unknown[]; browsers?: CompanyBrowser[] } 
   { path: new RegExp(`${base}/tool-connections/[^/]+/browser-identities$`), body: { items: [] } },
   { path: new RegExp(`${base}/tool-connections/[^/]+/browser-settings`), body: { allowedProfileIds: [], maxCostUsd: null, view: "page" } },
   { method: "POST", path: `${base}/browsers`, body: { taskId: ids.task1, taskIdentifier: "MARKET-2", browserId: sessionId } },
-  { method: "POST", path: `${base}/connectors/hindsightbrowser/connect`, body: { identity: "hindsightbrowser", provider: "direct", toolkit: "Hindsight Browser", status: "connected", authorizationUrl: null, accounts: [], messageCode: "connected", messageParams: {} } },
+  { method: "POST", path: `${base}/connectors/hindsightbrowser/connect`, body: { identity: "hindsightbrowser", provider: "direct", toolkit: "Flywheel Browser", status: "connected", authorizationUrl: null, accounts: [], messageCode: "connected", messageParams: {} } },
 ];
 
 const open = () => renderWithProviders(<BrowserPage />, { company: co });

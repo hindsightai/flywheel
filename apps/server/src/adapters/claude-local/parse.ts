@@ -1,4 +1,4 @@
-import type { RunBilling, RunUsage } from "@hindsight-os/shared";
+import type { RunBilling, RunUsage } from "@hindsightai/shared";
 import type { AdapterFailureCode } from "../contract";
 
 export interface ClaudeParseResult {

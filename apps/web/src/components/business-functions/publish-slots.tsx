@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { Commitment, CommitmentSlotView } from "@hindsight-os/shared";
-import { cn, SectionLabel } from "@hindsight-os/ui";
+import type { Commitment, CommitmentSlotView } from "@hindsightai/shared";
+import { cn, SectionLabel } from "@hindsightai/ui";
 import { useSlots } from "@/lib/api/business-functions";
 import { formatSlotClock, formatSlotDay, formatSlotSince, formatZone } from "@/lib/format";
 

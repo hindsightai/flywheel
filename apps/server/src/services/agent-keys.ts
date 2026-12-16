@@ -1,5 +1,5 @@
-import { newId, type Database, type Executor } from "@hindsight-os/db";
-import type { AgentApiKey, AgentApiKeyIssued } from "@hindsight-os/shared";
+import { newId, type Database, type Executor } from "@hindsightai/db";
+import type { AgentApiKey, AgentApiKeyIssued } from "@hindsightai/shared";
 import { generateAgentKey } from "../auth/agent-keys";
 import { NotFoundError } from "../errors";
 import { findAgent } from "../repos/agents";

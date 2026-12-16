@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { slugify } from "@hindsight-os/shared";
+import { slugify } from "@hindsightai/shared";
 
 /**
  * An instant belongs on the reader's clock, and this is the only place that can prove it.
@@ -18,7 +18,7 @@ import { slugify } from "@hindsight-os/shared";
  * asserted directly against `formatDate` in `src/lib/format.test.ts`. A task's due date is an input on the page
  * rather than formatted text, so this is not the place to look for it.
  */
-const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
+const apiUrl = `http://localhost:${process.env.FLYWHEEL_E2E_SERVER_PORT ?? "4810"}`;
 const stamp = Date.now().toString(36);
 const name = `E2E tz ${stamp}`;
 const company = { name, slug: slugify(name) };

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { RemovalPreview } from "@hindsight-os/shared";
+import { RemovalPreview } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
 

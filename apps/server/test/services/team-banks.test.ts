@@ -1,6 +1,6 @@
 import { defaultBankId } from "../../src/slots/defaults";
 import { eq } from "drizzle-orm";
-import { businessFunctions, pipelines, teams as teamsTable } from "@hindsight-os/db";
+import { businessFunctions, pipelines, teams as teamsTable } from "@hindsightai/db";
 import { createBusinessFunction, createCompany, createTeam, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -25,7 +25,7 @@ describe("one bank for each team", () => {
     const [row] = await ctx.db.query.teams.findMany({ where: (t, { eq: is }) => is(t.id, teamId) });
     expect(row?.hindsightBankId).toBe(defaultBankId("acme", "media-network", teamId));
     // The organization keeps no bank.
-    expect(ctx.hindsight.banks.has("hos-acme")).toBe(false);
+    expect(ctx.hindsight.banks.has("flywheel-acme")).toBe(false);
   });
 
   it("a team with no bank gets its bank, with the purpose of the plan, when its plan changes", async () => {

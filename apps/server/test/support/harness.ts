@@ -1,17 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { CatalogSkill } from "@hindsight-os/skills-catalog";
+import type { CatalogSkill } from "@hindsightai/skills-catalog";
 import { createSkillGit, type SkillGit } from "../../src/services/skill-git";
 import { serve } from "@hono/node-server";
 import { EventEmitter } from "node:events";
 import type { AddressInfo } from "node:net";
 import type { Duplex } from "node:stream";
 import { eq } from "drizzle-orm";
-import { runs } from "@hindsight-os/db";
-import { createTestDatabase, type TestDatabase } from "@hindsight-os/db/testing";
-import { createFakeHindsight, type FakeHindsight, type HindsightBanks } from "@hindsight-os/hindsight-client";
-import type { User } from "@hindsight-os/shared";
+import { runs } from "@hindsightai/db";
+import { createTestDatabase, type TestDatabase } from "@hindsightai/db/testing";
+import { createFakeHindsight, type FakeHindsight, type HindsightBanks } from "@hindsightai/hindsight-client";
+import type { User } from "@hindsightai/shared";
 import { createFakeAdapter } from "../../src/adapters/fake";
 import { createAdapterRegistry } from "../../src/adapters/registry";
 import { createProviderRegistry } from "../../src/environments/registry";
@@ -19,7 +19,7 @@ import { createApp, createServices, type AppDeps, type App, type Services } from
 import { identityResolver } from "../../src/auth/current-user";
 import { defaultSlots } from "../../src/slots/defaults";
 import { loadSlots } from "../../src/slots/loader";
-import type { Slots } from "@hindsight-os/shared";
+import type { Slots } from "@hindsightai/shared";
 import type { Config } from "../../src/config";
 import type { Logger } from "../../src/log";
 import { findOperator } from "../../src/repos/users";
@@ -51,7 +51,7 @@ export class FakePty extends EventEmitter implements PtyChild {
 
 /** What a harness probe sees on a machine with nothing installed; `ctx.harnessesWith` replaces parts of it. */
 const emptyMachine = (): HarnessProbeDeps => ({
-  home: "/home/hos-test",
+  home: "/home/flywheel-test",
   which: async () => null,
   exec: async () => ({ code: 127, stdout: "", stderr: "" }),
   exists: () => false,
@@ -132,7 +132,7 @@ export interface TestContext {
   /** Empty every table, re-seed the operator, and clear the fake Hindsight. Call in beforeEach. */
   reset(): Promise<void>;
   close(): Promise<void>;
-  /** JSON request against the in-process app; `headers` carries an agent key (`authorization`) or a run binding (`x-hos-run-id`). */
+  /** JSON request against the in-process app; `headers` carries an agent key (`authorization`) or a run binding (`x-flywheel-run-id`). */
   request(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<Response>;
   /**
    * Serve the app on a loopback port for a child process (the stdio MCP server) that must reach it over HTTP.
@@ -193,7 +193,7 @@ export interface TestContextOptions {
   skillCatalog?: () => CatalogSkill[];
   skillSolutionCatalog?: () => CatalogSkill[];
   /**
-   * Task 7.1: the `HOS_<SLOT>_*` variables the slots load from, as `process.env` gives them to the server. Never
+   * Task 7.1: the `FLYWHEEL_<SLOT>_*` variables the slots load from, as `process.env` gives them to the server. Never
    * read from `process.env` here, so that one suite's slot cannot reach another suite.
    */
   slotEnv?: Record<string, string>;
@@ -221,8 +221,8 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     // The in-process stub connector belongs to the Playwright flow; a server test hands in its own `deps.mcp`.
     stubMcp: false,
     chromiumNoSandbox: false,
-    publicUrl: "http://hos.test",
-    webUrl: "http://web.hos.test",
+    publicUrl: "http://flywheel.test",
+    webUrl: "http://web.flywheel.test",
     agentMcpBin: undefined,
     instanceDir: undefined,
     secretsKeyFile: undefined,
@@ -237,7 +237,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     decideMode: "fake",
     decideThresholdsFile: undefined,
     ...configOverrides,
-    agentApiUrl: configOverrides?.agentApiUrl ?? configOverrides?.publicUrl ?? "http://hos.test",
+    agentApiUrl: configOverrides?.agentApiUrl ?? configOverrides?.publicUrl ?? "http://flywheel.test",
   };
   const hindsight = createFakeHindsight();
   // No PATH probe and no CLI ever spawned: detection answers from what a test scripted, nothing from the machine.
@@ -310,7 +310,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     teamsKeys: fakeTeams.keys,
     pingPostgres: async () => ({ ok: true as const, latencyMs: 1 }),
     pingHindsight: async () => ({ ok: true as const, latencyMs: 1 }),
-    skillGit: options.skillGit ?? createSkillGit({ git: { run: async () => { throw new Error("no git in tests"); } }, rootDir: join(tmpdir(), `hos-skills-${randomUUID()}`) }),
+    skillGit: options.skillGit ?? createSkillGit({ git: { run: async () => { throw new Error("no git in tests"); } }, rootDir: join(tmpdir(), `flywheel-skills-${randomUUID()}`) }),
     skillCatalog: options.skillCatalog,
     skillSolutionCatalog: options.skillSolutionCatalog,
     metricSourceFor: options.metricSourceFor,

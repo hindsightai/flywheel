@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { FeedbackCitationQuery, Id, RecordFeedbackDecision, ReflectOnLookbacksInput } from "@hindsight-os/shared";
+import { FeedbackCitationQuery, Id, RecordFeedbackDecision, ReflectOnLookbacksInput } from "@hindsightai/shared";
 import { z } from "zod";
 import type { AppEnv } from "../env";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";

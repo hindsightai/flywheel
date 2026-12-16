@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { AgentProjectCreate, Project } from "@hindsight-os/shared";
+import { AgentProjectCreate, Project } from "@hindsightai/shared";
 import { requireAgentPrincipal, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { ProjectService } from "../services/projects";

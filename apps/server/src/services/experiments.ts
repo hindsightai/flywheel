@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { businessFunctions, newId, type Database } from "@hindsight-os/db";
-import { EVIDENCE_NOTE_MAX, PROGRESS_MAX_DAYS, type Experiment, type ExperimentDecide, type ExperimentRead, type ExperimentStart } from "@hindsight-os/shared";
+import { businessFunctions, newId, type Database } from "@hindsightai/db";
+import { EVIDENCE_NOTE_MAX, PROGRESS_MAX_DAYS, type Experiment, type ExperimentDecide, type ExperimentRead, type ExperimentStart } from "@hindsightai/shared";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction, typesOfFunctions } from "../repos/business-functions";

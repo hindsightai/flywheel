@@ -33,9 +33,9 @@ import {
   connectorAppSyncs,
   newId,
   type Database,
-} from "@hindsight-os/db";
-import type { AggregatorProvider, ConnectorAppAccount, ConnectorAppSyncState, ConnectorAppSyncStatus, ConnectorAppsAvailability, ConnectorAppsMessageCode, InstalledServiceAccount, ConnectorDefinition } from "@hindsight-os/shared";
-import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
+} from "@hindsightai/db";
+import type { AggregatorProvider, ConnectorAppAccount, ConnectorAppSyncState, ConnectorAppSyncStatus, ConnectorAppsAvailability, ConnectorAppsMessageCode, InstalledServiceAccount, ConnectorDefinition } from "@hindsightai/shared";
+import catalogue from "@hindsightai/shared/connectors/catalogue.json" with { type: "json" };
 import { NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { findCompanyById } from "../repos/companies";

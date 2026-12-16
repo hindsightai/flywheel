@@ -12,7 +12,7 @@ import {
   ToolConnectionCreate,
   ToolConnectionList,
   ToolConnectionPatch,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { ToolConnectionsService } from "../services/tool-connections";

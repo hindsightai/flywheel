@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
-import type { Run, TaskDetail } from "@hindsight-os/shared";
-import { Avatar } from "@hindsight-os/ui";
+import type { Run, TaskDetail } from "@hindsightai/shared";
+import { Avatar } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { isLiveStatus } from "@/lib/api/runs";
 import { formatDateTime, formatMoney } from "@/lib/format";

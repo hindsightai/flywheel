@@ -1,4 +1,4 @@
-import type { EnvironmentConfigField, SandboxProviderCapabilities } from "@hindsight-os/shared";
+import type { EnvironmentConfigField, SandboxProviderCapabilities } from "@hindsightai/shared";
 import type { LeasePolicy, ProviderContext, ProviderExecRequest, ProviderExecResult, ProviderLease, ProviderLeaseRef, ProviderProbe, SandboxProviderModule } from "../contract";
 import { buildRemoteScript } from "../shell";
 import { createModalTransport, isModalTimeout, type ModalSession, type ModalTransport } from "./modal-transport";
@@ -8,7 +8,7 @@ import { sanitize } from "./redact";
 export const MODAL_TOKEN_ID_KEY = "MODAL_TOKEN_ID";
 export const MODAL_TOKEN_SECRET_KEY = "MODAL_TOKEN_SECRET";
 
-const DEFAULT_APP_NAME = "hindsight-os";
+const DEFAULT_APP_NAME = "flywheel";
 const DEFAULT_IMAGE = "node:24";
 /** Where every command lands unless the caller names somewhere else. Becomes the lease's `remoteCwd`. */
 const DEFAULT_WORKDIR = "/workspace";
@@ -173,9 +173,9 @@ export function createModalProvider(deps: { transport?: ModalTransport | undefin
    * untagged sandbox ever appears in the operator's dashboard.
    */
   function tagsFor(ctx: ProviderContext, runId: string | null): Record<string, string> {
-    const tags: Record<string, string> = { "hindsight-os-company": ctx.companyId };
-    if (ctx.environmentId !== null) tags["hindsight-os-environment"] = ctx.environmentId;
-    if (runId !== null) tags["hindsight-os-run"] = runId;
+    const tags: Record<string, string> = { "flywheel-company": ctx.companyId };
+    if (ctx.environmentId !== null) tags["flywheel-environment"] = ctx.environmentId;
+    if (runId !== null) tags["flywheel-run"] = runId;
     return tags;
   }
 
@@ -276,7 +276,7 @@ export function createModalProvider(deps: { transport?: ModalTransport | undefin
       return await withSession(ctx, async (session) => {
         const { sandboxId } = await session.createSandbox(settings.appName, settings.image, createParams(ctx, settings, null));
         try {
-          const answer = await session.exec(sandboxId, ["sh", "-c", scriptFor({ command: "printf", args: ["hos-probe"], env: {}, stdin: null }, settings.workdir)], {
+          const answer = await session.exec(sandboxId, ["sh", "-c", scriptFor({ command: "printf", args: ["flywheel-probe"], env: {}, stdin: null }, settings.workdir)], {
             workdir: settings.workdir,
             env: {},
             timeoutMs: ceilToSecond(PROBE_TIMEOUT_MS),

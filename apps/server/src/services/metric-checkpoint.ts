@@ -1,4 +1,4 @@
-import type { MetricCalculation } from "@hindsight-os/shared";
+import type { MetricCalculation } from "@hindsightai/shared";
 import type { FactRow } from "../repos/facts";
 import { dayIn } from "./business-functions";
 

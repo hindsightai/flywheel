@@ -1,7 +1,7 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import type { Database } from "@hindsight-os/db";
-import { SlackInboxAlertDestination, SlackInboxAlertStatus, SlackInboxLinkProof } from "@hindsight-os/shared";
+import type { Database } from "@hindsightai/db";
+import { SlackInboxAlertDestination, SlackInboxAlertStatus, SlackInboxLinkProof } from "@hindsightai/shared";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { ForbiddenError } from "../errors";

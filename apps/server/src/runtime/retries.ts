@@ -1,4 +1,4 @@
-import type { FailureCode } from "@hindsight-os/shared";
+import type { FailureCode } from "@hindsightai/shared";
 
 /** 30 s, 30 s, no jitter. */
 export const RETRY_DELAYS_MS: readonly number[] = [30_000, 30_000];

@@ -12,14 +12,14 @@ import {
   workProducts,
   type Database,
   type Executor,
-} from "@hindsight-os/db";
+} from "@hindsightai/db";
 import {
   Id,
   type FindSimilarWorkInput,
   type FindSimilarWorkResult,
   type SimilarWorkSource,
   type WorkMemoryCoverage,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import type { AgentPrincipal } from "../auth/current-actor";
 import { ForbiddenError, NotFoundError } from "../errors";

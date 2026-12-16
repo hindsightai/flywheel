@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { sql } from "drizzle-orm";
-import type { Database, Executor } from "@hindsight-os/db";
+import type { Database, Executor } from "@hindsightai/db";
 
 export interface RunClaim {
   runId: string;
@@ -15,18 +15,18 @@ export const ownershipLockKey = (runId: string) => sql`hashtextextended(${runId}
 export async function claimQueuedRun(db: Database, owner: string, ttlMs: number): Promise<RunClaim | null> {
   const [claim] = await db.execute<{ runId: string; generation: number }>(sql`
     with candidate as (
-      select r.id from hindsight_os.runs r
+      select r.id from flywheel.runs r
       where r.status = 'queued'
       and not exists (
-        select 1 from hindsight_os.agent_wakeup_requests w where w.id = r.wake_id
+        select 1 from flywheel.agent_wakeup_requests w where w.id = r.wake_id
           and w.payload->>'shellRecoveryWorkerId' <> ${owner}::text
           and r.created_at > clock_timestamp() - interval '1 minute'
       ) and not exists (
-        select 1 from hindsight_os.run_worker_leases l where l.run_id = r.id and l.expires_at > clock_timestamp()
+        select 1 from flywheel.run_worker_leases l where l.run_id = r.id and l.expires_at > clock_timestamp()
       )
       order by r.created_at, r.id limit 1 for update of r skip locked
     )
-    insert into hindsight_os.run_worker_leases as l (run_id, owner, generation, expires_at)
+    insert into flywheel.run_worker_leases as l (run_id, owner, generation, expires_at)
     select id, ${owner}::uuid, 1, clock_timestamp() + ${ttlMs} * interval '1 millisecond' from candidate
     where pg_try_advisory_xact_lock(hashtextextended(id::text, 7264004))
     on conflict (run_id) do update set owner = excluded.owner, generation = l.generation + 1,
@@ -39,10 +39,10 @@ const matches = (claim: RunClaim) => sql`run_id = ${claim.runId} and owner = ${c
     and generation = ${claim.generation} and expires_at > clock_timestamp()`;
 
 export async function renewClaim(db: Executor, claim: RunClaim, ttlMs: number): Promise<boolean> {
-  const result = await db.execute(sql`update hindsight_os.run_worker_leases
+  const result = await db.execute(sql`update flywheel.run_worker_leases
     set expires_at = clock_timestamp() + ${ttlMs} * interval '1 millisecond'
     where ${matches(claim)} and not exists (
-      select 1 from hindsight_os.runs r where r.id = ${claim.runId}
+      select 1 from flywheel.runs r where r.id = ${claim.runId}
         and r.status = 'running' and r.execution_control_deadline_at < clock_timestamp()
     ) returning run_id`);
   return result.length > 0;
@@ -71,7 +71,7 @@ export async function launchAsCurrentOwner<T>(db: Database, runId: string, work:
 export async function bindRunCredential(db: Executor, keyId: string) {
   const ctx = execution.getStore();
   if (!ctx) return;
-  const bound = await db.execute(sql`update hindsight_os.run_worker_leases set agent_key_id = ${keyId}
+  const bound = await db.execute(sql`update flywheel.run_worker_leases set agent_key_id = ${keyId}
     where ${matches(ctx.claim)} returning run_id`);
   if (!bound.length) throw new Error("Worker lease expired before credential binding");
 }
@@ -84,8 +84,8 @@ export function asCurrentOwner<T>(db: Database, runId: string, work: () => Promi
   const result = ctx.pending.then(() => db.transaction(async (tx) => {
     const lock = finalizing ? sql`pg_advisory_xact_lock` : sql`pg_advisory_xact_lock_shared`;
     await tx.execute(sql`select ${lock}(${ownershipLockKey(runId)})`);
-    const locked = await tx.execute(sql`select 1 from hindsight_os.run_worker_leases where ${matches(ctx.claim)}
-      and exists (select 1 from hindsight_os.runs where id = ${runId} and status in ('queued', 'running'))`);
+    const locked = await tx.execute(sql`select 1 from flywheel.run_worker_leases where ${matches(ctx.claim)}
+      and exists (select 1 from flywheel.runs where id = ${runId} and status in ('queued', 'running'))`);
     if (!locked.length) throw new Error("Worker no longer owns this run");
     return execution.run({ ...ctx, guarded: true }, work);
   }));

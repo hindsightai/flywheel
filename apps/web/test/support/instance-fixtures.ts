@@ -1,4 +1,4 @@
-import type { InstanceInfo } from "@hindsight-os/shared";
+import type { InstanceInfo } from "@hindsightai/shared";
 import { api } from "@test/fixtures";
 
 /** The answer of `GET /api/v1/instance`. A released version with no update and no news, unless a test says more. */

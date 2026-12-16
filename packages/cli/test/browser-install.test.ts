@@ -72,7 +72,7 @@ test("a browser the server already finds is named, and nothing is downloaded or 
 
 test("a relay in the instance .env is the browser, so nothing is installed", async () => {
   const paths = setup("relay");
-  writeFileSync(paths.envFile, "HOS_BROWSER_RELAY_URL=http://127.0.0.1:9222\n");
+  writeFileSync(paths.envFile, "FLYWHEEL_BROWSER_RELAY_URL=http://127.0.0.1:9222\n");
   const downloads: string[] = [];
   const lines: string[] = [];
   const result = await ensureBrowser(paths, { exec: scripted({}).exec, say: (l) => lines.push(stripVTControlCharacters(l)), env: {}, find: () => null, download: fakeDownload(downloads) });
@@ -94,7 +94,7 @@ test("with no browser, Chrome for Testing downloads into <instance>/browsers, wh
   assert.ok(!calls.some((c) => c.startsWith("ldd")), "ldd runs on Linux only");
   assert.match(lines.join("\n"), /Downloading Chrome for Testing into .*browsers/);
   assert.match(lines.join("\n"), /Chrome starts with its sandbox\./);
-  // The server looks in the same place, with the instance root as its data dir (HOS_INSTANCE_DIR).
+  // The server looks in the same place, with the instance root as its data dir (FLYWHEEL_INSTANCE_DIR).
   assert.equal(findChromium({ PATH: "" }, paths.root), binary);
   assert.deepEqual(findBrowser(paths, {}), { kind: "chromium", path: binary, downloaded: true });
 
@@ -154,7 +154,7 @@ test("not root and no passwordless sudo: it prints the one command to run, insta
     text.includes('sudo apt-get update && sudo apt-get satisfy -y --no-install-recommends "ca-certificates, libnss3 (>= 2:3.35), libgtk-3-0 (>= 3.9.10) | libgtk-4-1"'),
     text,
   );
-  assert.match(text, /hindsight-os browser install/);
+  assert.match(text, /flywheel browser install/);
 });
 
 test("with dnf, the Fedora packages are installed", async () => {
@@ -181,7 +181,7 @@ test("a failed download says what failed and names the command to run later, and
   assert.deepEqual(result, { outcome: "failed" });
   const text = lines.join("\n");
   assert.match(text, /Could not download Chrome for Testing: getaddrinfo ENOTFOUND storage\.googleapis\.com\./);
-  assert.match(text, /Agents have no browser until you run .*hindsight-os browser install/);
+  assert.match(text, /Agents have no browser until you run .*flywheel browser install/);
 });
 
 test("on Linux, a failed download installs the system's Chromium package, and agents use it", async () => {
@@ -232,17 +232,17 @@ function sandboxExec(paths: InstancePaths, table: Record<string, Partial<ExecRes
   return { exec, calls: base.calls };
 }
 
-test("as root, Chrome runs without its sandbox: HOS_CHROMIUM_NO_SANDBOX=1 goes into .env, and the person reads why", async () => {
+test("as root, Chrome runs without its sandbox: FLYWHEEL_CHROMIUM_NO_SANDBOX=1 goes into .env, and the person reads why", async () => {
   const paths = setup("sandbox-root");
   const { exec, calls } = sandboxExec(paths, { "sysctl -n kernel.apparmor_restrict_unprivileged_userns": { stdout: "1\n" } }, () => false);
   const lines: string[] = [];
   const result = await ensureBrowser(paths, { exec, say: (l) => lines.push(stripVTControlCharacters(l)), env: {}, platform: "linux", root: true, find: () => null, download: fakeDownload([]) });
   assert.equal(result.outcome, "installed");
-  assert.equal(readEnvFile(paths.envFile).HOS_CHROMIUM_NO_SANDBOX, "1");
+  assert.equal(readEnvFile(paths.envFile).FLYWHEEL_CHROMIUM_NO_SANDBOX, "1");
   assert.ok(!calls.some((c) => c.includes("apparmor")), "a profile does not help root");
   const text = lines.join("\n");
-  assert.match(text, /Agents' browser runs without Chrome's sandbox on this machine\. Hindsight OS runs as root, and Chrome refuses its sandbox for root\. To keep the sandbox, run Hindsight OS as a user that is not root\./);
-  assert.match(text, /now holds HOS_CHROMIUM_NO_SANDBOX=1, so the server starts Chrome with --no-sandbox\./);
+  assert.match(text, /Agents' browser runs without Chrome's sandbox on this machine\. Flywheel runs as root, and Chrome refuses its sandbox for root\. To keep the sandbox, run Flywheel as a user that is not root\./);
+  assert.match(text, /now holds FLYWHEEL_CHROMIUM_NO_SANDBOX=1, so the server starts Chrome with --no-sandbox\./);
 });
 
 test("under AppArmor, a profile for the downloaded Chrome is installed with sudo -n, and the sandbox works again", async () => {
@@ -260,14 +260,14 @@ test("under AppArmor, a profile for the downloaded Chrome is installed with sudo
   const lines: string[] = [];
   const result = await ensureBrowser(paths, { exec: watching, say: (l) => lines.push(stripVTControlCharacters(l)), env: {}, platform: "linux", root: false, find: () => null, download: fakeDownload([]) });
   assert.equal(result.outcome, "installed", lines.join("\n"));
-  const local = join(browsersDir(paths), "hindsight-os-chrome.apparmor");
-  assert.ok(calls.includes(`sudo -n install -m 644 ${local} /etc/apparmor.d/hindsight-os-chrome`), calls.join("\n"));
-  assert.ok(calls.includes("sudo -n apparmor_parser -r /etc/apparmor.d/hindsight-os-chrome"));
+  const local = join(browsersDir(paths), "flywheel-chrome.apparmor");
+  assert.ok(calls.includes(`sudo -n install -m 644 ${local} /etc/apparmor.d/flywheel-chrome`), calls.join("\n"));
+  assert.ok(calls.includes("sudo -n apparmor_parser -r /etc/apparmor.d/flywheel-chrome"));
   assert.equal(
     readFileSync(local, "utf8"),
-    `abi <abi/4.0>,\ninclude <tunables/global>\n\nprofile hindsight-os-chrome "${binaryOf(paths)}" flags=(unconfined) {\n  userns,\n\n  include if exists <local/hindsight-os-chrome>\n}\n`,
+    `abi <abi/4.0>,\ninclude <tunables/global>\n\nprofile flywheel-chrome "${binaryOf(paths)}" flags=(unconfined) {\n  userns,\n\n  include if exists <local/flywheel-chrome>\n}\n`,
   );
-  assert.equal(readEnvFile(paths.envFile).HOS_CHROMIUM_NO_SANDBOX, undefined);
+  assert.equal(readEnvFile(paths.envFile).FLYWHEEL_CHROMIUM_NO_SANDBOX, undefined);
   const text = lines.join("\n");
   assert.match(text, /AppArmor on this machine stops programs from making user namespaces/);
   assert.match(text, /The AppArmor profile is loaded\./);
@@ -281,11 +281,11 @@ test("under AppArmor with no root, it prints the profile commands and runs Chrom
   const result = await ensureBrowser(paths, { exec, say: (l) => lines.push(stripVTControlCharacters(l)), env: {}, platform: "linux", root: false, interactive: false, find: () => null, download: fakeDownload([]) });
   assert.equal(result.outcome, "installed");
   assert.ok(!calls.some((c) => c.includes("apparmor_parser")));
-  const local = join(browsersDir(paths), "hindsight-os-chrome.apparmor");
+  const local = join(browsersDir(paths), "flywheel-chrome.apparmor");
   const text = lines.join("\n");
-  assert.ok(text.includes(`To keep Chrome's sandbox, run these commands, then hindsight-os browser install: sudo install -m 644 ${local} /etc/apparmor.d/hindsight-os-chrome && sudo apparmor_parser -r /etc/apparmor.d/hindsight-os-chrome`), text);
+  assert.ok(text.includes(`To keep Chrome's sandbox, run these commands, then flywheel browser install: sudo install -m 644 ${local} /etc/apparmor.d/flywheel-chrome && sudo apparmor_parser -r /etc/apparmor.d/flywheel-chrome`), text);
   assert.match(text, /Agents' browser runs without Chrome's sandbox on this machine\. AppArmor on this machine stops Chrome's sandbox\./);
-  assert.equal(readEnvFile(paths.envFile).HOS_CHROMIUM_NO_SANDBOX, "1");
+  assert.equal(readEnvFile(paths.envFile).FLYWHEEL_CHROMIUM_NO_SANDBOX, "1");
 });
 
 test("a sandbox that fails for another reason runs Chrome without it, and a later run that finds it works removes the variable", async () => {
@@ -294,15 +294,15 @@ test("a sandbox that fails for another reason runs Chrome without it, and a late
   const { exec } = sandboxExec(paths, { "sysctl -n kernel.apparmor_restrict_unprivileged_userns": { stdout: "0\n" } }, () => works);
   const lines: string[] = [];
   await ensureBrowser(paths, { exec, say: (l) => lines.push(stripVTControlCharacters(l)), env: {}, platform: "linux", root: false, find: () => null, download: fakeDownload([]) });
-  assert.equal(readEnvFile(paths.envFile).HOS_CHROMIUM_NO_SANDBOX, "1");
+  assert.equal(readEnvFile(paths.envFile).FLYWHEEL_CHROMIUM_NO_SANDBOX, "1");
   assert.match(lines.join("\n"), /Chrome cannot start its sandbox on this machine: FATAL:zygote_host_impl_linux\.cc No usable sandbox!\./);
 
   works = true;
   const later: string[] = [];
   const result = await ensureBrowser(paths, { exec, say: (l) => later.push(l), env: {}, platform: "linux", root: false, download: fakeDownload([]) });
   assert.equal(result.outcome, "installed");
-  assert.equal(readEnvFile(paths.envFile).HOS_CHROMIUM_NO_SANDBOX, undefined);
-  assert.match(later.join("\n"), /Chrome's sandbox works now, so HOS_CHROMIUM_NO_SANDBOX is gone from .*\.env\./);
+  assert.equal(readEnvFile(paths.envFile).FLYWHEEL_CHROMIUM_NO_SANDBOX, undefined);
+  assert.match(later.join("\n"), /Chrome's sandbox works now, so FLYWHEEL_CHROMIUM_NO_SANDBOX is gone from .*\.env\./);
 });
 
 test("a Chrome that does not start even without its sandbox is reported, and nothing is written", async () => {

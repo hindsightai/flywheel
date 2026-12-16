@@ -1,5 +1,5 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
-import type { ExperimentRead } from "@hindsight-os/shared";
+import type { ExperimentRead } from "@hindsightai/shared";
 import { api, company, ids } from "@test/fixtures";
 import { mockFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";

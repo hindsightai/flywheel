@@ -7,7 +7,7 @@ import type { createRequestThreadService } from "../services/request-threads";
 import type { createMailThreads } from "../services/mail-threads";
 import type { createMailFeedback } from "../services/mail-feedback";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { SavedInboxMessage, ConversationDetail, RequestThreadAttachment, RequestThreadRead, RequestThreadReply, RequestThreadAct, RequestThreadMutationResult, ChatList, Task, TaskComment, MailThreadList, FeedbackList, MailCompose, MailReply } from "@hindsight-os/shared";
+import { SavedInboxMessage, ConversationDetail, RequestThreadAttachment, RequestThreadRead, RequestThreadReply, RequestThreadAct, RequestThreadMutationResult, ChatList, Task, TaskComment, MailThreadList, FeedbackList, MailCompose, MailReply } from "@hindsightai/shared";
 import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { NotFoundError } from "../errors";

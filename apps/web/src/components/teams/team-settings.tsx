@@ -3,8 +3,8 @@
 import { useEffect, useRef } from "react";
 import { BookOpen, Clock, Coins, Layers, ListChecks, ScrollText, Settings2, Trash2, Wrench, Workflow } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { SubNav } from "@hindsight-os/ui";
-import type { Agent } from "@hindsight-os/shared";
+import { SubNav } from "@hindsightai/ui";
+import type { Agent } from "@hindsightai/shared";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { useRoutines } from "@/lib/api/routines";

@@ -7,5 +7,5 @@ export default defineConfig({
   dialect: "postgresql",
   schema: "./src/schema.ts",
   out: "./migrations",
-  schemaFilter: ["hindsight_os"],
+  schemaFilter: ["flywheel"],
 });

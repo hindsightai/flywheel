@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { realpath, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { and, eq, gt, inArray, ne, or, sql } from "drizzle-orm";
-import { packageInstallations as installations, packageInstallationRevisions as revisions, packageRunRevisions as pins, runs, packageProvisioningIntents as intents, packageTargetArtifacts as cache, type Database, type Executor } from "@hindsight-os/db";
+import { packageInstallations as installations, packageInstallationRevisions as revisions, packageRunRevisions as pins, runs, packageProvisioningIntents as intents, packageTargetArtifacts as cache, type Database, type Executor } from "@hindsightai/db";
 
 import { pgErrorCode } from "../db/errors";
 

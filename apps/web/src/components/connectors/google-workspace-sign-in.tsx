@@ -3,8 +3,8 @@
 import { useId, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { Button, Input } from "@hindsight-os/ui";
-import { ConnectorOAuthClientStatus } from "@hindsight-os/shared";
+import { Button, Input } from "@hindsightai/ui";
+import { ConnectorOAuthClientStatus } from "@hindsightai/shared";
 import { apiFetch, fieldErrors } from "@/lib/api/client";
 import { Field, fieldControlProps } from "@/components/field";
 

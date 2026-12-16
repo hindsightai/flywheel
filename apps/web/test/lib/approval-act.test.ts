@@ -1,4 +1,4 @@
-import type { ApprovalSubject } from "@hindsight-os/shared";
+import type { ApprovalSubject } from "@hindsightai/shared";
 import { approvalAct, excerpt } from "../../src/lib/approval-act";
 
 /** The one formatter the sentence needs, stubbed so the assertion is about the sentence and not about a locale. */

@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { Agent } from "@hindsight-os/shared";
+import type { Agent } from "@hindsightai/shared";
 
 import { AgentCharacter } from "./agent-character";
 import { AgentGlyph } from "./agent-glyph";

@@ -1,7 +1,7 @@
 import { defaultBankId } from "../../src/slots/defaults";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
-import { newId, taskBlockers, teams, users } from "@hindsight-os/db";
+import { newId, taskBlockers, teams, users } from "@hindsightai/db";
 import { createCompany, createTask, createTeam, hireAgent } from "../support/fixtures";
 import { usageCalls } from "../support/fixtures/slots";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -27,7 +27,7 @@ describe("the slots with no variable set", () => {
     expect(me.user.id).toBe(ctx.operator.id);
     const company = (await createCompany(ctx)) as unknown as { id: string; hindsightBankId: string | null };
     expect(company.hindsightBankId).toBeNull();
-    expect(ctx.hindsight.banks.has("hos-acme")).toBe(false);
+    expect(ctx.hindsight.banks.has("flywheel-acme")).toBe(false);
     const team = await createTeam(ctx, company.id, { name: "Video", slug: "video" });
     expect(ctx.hindsight.banks.has(defaultBankId("acme", "video", team.id))).toBe(true);
   });
@@ -40,7 +40,7 @@ describe("the slots with no variable set", () => {
 describe("an IDENTITY slot named by a variable", () => {
   let ctx: TestContext;
   beforeAll(async () => {
-    ctx = await createTestContext({}, { databaseSuffix: "slots_identity", slotEnv: { HOS_IDENTITY_EXTENSION: `${fixtures}#secondPerson`, HOS_IDENTITY_EMAIL: "second@example.com" } });
+    ctx = await createTestContext({}, { databaseSuffix: "slots_identity", slotEnv: { FLYWHEEL_IDENTITY_EXTENSION: `${fixtures}#secondPerson`, FLYWHEEL_IDENTITY_EMAIL: "second@example.com" } });
   });
   afterAll(() => ctx.close());
   beforeEach(() => ctx.reset());
@@ -65,7 +65,7 @@ describe("a USAGE slot named by a variable", () => {
   beforeAll(async () => {
     ctx = await createTestContext(
       {},
-      { databaseSuffix: "slots_usage", runtime: "manual", slotEnv: { HOS_USAGE_EXTENSION: `${fixtures}#RefusingUsage`, HOS_USAGE_REFUSE: "1", HOS_USAGE_STATUS: "402", HOS_USAGE_MESSAGE: "The organization has no credits left." } },
+      { databaseSuffix: "slots_usage", runtime: "manual", slotEnv: { FLYWHEEL_USAGE_EXTENSION: `${fixtures}#RefusingUsage`, FLYWHEEL_USAGE_REFUSE: "1", FLYWHEEL_USAGE_STATUS: "402", FLYWHEEL_USAGE_MESSAGE: "The organization has no credits left." } },
     );
   });
   afterAll(() => ctx.close());
@@ -92,7 +92,7 @@ describe("a USAGE slot named by a variable", () => {
 describe("a USAGE slot that allows", () => {
   let ctx: TestContext;
   beforeAll(async () => {
-    ctx = await createTestContext({}, { databaseSuffix: "slots_usage_end", runtime: "manual", slotEnv: { HOS_USAGE_EXTENSION: `${fixtures}#RefusingUsage`, HOS_USAGE_REFUSE: "0" } });
+    ctx = await createTestContext({}, { databaseSuffix: "slots_usage_end", runtime: "manual", slotEnv: { FLYWHEEL_USAGE_EXTENSION: `${fixtures}#RefusingUsage`, FLYWHEEL_USAGE_REFUSE: "0" } });
   });
   afterAll(() => ctx.close());
   beforeEach(async () => {
@@ -116,7 +116,7 @@ describe("a USAGE slot that allows", () => {
 describe("a MEMORY slot named by a variable", () => {
   let ctx: TestContext;
   beforeAll(async () => {
-    ctx = await createTestContext({}, { databaseSuffix: "slots_memory", slotEnv: { HOS_MEMORY_EXTENSION: `${fixtures}#prefixedBanks`, HOS_MEMORY_PREFIX: "cloud-" } });
+    ctx = await createTestContext({}, { databaseSuffix: "slots_memory", slotEnv: { FLYWHEEL_MEMORY_EXTENSION: `${fixtures}#prefixedBanks`, FLYWHEEL_MEMORY_PREFIX: "cloud-" } });
   });
   afterAll(() => ctx.close());
   beforeEach(() => ctx.reset());

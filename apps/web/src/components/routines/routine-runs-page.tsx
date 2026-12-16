@@ -2,7 +2,7 @@
 
 import { Repeat } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { Card, CardContent, Button } from "@hindsight-os/ui";
+import { Card, CardContent, Button } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useRoutineRuns } from "@/lib/api/routines";
 import { PageContainer, PageHeader } from "@/components/app-shell";

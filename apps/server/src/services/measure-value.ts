@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
-import { deliverableTypes, facts, workProducts, type Executor } from "@hindsight-os/db";
-import { PACING_DEFAULTS, pacingOf, type KpiCombine, type MeasureUnit } from "@hindsight-os/shared";
+import { deliverableTypes, facts, workProducts, type Executor } from "@hindsightai/db";
+import { PACING_DEFAULTS, pacingOf, type KpiCombine, type MeasureUnit } from "@hindsightai/shared";
 import { findFunction } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
 import * as repo from "../repos/facts";

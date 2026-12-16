@@ -1,6 +1,6 @@
 import { setUpArticleStages } from "../support/article-stages";
 import { eq } from "drizzle-orm";
-import { deliverableTypes, workProducts } from "@hindsight-os/db";
+import { deliverableTypes, workProducts } from "@hindsightai/db";
 import { installEvidencePolicy } from "../../src/services/work-evidence";
 import { disposition, memoryContext } from "../../src/services/work-product-memory-evidence";
 import { boundAgent, startRun } from "../support/fixtures";

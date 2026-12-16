@@ -2,8 +2,8 @@ import { reviewsAwaitingRevision } from "../../src/repos/task-relations";
 import { taskSection } from "../../src/runtime/prompt/task";
 import type { PromptInput } from "../../src/runtime/prompt/types";
 import { eq } from "drizzle-orm";
-import { agentApiKeys, newId, runs, taskActivity, taskRelations, tasks } from "@hindsight-os/db";
-import { BusinessFunctionCreate, InteractionCreate } from "@hindsight-os/shared";
+import { agentApiKeys, newId, runs, taskActivity, taskRelations, tasks } from "@hindsightai/db";
+import { BusinessFunctionCreate, InteractionCreate } from "@hindsightai/shared";
 import { boundAgent, createCompany, createTask, finishRun, hireAgent, startRun, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -28,7 +28,7 @@ beforeEach(async () => {
 });
 afterAll(() => ctx.close());
 
-const asWriter = () => ({ authorization: `Bearer ${writer.apiKey.token}`, "x-hos-run-id": runId });
+const asWriter = () => ({ authorization: `Bearer ${writer.apiKey.token}`, "x-flywheel-run-id": runId });
 const me = (path: string, body?: unknown, method = "POST") => ctx.request(method, `/api/v1/agents/me${path}`, body, asWriter());
 const getTask = async (id = task.id) => (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${id}`)).json();
 const thread = async (id = task.id) => (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${id}/thread`)).json()).items;

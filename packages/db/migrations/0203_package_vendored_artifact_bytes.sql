@@ -1,4 +1,4 @@
-CREATE TABLE "hindsight_os"."package_vendored_chunks" (
+CREATE TABLE "flywheel"."package_vendored_chunks" (
 	"digest" text NOT NULL,
 	"ordinal" integer NOT NULL,
 	"bytes" "bytea" NOT NULL,

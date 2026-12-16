@@ -27,7 +27,7 @@ export function managedManifest(source: string): string {
  */
 export function npmInstallIn(dir: string): void {
   const result = spawnSync("npm", ["install", "--omit=dev", "--no-audit", "--no-fund", "--no-package-lock"], { cwd: dir, encoding: "utf8", timeout: 600_000 });
-  if (result.status !== 0) throw new Error(`Could not install the dependencies of hindsight-os: ${result.error?.message ?? result.stderr.trim().split("\n").pop() ?? "unknown error"}`);
+  if (result.status !== 0) throw new Error(`Could not install the dependencies of flywheel: ${result.error?.message ?? result.stderr.trim().split("\n").pop() ?? "unknown error"}`);
 }
 
 /** `npx` runs from a cache directory that is cleaned up; a service must never point at one. */
@@ -50,7 +50,7 @@ export function readManifest(paths: InstancePaths): InstallManifest | null {
 
 /**
  * Copies dist/ into <home>/lib/<version>/, installs its runtime dependencies there, and writes
- * <home>/bin/hindsight-os, a shim that execs node on that copy. The service unit runs the shim. It is
+ * <home>/bin/flywheel, a shim that execs node on that copy. The service unit runs the shim. It is
  * `stageManagedCli` then `activateManagedCli`, so the running service always points at a directory that is complete.
  */
 export function installManagedCli(paths: InstancePaths, o: { version: string; packageRoot: string; installDependencies?: ((dir: string) => void) | undefined }): InstallManifest {
@@ -90,7 +90,7 @@ export function stageManagedCli(paths: InstancePaths, o: { version: string; pack
  */
 export function activateManagedCli(paths: InstancePaths, version: string, o: { previous?: string | null | undefined } = {}): InstallManifest {
   const target = join(paths.home, "lib", version);
-  if (!existsSync(join(target, "dist"))) throw new Error(`hindsight-os ${version} is not installed in ${join(paths.home, "lib")}.`);
+  if (!existsSync(join(target, "dist"))) throw new Error(`flywheel ${version} is not installed in ${join(paths.home, "lib")}.`);
   const replaced = readManifest(paths)?.version;
   const previous = o.previous === undefined ? (replaced !== version ? replaced : readManifest(paths)?.previous) : o.previous;
   mkdirSync(paths.bin, { recursive: true, mode: 0o755 });

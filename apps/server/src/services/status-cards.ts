@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
-import { newId, statusCardUpdates, statusCards, summarySlotRevisions, summarySlots, taskLabels, tasks, type Database } from "@hindsight-os/db";
+import { newId, statusCardUpdates, statusCards, summarySlotRevisions, summarySlots, taskLabels, tasks, type Database } from "@hindsightai/db";
 import {
   StatusCardQuery,
   type Actor,
@@ -11,7 +11,7 @@ import {
   type SummaryScopeKind,
   type SummarySlot,
   type SummarySlotRevision,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import { NotFoundError } from "../errors";
 import { findCompanyById } from "../repos/companies";
 

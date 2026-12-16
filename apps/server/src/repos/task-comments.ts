@@ -1,6 +1,6 @@
 import { and, asc, eq, sql } from "drizzle-orm";
-import { taskComments, type Executor } from "@hindsight-os/db";
-import type { TaskComment } from "@hindsight-os/shared";
+import { taskComments, type Executor } from "@hindsightai/db";
+import type { TaskComment } from "@hindsightai/shared";
 import { toActor } from "../db/actors";
 
 export type CommentRow = typeof taskComments.$inferSelect;

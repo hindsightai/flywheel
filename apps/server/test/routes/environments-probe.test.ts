@@ -1,4 +1,4 @@
-import type { EnvironmentProbeResult } from "@hindsight-os/shared";
+import type { EnvironmentProbeResult } from "@hindsightai/shared";
 import { aSandboxEnvironment, createCompany, theLocalEnvironment } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

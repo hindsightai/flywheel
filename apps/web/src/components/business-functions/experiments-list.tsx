@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { BusinessFunction, ExperimentRead } from "@hindsight-os/shared";
-import { Badge } from "@hindsight-os/ui";
+import type { BusinessFunction, ExperimentRead } from "@hindsightai/shared";
+import { Badge } from "@hindsightai/ui";
 import { useExperiments } from "@/lib/api/experiments";
 import { formatCalendarDay } from "@/lib/format";
 import { useCompany } from "@/components/company-context";

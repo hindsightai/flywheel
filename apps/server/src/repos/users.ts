@@ -1,6 +1,6 @@
 import { asc, eq, isNull } from "drizzle-orm";
-import { users, type Executor } from "@hindsight-os/db";
-import type { UpdateProfileRequest, User } from "@hindsight-os/shared";
+import { users, type Executor } from "@hindsightai/db";
+import type { UpdateProfileRequest, User } from "@hindsightai/shared";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError } from "../errors";
 

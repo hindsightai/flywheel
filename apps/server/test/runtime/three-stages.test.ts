@@ -1,5 +1,5 @@
 import { asc, eq, inArray } from "drizzle-orm";
-import { runEvents, runs as runRows, tasks, workProducts } from "@hindsight-os/db";
+import { runEvents, runs as runRows, tasks, workProducts } from "@hindsightai/db";
 import { FIRST_TASK, aWorkProduct, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, stagesForType } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

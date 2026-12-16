@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import { agents, newId, taskNamespaces, teamPreviousSlugs, teams, type Executor } from "@hindsight-os/db";
+import { agents, newId, taskNamespaces, teamPreviousSlugs, teams, type Executor } from "@hindsightai/db";
 
 import { ConflictError } from "../errors";
 import { isUniqueViolation } from "../db/errors";
@@ -81,7 +81,7 @@ export async function insertTeam(db: Executor, row: NewTeamRow, requestedKey?: s
   const [inserted] = await db.insert(teams).values(row).returning();
   if (!inserted) throw new Error("insert into teams returned no row");
   try {
-    await db.execute(sql`select hindsight_os.reserve_team_task_key(${row.companyId}, ${inserted.id}, ${requestedKey ?? null})`);
+    await db.execute(sql`select flywheel.reserve_team_task_key(${row.companyId}, ${inserted.id}, ${requestedKey ?? null})`);
   } catch (err) {
     if (requestedKey && isUniqueViolation(err)) throw new ConflictError("That task abbreviation is already in use.", { field: "taskKey" });
     throw err;

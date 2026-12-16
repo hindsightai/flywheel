@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import { z } from "@hono/zod-openapi";
-import { Rule, RuleChange, RuleCreate, RuleHolding, RuleList, RuleProposal, RuleReason } from "@hindsight-os/shared";
+import { Rule, RuleChange, RuleCreate, RuleHolding, RuleList, RuleProposal, RuleReason } from "@hindsightai/shared";
 import { requireAgentPrincipal, requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { RuleHoldService } from "../services/rule-holds";
@@ -46,7 +46,7 @@ const listRoute = createRoute({
 /**
  * Plan Part C, Task C4: a person restores a removed person rule. The server writes a new active row under the same
  * key. Any row of the chain names the rule. Tool permissions, Task C2: a removed guardrail can be restored too. The
- * Tools page does this when the person sets an act of Hindsight OS to Ask me first.
+ * Tools page does this when the person sets an act of Flywheel to Ask me first.
  */
 const restoreRoute = createRoute({
   method: "post",

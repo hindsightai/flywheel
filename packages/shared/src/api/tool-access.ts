@@ -403,7 +403,7 @@ export const ToolPermissionConnection = z
 export type ToolPermissionConnection = z.infer<typeof ToolPermissionConnection>;
 
 /**
- * Task C2: one act inside Hindsight OS on a team's Tools page. The team's standard guardrail backs it, and the rules
+ * Task C2: one act inside Flywheel on a team's Tools page. The team's standard guardrail backs it, and the rules
  * routes change it.
  *
  * `permission` is `ask` while a rule that holds the act for the team is active, and `allow` when none is. `scope`
@@ -415,7 +415,7 @@ export type ToolPermissionConnection = z.infer<typeof ToolPermissionConnection>;
  * first and links to the Rules page. Ask me first restores `restoreRuleId`, the team's removed guardrail.
  * When the team has no removed guardrail, Ask me first writes the rule again from `text` and `setting`.
  */
-export const HindsightOsActSetting = z
+export const FlywheelActSetting = z
   .object({
     act: ActKind,
     phrase: z.string(),
@@ -427,12 +427,12 @@ export const HindsightOsActSetting = z
     ownRuleIds: z.array(Id).default([]),
     restoreRuleId: Id.nullable(),
   })
-  .meta({ id: "HindsightOsActSetting" });
-export type HindsightOsActSetting = z.infer<typeof HindsightOsActSetting>;
+  .meta({ id: "FlywheelActSetting" });
+export type FlywheelActSetting = z.infer<typeof FlywheelActSetting>;
 
-/** Task C2: the group "Hindsight OS" on a team's Tools page: the acts inside Hindsight OS that a guardrail holds. */
-export const HindsightOsGroup = z.object({ name: z.string(), acts: z.array(HindsightOsActSetting) }).meta({ id: "HindsightOsGroup" });
-export type HindsightOsGroup = z.infer<typeof HindsightOsGroup>;
+/** Task C2: the group "Flywheel" on a team's Tools page: the acts inside Flywheel that a guardrail holds. */
+export const FlywheelGroup = z.object({ name: z.string(), acts: z.array(FlywheelActSetting) }).meta({ id: "FlywheelGroup" });
+export type FlywheelGroup = z.infer<typeof FlywheelGroup>;
 
 /**
  * One web tool on the Tools page: web search or web fetch. Its setting is Allow or Off. `source` is `person` when a
@@ -456,10 +456,10 @@ export type WebToolPermissionClear = z.infer<typeof WebToolPermissionClear>;
 
 /**
  * The Tools page of one team, or of every team when `businessFunctionId` is null. `webTools` is the group of the web
- * tools. `hindsightOs` is the group of Hindsight OS's own acts on a team's page, and null on the page for every team.
+ * tools. `flywheel` is the group of Flywheel's own acts on a team's page, and null on the page for every team.
  */
 export const ToolPermissionList = z
-  .object({ businessFunctionId: Id.nullable(), webTools: z.array(WebToolSetting), items: z.array(ToolPermissionConnection), hindsightOs: HindsightOsGroup.nullable().default(null) })
+  .object({ businessFunctionId: Id.nullable(), webTools: z.array(WebToolSetting), items: z.array(ToolPermissionConnection), flywheel: FlywheelGroup.nullable().default(null) })
   .meta({ id: "ToolPermissionList" });
 export type ToolPermissionList = z.infer<typeof ToolPermissionList>;
 

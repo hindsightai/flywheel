@@ -1,8 +1,8 @@
 import { activePackage } from "./package-installations";
-import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
+import catalogue from "@hindsightai/shared/connectors/catalogue.json" with { type: "json" };
 import { and, eq, isNotNull, notInArray } from "drizzle-orm";
-import { accessRequests, businessFunctions, tasks, type Executor } from "@hindsight-os/db";
-import { findKind, findSolution, kindToolName, type AccessRequest, type Actor, type ConnectTaskConnection, type ConnectTaskPick, type ConnectTaskView, type SolutionConnection } from "@hindsight-os/shared";
+import { accessRequests, businessFunctions, tasks, type Executor } from "@hindsightai/db";
+import { findKind, findSolution, kindToolName, type AccessRequest, type Actor, type ConnectTaskConnection, type ConnectTaskPick, type ConnectTaskView, type SolutionConnection } from "@hindsightai/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import { toAccessRequest } from "../repos/access-requests";
 import { browserScopeOfTask, signInToolsOfScope } from "../repos/browser-scope";

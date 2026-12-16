@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNotNull, isNull, lte, ne, notExists, notInArray, or, sql } from "drizzle-orm";
-import { deliverableTypes, goals, measures, newId, resultCheckMeasures, tasks, workProducts as workProductsTable, type Database, type Executor } from "@hindsight-os/db";
-import { SYSTEM_ACTOR, type Actor, type GoalStatus, type GoalWarning, type ScheduleItem, type Task } from "@hindsight-os/shared";
+import { deliverableTypes, goals, measures, newId, resultCheckMeasures, tasks, workProducts as workProductsTable, type Database, type Executor } from "@hindsightai/db";
+import { SYSTEM_ACTOR, type Actor, type GoalStatus, type GoalWarning, type ScheduleItem, type Task } from "@hindsightai/shared";
 import { ConflictError, ValidationError } from "../errors";
 import { findAgent } from "../repos/agents";
 import type { Logger } from "../log";
@@ -540,8 +540,8 @@ export function createScheduleService(deps: ScheduleServiceDeps) {
             o.value->>'status' = 'published' and (o.value->>'completedAt')::timestamptz
               + coalesce(${tasks.resultOffsetHours}, t.result_after_hours, 0) * interval '1 hour' <= ${now.toISOString()}::timestamptz
             else true end
-          from hindsight_os.work_products candidate
-          join hindsight_os.deliverable_types t on t.id = candidate.type_id
+          from flywheel.work_products candidate
+          join flywheel.deliverable_types t on t.id = candidate.type_id
           cross join lateral (select ${workOutcomeSql(sql`candidate.id`)} as value) o
           where candidate.id = ${tasks.resultOfWorkProductId}
         ) end`;

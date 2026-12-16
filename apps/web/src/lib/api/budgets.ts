@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BudgetIncident, BudgetOverview, BudgetPolicy, type BudgetIncidentResolve, type BudgetPolicyUpsertInput, type BudgetScopeKind } from "@hindsight-os/shared";
+import { BudgetIncident, BudgetOverview, BudgetPolicy, type BudgetIncidentResolve, type BudgetPolicyUpsertInput, type BudgetScopeKind } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";

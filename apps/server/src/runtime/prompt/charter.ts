@@ -1,4 +1,4 @@
-import { CHARTER_MAX_CHARS } from "@hindsight-os/shared";
+import { CHARTER_MAX_CHARS } from "@hindsightai/shared";
 import { safeBody } from "./safe-text";
 import type { PromptInput } from "./types";
 

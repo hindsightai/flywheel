@@ -1,6 +1,6 @@
-import { businessFunctions, teams, type Database, type Executor } from "@hindsight-os/db";
-import { HindsightError } from "@hindsight-os/hindsight-client";
-import { PLAN_DOCUMENT, type Disposition, type SlotOrganization } from "@hindsight-os/shared";
+import { businessFunctions, teams, type Database, type Executor } from "@hindsightai/db";
+import { HindsightError } from "@hindsightai/hindsight-client";
+import { PLAN_DOCUMENT, type Disposition, type SlotOrganization } from "@hindsightai/shared";
 import { and, eq, isNotNull } from "drizzle-orm";
 import type { Logger } from "../log";
 import { findDocumentByOwnerKey, findRevisionById } from "../repos/documents";

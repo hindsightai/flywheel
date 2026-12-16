@@ -1,5 +1,5 @@
 import { videoObservations } from "../support/metric-observations";
-import { KpiDefine, MeasureDefine, type KpiDefineInput, type MeasureDefineInput, type ReportSource } from "@hindsight-os/shared";
+import { KpiDefine, MeasureDefine, type KpiDefineInput, type MeasureDefineInput, type ReportSource } from "@hindsightai/shared";
 import { createBusinessFunction, createCompany, createTeam, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { combineValues, windowStart } from "../../src/services/kpis";

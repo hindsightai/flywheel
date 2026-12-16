@@ -22,9 +22,9 @@ function managedMemory(config: InstanceConfig | null | undefined): ManagedHindsi
   return config.hindsight;
 }
 
-test("planOnboard picks free ports starting at the defaults, and reuses a healthy HOS_HINDSIGHT_URL with only its address", async () => {
+test("planOnboard picks free ports starting at the defaults, and reuses a healthy FLYWHEEL_HINDSIGHT_URL with only its address", async () => {
   const plan = await planOnboard(
-    { instanceId: "default", env: { HOS_HINDSIGHT_URL: "http://localhost:8888" }, dev: false },
+    { instanceId: "default", env: { FLYWHEEL_HINDSIGHT_URL: "http://localhost:8888" }, dev: false },
     { isPortFree: async (p) => p !== 4800 && p !== 8888 && p !== 54331, healthy: async (u) => u === "http://localhost:8888", harnessLogin: async () => "claude-code" },
   );
   assert.equal(plan.config.server.port, 4801);
@@ -51,10 +51,10 @@ test("planOnboard with no model chosen keeps the default provider and says how t
   assert.ok(isManaged(plan.config));
   assert.equal(plan.config.hindsight.llmProvider, "openai");
   assert.equal(plan.config.hindsight.llmModel, undefined);
-  assert.ok(plan.notes.some((n) => n.startsWith("Embedded Hindsight has no model yet") && n.includes("hindsight-os configure --memory embedded")), plan.notes.join("\n"));
+  assert.ok(plan.notes.some((n) => n.startsWith("Embedded Hindsight has no model yet") && n.includes("flywheel configure --memory embedded")), plan.notes.join("\n"));
 });
 
-test("planOnboard adopts a memory service already answering on 8888 (or HOS_HINDSIGHT_PORT) without HOS_HINDSIGHT_URL, so nothing is downloaded", async () => {
+test("planOnboard adopts a memory service already answering on 8888 (or FLYWHEEL_HINDSIGHT_PORT) without FLYWHEEL_HINDSIGHT_URL, so nothing is downloaded", async () => {
   const probed: string[] = [];
   const healthy = async (u: string) => {
     probed.push(u);
@@ -64,22 +64,22 @@ test("planOnboard adopts a memory service already answering on 8888 (or HOS_HIND
   assert.deepEqual(plan.config.hindsight, { mode: "external", url: "http://127.0.0.1:8888" });
   assert.ok(plan.notes.some((n) => n.includes("http://127.0.0.1:8888") && n.includes("already running")));
   assert.deepEqual(probed, ["http://127.0.0.1:8888"]);
-  const other = await planOnboard({ instanceId: "default", env: { HOS_HINDSIGHT_PORT: "8891" }, dev: false }, { isPortFree: async () => true, healthy: async (u) => u === "http://127.0.0.1:8891", harnessLogin: async () => null });
+  const other = await planOnboard({ instanceId: "default", env: { FLYWHEEL_HINDSIGHT_PORT: "8891" }, dev: false }, { isPortFree: async () => true, healthy: async (u) => u === "http://127.0.0.1:8891", harnessLogin: async () => null });
   assert.deepEqual(other.config.hindsight, { mode: "external", url: "http://127.0.0.1:8891" });
   const none = await planOnboard({ instanceId: "default", env: {}, dev: false }, { isPortFree: async () => true, healthy: async () => false, harnessLogin: async () => null });
   assert.equal(managedMemory(none.config).port, 8888);
 });
 
 /**
- * `HOS_HINDSIGHT_MODE=fake` is the documented way to run with memory simulated in memory (CI, offline work on the
+ * `FLYWHEEL_HINDSIGHT_MODE=fake` is the documented way to run with memory simulated in memory (CI, offline work on the
  * web app, the scripted install verification). It has to reach the configuration `onboard` writes, or the supervisor
  * would go and download a memory service the operator just said they did not want — and nothing on this machine,
  * the memory service the operator already runs least of all, is probed on the way there.
  */
-test("planOnboard writes a fake memory service when HOS_HINDSIGHT_MODE says so, and probes nothing", async () => {
+test("planOnboard writes a fake memory service when FLYWHEEL_HINDSIGHT_MODE says so, and probes nothing", async () => {
   const probed: string[] = [];
   const plan = await planOnboard(
-    { instanceId: "default", env: { HOS_HINDSIGHT_MODE: "fake" }, dev: false },
+    { instanceId: "default", env: { FLYWHEEL_HINDSIGHT_MODE: "fake" }, dev: false },
     {
       isPortFree: async () => true,
       healthy: async (u) => {
@@ -96,15 +96,15 @@ test("planOnboard writes a fake memory service when HOS_HINDSIGHT_MODE says so, 
   assert.ok(plan.notes.some((n) => n.includes("simulated")));
 });
 
-test("planOnboard honours HOS_DATABASE_URL as an external database and the ports a developer's .env names", async () => {
+test("planOnboard honours FLYWHEEL_DATABASE_URL as an external database and the ports a developer's .env names", async () => {
   const plan = await planOnboard(
-    { instanceId: "dev", env: { HOS_DATABASE_URL: "postgresql://hos:hos@localhost:5440/hindsight_os", HOS_SERVER_PORT: "4800", HOS_WEB_PORT: "3200" }, dev: true },
+    { instanceId: "dev", env: { FLYWHEEL_DATABASE_URL: "postgresql://flywheel:flywheel@localhost:5440/flywheel", FLYWHEEL_SERVER_PORT: "4800", FLYWHEEL_WEB_PORT: "3200" }, dev: true },
     { isPortFree: async () => true, healthy: async () => false, harnessLogin: async () => null },
   );
-  assert.deepEqual(plan.config.database, { mode: "external", url: "postgresql://hos:hos@localhost:5440/hindsight_os" });
+  assert.deepEqual(plan.config.database, { mode: "external", url: "postgresql://flywheel:flywheel@localhost:5440/flywheel" });
   assert.equal(managedMemory(plan.config).pg0Port, 54331, "an external database leaves pg0 at the default");
   assert.equal(managedMemory(plan.config).llmProvider, "openai");
-  assert.ok(plan.notes.every((n) => !n.includes("hos:hos@")), "the database password is never printed");
+  assert.ok(plan.notes.every((n) => !n.includes("flywheel:flywheel@")), "the database password is never printed");
 });
 
 test("runOnboard --yes writes config and the secrets key, keeps an existing config, and starts nothing when asked not to", async () => {
@@ -357,7 +357,7 @@ test("Hindsight Cloud uses the Cloud address and keeps the API key in the instan
   const r = await onboardWith({ kind: "cloud", apiKey: "hsk_test" });
   try {
     assert.deepEqual(r.config.hindsight, { mode: "external", url: HINDSIGHT_CLOUD_URL });
-    assert.equal(r.env.HOS_HINDSIGHT_API_KEY, "hsk_test");
+    assert.equal(r.env.FLYWHEEL_HINDSIGHT_API_KEY, "hsk_test");
     assert.ok(r.said.includes("memory: Hindsight Cloud"));
     assert.ok(r.said.every((l) => !l.includes("Embedded Hindsight")), "nothing is set up to run on this computer");
   } finally {
@@ -370,9 +370,9 @@ test("External self-hosted Hindsight uses its address, and an API key only when 
   const without = await onboardWith({ kind: "external", url: "https://hindsight.example.com" });
   try {
     assert.deepEqual(withKey.config.hindsight, { mode: "external", url: "https://hindsight.example.com" });
-    assert.equal(withKey.env.HOS_HINDSIGHT_API_KEY, "secret");
+    assert.equal(withKey.env.FLYWHEEL_HINDSIGHT_API_KEY, "secret");
     assert.equal(without.config.hindsight.mode, "external");
-    assert.equal(without.env.HOS_HINDSIGHT_API_KEY, undefined);
+    assert.equal(without.env.FLYWHEEL_HINDSIGHT_API_KEY, undefined);
     assert.ok(without.said.includes("memory: your Hindsight at https://hindsight.example.com"));
   } finally {
     withKey.done();
@@ -380,11 +380,11 @@ test("External self-hosted Hindsight uses its address, and an API key only when 
   }
 });
 
-test("onboard does not ask where memory lives when HOS_HINDSIGHT_URL already names it", async () => {
-  const r = await onboardWith({ kind: "cloud", apiKey: "never" }, { HOS_HINDSIGHT_URL: "http://127.0.0.1:9999" });
+test("onboard does not ask where memory lives when FLYWHEEL_HINDSIGHT_URL already names it", async () => {
+  const r = await onboardWith({ kind: "cloud", apiKey: "never" }, { FLYWHEEL_HINDSIGHT_URL: "http://127.0.0.1:9999" });
   try {
     assert.equal(r.asked, 0);
-    assert.equal(r.env.HOS_HINDSIGHT_API_KEY, undefined);
+    assert.equal(r.env.FLYWHEEL_HINDSIGHT_API_KEY, undefined);
   } finally {
     r.done();
   }
@@ -396,13 +396,13 @@ test("onboard with a public address makes an access token, and the link it print
     const paths = instancePaths(own, "default");
     const said: string[] = [];
     await runOnboard(
-      { instanceId: "default", yes: true, service: false, browser: false, start: true, publicUrl: "https://hos.example.com", env: {} },
+      { instanceId: "default", yes: true, service: false, browser: false, start: true, publicUrl: "https://flywheel.example.com", env: {} },
       { paths, isPortFree: async () => true, healthy: async () => false, harnessLogin: async () => null, start: async () => {}, waitForUrl: async () => true, ensureBrowser: skipBrowser, ensureMedia: skipMedia, say: (l) => said.push(l) },
     );
     const token = readAccessToken(paths)!;
     assert.equal(token.length, 43);
     assert.equal(statSync(paths.envFile).mode & 0o777, 0o600);
-    assert.ok(said.some((l) => l.includes(`https://hos.example.com/?token=${token}`) && l.includes("name your organization")));
+    assert.ok(said.some((l) => l.includes(`https://flywheel.example.com/?token=${token}`) && l.includes("name your organization")));
   } finally {
     done();
   }
@@ -463,7 +463,7 @@ test("onboard sets up the browser after the config exists and before it starts, 
     );
     assert.deepEqual(events, ["browser, with a config", "start"]);
     assert.match(said.join("\n"), /Could not download Chrome for Testing: socket hang up\./);
-    assert.match(said.join("\n"), /hindsight-os browser install/);
+    assert.match(said.join("\n"), /flywheel browser install/);
   } finally {
     done();
   }

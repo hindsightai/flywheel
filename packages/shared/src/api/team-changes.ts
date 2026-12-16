@@ -6,7 +6,7 @@ import { StageDefinition } from "./stages";
 import { TaskStatus } from "./tasks";
 
 /**
- * Who made a change to how a team works. `product` is Hindsight OS: an install or an update of a skill. `id` and
+ * Who made a change to how a team works. `product` is Flywheel: an install or an update of a skill. `id` and
  * `name` are null for the product. `name` is also null for a person or an agent that is gone.
  */
 export const ChangeWriter = z.object({ kind: z.enum(["person", "agent", "product"]), id: Id.nullable(), name: z.string().nullable() }).meta({ id: "ChangeWriter" });

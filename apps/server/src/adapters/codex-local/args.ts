@@ -48,7 +48,7 @@ export function shouldResumeCodex(session: AdapterExecutionContext["session"], c
  * is their own workspace, and an agent hired here must not inherit it. Its help text is exact about the trade — "Do not
  * load `$CODEX_HOME/config.toml`; auth still uses `CODEX_HOME`" — so the sign-in the operator already made still works
  * while the file's contents stop reaching the run. It was added after a first run on a real machine failed with "The
- * 'gpt-5.5' model is not supported when using Codex with a ChatGPT account": nothing in Hindsight OS had chosen that
+ * 'gpt-5.5' model is not supported when using Codex with a ChatGPT account": nothing in Flywheel had chosen that
  * model, line 1 of the operator's own config had, and the stall sentence sent them to an agent page whose Model field
  * was empty. The same file also carried personal MCP servers and hook trust state, so one flag closes three leaks:
  * `model`, `mcp_servers.*`, and `[hooks.state]` (a hook without its persisted trust does not run, and the flag that

@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import type { HarnessConfigField } from "@hindsight-os/shared";
-import { Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch, Textarea } from "@hindsight-os/ui";
+import type { HarnessConfigField } from "@hindsightai/shared";
+import { Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch, Textarea } from "@hindsightai/ui";
 import { Field, fieldControlProps } from "@/components/field";
 
 function ModelField({ field, current, disabled, onChange }: { field: HarnessConfigField; current: string; disabled: boolean; onChange: (value: string) => void }) {

@@ -10,12 +10,12 @@ import type { Check, CheckResult } from "./types";
 export const MEDIA_COMMANDS: readonly { name: string; path: (tools: string, bin: string) => string; args: string[] }[] = [
   { name: "build.sh", path: (tools) => join(tools, "video-engine", "build.sh"), args: ["--help"] },
   { name: "qc", path: (tools) => join(tools, "bin", "qc"), args: ["--help"] },
-  { name: "hos-say", path: (_tools, bin) => join(bin, "hos-say"), args: ["--list-voices"] },
+  { name: "flywheel-say", path: (_tools, bin) => join(bin, "flywheel-say"), args: ["--list-voices"] },
 ];
 
 /**
  * The tools agents use to make videos. One line for each missing part, with the command that installs it. One
- * line when every part is there. Then one line for each of build.sh, qc and hos-say: whether it runs. Then one line
+ * line when every part is there. Then one line for each of build.sh, qc and flywheel-say: whether it runs. Then one line
  * that says whether agents can make images on this machine.
  */
 export const mediaCheck: Check = async (ctx, state) => {
@@ -62,6 +62,6 @@ async function imagesCheck(ctx: Parameters<Check>[0], imagegen: string, env: Nod
     name: "Media images",
     status: "warn",
     message: `No image backend is ready on this machine, so agents cannot make images: ${lines}`,
-    fix: `Run \`hindsight-os onboard\` and choose how agents make images, or add ${GEMINI_KEY} to an organization's secrets`,
+    fix: `Run \`flywheel onboard\` and choose how agents make images, or add ${GEMINI_KEY} to an organization's secrets`,
   };
 }

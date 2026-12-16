@@ -16,7 +16,7 @@ that work. Task: count the words in 'one two three'."
 
 Each run used the arguments that `buildClaudeArgs` (`apps/server/src/adapters/claude-local/args.ts`) gives an agent
 without code access. They are: `-p --output-format stream-json --verbose --permission-mode acceptEdits --allowedTools
-mcp__hindsight_os[,<rule>] --setting-sources project`.
+mcp__flywheel[,<rule>] --setting-sources project`.
 
 | `--allowedTools` rule | Read call | Denied | Answer |
 | --- | --- | --- | --- |
@@ -52,12 +52,12 @@ Run on 2026-11-24 on branch `plan/skills-routines-stage-tasks-a` at `2912dd70`.
 
 ### Setup
 
-- A new database `hos_a7`, made from `hos_replay_live` as a template. Nothing in `hos_replay_live` or on the VM
+- A new database `flywheel_a7`, made from `flywheel_replay_live` as a template. Nothing in `flywheel_replay_live` or on the VM
   changed.
-- In `hos_a7`, every active agent except the video Editor was set to `paused`, 12 agents. So the scheduler started no
+- In `flywheel_a7`, every active agent except the video Editor was set to `paused`, 12 agents. So the scheduler started no
   other run.
-- The server ran with `HOS_HINDSIGHT_MODE=fake`, `HOS_DECIDE_MODE=fake`, its own `HOS_INSTANCE_DIR` and port 4870.
-- The person created MYORGA-995 through the API with no assignee. A direct update in `hos_a7` gave it to the video
+- The server ran with `FLYWHEEL_HINDSIGHT_MODE=fake`, `FLYWHEEL_DECIDE_MODE=fake`, its own `FLYWHEEL_INSTANCE_DIR` and port 4870.
+- The person created MYORGA-995 through the API with no assignee. A direct update in `flywheel_a7` gave it to the video
   Editor, on Short 7, at the Build stage. Then the person woke the Editor on it.
 - The task asked the Editor to name the skill for each Build step, read each skill's file, and quote one line.
 
@@ -83,13 +83,13 @@ Run `01a21005-8127-715f-a370-96e1f06e00e1`, `claude_local`, Opus, 13 turns, 58 s
   row is `dropped`. So no amendment reaches any run in this copy, and no file had an amendment note.
 - The Read rule of Task A5. The video Editor has code access, so it has Read on every file without the rule.
 
-## Task A7, second part: two Producer runs on `hos_a7`
+## Task A7, second part: two Producer runs on `flywheel_a7`
 
 Run on 2026-11-24 at `e8420a32`. The two Producer runs test what the Editor run did not.
 
 ### Setup
 
-- In `hos_a7`, two dropped rules were set to `active` again:
+- In `flywheel_a7`, two dropped rules were set to `active` again:
   - `01a203f2-5523-7209-abcb-12e22453c043`, "Production team members must adhere strictly to the provided script",
     limited to the Build stage.
   - `01a203ec-e233-7625-9920-da843d244226`, "Always use the latest version of ElevenLabs technology", with no stage.
@@ -114,13 +114,13 @@ So the amendments reach the files, the stage limit holds, and an agent without c
 
 ## Task B6: a routine gives a skill to its task's run
 
-Run on 2026-11-24 on branch `plan/skills-routines-stage-tasks-b`, on `hos_a7`.
+Run on 2026-11-24 on branch `plan/skills-routines-stage-tasks-b`, on `flywheel_a7`.
 
 ### Setup
 
-- In `hos_a7`, every routine was turned off and every agent except the Producer was paused.
+- In `flywheel_a7`, every routine was turned off and every agent except the Producer was paused.
 - The migration id sequence of the copy was at 1 with 113 rows, so migration 0113 failed with a duplicate key. The
-  sequence was set to 113 in `hos_a7` only. The VM was not checked.
+  sequence was set to 113 in `flywheel_a7` only. The VM was not checked.
 - A new routine of the Producer, "Check the routine skills", named the skill `content-strategy`. That is an
   organization skill the Producer does not have. The routine asked the Producer to read the skill's file and report
   its first heading and one line.
@@ -137,9 +137,9 @@ Run `01a2105e-7c04-7533-919e-ce07741761c4` on MYORGA-998.
 
 ## Task C6: Plan the schedule as a routine, on a copy of the 2026-11-23 database
 
-Run on 2026-11-24 on branch `plan/skills-routines-stage-tasks-c`, with `HOS_FAKE_ADAPTER=1`. No paid run was made.
+Run on 2026-11-24 on branch `plan/skills-routines-stage-tasks-c`, with `FLYWHEEL_FAKE_ADAPTER=1`. No paid run was made.
 
-- `hos_c6` is a copy of `hos_replay_live`. The migration id sequence of the copy was set to 113 first, as for `hos_a7`.
+- `flywheel_c6` is a copy of `flywheel_replay_live`. The migration id sequence of the copy was set to 113 first, as for `flywheel_a7`.
 - On start, the server applied 0113 and 0114 and logged "kept routines created", 3 of 3 functions.
 - Each function got one routine "Plan the schedule", assigned to its lead, with the skill `planning-the-schedule`, next
   due at 07:00 in the function's timezone. None fired at start.
@@ -152,18 +152,18 @@ Run on 2026-11-24 on branch `plan/skills-routines-stage-tasks-c`, with `HOS_FAKE
 
 - A run of the video routine from the API made MYORGA-995 for the Producer, with the 5 numbered steps as its
   description. Its fake run completed.
-- `planReasonsOf` on a second copy, `hos_c6b` (migrated, no server start), gave no reason for any function on
+- `planReasonsOf` on a second copy, `flywheel_c6b` (migrated, no server start), gave no reason for any function on
   2026-11-24. The video goal has 4 scheduled tasks from 2026-11-24, so it has work in its window. The old daily check
   gave a reason on 2026-11-20 (MYORGA-566). The read cannot replay that day, because it reads the data of today.
 
 ## Task E6: the agent that finishes a stage writes the next stage's task
 
-Run on 2026-11-25 on branch `plan/skills-routines-stage-tasks-e`, with `HOS_FAKE_ADAPTER=1`. No paid run was made.
+Run on 2026-11-25 on branch `plan/skills-routines-stage-tasks-e`, with `FLYWHEEL_FAKE_ADAPTER=1`. No paid run was made.
 
 ### Setup
 
-- `hos_e6` is a copy of `hos_replay_live`, with the migration id sequence set to 113. The server applied 0113 to 0115.
-- In `hos_e6`, Short 5 was put back in Script, and MYORGA-681 (the Producer's script review) was set to
+- `flywheel_e6` is a copy of `flywheel_replay_live`, with the migration id sequence set to 113. The server applied 0113 to 0115.
+- In `flywheel_e6`, Short 5 was put back in Script, and MYORGA-681 (the Producer's script review) was set to
   `in_progress`. Every agent except the Producer and the Editor was paused, and every routine was turned off.
 - The agent API accepts a write only from a running run. So a `running` run row was added for the Producer on
   MYORGA-681, and later one for the Editor on MYORGA-989. Each agent got a test key on the copy.

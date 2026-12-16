@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { componentDependencies, componentsForStage, compilePackage, stableStringify, type EffectiveDefinition, type InstallPreview, type PackagePreviewRequest, type PackageRelease } from "@hindsight-os/shared";
-import { type Executor } from "@hindsight-os/db";
+import { componentDependencies, componentsForStage, compilePackage, stableStringify, type EffectiveDefinition, type InstallPreview, type PackagePreviewRequest, type PackageRelease } from "@hindsightai/shared";
+import { type Executor } from "@hindsightai/db";
 import { ValidationError, NotFoundError } from "../errors";
 import { findTeam } from "../repos/teams";
 import { listEnvironments } from "../repos/environments";

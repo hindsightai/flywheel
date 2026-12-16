@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { ReasonChanges, ReasonChangesQuery, StageHistory, StageHistoryQuery } from "@hindsight-os/shared";
+import { ReasonChanges, ReasonChangesQuery, StageHistory, StageHistoryQuery } from "@hindsightai/shared";
 import type { AppEnv } from "../env";
 import type { TeamChangeService } from "../services/team-changes";
 import { CompanyIdParam } from "./params";

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type APIResponse } from "@playwright/test";
 import { endEveryRun, liveRunOf } from "./live-run";
 
-const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
+const apiUrl = `http://localhost:${process.env.FLYWHEEL_E2E_SERVER_PORT ?? "4810"}`;
 async function json<T>(pending: Promise<APIResponse>): Promise<T> {
   const response = await pending;
   expect(response.ok(), await response.text()).toBe(true);
@@ -19,7 +19,7 @@ test("a reviewer edits and annotates the pinned task document in the inbox", asy
     await json(request.patch(base + "/agents/" + agent.id, { data: { harness: { kind: "fake", config: { sleepMs } } } }));
     const run = await liveRunOf({ request, apiUrl, companyId: company.id, agentId: agent.id, sleepMs,
       wake: () => json(request.post(base + "/tasks", { data: { title: "Review the estimates", assignee: { kind: "agent", id: agent.id } } })) });
-    const headers = { Authorization: `Bearer ${agent.apiKey.token}`, "x-hos-run-id": run };
+    const headers = { Authorization: `Bearer ${agent.apiKey.token}`, "x-flywheel-run-id": run };
     const { taskId } = await json<{ taskId: string }>(request.get(apiUrl + "/api/v1/agents/me", { headers }));
     const doc = await json<{ id: string; currentRevision: { id: string } }>(request.post(base + "/documents", { data: {
       ownerKind: "task", ownerId: taskId, title: "Forecast", body: "The estimate is final.\n\nReview the assumptions.",

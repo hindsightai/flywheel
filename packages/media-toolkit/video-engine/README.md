@@ -62,7 +62,7 @@ A project is a folder with two files (see `examples/hello/`).
 | `SCENES` | List of scenes (required). `{'id', 'chapter', 'visual', 'lines': [(line_id, text[, opts])], 'hold', 'lead', 'tail'}`. A scene without lines lasts `hold` seconds (default 3). `lead` and `tail` pad before the first and after the last line (defaults 0.55 and 0.95). `visual` names the scene in `scenes.js` when it differs from `id`, so several script scenes can share one visual. `chapter` names the scene's chapter (the chapter tag shows it when `stageOptions({chapter: true})`). A line's `opts` takes `{'pause': seconds}` (default 0.42) and `{'speaker': name}` (a `VOICES` voice reads it) |
 | `TITLE` | Stored in the timeline |
 | `SPOKEN` | Written token to spoken form, for words the voice reads wrongly (`{'Resume': 'rezoom'}`). Captions keep the written form. `engine/voice.py <project> --check` lists likely misreadings |
-| `NARRATION` | Overrides the channel's narration for one video. `{'engine': 'local', 'voice': 'am_michael', 'speed': 1.0}` picks the local voice (`hos-say --list-voices` lists them); `{'local_voice': 'bf_emma'}` sets the local voice without naming the engine. `{'engine': 'gemini', 'voice': 'Charon', 'style': '...'}` picks Gemini; with no engine named, `voice` and `style` are Gemini settings. The style goes in speech metadata, so it is not read aloud; see Narration below. A setting may add `'context': True`: each narrator take is requested with the narrator's line before it and after it, which are cut away again, so a take starts and ends mid-flow and the read runs on across the joins. Takes get word times from a local recognizer (`engine/align.py`: faster-whisper from the media install's venv and model; without them Parakeet on Apple silicon, faster-whisper elsewhere, through `uv`) and accept `'tempo'`. Other engines run when named: `qwen` or `kokoro` through a TTS service at `TTS_URL`, and `{'engine': 'file', 'file': 'narration/take.wav'}` for a take rendered elsewhere. An old `'fallback'` key is ignored with a warning |
+| `NARRATION` | Overrides the channel's narration for one video. `{'engine': 'local', 'voice': 'am_michael', 'speed': 1.0}` picks the local voice (`flywheel-say --list-voices` lists them); `{'local_voice': 'bf_emma'}` sets the local voice without naming the engine. `{'engine': 'gemini', 'voice': 'Charon', 'style': '...'}` picks Gemini; with no engine named, `voice` and `style` are Gemini settings. The style goes in speech metadata, so it is not read aloud; see Narration below. A setting may add `'context': True`: each narrator take is requested with the narrator's line before it and after it, which are cut away again, so a take starts and ends mid-flow and the read runs on across the joins. Takes get word times from a local recognizer (`engine/align.py`: faster-whisper from the media install's venv and model; without them Parakeet on Apple silicon, faster-whisper elsewhere, through `uv`) and accept `'tempo'`. Other engines run when named: `qwen` or `kokoro` through a TTS service at `TTS_URL`, and `{'engine': 'file', 'file': 'narration/take.wav'}` for a take rendered elsewhere. An old `'fallback'` key is ignored with a warning |
 | `VOICES` | Gemini voices for the people in a story or a document read aloud: `{'clerk': {'voice': 'Charon', 'style': '...', 'filter': 'highpass=f=300,lowpass=f=3400'}}` (`model` and `tempo` optional; `filter` is an ffmpeg audio filter for that voice). Lines with `{'speaker': 'clerk'}` are requested as their own take in that voice; with `VOICES` every take is levelled to -20 LUFS so the voices match (and every take of any video is brought to one speech level when it is cut). With the local voice, each speaker reads in its `'local_voice'` (else the narrator's voice) |
 | `TAKE_STARTS` | Scene ids that begin a new request. By default requests split only at 4,500 characters |
 | `BEAT_PAUSE` | Seconds of silence the layout keeps at least between the last spoken word of one scene and the first spoken word of the next, measured on the word times. When `lead`, `tail` and the clip's own silence leave less, the earlier scene's end moves later by the difference; a larger gap stays as it is. Default: the format's `pauses` in `engine/formats.json`; 0 or `None` turns it off. The time is silence added to the timeline; the voice is never sped up or changed |
@@ -366,15 +366,15 @@ python3 -I engine/sfx/index.py search glass crack                              #
 
 One-time setup:
 
-`hindsight-os media install` installs everything the engine needs on this machine: ffmpeg, Python packages, Playwright
-and its Chromium, the faster-whisper model and the local voice (`hos-say`). Without it:
+`flywheel media install` installs everything the engine needs on this machine: ffmpeg, Python packages, Playwright
+and its Chromium, the faster-whisper model and the local voice (`flywheel-say`). Without it:
 
 ```bash
 npm ci && npx playwright install chromium     # on Linux add --with-deps
 pip install -r requirements.txt               # numpy; without it build.sh falls back to uv
 ```
 
-Needs Node 22, Python 3.12, ffmpeg and ffprobe. Narration needs `hos-say` (the local voice) or `GEMINI_API_KEY`.
+Needs Node 22, Python 3.12, ffmpeg and ffprobe. Narration needs `flywheel-say` (the local voice) or `GEMINI_API_KEY`.
 
 ```bash
 ./build.sh examples/hello --no-voice                    # silent draft, estimated timing
@@ -447,7 +447,7 @@ Scenes are authored in pixels, so a scene written only for 1920x1080 will not fi
 |---|---|
 | `NARRATION_BACKEND` | Unset (the default): `NARRATION` decides, then the channel, then the default (`gemini` with `GEMINI_API_KEY`, else `local`). `local` or `gemini` makes every project use that engine; `tts` or `elevenlabs` is used for a project whose `NARRATION` names no engine |
 | `CHANNEL_FILE` | The team's channel file, in place of `channel.json` in the folder that holds the project (see Channel) |
-| `HOS_SAY` | The local voice's command, in place of `hos-say` on PATH |
+| `FLYWHEEL_SAY` | The local voice's command, in place of `flywheel-say` on PATH |
 | `QC_VENV`, `QC_ASR_MODEL` (or `ASR_MODEL`) | The venv with faster-whisper and the faster-whisper model folder that `engine/align.py` uses for word times. The media install sets them |
 | `TTS_URL` | A TTS service for the `qwen` and `kokoro` engines (default `http://agent-tts:8800`) |
 | `NARRATION_TTS_ENGINE` | Overrides `NARRATION`: `qwen` (default) or `kokoro` |
@@ -502,9 +502,9 @@ and the tests. A script uses one only when `CHANNEL` (or the `SCORE`'s `channel`
 Narration costs nothing by default. Two engines read it; the rest run only when a script names them.
 
 - `local`, the default when `GEMINI_API_KEY` is not set. The Kokoro voice on this machine reads each take with
-  `hos-say` (`hindsight-os media install` puts it on PATH). It needs no account and no network. The voice and speed
+  `flywheel-say` (`flywheel media install` puts it on PATH). It needs no account and no network. The voice and speed
   come from the channel (`channel.json`: `narration.local`, default `af_heart` at 1.0); `NARRATION` overrides them for
-  one video. `hos-say --list-voices` lists the voices.
+  one video. `flywheel-say --list-voices` lists the voices.
 - `gemini`, the default when `GEMINI_API_KEY` is set. The channel's Gemini voice and style (`narration.gemini`, default
   `Achird` and a calm narrator style); `NARRATION` overrides them for one video.
 
@@ -524,7 +524,7 @@ A Gemini take goes to one model, voice and style along two paths, so the voice s
    after 30, 60 and 120 s (`GEMINI_RETRY_DELAYS`). If it still fails, or at once when there is no `VERTEX_API_KEY`, the
    local voice reads the whole narration. `narrated_by` then reads, for example, `local af_heart (Gemini could not
    narrate: Gemini TTS quota exhausted)`, and `short-facts.txt` adds `narration_fallback: Gemini TTS quota exhausted`.
-   Only when `hos-say` is not installed does the build stop, with exit status 3.
+   Only when `flywheel-say` is not installed does the build stop, with exit status 3.
 
 Takes are cached by text, engine and settings, so a rebuild with unchanged text reads nothing again, and a take made on
 either Gemini path is reused by both. `build/voice/<hash>.gemini.via` records the path of each Gemini take, and

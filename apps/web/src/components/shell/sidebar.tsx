@@ -3,7 +3,7 @@
 import { useEffect, useMemo } from "react";
 import { Search } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { cn } from "@hindsight-os/ui";
+import { cn } from "@hindsightai/ui";
 import { Link, usePathname } from "@/i18n/navigation";
 import { setPaletteOpen } from "@/lib/palette-store";
 import { inboxActionIds } from "@/lib/inbox-actions";

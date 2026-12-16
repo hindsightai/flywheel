@@ -1,4 +1,4 @@
-import { cn } from "@hindsight-os/ui";
+import { cn } from "@hindsightai/ui";
 import { diffLines } from "@/lib/line-diff";
 
 /** A body against the body before it: added lines on green, removed lines struck through. */

@@ -1,7 +1,7 @@
 import { shareableNote } from "./feedback-decision-scope";
 import { bindFeedback } from "./feedback-bindings";
 import { and, eq, sql } from "drizzle-orm";
-import { deliverableTypes, pipelineStages, skills, skillVersions, tasks, teams, workProducts, type Database, type Executor } from "@hindsight-os/db";
+import { deliverableTypes, pipelineStages, skills, skillVersions, tasks, teams, workProducts, type Database, type Executor } from "@hindsightai/db";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import { leadOfFunction } from "../repos/function-of-task";

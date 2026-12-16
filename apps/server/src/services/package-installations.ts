@@ -11,9 +11,9 @@ import {
   packageProvisioningIntents,
   packageReleases,
   type Executor,
-} from "@hindsight-os/db";
-import type { PackageRelease, PackageSelection, SolutionInstantiated } from "@hindsight-os/shared";
-import { shippedPackage } from "@hindsight-os/skills-catalog";
+} from "@hindsightai/db";
+import type { PackageRelease, PackageSelection, SolutionInstantiated } from "@hindsightai/shared";
+import { shippedPackage } from "@hindsightai/skills-catalog";
 import { ConflictError, NotFoundError } from "../errors";
 import { archiveVendoredArtifacts } from "./package-vendored-artifacts";
 import type { planPackage } from "./package-plans";

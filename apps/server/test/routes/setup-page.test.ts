@@ -1,7 +1,7 @@
 import { drizzle } from "drizzle-orm/postgres-js";
-import { schema } from "@hindsight-os/db";
-import { createFakeHindsight } from "@hindsight-os/hindsight-client";
-import type { User } from "@hindsight-os/shared";
+import { schema } from "@hindsightai/db";
+import { createFakeHindsight } from "@hindsightai/hindsight-client";
+import type { User } from "@hindsightai/shared";
 import { createApp } from "../../src/app";
 import type { Config } from "../../src/config";
 import type { Logger } from "../../src/log";
@@ -104,7 +104,7 @@ describe("the setup page for an assistant", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/html");
     const body = await res.text();
-    expect(body).toContain("Set up Hindsight OS for the boss");
+    expect(body).toContain("Set up Flywheel for the boss");
     expect(body).toContain("&quot;your-site&quot;");
   });
 

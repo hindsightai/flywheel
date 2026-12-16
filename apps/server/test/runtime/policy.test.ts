@@ -1,4 +1,4 @@
-import { DEFAULT_HEARTBEAT_POLICY } from "@hindsight-os/shared";
+import { DEFAULT_HEARTBEAT_POLICY } from "@hindsightai/shared";
 import { nextCheckIn, parseHeartbeatPolicy, utcDayWindow } from "../../src/runtime/policy";
 
 describe("heartbeat policy", () => {

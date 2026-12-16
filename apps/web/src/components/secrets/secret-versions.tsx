@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { Badge } from "@hindsight-os/ui";
+import { Badge } from "@hindsightai/ui";
 import { useSecretVersions } from "@/lib/api/secrets-vault";
 import { ErrorState } from "@/components/error-state";
 import { TableSkeleton } from "@/components/page-skeleton";

@@ -1,1 +1,1 @@
-ALTER TABLE "hindsight_os"."pipeline_stages" ADD COLUMN "catalog_overview" jsonb;
+ALTER TABLE "flywheel"."pipeline_stages" ADD COLUMN "catalog_overview" jsonb;

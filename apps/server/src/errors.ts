@@ -2,9 +2,9 @@ import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { ZodError } from "zod";
-import type { ApiError, ApiErrorCode } from "@hindsight-os/shared";
-import { describeError } from "@hindsight-os/shared";
-import { HindsightError } from "@hindsight-os/hindsight-client";
+import type { ApiError, ApiErrorCode } from "@hindsightai/shared";
+import { describeError } from "@hindsightai/shared";
+import { HindsightError } from "@hindsightai/hindsight-client";
 import { isLockConflict } from "./db/errors";
 import type { AppEnv } from "./env";
 

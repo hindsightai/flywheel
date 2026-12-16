@@ -3,11 +3,11 @@ import { isDeepStrictEqual } from "node:util";
 import {
   accessRequests, agents, artifacts, assets, browserIdentities, budgetIncidents, businessFunctions, companySecretProposals, pipelineStages, documents, documentRevisions, documentReviewSubmissions, newId, rules, runs, taskComments, requestThreadAttachments, requestThreadAttempts, requestThreadMessages,
   requestThreadReaders, requestThreadSources, requestThreads, taskActivity, taskAttachments, taskInboxArchives, taskInboxDismissals, taskInteractions, tasks, teams, type Database, type Executor, type Tx,
-} from "@hindsight-os/db";
+} from "@hindsightai/db";
 import {
   ApprovalSubject, reviewDecisionLabel, type ApprovePayload, ReviewedDocumentRevision, can, capabilitiesFor, CheckboxPayload, NEEDS_YOU_CODES, QuestionsPayload, RequestAttachments, type MemberRole, type RequestMessageSender, type RequestThreadAction,
   type RequestReviewEvidence, type RequestAttemptStatus, type RequestThreadAttachment, type RequestThreadDetail, type RequestThreadSummary,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import { alias } from "drizzle-orm/pg-core";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { ConflictError, NotFoundError } from "../errors";

@@ -1,6 +1,6 @@
 # Resolving connector requests after access works
 
-**Proposed behavior.** When a person says “you should have access now,” Hindsight OS takes responsibility for checking. If the team can perform the requested operation on the requested resource, the original request closes, work can resume, and both Inbox and Connectors show the outcome. If the check finds a specific obstacle that the person can fix, the original conversation asks for that one action.
+**Proposed behavior.** When a person says “you should have access now,” Flywheel takes responsibility for checking. If the team can perform the requested operation on the requested resource, the original request closes, work can resume, and both Inbox and Connectors show the outcome. If the check finds a specific obstacle that the person can fix, the original conversation asks for that one action.
 
 ## Why the requests on vm2 survived
 
@@ -12,7 +12,7 @@ Three implementation details explain how that state persists in next.258.
 - The existing `verify_access` flow can already record a successful check, decide the request and publish the result in its thread. Its entry conditions require a structured target, a ready sign-in handoff, the owning agent and the original task context. A successful read using an account connected yesterday, from a new conversation about an old untargeted request, lacks that route to completion.
 - When a request has no structured target, duplicate matching relies on stored account keys or labels. The two Analytics requests used different labels. One omitted even the service identity. Their wording suggests the same need but cannot establish an exact match for an automatic decision.
 
-Implementation references at [the deployed access-request service](https://github.com/vectorize-io/hotsauce/blob/59c6916524bfb6c3d5ca59326b201a29a138049f/apps/server/src/services/access-requests.ts) and [the Connectors request list](https://github.com/vectorize-io/hotsauce/blob/59c6916524bfb6c3d5ca59326b201a29a138049f/apps/web/src/components/connectors/access-requests-list.tsx).
+Implementation references at [the deployed access-request service](https://github.com/vectorize-io/flywheel/blob/59c6916524bfb6c3d5ca59326b201a29a138049f/apps/server/src/services/access-requests.ts) and [the Connectors request list](https://github.com/vectorize-io/flywheel/blob/59c6916524bfb6c3d5ca59326b201a29a138049f/apps/web/src/components/connectors/access-requests-list.tsx).
 
 ## One request owns the decision
 

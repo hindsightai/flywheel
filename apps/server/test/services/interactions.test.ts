@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
-import { taskInteractions } from "@hindsight-os/db";
-import type { TaskInteraction } from "@hindsight-os/shared";
+import { taskInteractions } from "@hindsightai/db";
+import type { TaskInteraction } from "@hindsightai/shared";
 import { asAgent, createCompany, createTask, hireAgent, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { DELIVERY_MAX_ATTEMPTS } from "../../src/services/interactions";

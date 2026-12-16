@@ -7,7 +7,7 @@ import {
   workEvidenceTargets,
   workProductEvidence,
   type Executor,
-} from "@hindsight-os/db";
+} from "@hindsightai/db";
 import { and, desc, eq } from "drizzle-orm";
 import { currentDeliverableRevisionId } from "./work-product-reads";
 import { terminalStagePredicate, type WorkProductRow } from "./work-products";

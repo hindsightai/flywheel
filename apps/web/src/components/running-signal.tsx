@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { cn } from "@hindsight-os/ui";
+import { cn } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import type { RailLayout } from "@/components/shell/nav-row";
 

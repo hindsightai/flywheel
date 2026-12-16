@@ -2,7 +2,7 @@
 
 import { ArrowRight } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { TaskDetail, WorkProductDetail } from "@hindsight-os/shared";
+import type { TaskDetail, WorkProductDetail } from "@hindsightai/shared";
 import { Link } from "@/i18n/navigation";
 import { useWorkProduct } from "@/lib/api/work-products";
 import { ContextPaneSection, PropertyRow } from "@/components/context-pane";

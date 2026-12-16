@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { newId, users } from "@hindsight-os/db";
-import type { MemberRole, TenancySlot } from "@hindsight-os/shared";
+import { newId, users } from "@hindsightai/db";
+import type { MemberRole, TenancySlot } from "@hindsightai/shared";
 import { ForbiddenError, NotFoundError, UnauthorizedError } from "../../src/errors";
 import { defaultTenancy } from "../../src/slots/defaults";
 import { createCompany } from "../support/fixtures";

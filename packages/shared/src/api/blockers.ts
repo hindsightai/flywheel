@@ -72,7 +72,7 @@ export const BLOCKED_REASON_CODES = [
    * parameter because the sentence renderer substitutes placeholders and does not choose between clauses, and
    * because the two ask the operator for different things — change what is set, or set something at all.
    *
-   * It exists because of a real morning. A first run died on a model nothing in Hindsight OS had chosen, and the
+   * It exists because of a real morning. A first run died on a model nothing in Flywheel had chosen, and the
    * sentence sent the operator to an agent page whose Model field was empty. The leak that put the value there is
    * closed (see --ignore-user-config in the codex adapter), but a coding tool's own default can still be refused,
    * and when it is, "change its setup" names nothing the operator can see.

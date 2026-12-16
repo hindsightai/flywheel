@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { newId, taskInteractions, tasks } from "@hindsight-os/db";
+import { newId, taskInteractions, tasks } from "@hindsightai/db";
 import { createCompany, createTask, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -14,7 +14,7 @@ beforeEach(async () => {
 });
 afterAll(() => ctx.close());
 
-const auth = (token: string, runId?: string) => ({ authorization: `Bearer ${token}`, ...(runId ? { "x-hos-run-id": runId } : {}) });
+const auth = (token: string, runId?: string) => ({ authorization: `Bearer ${token}`, ...(runId ? { "x-flywheel-run-id": runId } : {}) });
 
 describe("checkout and release", () => {
   it("an agent checks a task out inside its run, becomes the assignee, the task is in_progress; a second agent is refused 409", async () => {

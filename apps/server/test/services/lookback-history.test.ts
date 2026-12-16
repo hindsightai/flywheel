@@ -1,6 +1,6 @@
-import { businessFunctions, deliverableTypes, newId, tasks, workProductActivity, workProductLookbackHistory, workProductLookbacks, workProducts } from "@hindsight-os/db";
+import { businessFunctions, deliverableTypes, newId, tasks, workProductActivity, workProductLookbackHistory, workProductLookbacks, workProducts } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
-import { manualPublicationEvidence } from "@hindsight-os/shared";
+import { manualPublicationEvidence } from "@hindsightai/shared";
 import { installEvidencePolicy } from "../../src/services/work-evidence";
 import { readLookbackSource } from "../../src/services/lookback-source";
 import { reconcileHistoricalWork } from "../../src/services/historical-work-outcomes";

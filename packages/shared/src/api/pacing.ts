@@ -19,7 +19,7 @@ export const PACING_DEFAULTS = {
 /** The name of each setting, as a person reads it on a request and on the function's settings. */
 export const PACING_LABELS: Readonly<Record<keyof typeof PACING_DEFAULTS, string>> = {
   maxActiveGoals: "Most active goals at once",
-  cleanApprovalsBeforeOffer: "Approvals before Hindsight OS offers to stop asking",
+  cleanApprovalsBeforeOffer: "Approvals before Flywheel offers to stop asking",
   maxOpenHypotheses: "Most open hypotheses",
   maxTeamTests: "Most team tests at once",
   planAheadDays: "Days the team plans ahead",

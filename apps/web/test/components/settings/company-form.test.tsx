@@ -29,7 +29,7 @@ describe("CompanyForm", () => {
     const user = userEvent.setup();
     const calls = mockFetch([{ method: "PATCH", path: api(`/companies/${ids.company}`), body: (body: unknown) => company(body as Partial<ReturnType<typeof company>>) }]);
     renderWithProviders(<CompanyForm company={company()} />);
-    const field = screen.getByLabelText("Approvals before Hindsight OS offers to stop asking");
+    const field = screen.getByLabelText("Approvals before Flywheel offers to stop asking");
     expect(field).toHaveValue(5);
     expect(screen.getByText(/Default: 5\./)).toBeInTheDocument();
     await user.clear(field);

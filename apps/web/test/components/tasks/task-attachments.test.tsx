@@ -1,5 +1,5 @@
 import { screen } from "@testing-library/react";
-import type { TaskAttachment } from "@hindsight-os/shared";
+import type { TaskAttachment } from "@hindsightai/shared";
 import { api, company, ids } from "@test/fixtures";
 import { mockFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";

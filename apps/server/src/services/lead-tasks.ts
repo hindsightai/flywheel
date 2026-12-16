@@ -1,5 +1,5 @@
-import type { Executor } from "@hindsight-os/db";
-import type { Task, WakeReason } from "@hindsight-os/shared";
+import type { Executor } from "@hindsightai/db";
+import type { Task, WakeReason } from "@hindsightai/shared";
 import { leadOfFunction } from "../repos/function-of-task";
 import type { TaskService } from "./tasks";
 import type { Fact } from "./triggered-tasks";

@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
-import { chatConversations, chatDeliveries, chatEndpoints, chatExternalPrincipals, chatMessageLinks, taskComments } from "@hindsight-os/db";
-import type { ChatEndpoint } from "@hindsight-os/shared";
+import { chatConversations, chatDeliveries, chatEndpoints, chatExternalPrincipals, chatMessageLinks, taskComments } from "@hindsightai/db";
+import type { ChatEndpoint } from "@hindsightai/shared";
 import { createCompany, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -134,7 +134,7 @@ describe("Discord", () => {
     expect(list.items).toHaveLength(1);
     expect(list.items[0]).toMatchObject({ provider: "discord", status: "active", messageCode: "listening", agentName: "Ada", providerAccountLabel: "Acme Guild", botExternalId: "D_BOT" });
     // The address an operator pastes into Discord's interactions endpoint. Public by construction, so it is listed.
-    expect(list.items[0]?.inboundUrl).toBe(`http://hos.test/api/v1/chat/discord/events/${list.items[0]!.publicId}`);
+    expect(list.items[0]?.inboundUrl).toBe(`http://flywheel.test/api/v1/chat/discord/events/${list.items[0]!.publicId}`);
   });
 
   /**
@@ -360,7 +360,7 @@ describe("Telegram", () => {
     const { installed } = await aTelegramChannel();
     expect(ctx.fakeTelegram.webhooks).toHaveLength(1);
     const [registered] = ctx.fakeTelegram.webhooks;
-    expect(registered!.url).toBe(`http://hos.test/api/v1/chat/telegram/events/${installed.publicId}`);
+    expect(registered!.url).toBe(`http://flywheel.test/api/v1/chat/telegram/events/${installed.publicId}`);
     expect(registered!.url).not.toContain("77001:");
     expect(registered!.url).not.toContain("AAEEaaaa");
     // Long enough that nobody guesses it, and legal for Telegram's `secret_token`, which is base64url's alphabet.
@@ -573,7 +573,7 @@ describe("Microsoft Teams", () => {
   it("hands back the address to paste into the bot's messaging endpoint", async () => {
     const { installed } = await aTeamsChannel();
     expect(installed).toMatchObject({ provider: "teams", status: "active", messageCode: "listening", agentName: "Ada" });
-    expect(installed.inboundUrl).toBe(`http://hos.test/api/v1/chat/teams/events/${installed.publicId}`);
+    expect(installed.inboundUrl).toBe(`http://flywheel.test/api/v1/chat/teams/events/${installed.publicId}`);
   });
 
   it("refuses the install when Microsoft does not accept the app id and password, before anything is written", async () => {

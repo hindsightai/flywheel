@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useState, type DragEvent } from "react";
 import { Columns3 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { Actor, Routine, RoutineRun, TaskListItem, TaskStatus } from "@hindsight-os/shared";
-import { cn, RelativeTime, TaskStatusGlyph } from "@hindsight-os/ui";
+import type { Actor, Routine, RoutineRun, TaskListItem, TaskStatus } from "@hindsightai/shared";
+import { cn, RelativeTime, TaskStatusGlyph } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { useRoutineRuns, useRoutines } from "@/lib/api/routines";
@@ -45,7 +45,7 @@ const VIEWS = ["board", "list", "agents"] as const;
 type BoardView = (typeof VIEWS)[number];
 
 /** A dragged card carries its task id under this type, so a drop from elsewhere is ignored. */
-const DRAG_TYPE = "application/x-hos-task";
+const DRAG_TYPE = "application/x-flywheel-task";
 
 /**
  * The Task Board. Spec 2026-11-03, section 4.

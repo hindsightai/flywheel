@@ -1,6 +1,6 @@
-import { verifiesAfterHandoff } from "@hindsight-os/shared";
+import { verifiesAfterHandoff } from "@hindsightai/shared";
 import { currentCompletionEvidence } from "../repos/completion-evidence";
-import { artifacts, tasks as taskTable, type Executor } from "@hindsight-os/db";
+import { artifacts, tasks as taskTable, type Executor } from "@hindsightai/db";
 import { and, eq, inArray, or } from "drizzle-orm";
 import type { RequestActor } from "../auth/current-actor";
 import { findAgent } from "../repos/agents";

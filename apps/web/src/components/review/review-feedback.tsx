@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { DocumentAnnotationList } from "@hindsight-os/shared";
-import { Button } from "@hindsight-os/ui";
+import { DocumentAnnotationList } from "@hindsightai/shared";
+import { Button } from "@hindsightai/ui";
 import { useTranslations } from "next-intl";
 import { apiFetch } from "@/lib/api/client";
 import { useRevisions, useRevision } from "@/lib/api/documents";

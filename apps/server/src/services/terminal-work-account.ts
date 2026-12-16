@@ -1,5 +1,5 @@
-import { documentRevisions, documents, facts, measures, teams, workProductActivity, allWorkProductLookbacks as workProductLookbacks, workProductMemoryCases as cases, type Executor } from "@hindsight-os/db";
-import { TerminalWorkAccount, WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsight-os/shared";
+import { documentRevisions, documents, facts, measures, teams, workProductActivity, allWorkProductLookbacks as workProductLookbacks, workProductMemoryCases as cases, type Executor } from "@hindsightai/db";
+import { TerminalWorkAccount, WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsightai/shared";
 import { getViewSelectedFields, and, desc, eq, isNull, sql } from "drizzle-orm";
 import { lookbackEvidence } from "./lookback-evidence";
 import { accountSource, currentDocument, publicAuthoringTask, type memoryContext } from "./work-product-memory-evidence";

@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { and, asc, desc, eq, gt, isNull, lte, sql, count } from "drizzle-orm";
-import { newId, publicMcpDeliveries, publicMcpDeviceRequests, publicMcpFileTickets, publicMcpReceipts, publicMcpSubscriptions, publicMcpGrants, publicMcpClients, taskActivity, taskAttachments, tasks, users, type Database } from "@hindsight-os/db";
-import { PUBLIC_MCP_SCOPE_SENTENCES, PublicMcpScope, type PublicMcpDeviceAuthorizationRequest, type PublicMcpDeviceConsent, type PublicMcpSubscription, type TenancySlot, type User } from "@hindsight-os/shared";
+import { newId, publicMcpDeliveries, publicMcpDeviceRequests, publicMcpFileTickets, publicMcpReceipts, publicMcpSubscriptions, publicMcpGrants, publicMcpClients, taskActivity, taskAttachments, tasks, users, type Database } from "@hindsightai/db";
+import { PUBLIC_MCP_SCOPE_SENTENCES, PublicMcpScope, type PublicMcpDeviceAuthorizationRequest, type PublicMcpDeviceConsent, type PublicMcpSubscription, type TenancySlot, type User } from "@hindsightai/shared";
 import { z } from "zod";
 import { hashPublicMcpSecret, mintConsentNonce } from "../auth/public-mcp-tokens";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
@@ -348,7 +348,7 @@ export function createPublicMcpExtras(deps: PublicMcpExtrasDeps) {
         const secret = `hossub_${randomBytes(24).toString("base64url")}`;
         await deps.secrets.put(caller.companyId, subscriptionSecretKey(id), secret);
         await db.insert(publicMcpSubscriptions).values({ id, companyId: caller.companyId, grantId: caller.grantId, taskId, url: url.toString(), cursorAt: now, expiresAt: new Date(now.getTime() + ttl * 60_000) });
-        return { ok: true, value: { subscriptionId: id, secret, signatureHeader: "x-hindsight-signature", expiresAt: new Date(now.getTime() + ttl * 60_000).toISOString(), note: "Each POST carries the HMAC-SHA256 of its body with this secret, hex, as `sha256=<hex>`. The secret is shown this once." }, message: "" };
+        return { ok: true, value: { subscriptionId: id, secret, signatureHeader: "x-flywheel-signature", expiresAt: new Date(now.getTime() + ttl * 60_000).toISOString(), note: "Each POST carries the HMAC-SHA256 of its body with this secret, hex, as `sha256=<hex>`. The secret is shown this once." }, message: "" };
       }
       if (name === "unsubscribe_events") {
         const [row] = await db.select().from(publicMcpSubscriptions).where(and(eq(publicMcpSubscriptions.id, String(args.subscriptionId)), eq(publicMcpSubscriptions.grantId, caller.grantId))).limit(1);
@@ -443,7 +443,7 @@ export function createPublicMcpExtras(deps: PublicMcpExtrasDeps) {
         const signature = `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
         let status = 0;
         try {
-          status = (await send(subscription.url, { method: "POST", headers: { "content-type": "application/json", "x-hindsight-signature": signature, "x-hindsight-subscription": subscription.id, "x-hindsight-delivery": delivery.id }, body, signal: AbortSignal.timeout(DELIVERY_TIMEOUT_MS) })).status;
+          status = (await send(subscription.url, { method: "POST", headers: { "content-type": "application/json", "x-flywheel-signature": signature, "x-flywheel-subscription": subscription.id, "x-flywheel-delivery": delivery.id }, body, signal: AbortSignal.timeout(DELIVERY_TIMEOUT_MS) })).status;
         } catch {
           status = 0;
         }

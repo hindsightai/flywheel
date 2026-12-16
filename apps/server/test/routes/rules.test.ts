@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
-import { newId, rules, toolPermissions } from "@hindsight-os/db";
-import { EFFECT_MESSAGE, RULE_CANNOT_ALLOW_A_TOOL } from "@hindsight-os/shared";
+import { newId, rules, toolPermissions } from "@hindsightai/db";
+import { EFFECT_MESSAGE, RULE_CANNOT_ALLOW_A_TOOL } from "@hindsightai/shared";
 import * as rulesRepo from "../../src/repos/rules";
 import { PERMISSION_AS_HOLD, TOOL_SET_TO_ALLOW } from "../../src/services/rules";
 import { aConnection, asAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, UNKNOWN_ID } from "../support/fixtures";

@@ -1,9 +1,9 @@
 import { join } from "node:path";
 import { asCurrentOwner, bindRunCredential, launchAsCurrentOwner } from "./run-leases";
 import { createHash } from "node:crypto";
-import { toolDefinitionChars } from "@hindsight-os/agent-mcp";
-import type { Database } from "@hindsight-os/db";
-import { agentAbilities, ANSWERS_DOCUMENT, interactionHoldsTask, PLAN_DOCUMENT, type AgentHarness, type BlockedReasonCode, type FailureCode, type RunEffects, type RunOutcome, type SourceTrust, type TaskComment, type WakeReason } from "@hindsight-os/shared";
+import { toolDefinitionChars } from "@hindsightai/agent-mcp";
+import type { Database } from "@hindsightai/db";
+import { agentAbilities, ANSWERS_DOCUMENT, interactionHoldsTask, PLAN_DOCUMENT, type AgentHarness, type BlockedReasonCode, type FailureCode, type RunEffects, type RunOutcome, type SourceTrust, type TaskComment, type WakeReason } from "@hindsightai/shared";
 import type { AdapterExecutionResult } from "../adapters/contract";
 import { failed } from "../adapters/contract";
 import { probeCodexShellHealth } from "../adapters/codex-local/shell-health";
@@ -230,16 +230,16 @@ export function createExecutor(deps: ExecutorDeps) {
       const env: Record<string, string> = {
         // The company's provider credentials first, so nothing can shadow the run's own identity below.
         ...(await loadHarnessSecrets(deps.secrets, run.companyId)),
-        HOS_API_URL: deps.config.agentApiUrl,
-        HOS_API_KEY: key.token,
-        HOS_COMPANY_ID: run.companyId,
-        HOS_AGENT_ID: agent.id,
+        FLYWHEEL_API_URL: deps.config.agentApiUrl,
+        FLYWHEEL_API_KEY: key.token,
+        FLYWHEEL_COMPANY_ID: run.companyId,
+        FLYWHEEL_AGENT_ID: agent.id,
         // The tool server offers only the tools these claims allow, so an agent is never handed a tool it is refused.
-        HOS_AGENT_CLAIMS: claims.join(","),
-        HOS_RUN_ID: runId,
-        ...(run.taskId ? { HOS_TASK_ID: run.taskId } : {}),
-        HOS_WAKE_REASON: run.invocationSource,
-        ...(built.wakeCommentId ? { HOS_WAKE_COMMENT_ID: built.wakeCommentId } : {}),
+        FLYWHEEL_AGENT_CLAIMS: claims.join(","),
+        FLYWHEEL_RUN_ID: runId,
+        ...(run.taskId ? { FLYWHEEL_TASK_ID: run.taskId } : {}),
+        FLYWHEEL_WAKE_REASON: run.invocationSource,
+        ...(built.wakeCommentId ? { FLYWHEEL_WAKE_COMMENT_ID: built.wakeCommentId } : {}),
       };
       // Media parity, Task B3: the catalog role's env and MCP servers, from the organization's connections.
       const role = await resolveRoleHarness(harness.config, run.companyId, { agentId: agent.id, runId, taskId: run.taskId }, deps.roleConnections);
@@ -247,8 +247,8 @@ export function createExecutor(deps: ExecutorDeps) {
         await finalize(runId, failed("configuration", role.message), producedOutput, false);
         return;
       }
-      // The run's own identity stays: a role value never replaces an HOS_ variable.
-      for (const [name, value] of Object.entries(role.env)) if (!name.startsWith("HOS_")) env[name] = value;
+      // The run's own identity stays: a role value never replaces an FLYWHEEL_ variable.
+      for (const [name, value] of Object.entries(role.env)) if (!name.startsWith("FLYWHEEL_")) env[name] = value;
       // Resolved immediately before the acquire, and separately from it: `resolveEnvironment` is one read that
       // cannot refuse for a provider reason, so the sentence can name the place even when the acquire is what
       // failed — and on that one path the placement is null by construction. It is read here rather than at the
@@ -287,11 +287,11 @@ export function createExecutor(deps: ExecutorDeps) {
       }
       environmentName = environment.name;
       // Another machine cannot use this host's own address for the API.
-      if (environment.driver !== "local") env.HOS_API_URL = deps.config.publicUrl;
-      // The media tools are installed on this machine only: `hindsight-os media install`.
+      if (environment.driver !== "local") env.FLYWHEEL_API_URL = deps.config.publicUrl;
+      // The media tools are installed on this machine only: `flywheel media install`.
       else if (!pin || operation?.localMedia) Object.assign(env, mediaEnv(operation?.localMedia && deps.config.instanceDir ? environmentDirectory(deps.config.instanceDir, operation.localMedia) : deps.config.instanceDir, process.env.PATH));
       if (operation && environment.driver === "local" && deps.config.instanceDir) {
-        env.HOS_PACKAGE_ARTIFACTS = JSON.stringify(Object.fromEntries(operation.localIntents
+        env.FLYWHEEL_PACKAGE_ARTIFACTS = JSON.stringify(Object.fromEntries(operation.localIntents
           .filter(intent => operation.release.lock.artifacts[intent.artifactId]?.operation === "download")
           .map(intent => [intent.artifactId, join(deps.config.instanceDir!, "packages", "cache", intent.lockDigest)])));
       }

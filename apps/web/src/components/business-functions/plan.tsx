@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
-import { ApprovePayload, type Actor, type BusinessFunction, type BusinessFunctionPlan } from "@hindsight-os/shared";
+import { ApprovePayload, type Actor, type BusinessFunction, type BusinessFunctionPlan } from "@hindsightai/shared";
 import { Link } from "@/i18n/navigation";
 import { usePlan } from "@/lib/api/business-functions";
 import { useApiErrorMessage } from "@/lib/api/errors";

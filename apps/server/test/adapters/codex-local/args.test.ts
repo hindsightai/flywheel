@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { buildCodexArgs, shouldResumeCodex } from "../../../src/adapters/codex-local/args";
 import { createCodexLocalAdapter } from "../../../src/adapters/codex-local/index";
 import { CODEX_DEFAULT_MODEL, CODEX_MODELS } from "../../../src/adapters/codex-local/models";
-const mcp = { name: "hindsight_os", command: "/usr/bin/node", args: ["/x/hos-agent-mcp.mjs"], env: { HOS_API_URL: "http://hos.test", HOS_API_KEY: "k" } };
+const mcp = { name: "flywheel", command: "/usr/bin/node", args: ["/x/flywheel-agent-mcp.mjs"], env: { FLYWHEEL_API_URL: "http://flywheel.test", FLYWHEEL_API_KEY: "k" } };
 
 describe("buildCodexArgs", () => {
   it("is `exec --json` with approvals off, a workspace-write sandbox, the MCP server as -c overrides forwarding env by name, and the prompt on stdin", () => {
@@ -15,9 +15,9 @@ describe("buildCodexArgs", () => {
     expect(args[args.indexOf("-c") + 1]).toBe('approval_policy="never"');
     expect(args[args.indexOf("-s") + 1]).toBe("workspace-write");
     expect(args[args.indexOf("-C") + 1]).toBe("/work");
-    expect(args).toContain('mcp_servers.hindsight_os.command="/usr/bin/node"');
-    expect(args).toContain('mcp_servers.hindsight_os.args=["/x/hos-agent-mcp.mjs"]');
-    expect(args).toContain('mcp_servers.hindsight_os.env_vars=["HOS_API_URL","HOS_API_KEY"]');
+    expect(args).toContain('mcp_servers.flywheel.command="/usr/bin/node"');
+    expect(args).toContain('mcp_servers.flywheel.args=["/x/flywheel-agent-mcp.mjs"]');
+    expect(args).toContain('mcp_servers.flywheel.env_vars=["FLYWHEEL_API_URL","FLYWHEEL_API_KEY"]');
     expect(args.join(" ")).not.toContain('"k"'); // the key's value is in the child env, never on argv
     expect(args.at(-1)).toBe("-");
   });
@@ -48,7 +48,7 @@ describe("buildCodexArgs", () => {
   /**
    * The operator's `$CODEX_HOME/config.toml` is theirs. An agent hired here inherits none of it, so a model, an MCP
    * server or a hook trusted for their own work cannot decide what this run does. A real machine proved the cost of
-   * not doing this: the first run of a new company died on a model nothing in Hindsight OS had chosen.
+   * not doing this: the first run of a new company died on a model nothing in Flywheel had chosen.
    */
   it("ignores the operator's own codex config on every run, whatever else the agent is configured with", () => {
     for (const config of [{}, { model: "o3", reasoningEffort: "high" as const }, { bypassApprovalsAndSandbox: true }, { extraArgs: ["-c", 'model_reasoning_effort="low"'] }]) {
@@ -63,7 +63,7 @@ describe("buildCodexArgs", () => {
     expect(args[args.indexOf("-m") + 1]).toBe("o3");
     expect(args).toContain('model_reasoning_effort="high"');
     expect(args).toContain('approval_policy="never"');
-    expect(args).toContain('mcp_servers.hindsight_os.command="/usr/bin/node"');
+    expect(args).toContain('mcp_servers.flywheel.command="/usr/bin/node"');
   });
 
   it("will not let the isolation be typed away, and keeps hook trust out of the operator's reach", () => {
@@ -165,7 +165,7 @@ describe("the model list", () => {
   it("reaches the adapter's listModels and defaultModel", async () => {
     const adapter = createCodexLocalAdapter();
     expect(adapter.defaultModel).toBe("gpt-6-astra");
-    const home = await mkdtemp(join(tmpdir(), "hos-model-picker-"));
+    const home = await mkdtemp(join(tmpdir(), "flywheel-model-picker-"));
     vi.stubEnv("CODEX_HOME", home);
     try {
       expect(await adapter.listModels!({})).toEqual(CODEX_MODELS);

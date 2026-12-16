@@ -1,11 +1,11 @@
 import type { MiddlewareHandler } from "hono";
-import { agentActionAudit, newId, type Database } from "@hindsight-os/db";
+import { agentActionAudit, newId, type Database } from "@hindsightai/db";
 import type { AppEnv } from "../env";
 import type { Logger } from "../log";
 import type { PrincipalResolver } from "./current-actor";
 import { parseBearer } from "./agent-keys";
 import { isSelfAuthenticatingPath } from "./agent-surface";
-import { shapeOf } from "@hindsight-os/shared";
+import { shapeOf } from "@hindsightai/shared";
 
 /** A task named in the path: `/agents/me/tasks/<id>/block` or `/companies/<id>/tasks/<id>/comments`. */
 const TASK_IN_PATH = /\/tasks\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/|$)/i;
@@ -63,7 +63,7 @@ export function agentActionAuditor(db: Database, principal: PrincipalResolver, l
   };
 }
 
-/** The shape lives in `@hindsight-os/shared`, so the web reads the same shape as a sentence. */
+/** The shape lives in `@hindsightai/shared`, so the web reads the same shape as a sentence. */
 export { shapeOf };
 
 /**

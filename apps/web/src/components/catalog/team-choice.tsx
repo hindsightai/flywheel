@@ -3,8 +3,8 @@
 import { useId, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { ANY_WORK_CATEGORY, defaultTeamName, type SolutionCategory, type SolutionTeamChoice } from "@hindsight-os/shared";
-import { cn, Input, Label } from "@hindsight-os/ui";
+import { ANY_WORK_CATEGORY, defaultTeamName, type SolutionCategory, type SolutionTeamChoice } from "@hindsightai/shared";
+import { cn, Input, Label } from "@hindsightai/ui";
 
 /** The option value of "New team". A team id is a uuid, so it never equals this. */
 const NEW = "new";

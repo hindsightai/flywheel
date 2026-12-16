@@ -1,9 +1,9 @@
-import { packageInstallations } from "@hindsight-os/db";
+import { packageInstallations } from "@hindsightai/db";
 import { upgradePendingChecksWithin } from "./schedule";
 import { writeRoutineRevision } from "./routines";
 import { and, eq, isNull } from "drizzle-orm";
-import { businessFunctions, deliverableTypes, facts, kpis, measures, routines } from "@hindsight-os/db";
-import { findSolution, measureKeyOf, type MeasureDefine, type KpiDefine, type Measure, type Solution, type SolutionReport } from "@hindsight-os/shared";
+import { businessFunctions, deliverableTypes, facts, kpis, measures, routines } from "@hindsightai/db";
+import { findSolution, measureKeyOf, type MeasureDefine, type KpiDefine, type Measure, type Solution, type SolutionReport } from "@hindsightai/shared";
 import { listMeasures, listKpis } from "../repos/facts";
 import { kpiOf } from "./kpis";
 import type { SolutionServiceDeps } from "./solutions";

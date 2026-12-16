@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { PluginConfigField, PluginConfigValues, PluginConfigWrite } from "@hindsight-os/shared";
-import { Badge, Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch } from "@hindsight-os/ui";
+import type { PluginConfigField, PluginConfigValues, PluginConfigWrite } from "@hindsightai/shared";
+import { Badge, Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch } from "@hindsightai/ui";
 
 type Values = PluginConfigWrite["values"];
 

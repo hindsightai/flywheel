@@ -1,5 +1,5 @@
 import { screen, within } from "@testing-library/react";
-import type { SkillPartChange } from "@hindsight-os/shared";
+import type { SkillPartChange } from "@hindsightai/shared";
 import { api, company, ids } from "@test/fixtures";
 import { apiError, mockFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";

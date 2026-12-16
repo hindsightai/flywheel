@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { and, eq, gte, or, sql as dsql } from "drizzle-orm";
 import type postgres from "postgres";
-import { agents, agentWakeupRequests, documentRevisions, pipelineStages, runs, taskActivity, taskComments, taskInteractions, tasks, users, workProductActivity, workProducts, type Executor } from "@hindsight-os/db";
+import { agents, agentWakeupRequests, documentRevisions, pipelineStages, runs, taskActivity, taskComments, taskInteractions, tasks, users, workProductActivity, workProducts, type Executor } from "@hindsightai/db";
 import {
   heldRequestFacts,
   OrganizationEvent,
@@ -17,7 +17,7 @@ import {
   type TaskStatus,
   type WakeReason,
   type WorkProductActivityKind,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import type { Logger } from "../log";
 import { ORGANIZATION_EVENTS_CHANNEL, parseNotice, type OrganizationNotice } from "../repos/organization-notify";
 import { readingOfRequest } from "./waiting";

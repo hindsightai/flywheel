@@ -1,6 +1,6 @@
 import { asc, inArray, gt } from "drizzle-orm";
-import { functionMilestones, type Executor } from "@hindsight-os/db";
-import { MILESTONE_KEYS, type FunctionMilestone, type MilestoneKey } from "@hindsight-os/shared";
+import { functionMilestones, type Executor } from "@hindsightai/db";
+import { MILESTONE_KEYS, type FunctionMilestone, type MilestoneKey } from "@hindsightai/shared";
 import type { Logger } from "../log";
 
 /**

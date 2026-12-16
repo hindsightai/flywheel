@@ -17,7 +17,7 @@ export interface ServiceManagerInput {
   instanceId: string;
   userHome: string;
   cli: string;
-  hosHome: string;
+  flywheelHome: string;
   logDir: string;
   exec?: Exec | undefined;
   uid?: number | undefined;
@@ -31,8 +31,8 @@ function lastLine(r: { stdout: string; stderr: string }): string {
   return (r.stderr.trim() || r.stdout.trim()).split("\n").pop() ?? "unknown error";
 }
 
-export const launchdLabel = (instanceId: string) => `io.hindsight.os.${instanceId}`;
-export const systemdUnitName = (instanceId: string) => `hindsight-os-${instanceId}.service`;
+export const launchdLabel = (instanceId: string) => `io.hindsightai.flywheel.${instanceId}`;
+export const systemdUnitName = (instanceId: string) => `flywheel-${instanceId}.service`;
 
 const xml = (v: string) => v.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const sd = (v: string) => {
@@ -52,9 +52,9 @@ export function renderLaunchdPlist(i: { instanceId: string; cli: string; home: s
   </array>
   <key>EnvironmentVariables</key>
   <dict>
-    <key>HOS_HOME</key><string>${xml(i.home)}</string>
-    <key>HOS_INSTANCE</key><string>${xml(i.instanceId)}</string>
-    <key>HOS_SERVICE_MANAGED</key><string>1</string>
+    <key>FLYWHEEL_HOME</key><string>${xml(i.home)}</string>
+    <key>FLYWHEEL_INSTANCE</key><string>${xml(i.instanceId)}</string>
+    <key>FLYWHEEL_SERVICE_MANAGED</key><string>1</string>
     <key>PATH</key><string>${xml(i.path)}</string>
   </dict>
   <key>RunAtLoad</key><true/>
@@ -70,7 +70,7 @@ export function renderLaunchdPlist(i: { instanceId: string; cli: string; home: s
 
 export function renderSystemdUnit(i: { instanceId: string; cli: string; home: string; path: string; logDir: string }): string {
   return `[Unit]
-Description=Hindsight OS (${sd(i.instanceId)})
+Description=Flywheel (${sd(i.instanceId)})
 After=network.target
 StartLimitIntervalSec=60
 StartLimitBurst=5
@@ -78,9 +78,9 @@ StartLimitBurst=5
 [Service]
 Type=simple
 ExecStart="${sd(i.cli)}" start --instance "${sd(i.instanceId)}" --foreground
-Environment="HOS_HOME=${sd(i.home)}"
-Environment="HOS_INSTANCE=${sd(i.instanceId)}"
-Environment="HOS_SERVICE_MANAGED=1"
+Environment="FLYWHEEL_HOME=${sd(i.home)}"
+Environment="FLYWHEEL_INSTANCE=${sd(i.instanceId)}"
+Environment="FLYWHEEL_SERVICE_MANAGED=1"
 Environment="PATH=${sd(i.path)}"
 WorkingDirectory=%h
 Restart=always
@@ -143,7 +143,7 @@ export class LaunchdManager {
     this.exec = input.exec ?? realExec;
   }
   render(): string {
-    return renderLaunchdPlist({ instanceId: this.input.instanceId, cli: this.input.cli, home: this.input.hosHome, path: servicePath(), logDir: this.input.logDir });
+    return renderLaunchdPlist({ instanceId: this.input.instanceId, cli: this.input.cli, home: this.input.flywheelHome, path: servicePath(), logDir: this.input.logDir });
   }
   async install(o: { startNow: boolean; startOnLogin: boolean }): Promise<{ changed: boolean }> {
     mkdirSync(this.input.logDir, { recursive: true, mode: 0o700 });
@@ -201,7 +201,7 @@ export class SystemdManager {
     this.exec = input.exec ?? realExec;
   }
   render(): string {
-    return renderSystemdUnit({ instanceId: this.input.instanceId, cli: this.input.cli, home: this.input.hosHome, path: servicePath(), logDir: this.input.logDir });
+    return renderSystemdUnit({ instanceId: this.input.instanceId, cli: this.input.cli, home: this.input.flywheelHome, path: servicePath(), logDir: this.input.logDir });
   }
   async install(o: { startNow: boolean; startOnLogin: boolean }): Promise<{ changed: boolean }> {
     mkdirSync(this.input.logDir, { recursive: true, mode: 0o700 });
@@ -249,7 +249,7 @@ const START_GRACE_MS = 60_000;
 
 /**
  * Stands in for a service manager on a machine that has none, such as a CI runner. `start` runs the restart command
- * in a shell. The command must start Hindsight OS in the background and return. `stop` sends SIGTERM to the
+ * in a shell. The command must start Flywheel in the background and return. `stop` sends SIGTERM to the
  * supervisor that the pid file names, and waits for it to exit.
  */
 export class CommandService {
@@ -289,14 +289,14 @@ export class CommandService {
     this.kill(pid, "SIGTERM");
     const deadline = this.clock.now() + STOP_TIMEOUT_MS;
     while (this.o.pidOf() !== null) {
-      if (this.clock.now() >= deadline) throw new Error(`Hindsight OS with pid ${pid} did not stop within ${STOP_TIMEOUT_MS / 1000} seconds.`);
+      if (this.clock.now() >= deadline) throw new Error(`Flywheel with pid ${pid} did not stop within ${STOP_TIMEOUT_MS / 1000} seconds.`);
       await this.clock.sleep(250);
     }
     // The supervisor can exit a moment before its children do. A child that still listens makes the next start fail.
     const isPortFree = this.o.isPortFree ?? ((port: number) => isPortFreeOnHost(port));
     for (const port of this.o.ports?.() ?? []) {
       while (!(await isPortFree(port))) {
-        if (this.clock.now() >= deadline) throw new Error(`Hindsight OS stopped, but port ${port} is still taken ${STOP_TIMEOUT_MS / 1000} seconds after the stop.`);
+        if (this.clock.now() >= deadline) throw new Error(`Flywheel stopped, but port ${port} is still taken ${STOP_TIMEOUT_MS / 1000} seconds after the stop.`);
         await this.clock.sleep(250);
       }
     }
@@ -314,8 +314,8 @@ export class CommandService {
       this.seen = true;
       return null;
     }
-    if (this.seen) return "Hindsight OS stopped after the start";
-    if (this.startedAt !== null && this.clock.now() - this.startedAt >= START_GRACE_MS) return `Hindsight OS did not start within ${START_GRACE_MS / 1000} seconds of the restart command`;
+    if (this.seen) return "Flywheel stopped after the start";
+    if (this.startedAt !== null && this.clock.now() - this.startedAt >= START_GRACE_MS) return `Flywheel did not start within ${START_GRACE_MS / 1000} seconds of the restart command`;
     return null;
   }
 }

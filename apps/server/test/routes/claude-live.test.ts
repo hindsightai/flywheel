@@ -8,12 +8,12 @@ import { createCompany, createTask, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 // The whole runtime over the real CLI: an agent on `claude_local` is woken, the adapter spawns the operator's own
-// `claude` with the stdio MCP server pointed back at this app, and the model's `hos_report_progress` has to land as a
-// comment the task page would show. Skipped unless HOS_LIVE_CLAUDE=1 and the CLI resolves (CI is not signed in).
+// `claude` with the stdio MCP server pointed back at this app, and the model's `flywheel_report_progress` has to land as a
+// comment the task page would show. Skipped unless FLYWHEEL_LIVE_CLAUDE=1 and the CLI resolves (CI is not signed in).
 // `resolveClaudeBinary` is the adapter's own resolution (~/.claude/local/claude first, then PATH), not a bare PATH probe.
 const binary = resolveClaudeBinary({});
-const enabled = process.env.HOS_LIVE_CLAUDE === "1" && binary !== null;
-if (!enabled) console.log("claude-live.test.ts: set HOS_LIVE_CLAUDE=1 with the claude CLI signed in to run the live adapter test");
+const enabled = process.env.FLYWHEEL_LIVE_CLAUDE === "1" && binary !== null;
+if (!enabled) console.log("claude-live.test.ts: set FLYWHEEL_LIVE_CLAUDE=1 with the claude CLI signed in to run the live adapter test");
 
 /** The app has to be reachable on a known port before the context is built: `config.publicUrl` is what agents call back on. */
 async function freePort(): Promise<number> {
@@ -35,7 +35,7 @@ describe.skipIf(!enabled)("claude_local end to end", () => {
     // A real port: the MCP server inside claude is a separate process and reaches the API over HTTP.
     served = await ctx.listen(port);
     // The model runs with acceptEdits, so it runs in an empty directory of its own and never in this checkout.
-    cwd = await mkdtemp(join(tmpdir(), "hos-claude-live-"));
+    cwd = await mkdtemp(join(tmpdir(), "flywheel-claude-live-"));
   });
   afterAll(async () => {
     await served?.close();
@@ -48,7 +48,7 @@ describe.skipIf(!enabled)("claude_local end to end", () => {
     const agent = await hireAgent(ctx, companyId, {
       name: "Live Writer",
       title: "Writer",
-      charter: "Reply in one short sentence and always post it with hos_report_progress.",
+      charter: "Reply in one short sentence and always post it with flywheel_report_progress.",
       harness: { kind: "claude_local", config: { maxTurns: 6, permissionMode: "acceptEdits", cwd } },
     });
     const task = await createTask(ctx, companyId, { title: "Say hello to the operator", description: "Post exactly one comment that says hello.", assignee: { kind: "agent", id: agent.id }, status: "todo" });

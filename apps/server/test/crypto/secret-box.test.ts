@@ -16,8 +16,8 @@ describe("secret box", () => {
     expect(() => createSecretBox("abc")).toThrow(/64 hex/);
   });
 
-  it("loads the key from HOS_SECRETS_KEY or the key file and rejects a bad length", () => {
-    const dir = mkdtempSync(join(tmpdir(), "hos-key-"));
+  it("loads the key from FLYWHEEL_SECRETS_KEY or the key file and rejects a bad length", () => {
+    const dir = mkdtempSync(join(tmpdir(), "flywheel-key-"));
     writeFileSync(join(dir, "secrets.key"), `${key}\n`);
     expect(loadInstanceKey({ secretsKey: undefined, secretsKeyFile: join(dir, "secrets.key") })).toBe(key);
     expect(loadInstanceKey({ secretsKey: key, secretsKeyFile: undefined })).toBe(key);

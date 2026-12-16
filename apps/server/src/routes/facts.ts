@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import { z } from "@hono/zod-openapi";
-import { Fact, FactList, Id, FactRecord, ReadingRecord, ResultCheckReport } from "@hindsight-os/shared";
+import { Fact, FactList, Id, FactRecord, ReadingRecord, ResultCheckReport } from "@hindsightai/shared";
 import { requireAgentPrincipal, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { FactService } from "../services/facts";

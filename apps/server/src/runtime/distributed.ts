@@ -1,15 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type postgres from "postgres";
-import type { Database } from "@hindsight-os/db";
+import type { Database } from "@hindsightai/db";
 import { findRunById } from "../repos/runs";
 import type { Runtime } from "./index";
 import type { Logger } from "../log";
 import { asRunOwner, claimQueuedRun, renewClaim, type RunClaim } from "./run-leases";
 
 export async function assertDistributedUpgradeDrained(db: Database): Promise<void> {
-  const legacy = await db.execute(sql`select r.id from hindsight_os.runs r where r.status = 'running'
-    and not exists (select 1 from hindsight_os.run_worker_leases l where l.run_id = r.id) limit 1`);
+  const legacy = await db.execute(sql`select r.id from flywheel.runs r where r.status = 'running'
+    and not exists (select 1 from flywheel.run_worker_leases l where l.run_id = r.id) limit 1`);
   if (legacy.length) throw new Error("Drain the all-in-one runtime and reconcile its running work before switching to distributed roles.");
 }
 
@@ -23,15 +23,15 @@ export async function recoverExpiredRun(db: Database, runtime: Runtime): Promise
     // Materialize the expired running rows first so the volatile try-lock only sees candidates.
     const [row] = await tx.execute<{ id: string; company_id: string; task_id: string | null; agent: string }>(sql`
       with expired as materialized (
-        select r.id, r.company_id, r.task_id, a.name as agent from hindsight_os.run_worker_leases l
-        join hindsight_os.runs r on r.id = l.run_id join hindsight_os.agents a on a.id = r.agent_id
+        select r.id, r.company_id, r.task_id, a.name as agent from flywheel.run_worker_leases l
+        join flywheel.runs r on r.id = l.run_id join flywheel.agents a on a.id = r.agent_id
         where l.expires_at <= clock_timestamp() and r.status = 'running' order by l.expires_at
       ) select * from expired where pg_try_advisory_xact_lock(hashtextextended(id::text, 7264004)) limit 1`);
     if (!row) return false;
     const run = await findRunById(tx, row.id);
     if (!run || run.status !== "running") return false;
-    await tx.execute(sql`update hindsight_os.agent_api_keys set revoked_at = clock_timestamp()
-      where id = (select agent_key_id from hindsight_os.run_worker_leases where run_id = ${row.id}) and revoked_at is null`);
+    await tx.execute(sql`update flywheel.agent_api_keys set revoked_at = clock_timestamp()
+      where id = (select agent_key_id from flywheel.run_worker_leases where run_id = ${row.id}) and revoked_at is null`);
     await runtime.runs.finish(row.id, {
       status: run.cancelRequestedAt ? "cancelled" : "failed", failureCode: run.cancelRequestedAt ? "cancelled" : "orphaned",
       failureMessage: uncertainty, result: { ...run.result, requiresReconciliation: true },

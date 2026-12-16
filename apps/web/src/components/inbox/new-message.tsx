@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { MailThreadId } from "@hindsight-os/shared";
-import { Button, Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, Textarea } from "@hindsight-os/ui";
+import { MailThreadId } from "@hindsightai/shared";
+import { Button, Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, Textarea } from "@hindsightai/ui";
 import { AgentAvatar } from "@/components/agent-character/agent-avatar";
 import { apiFetch } from "@/lib/api/client";
 import { useAgents } from "@/lib/api/agents";

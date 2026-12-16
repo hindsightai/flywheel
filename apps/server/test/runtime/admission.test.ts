@@ -1,4 +1,4 @@
-import { DEFAULT_HEARTBEAT_POLICY } from "@hindsight-os/shared";
+import { DEFAULT_HEARTBEAT_POLICY } from "@hindsightai/shared";
 import { decideAdmission, usageRefusal, type AdmissionSnapshot } from "../../src/runtime/admission";
 
 const base: AdmissionSnapshot = {

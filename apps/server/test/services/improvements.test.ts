@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { agentApiKeys, businessFunctions, newId, taskInteractions, tasks, toolApplications, toolConnections } from "@hindsight-os/db";
-import type { Actor, SolutionInstantiated } from "@hindsight-os/shared";
+import { agentApiKeys, businessFunctions, newId, taskInteractions, tasks, toolApplications, toolConnections } from "@hindsightai/db";
+import type { Actor, SolutionInstantiated } from "@hindsightai/shared";
 import { generateAgentKey } from "../../src/auth/agent-keys";
 import { boundAgent, createCompany, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";

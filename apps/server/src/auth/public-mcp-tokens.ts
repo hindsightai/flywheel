@@ -11,15 +11,15 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
  */
 const PREFIX = {
   /** `client_id`. Not a credential — it is public by design — but unguessable so it cannot be enumerated. */
-  client: "hos_mcpc_",
+  client: "flywheel_mcpc_",
   /** The id of an authorization in flight, which is what the consent page's URL carries. */
-  request: "hos_mcpr_",
+  request: "flywheel_mcpr_",
   /** The one-time value the rendered consent page carries, so an approval is a decision taken on that page. */
-  nonce: "hos_mcpn_",
+  nonce: "flywheel_mcpn_",
   /** The authorization code. Single-use, ten minutes, and useless without the PKCE verifier. */
-  code: "hos_mcpac_",
-  access: "hos_mcpat_",
-  refresh: "hos_mcprt_",
+  code: "flywheel_mcpac_",
+  access: "flywheel_mcpat_",
+  refresh: "flywheel_mcprt_",
 } as const;
 
 /** 32 bytes. These travel through a browser and sit in a client's config file; 24 would also do, 32 costs nothing. */

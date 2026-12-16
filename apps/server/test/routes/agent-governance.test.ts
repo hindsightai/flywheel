@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { taskInteractions, toolActionRequests, toolInvocations } from "@hindsight-os/db";
+import { taskInteractions, toolActionRequests, toolInvocations } from "@hindsightai/db";
 import { mergeMarks } from "../../src/repos/runs";
 import { aGrantedCatalog, aPolicy, boundAgent, createCompany, createTask, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";

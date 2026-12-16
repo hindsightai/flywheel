@@ -1,8 +1,8 @@
 import {
   agents, agentWakeupRequests, businessFunctions, documentRevisions, documents, runs, supervisorActions, taskActivity, taskRelations, tasks,
   type Executor,
-} from "@hindsight-os/db";
-import { WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsight-os/shared";
+} from "@hindsightai/db";
+import { WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsightai/shared";
 import { sql } from "drizzle-orm";
 
 interface HandoffStall {

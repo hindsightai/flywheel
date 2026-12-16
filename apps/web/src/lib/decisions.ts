@@ -1,4 +1,4 @@
-import { toolDisplayName, toolNamesInWords, type BlockedReasonParams, type InboxSentenceKey } from "@hindsight-os/shared";
+import { toolDisplayName, toolNamesInWords, type BlockedReasonParams, type InboxSentenceKey } from "@hindsightai/shared";
 import messages from "@/messages/en.json";
 
 type Catalog = { decisions: { sentence: Record<string, string>; agedYesterday: string; agedDays: string }; blockedFallback: Record<string, string> };

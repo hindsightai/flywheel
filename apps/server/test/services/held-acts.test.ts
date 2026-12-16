@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
-import { actSamples, agents, businessFunctions, newId, routines, rules, taskInteractions, tasks, teams } from "@hindsight-os/db";
-import { defaultTeamName, ORGANIZATION_GUARDRAILS, PACING_DEFAULTS, pacingOf, STANDARD_GUARDRAILS, WATCH_COMPETITORS, type ActKind } from "@hindsight-os/shared";
+import { actSamples, agents, businessFunctions, newId, routines, rules, taskInteractions, tasks, teams } from "@hindsightai/db";
+import { defaultTeamName, ORGANIZATION_GUARDRAILS, PACING_DEFAULTS, pacingOf, STANDARD_GUARDRAILS, WATCH_COMPETITORS, type ActKind } from "@hindsightai/shared";
 import { rowLocked } from "../support/locks";
 import { ONLY_THE_TEAM_LEAD_ADDS } from "../../src/services/held-acts";
 import { asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, hireAgent, startRun } from "../support/fixtures";

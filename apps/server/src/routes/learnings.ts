@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { LearningEventList } from "@hindsight-os/shared";
+import { LearningEventList } from "@hindsightai/shared";
 import type { AppEnv } from "../env";
 import type { LearningsService } from "../services/learnings";
 import { CompanyIdParam } from "./params";

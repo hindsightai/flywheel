@@ -1,13 +1,13 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { newId } from "@hindsight-os/db";
+import { newId } from "@hindsightai/db";
 import { fileURLToPath } from "node:url";
 import { writeTestDeliverable, aGrantedCatalog, aWrittenNextTask, bind, createCompany, createTask, hireAgent, firstTaskOf } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
-// The bin end to end: the app listens on a loopback port, `bin/hos-agent-mcp.mjs` is spawned the way the CLI adapters spawn it
+// The bin end to end: the app listens on a loopback port, `bin/flywheel-agent-mcp.mjs` is spawned the way the CLI adapters spawn it
 // (tsx's register, no build), and what its tools answer lands through the HTTP API as the agent's own writes. No real CLI.
-const BIN = fileURLToPath(new URL("../../../../packages/agent-mcp/bin/hos-agent-mcp.mjs", import.meta.url));
+const BIN = fileURLToPath(new URL("../../../../packages/agent-mcp/bin/flywheel-agent-mcp.mjs", import.meta.url));
 
 let ctx: TestContext;
 let served: { url: string; close(): Promise<void> };
@@ -37,7 +37,7 @@ afterAll(async () => {
 let childEnv: Record<string, string> = {};
 
 async function spawnClient(extraEnv: Record<string, string>) {
-  const env = { ...getDefaultEnvironment(), HOS_API_URL: served.url, HOS_API_KEY: writer.apiKey.token, HOS_COMPANY_ID: companyId, HOS_AGENT_ID: writer.id, ...extraEnv };
+  const env = { ...getDefaultEnvironment(), FLYWHEEL_API_URL: served.url, FLYWHEEL_API_KEY: writer.apiKey.token, FLYWHEEL_COMPANY_ID: companyId, FLYWHEEL_AGENT_ID: writer.id, ...extraEnv };
   childEnv = env;
   const client = new Client({ name: "test", version: "0" });
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [BIN], env, stderr: "pipe" }));
@@ -50,7 +50,7 @@ async function spawnClient(extraEnv: Record<string, string>) {
  * same database either way, and `aConnection` inserts its application and connection rows directly (deliberately —
  * `POST /tool-connections` answers a *draft* connection, which is the opposite of what every caller wants), so an
  * HTTP retelling could not be faithful and would buy nothing. What this test is actually about is the *child*
- * reaching the server over a socket, and that is `HOS_API_URL`, not how the fixture seeded the rows. So: the
+ * reaching the server over a socket, and that is `FLYWHEEL_API_URL`, not how the fixture seeded the rows. So: the
  * fixture, plus the url the child is pointed at, plus the credential the server will resolve and the child will
  * never see.
  */
@@ -66,26 +66,26 @@ async function aGrantedCatalogOverHttp(toolNames: string[]) {
 const text = (r: unknown) => (r as { content: { text: string }[] }).content[0]!.text;
 
 describe("the stdio MCP server against a served app", () => {
-  it("hos_me answers the bound run and hos_report_progress lands a comment authored by the agent in that run", async () => {
-    const client = await spawnClient({ HOS_RUN_ID: runId, HOS_TASK_ID: task.id });
+  it("flywheel_me answers the bound run and flywheel_report_progress lands a comment authored by the agent in that run", async () => {
+    const client = await spawnClient({ FLYWHEEL_RUN_ID: runId, FLYWHEEL_TASK_ID: task.id });
     try {
       const tools = await client.listTools();
-      expect(tools.tools.map((t) => t.name)).toEqual(expect.arrayContaining(["hos_me", "hos_report_progress", "hos_block_task", "hos_api_request"]));
+      expect(tools.tools.map((t) => t.name)).toEqual(expect.arrayContaining(["flywheel_me", "flywheel_report_progress", "flywheel_block_task", "flywheel_api_request"]));
       // The asking tool is live too, and needs no claim: it is how an agent stops and waits for the operator.
-      expect(tools.tools.map((t) => t.name)).toContain("hos_ask_user_questions");
-      const me = await client.callTool({ name: "hos_me", arguments: {} });
+      expect(tools.tools.map((t) => t.name)).toContain("flywheel_ask_user_questions");
+      const me = await client.callTool({ name: "flywheel_me", arguments: {} });
       expect(me.isError).toBeFalsy();
       expect(JSON.parse(text(me))).toMatchObject({ id: writer.id, companyId, runId, taskId: task.id });
-      const progress = await client.callTool({ name: "hos_report_progress", arguments: { body: "Half done." } });
+      const progress = await client.callTool({ name: "flywheel_report_progress", arguments: { body: "Half done." } });
       expect(progress.isError).toBeFalsy();
       expect(JSON.parse(text(progress))).toMatchObject({ author: { kind: "agent", id: writer.id } });
       // The hiring tool is live and goes through the governance door. Task 3.16: with no rule that holds hires, it hires at once.
-      const hired = await client.callTool({ name: "hos_hire_agent", arguments: { role: "designer", rationale: "Make the brand guide." } });
+      const hired = await client.callTool({ name: "flywheel_hire_agent", arguments: { role: "designer", rationale: "Make the brand guide." } });
       expect(hired.isError).toBeFalsy();
       expect(JSON.parse(text(hired))).toMatchObject({ agent: { role: "designer", status: "active", hiredByAgentId: writer.id }, request: null });
-      expect(text(hired)).not.toContain("hos_");
+      expect(text(hired)).not.toContain("flywheel_");
       const draft = { deliveryKey: newId(), subject: "Choose a brand name", body: "Which name should I use in the brand guide?" };
-      const asked = await client.callTool({ name: "hos_ask_user_questions", arguments: { draft, title: "Which name?", questions: [{ id: "q1", prompt: "Which name?", options: [{ id: "a", label: "Northstar" }, { id: "b", label: "Polestar" }] }] } });
+      const asked = await client.callTool({ name: "flywheel_ask_user_questions", arguments: { draft, title: "Which name?", questions: [{ id: "q1", prompt: "Which name?", options: [{ id: "a", label: "Northstar" }, { id: "b", label: "Polestar" }] }] } });
       expect(asked.isError, text(asked)).toBeFalsy();
       const question = JSON.parse(text(asked));
       expect(question).toMatchObject({ kind: "questions", status: "pending", taskId: task.id, requestedByAgentId: writer.id, sourceRunId: runId, requestThreadId: expect.any(String) });
@@ -113,21 +113,21 @@ describe("the stdio MCP server against a served app", () => {
   }, 30_000);
 
   it("a connector tool is listed and callable from the stdio server with nothing but the run's own key", async () => {
-    // The whole guard rail in one assertion: the child was given HOS_API_KEY and no connector credential, and the
+    // The whole guard rail in one assertion: the child was given FLYWHEEL_API_KEY and no connector credential, and the
     // call still worked, because the call happened in the server.
     const built = await aGrantedCatalogOverHttp(["search_pages"]);
     ctx.fakeMcp.answer("search_pages", { content: [{ type: "text", text: "two pages" }] });
     const client = await spawnClient({
-      HOS_API_KEY: built.token,
-      HOS_COMPANY_ID: built.company.id,
-      HOS_AGENT_ID: built.agent.id,
-      HOS_RUN_ID: built.run!.id,
-      HOS_TASK_ID: built.task!.id,
+      FLYWHEEL_API_KEY: built.token,
+      FLYWHEEL_COMPANY_ID: built.company.id,
+      FLYWHEEL_AGENT_ID: built.agent.id,
+      FLYWHEEL_RUN_ID: built.run!.id,
+      FLYWHEEL_TASK_ID: built.task!.id,
     });
     try {
       const tools = await client.listTools();
-      expect(tools.tools.map((t) => t.name)).toContain("hos_notion__search_pages");
-      const result = await client.callTool({ name: "hos_notion__search_pages", arguments: { q: "roadmap" } });
+      expect(tools.tools.map((t) => t.name)).toContain("flywheel_notion__search_pages");
+      const result = await client.callTool({ name: "flywheel_notion__search_pages", arguments: { q: "roadmap" } });
       expect(result.isError).toBeFalsy();
       expect(JSON.stringify(result)).toContain("two pages");
     } finally {
@@ -161,17 +161,17 @@ describe("the stdio MCP server against a served app", () => {
     const cardId = opened!.id;
     await writeTestDeliverable(ctx, companyId, card.workProduct.id);
 
-    const client = await spawnClient({ HOS_RUN_ID: runId, HOS_TASK_ID: task.id });
+    const client = await spawnClient({ FLYWHEEL_RUN_ID: runId, FLYWHEEL_TASK_ID: task.id });
     try {
       const tools = (await client.listTools()).tools.map((t) => t.name);
       for (const name of tools) expect(name).not.toMatch(/case/);
 
       // A task has no type and no stage. The work product tools make and move a work product.
-      expect(tools).not.toContain("hos_move_task");
-      expect(tools).toEqual(expect.arrayContaining(["hos_create_work_product", "hos_move_work_product", "hos_list_work_products", "hos_get_work_product"]));
+      expect(tools).not.toContain("flywheel_move_task");
+      expect(tools).toEqual(expect.arrayContaining(["flywheel_create_work_product", "flywheel_move_work_product", "flywheel_list_work_products", "flywheel_get_work_product"]));
 
       // The rule of this entry holds every card for the person. The refusal says so in a sentence.
-      const done = await client.callTool({ name: "hos_update_task", arguments: { taskId: cardId, status: "done", resolution: "The Mem0 card is ready for sellers." } });
+      const done = await client.callTool({ name: "flywheel_update_task", arguments: { taskId: cardId, status: "done", resolution: "The Mem0 card is ready for sellers." } });
       expect(done.isError).toBe(true);
       expect(text(done)).not.toContain("operator_only");
       expect(text(done)).toContain("waits for the boss");
@@ -189,9 +189,9 @@ describe("the stdio MCP server against a served app", () => {
   it("without a run binding, a read works and a write comes back as an error the model can read, not a protocol failure", async () => {
     const client = await spawnClient({});
     try {
-      const me = await client.callTool({ name: "hos_me", arguments: {} });
+      const me = await client.callTool({ name: "flywheel_me", arguments: {} });
       expect(JSON.parse(text(me))).toMatchObject({ id: writer.id, runId: null, taskId: null });
-      const blocked = await client.callTool({ name: "hos_block_task", arguments: { taskId: task.id, reason: "No brand guide." } });
+      const blocked = await client.callTool({ name: "flywheel_block_task", arguments: { taskId: task.id, reason: "No brand guide." } });
       expect(blocked.isError).toBe(true);
       expect(JSON.parse(text(blocked)).error.code).toBe("unauthorized");
     } finally {

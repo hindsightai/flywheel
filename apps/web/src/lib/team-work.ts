@@ -1,8 +1,8 @@
 "use client";
 
 import { useMemo } from "react";
-import type { BusinessFunction, DeliverableType, Solution, SolutionConnection, Task, TaskListItem, Team, WaitingGroup, WaitingQueue, WorkProductListItem } from "@hindsight-os/shared";
-import { isSkippedResolution, kindToolName } from "@hindsight-os/shared";
+import type { BusinessFunction, DeliverableType, Solution, SolutionConnection, Task, TaskListItem, Team, WaitingGroup, WaitingQueue, WorkProductListItem } from "@hindsightai/shared";
+import { isSkippedResolution, kindToolName } from "@hindsightai/shared";
 import { useNow } from "next-intl";
 import { futureDeliveryCheck, type AskVerb } from "@/components/teams/board-lanes";
 import {useMailbox} from "@/lib/api/mailbox";

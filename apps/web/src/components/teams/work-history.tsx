@@ -1,8 +1,8 @@
 "use client";
 
-import type { WorkProductHistoryOutcome } from "@hindsight-os/shared";
+import type { WorkProductHistoryOutcome } from "@hindsightai/shared";
 import { useTranslations } from "next-intl";
-import { Button, cn } from "@hindsight-os/ui";
+import { Button, cn } from "@hindsightai/ui";
 import { ErrorState } from "@/components/error-state";
 import { workProductHref } from "@/components/nav-items";
 import { TableSkeleton } from "@/components/page-skeleton";

@@ -13,8 +13,8 @@ import {
   workProductEvidence,
   workProducts,
   type Executor,
-} from "@hindsight-os/db";
-import { WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsight-os/shared";
+} from "@hindsightai/db";
+import { WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsightai/shared";
 import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { terminalStagePredicate } from "./work-products";
 

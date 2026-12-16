@@ -1,6 +1,6 @@
 import { eq, inArray } from "drizzle-orm";
-import { agents, skillVersions, skills, type Executor } from "@hindsight-os/db";
-import type { StageDefinition } from "@hindsight-os/shared";
+import { agents, skillVersions, skills, type Executor } from "@hindsightai/db";
+import type { StageDefinition } from "@hindsightai/shared";
 import type { RuleRow } from "./rules";
 import { forwardOf, graphOfPipeline, isTerminal } from "./work-products";
 

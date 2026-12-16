@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, documentRevisions, documents, hypotheses, newId, northStars, rules, taskActivity, taskInteractions, tasks, teams } from "@hindsight-os/db";
-import { AGENT_ROLE_CHARTERS, MeasureDefine, START_FROM_NOTHING, WATCH_COMPETITORS } from "@hindsight-os/shared";
+import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, documentRevisions, documents, hypotheses, newId, northStars, rules, taskActivity, taskInteractions, tasks, teams } from "@hindsightai/db";
+import { AGENT_ROLE_CHARTERS, MeasureDefine, START_FROM_NOTHING, WATCH_COMPETITORS } from "@hindsightai/shared";
 import { generateAgentKey } from "../../src/auth/agent-keys";
 import { leadOfPipeline } from "../../src/repos/function-of-task";
 import { boundAgent, createCompany, hireAgent, startRun } from "../support/fixtures";
@@ -221,7 +221,7 @@ describe("the lead writes the plan first", () => {
     const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE)));
     await ctx.runtime.tick();
     await ctx.runtime.drain();
-    const prompt = ctx.fakeAdapter.calls.find((call) => call.env.HOS_TASK_ID === planTask!.id)!.prompt;
+    const prompt = ctx.fakeAdapter.calls.find((call) => call.env.FLYWHEEL_TASK_ID === planTask!.id)!.prompt;
     expect(sectionNamed(prompt, "## Your business function")).toContain(`businessFunctionId ${made.businessFunctionId}.`);
     expect(sectionNamed(prompt, "## Plan")).toContain(`businessFunctionId ${made.businessFunctionId}.`);
   });

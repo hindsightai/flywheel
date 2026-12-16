@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { agents, agentWakeupRequests, newId, runs, taskComments, requestThreadAttempts, requestThreadMessages, requestThreads, users } from "@hindsight-os/db";
+import { agents, agentWakeupRequests, newId, runs, taskComments, requestThreadAttempts, requestThreadMessages, requestThreads, users } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { asAgent, boundAgent, createCompany, createTask, createTeam, hireAgent, startRun, finishRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { appendRequestMessage, createRequestThread, createRequestThreadReads } from "../../src/repos/request-threads";
 import { projectMailbox } from "../../src/services/mailbox";
-import type { Inbox, WaitingQueue } from "@hindsight-os/shared";
+import type { Inbox, WaitingQueue } from "@hindsightai/shared";
 
 it("counts distinct decisions, merges a setup sign-in, and separates warnings", () => {
   const question = (id: string, setup: boolean) => ({ kind: "question", task: { id: "task" }, interaction: { id, payload: { setup } }, since: "2026-12-01" });

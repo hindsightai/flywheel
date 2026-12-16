@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, inArray, lt, sql } from "drizzle-orm";
-import { agents, businessFunctions, costEvents, facts, kpis, measures, tasks, teams, type Database } from "@hindsight-os/db";
-import { OVERVIEW_TREND_DAYS, utcWindow, type Overview, type OverviewMeasure, type OverviewReading, type OverviewTeam, type OverviewTeamStatus } from "@hindsight-os/shared";
+import { agents, businessFunctions, costEvents, facts, kpis, measures, tasks, teams, type Database } from "@hindsightai/db";
+import { OVERVIEW_TREND_DAYS, utcWindow, type Overview, type OverviewMeasure, type OverviewReading, type OverviewTeam, type OverviewTeamStatus } from "@hindsightai/shared";
 import { NotFoundError } from "../errors";
 import { findCompanyById } from "../repos/companies";
 import type { RunService } from "../runtime/runs";

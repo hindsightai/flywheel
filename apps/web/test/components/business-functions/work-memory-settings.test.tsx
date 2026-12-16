@@ -2,7 +2,7 @@ import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { WorkMemorySection } from "@/components/business-functions/work-memory-settings";
 import { caseFunction, invoiceType } from "@/components/teams/test-fixtures";
-import type { WorkMemorySettings } from "@hindsight-os/shared";
+import type { WorkMemorySettings } from "@hindsightai/shared";
 import { api, ids } from "@test/fixtures";
 import { mockFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";

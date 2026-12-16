@@ -1,4 +1,4 @@
-import { ANSWER_SUPPORT_TICKETS } from "@hindsight-os/shared";
+import { ANSWER_SUPPORT_TICKETS } from "@hindsightai/shared";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { api, company, ids, toolConnection } from "@test/fixtures";

@@ -1,5 +1,5 @@
-import type { Executor } from "@hindsight-os/db";
-import type { Actor, TaskOrigin } from "@hindsight-os/shared";
+import type { Executor } from "@hindsightai/db";
+import type { Actor, TaskOrigin } from "@hindsightai/shared";
 import { solutionOfTask } from "../repos/function-of-task";
 import * as repo from "../repos/tasks";
 

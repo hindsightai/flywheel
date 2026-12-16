@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { Overview } from "@hindsight-os/shared";
+import { Overview } from "@hindsightai/shared";
 import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { OverviewService } from "../services/overview";

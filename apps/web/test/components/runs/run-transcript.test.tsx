@@ -72,16 +72,16 @@ describe("RunTranscript", () => {
     const tools = (blocks: ReturnType<typeof groupEvents>) => blocks.flatMap((b) => (b.kind === "tool" ? [{ tool: b.tool, result: b.result, isError: b.isError }] : []));
 
     it("pairs a result with the call of the same id, when two calls are open", () => {
-      const blocks = groupEvents([use(1, "hos_list_tasks", "call_a"), use(2, "hos_me", "call_b"), result(3, "tasks", "call_a", true), result(4, "me", "call_b")]);
+      const blocks = groupEvents([use(1, "flywheel_list_tasks", "call_a"), use(2, "flywheel_me", "call_b"), result(3, "tasks", "call_a", true), result(4, "me", "call_b")]);
       expect(tools(blocks)).toEqual([
-        { tool: "hos_list_tasks", result: "tasks", isError: true },
-        { tool: "hos_me", result: "me", isError: false },
+        { tool: "flywheel_list_tasks", result: "tasks", isError: true },
+        { tool: "flywheel_me", result: "me", isError: false },
       ]);
     });
 
     it("pairs a result with no id with the last open call", () => {
-      const blocks = groupEvents([use(1, "hos_list_tasks"), result(2, "tasks")]);
-      expect(tools(blocks)).toEqual([{ tool: "hos_list_tasks", result: "tasks", isError: false }]);
+      const blocks = groupEvents([use(1, "flywheel_list_tasks"), result(2, "tasks")]);
+      expect(tools(blocks)).toEqual([{ tool: "flywheel_list_tasks", result: "tasks", isError: false }]);
     });
   });
 
@@ -138,7 +138,7 @@ describe("RunTranscript", () => {
         answer(4, "exec-2", pages(["Pricing | Letta Docs", "https://www.letta.com/pricing"], ["Mem0", "https://mem0.ai/"])),
         call(5, "web_find_in_page", "exec-3", { pattern: "October" }),
         answer(6, "exec-3", pages(["Managing Time in AI Memory", "https://mem0.ai/blog/managing-time-in-ai-memory"])),
-        call(7, "hos_add_comment", "item_14", { body: "Done." }),
+        call(7, "flywheel_add_comment", "item_14", { body: "Done." }),
         answer(8, "item_14", { ok: true }),
       ]);
       expect(screen.getAllByTestId("web-step")).toHaveLength(1);

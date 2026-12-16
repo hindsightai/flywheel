@@ -6,7 +6,7 @@ import {
   InboxAgentPolicy,
   SidebarBadges,
   UpdateInboxAgentPolicy,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import {actingMember,type CapabilityDeps} from "../auth/capabilities";
 import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";

@@ -1,6 +1,6 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ToolWays } from "@hindsight-os/shared";
+import type { ToolWays } from "@hindsightai/shared";
 import { company } from "@test/fixtures";
 import { renderWithProviders } from "@test/render";
 import { WaysList } from "../../../src/components/connectors/ways-list";

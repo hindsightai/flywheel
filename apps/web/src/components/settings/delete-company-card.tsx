@@ -3,7 +3,7 @@
 import { Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { Company } from "@hindsight-os/shared";
+import type { Company } from "@hindsightai/shared";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -21,7 +21,7 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-} from "@hindsight-os/ui";
+} from "@hindsightai/ui";
 import { useRouter } from "@/i18n/navigation";
 import { useDeleteCompany } from "@/lib/api/companies";
 import { forgetLastCompany } from "@/lib/last-company";

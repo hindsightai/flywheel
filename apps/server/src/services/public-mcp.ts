@@ -1,4 +1,4 @@
-import { newId, type Database } from "@hindsight-os/db";
+import { newId, type Database } from "@hindsightai/db";
 import {
   PUBLIC_MCP_DATA_SCOPES,
   PUBLIC_MCP_SCOPE_SENTENCES,
@@ -9,7 +9,7 @@ import {
   type PublicMcpTokenRequest,
   type TenancySlot,
   type User,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import { z } from "zod";
 import {
   hashPublicMcpSecret,
@@ -302,7 +302,7 @@ export function createPublicMcpService(deps: PublicMcpDeps) {
         details: { grantId: grant.id, ...details },
       });
     }
-    return new UnauthorizedError("This connection is no longer able to reach Hindsight OS");
+    return new UnauthorizedError("This connection is no longer able to reach Flywheel");
   }
 
   /** An OAuth error, as the protocol wants it: a code and a description, on the redirect the client registered. */
@@ -326,7 +326,7 @@ export function createPublicMcpService(deps: PublicMcpDeps) {
         authorization_servers: [base],
         scopes_supported: [...PUBLIC_MCP_CATALOG_SCOPES],
         bearer_methods_supported: ["header"],
-        resource_name: "Hindsight OS",
+        resource_name: "Flywheel",
       };
     },
 
@@ -416,7 +416,7 @@ export function createPublicMcpService(deps: PublicMcpDeps) {
       const q = PublicMcpAuthorizeQuery.parse(raw);
       if (!q.client_id) return { kind: "error", message: "This authorization request named no client." };
       const client = await repo.findClientByClientId(db, q.client_id);
-      if (!client) return { kind: "error", message: "This authorization request names a client Hindsight OS does not know. Register it first." };
+      if (!client) return { kind: "error", message: "This authorization request names a client Flywheel does not know. Register it first." };
       // Exact string match against what was registered. No prefix matching, no path-suffix tolerance: the one
       // place a code can be delivered is a place the client committed to before it asked for one.
       if (!q.redirect_uri || !client.redirectUris.includes(q.redirect_uri)) {

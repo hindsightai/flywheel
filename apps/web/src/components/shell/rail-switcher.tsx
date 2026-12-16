@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Check, ChevronsUpDown, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { cn, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, Identity, Skeleton } from "@hindsight-os/ui";
+import { cn, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, Identity, Skeleton } from "@hindsightai/ui";
 import { Link, usePathname, useRouter } from "@/i18n/navigation";
 import { useCompanies } from "@/lib/api/companies";
 import { rememberLastCompany } from "@/lib/last-company";

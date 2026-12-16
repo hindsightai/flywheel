@@ -7,7 +7,7 @@ packages:
 # (`node scripts/hydrate-symlinks.js`) recreates the unversioned symlinks the binaries load
 # through `@loader_path/../lib/...`. Without it `initdb` and `postgres` die with a dyld
 # "Library not loaded" error, so the build script is mandatory, not an optimisation.
-# npm (the `npx @vectorize-io/hindsight-os` path) runs it by default; pnpm needs this approval.
+# npm (the `npx @hindsightai/flywheel` path) runs it by default; pnpm needs this approval.
 # packages/cli/src/postgres.ts hydrates the symlinks itself as a second line of defence for
 # installers that skip lifecycle scripts.
 onlyBuiltDependencies:

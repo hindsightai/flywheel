@@ -19,13 +19,13 @@ describe("buildRemoteScript", () => {
     const script = buildRemoteScript({ command: "cat", args: [], stdin: "the prompt" });
     expect(script).toContain("the prompt");
     // Quoted delimiter: the shell must not expand $PATH or a backtick inside an agent's prompt.
-    expect(script).toMatch(/<< *'HOS_STDIN_[A-Z0-9]+'/);
-    expect(script).toMatch(/\nHOS_STDIN_[A-Z0-9]+\n?$/);
+    expect(script).toMatch(/<< *'FLYWHEEL_STDIN_[A-Z0-9]+'/);
+    expect(script).toMatch(/\nFLYWHEEL_STDIN_[A-Z0-9]+\n?$/);
   });
 
   it("picks a delimiter the payload does not contain, so a prompt about here-documents still runs", () => {
-    const script = buildRemoteScript({ command: "cat", args: [], stdin: "HOS_STDIN_A\nHOS_STDIN_AB\n" });
-    const delimiter = /<< *'(HOS_STDIN_[A-Z0-9]+)'/.exec(script)![1]!;
+    const script = buildRemoteScript({ command: "cat", args: [], stdin: "FLYWHEEL_STDIN_A\nFLYWHEEL_STDIN_AB\n" });
+    const delimiter = /<< *'(FLYWHEEL_STDIN_[A-Z0-9]+)'/.exec(script)![1]!;
     expect(script.split(`\n${delimiter}\n`)).toHaveLength(2); // the terminator appears exactly once
   });
 

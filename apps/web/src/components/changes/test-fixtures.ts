@@ -1,4 +1,4 @@
-import type { ReasonChanges, TeamChange } from "@hindsight-os/shared";
+import type { ReasonChanges, TeamChange } from "@hindsightai/shared";
 import { noteReason, pipelineId, stageIds, stageSkillId } from "@/components/pipelines/test-fixtures";
 import { functionIds } from "@/components/teams/test-fixtures";
 

@@ -1,6 +1,6 @@
 import postgres from "postgres";
-import { createDatabase, newId } from "@hindsight-os/db";
-import { DEFAULT_DATABASE_URL } from "@hindsight-os/db/testing";
+import { createDatabase, newId } from "@hindsightai/db";
+import { DEFAULT_DATABASE_URL } from "@hindsightai/db/testing";
 import { insertRunEvent, toRunEvent } from "../../src/repos/run-events";
 import { Hono } from "hono";
 import type { AppEnv } from "../../src/env";
@@ -64,7 +64,7 @@ describe("GET .../runs/{id}/events/stream", () => {
     const agentId = (await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" })).id;
     const run = await ctx.runtime.runs.create(null, { companyId, agentId, taskId: null, wakeId: null, invocationSource: "manual", harness: "fake" });
     await ctx.runtime.runs.appendEvent(run.id, "system", { message: "seen" });
-    const url = new URL(process.env.HOS_DATABASE_URL ?? DEFAULT_DATABASE_URL);
+    const url = new URL(process.env.FLYWHEEL_DATABASE_URL ?? DEFAULT_DATABASE_URL);
     const [database] = await ctx.sql`select current_database() as name`;
     url.pathname = database!.name;
     const peer = postgres(url.href, { max: 2 });

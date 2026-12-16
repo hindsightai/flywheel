@@ -3,8 +3,8 @@
 import { Fragment, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import type { BusinessFunction, DashboardLayout, DashboardWidget, FunctionProgress } from "@hindsight-os/shared";
-import { Skeleton, Tabs, TabsContent, TabsList, TabsTrigger } from "@hindsight-os/ui";
+import type { BusinessFunction, DashboardLayout, DashboardWidget, FunctionProgress } from "@hindsightai/shared";
+import { Skeleton, Tabs, TabsContent, TabsList, TabsTrigger } from "@hindsightai/ui";
 import { useCompany } from "@/components/company-context";
 import { ErrorState } from "@/components/error-state";
 import { progressQuery } from "@/lib/api/business-functions";

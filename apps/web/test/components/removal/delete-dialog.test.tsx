@@ -1,6 +1,6 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { RemovalPreview } from "@hindsight-os/shared";
+import type { RemovalPreview } from "@hindsightai/shared";
 import { useRouter } from "@/i18n/navigation";
 import { queryKeys } from "@/lib/api/keys";
 import { api, company, ids } from "@test/fixtures";

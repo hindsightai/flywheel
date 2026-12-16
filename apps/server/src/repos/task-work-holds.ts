@@ -1,4 +1,4 @@
-import type { Executor } from "@hindsight-os/db";
+import type { Executor } from "@hindsightai/db";
 import { agentWaitsOnPerson, findPendingForTask } from "./interactions";
 import { listOpenBlockersForTask } from "./task-relations";
 import { findPendingForTask as pendingToolApproval } from "./tool-action-requests";

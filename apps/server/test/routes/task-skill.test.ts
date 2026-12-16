@@ -1,6 +1,6 @@
 import { and, eq, isNull } from "drizzle-orm";
-import { agentSkills, pipelineStages, skills, tasks } from "@hindsight-os/db";
-import { TaskCreate, type Task } from "@hindsight-os/shared";
+import { agentSkills, pipelineStages, skills, tasks } from "@hindsightai/db";
+import { TaskCreate, type Task } from "@hindsightai/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun, firstTaskOf } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

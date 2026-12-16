@@ -10,8 +10,8 @@ import { BrowserCapacityWait, registerBrowserWait, wakeBrowserWaiters, reservedB
 import { stat } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { and, asc, desc, eq, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
-import { agents, businessFunctions, routineRuns, routines, evidenceTypeVersions, finalStagePolicies, deliverableTypes, browserIdentities, browserInstances, browserRuns, browserSessions, browserSettings, environmentLeases, newId, runs, tasks, toolConnections, type Database, type Executor } from "@hindsight-os/db";
-import { BROWSER_IDLE_MS, BROWSER_VIEWPORT_PRESETS, HOSTED_BROWSER_TOOL_NAMES, LOCAL_BROWSER_TOOL_NAMES, type HostedBrowserToolName, type LocalBrowserToolName, type BrowserControl, type CompanyBrowserEgress, type BrowserDevice, type BrowserIdentity, type BrowserIdentityCreate, type BrowserIdentityPatch, type BrowserInputEvent, type BrowserProvider, type BrowserRunStatus, type BrowserSaveLogin, type BrowserSessionStatus, type BrowserSettings, type BrowserSignIn, type BrowserView, type BrowserViewer, type BrowserViewportPreset, type CompanyBrowser, type BrowserOpen, type TaskBrowser } from "@hindsight-os/shared";
+import { agents, businessFunctions, routineRuns, routines, evidenceTypeVersions, finalStagePolicies, deliverableTypes, browserIdentities, browserInstances, browserRuns, browserSessions, browserSettings, environmentLeases, newId, runs, tasks, toolConnections, type Database, type Executor } from "@hindsightai/db";
+import { BROWSER_IDLE_MS, BROWSER_VIEWPORT_PRESETS, HOSTED_BROWSER_TOOL_NAMES, LOCAL_BROWSER_TOOL_NAMES, type HostedBrowserToolName, type LocalBrowserToolName, type BrowserControl, type CompanyBrowserEgress, type BrowserDevice, type BrowserIdentity, type BrowserIdentityCreate, type BrowserIdentityPatch, type BrowserInputEvent, type BrowserProvider, type BrowserRunStatus, type BrowserSaveLogin, type BrowserSessionStatus, type BrowserSettings, type BrowserSignIn, type BrowserView, type BrowserViewer, type BrowserViewportPreset, type CompanyBrowser, type BrowserOpen, type TaskBrowser } from "@hindsightai/shared";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
@@ -81,7 +81,7 @@ export interface BrowserServiceDeps {
   /** MYORGA-818: which files an upload puts into the page. Absent: the paths as given. */
   publishFile?: PublishFileGuard | undefined;
   /**
-   * The instance relay's bearer token (D4): what a replica reaches a browser behind `HOS_BROWSER_RELAY_URL` with
+   * The instance relay's bearer token (D4): what a replica reaches a browser behind `FLYWHEEL_BROWSER_RELAY_URL` with
    * when the row's endpoint names no token of its own. A pod's relay token travels in the endpoint instead.
    */
   relayToken?: string | undefined;
@@ -148,7 +148,7 @@ const STARTING_GRACE_MS = 10 * 60_000;
 const KEY_HEADER = "headers.X-Browser-Use-API-Key";
 
 /** The self-hosted connection's address: not a server, a marker the direct-connect card writes. */
-export const LOCAL_BROWSER_URL = "hindsight://browser";
+export const LOCAL_BROWSER_URL = "flywheel://browser";
 /**
  * Which browser a connection is, read from the one field that says so.
  *
@@ -522,7 +522,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
   }
   const touch = (patch: Partial<typeof browserSessions.$inferInsert>) => ({ ...patch, updatedAt: new Date() });
   function requireLocal(): LocalBrowserHost {
-    if (!deps.local) throw new ConflictError("No Chromium was found on this machine. Run hindsight-os browser install, then restart Hindsight OS. You can also install Google Chrome or Chromium, or set HOS_CHROMIUM_PATH.");
+    if (!deps.local) throw new ConflictError("No Chromium was found on this machine. Run flywheel browser install, then restart Flywheel. You can also install Google Chrome or Chromium, or set FLYWHEEL_CHROMIUM_PATH.");
     return deps.local;
   }
   /**
@@ -1781,7 +1781,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
           const [login] = await db.select({ id: browserIdentities.id, origins: browserIdentities.origins, status: browserIdentities.status, hasState: browserIdentities.hasState }).from(browserIdentities)
             .where(and(eq(browserIdentities.companyId, connection.companyId), eq(browserIdentities.connectionId, connection.id), eq(browserIdentities.id, s.identityId)));
           const observation = login && !asksToSignInFor(page.url, page.text, login.origins) && browserReadObservation(login, page, resourceId);
-          return { sessionId: s.id, text: page.text, ...(observation && { _meta: { "hindsight-os/access-observation": observation } }) };
+          return { sessionId: s.id, text: page.text, ...(observation && { _meta: { "flywheel/access-observation": observation } }) };
         }
         case "browser_screenshot": {
           const { handle } = await liveHandle(SessionArgs.parse(raw).sessionId);

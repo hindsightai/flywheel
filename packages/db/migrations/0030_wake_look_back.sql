@@ -1,1 +1,1 @@
-ALTER TYPE "hindsight_os"."wake_reason" ADD VALUE 'look_back';
+ALTER TYPE "flywheel"."wake_reason" ADD VALUE 'look_back';

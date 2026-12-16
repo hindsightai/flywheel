@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { CompanyExport, FidelityReport } from "@hindsight-os/shared";
+import type { CompanyExport, FidelityReport } from "@hindsightai/shared";
 import { api, company, ids } from "@test/fixtures";
 import { mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
@@ -8,7 +8,7 @@ import { ExportPage } from "../../../src/components/portability/export-page";
 
 const base = api(`/companies/${ids.company}`);
 const fidelity = (): FidelityReport => ({
-  schema: "hindsight-export-fidelity/1",
+  schema: "flywheel-export-fidelity/1",
   companyId: ids.company,
   counts: { runs: 12, costEvents: 3, activity: 40, approvals: 0, secrets: 2, agentApiKeys: 3, toolConnections: 0, chatEndpoints: 0, attachments: 0, pluginState: 0, skillSources: 0 },
   warnings: [

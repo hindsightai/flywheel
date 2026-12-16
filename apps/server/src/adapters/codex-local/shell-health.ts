@@ -15,7 +15,7 @@ export async function probeCodexShellHealth(config: Record<string, unknown>, def
   const cwd = typeof config.cwd === "string" && config.cwd ? config.cwd : defaultCwd;
   const sandbox = config.sandbox === "read-only" ? "read-only" : "workspace-write";
   const args = codexSandboxProbeArgs(sandbox, config.networkAccess !== false);
-  const probeHome = await mkdtemp(join(tmpdir(), "hos-shell-probe-"));
+  const probeHome = await mkdtemp(join(tmpdir(), "flywheel-shell-probe-"));
   try {
     const { stdout } = await exec(command, args, {
       cwd, timeout: 5000, killSignal: "SIGKILL", maxBuffer: 16384,

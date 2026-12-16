@@ -1,4 +1,4 @@
-import type { Actor } from "@hindsight-os/shared";
+import type { Actor } from "@hindsightai/shared";
 import { useBusinessFunctions, useTeams } from "@/lib/api/teams";
 
 /** The pipeline whose documents a person may attach, or null. `ready` is false until the reads that give it end. */

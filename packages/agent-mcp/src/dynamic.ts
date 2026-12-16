@@ -1,4 +1,4 @@
-import { AgentTool, type AgentToolResult } from "@hindsight-os/shared";
+import { AgentTool, type AgentToolResult } from "@hindsightai/shared";
 import { z } from "zod";
 import { createApiClient } from "./client";
 import type { AgentMcpEnv } from "./env";
@@ -21,7 +21,7 @@ export interface DynamicTool {
   call(args: Record<string, unknown>, fetchImpl: typeof fetch): Promise<unknown>;
 }
 
-export const toolNameOf = (tool: DynamicTool): string => `hos_${tool.name}`;
+export const toolNameOf = (tool: DynamicTool): string => `flywheel_${tool.name}`;
 
 /** Only the envelope. Each item is validated on its own, so one malformed row does not cost the agent the rest. */
 const ListEnvelope = z.object({ items: z.array(z.unknown()) });
@@ -48,14 +48,14 @@ function toDynamicTool(env: AgentMcpEnv, item: AgentTool): DynamicTool {
     connectionName: item.connectionName,
     inputSchema: item.riskLevel === "read" ? item.inputSchema : {
       ...item.inputSchema, properties: { ...item.inputSchema.properties as Record<string, unknown>,
-        hosDeliveryWorkProductId: { type: "string", description: "The work product to deliver when calling from a conversation." } },
+        flywheelDeliveryWorkProductId: { type: "string", description: "The work product to deliver when calling from a conversation." } },
     },
     readOnly: item.riskLevel === "read",
     async call(args: Record<string, unknown>, fetchImpl: typeof fetch): Promise<unknown> {
       const api = createApiClient(env, fetchImpl);
       // `encodeURIComponent` leaves `..` alone on purpose: `createApiClient` refuses such a path outright.
-      const { hosDeliveryWorkProductId, ...upstream } = args;
-      const result = await api<AgentToolResult>("POST", `/api/v1/agents/me/tools/${encodeURIComponent(item.name)}/call`, { arguments: upstream, ...(hosDeliveryWorkProductId ? { deliveryWorkProductId: hosDeliveryWorkProductId } : {}) });
+      const { flywheelDeliveryWorkProductId, ...upstream } = args;
+      const result = await api<AgentToolResult>("POST", `/api/v1/agents/me/tools/${encodeURIComponent(item.name)}/call`, { arguments: upstream, ...(flywheelDeliveryWorkProductId ? { deliveryWorkProductId: flywheelDeliveryWorkProductId } : {}) });
       if (result.status === "waiting") return result;
       if (result.status === "ok") return result.result;
       // Every other status is a sentence the model acts on. `server.ts` turns a thrown error into an `isError`

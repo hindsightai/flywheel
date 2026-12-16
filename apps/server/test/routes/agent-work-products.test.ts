@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
-import { agentWakeupRequests, agents as agentsTable, artifacts, requestReviewObligations, commitments, deliverableTypes, facts, measures, newId, pipelineStages, pipelineTransitions, runs, skills, taskBlockers, taskComments, taskInteractions, taskRelations, tasks, workProductCommissions, workProductActivity, workProducts } from "@hindsight-os/db";
-import type { Pipeline, Task, TaskDetail, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
+import { agentWakeupRequests, agents as agentsTable, artifacts, requestReviewObligations, commitments, deliverableTypes, facts, measures, newId, pipelineStages, pipelineTransitions, runs, skills, taskBlockers, taskComments, taskInteractions, taskRelations, tasks, workProductCommissions, workProductActivity, workProducts } from "@hindsightai/db";
+import type { Pipeline, Task, TaskDetail, WorkProductDetail, WorkProductList } from "@hindsightai/shared";
 import { deliverableBase, FIRST_TASK, aWrittenNextTask, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, finishRun, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { RUN_ID_HEADER } from "../../src/auth/current-actor";
 import { resumeWorkCapacityWaiters } from "../../src/services/work-capacity";

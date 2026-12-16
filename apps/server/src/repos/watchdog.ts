@@ -1,6 +1,6 @@
 import { desc, eq } from "drizzle-orm";
-import { runWatchdogDecisions, type Executor } from "@hindsight-os/db";
-import type { WatchdogDecision } from "@hindsight-os/shared";
+import { runWatchdogDecisions, type Executor } from "@hindsightai/db";
+import type { WatchdogDecision } from "@hindsightai/shared";
 import { toActor } from "../db/actors";
 
 export type DecisionRow = typeof runWatchdogDecisions.$inferSelect;

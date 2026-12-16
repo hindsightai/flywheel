@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { CAPABILITIES, type Capability } from "@hindsight-os/shared";
+import { CAPABILITIES, type Capability } from "@hindsightai/shared";
 import { createTestContext, type TestContext } from "../support/harness";
 import { COMPANY_ITSELF, ROUTE_CAPABILITIES, UNGATED_COMPANY_WRITES, buildMatcher, gateFor } from "../../src/auth/capability-table";
 import { registeredCompanyRoutes } from "../../src/auth/capabilities";

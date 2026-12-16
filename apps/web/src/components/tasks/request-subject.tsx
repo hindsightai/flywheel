@@ -2,8 +2,8 @@
 
 import Image from "next/image";
 import { useTranslations } from "next-intl";
-import type { ApprovalSubject as ApprovalSubjectData } from "@hindsight-os/shared";
-import { Card } from "@hindsight-os/ui";
+import type { ApprovalSubject as ApprovalSubjectData } from "@hindsightai/shared";
+import { Card } from "@hindsightai/ui";
 import { approvalAct } from "@/lib/approval-act";
 import { formatDateTime } from "@/lib/format";
 import { LineDiffView } from "@/components/documents/line-diff-view";

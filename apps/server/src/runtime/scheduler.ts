@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
-import { packageRunRevisions, type Database, type Executor } from "@hindsight-os/db";
-import type { AgentHarness, UsageSlot, UsageVerdict, WakeReason } from "@hindsight-os/shared";
+import { packageRunRevisions, type Database, type Executor } from "@hindsightai/db";
+import type { AgentHarness, UsageSlot, UsageVerdict, WakeReason } from "@hindsightai/shared";
 import { utcDayWindow } from "../db/dates";
 import { pgErrorCode } from "../db/errors";
 import type { Logger } from "../log";
@@ -49,7 +49,7 @@ export interface SchedulerDeps {
   instanceDraining?: (() => Promise<boolean>) | undefined;
   executor: Pick<RunExecutor, "launch" | "sweep" | "drain">;
   harnessConfigured: (harness: AgentHarness | null) => boolean;
-  /** HOS_RUNTIME_TICK_MS; default 30 s, floor 10 s. */
+  /** FLYWHEEL_RUNTIME_TICK_MS; default 30 s, floor 10 s. */
   tickMs: number;
   claimLimit?: number;
   /** `SET LOCAL lock_timeout` for the claim transaction; a held row errors (55P03) instead of stalling the tick. Tests shorten it. */

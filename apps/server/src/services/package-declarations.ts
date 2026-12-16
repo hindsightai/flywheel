@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { businessFunctions, type packageInstallations, deliverableTypes, kpis, measures, type Tx } from "@hindsight-os/db";
+import { businessFunctions, type packageInstallations, deliverableTypes, kpis, measures, type Tx } from "@hindsightai/db";
 import {
   DashboardDefinition,
   resolveDashboardPreset,
@@ -7,7 +7,7 @@ import {
   type DeliverableTypeCreate,
   type MeasureDefine,
   type Solution,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError } from "../errors";
 import { listMeasures, listKpis, newestFact } from "../repos/facts";

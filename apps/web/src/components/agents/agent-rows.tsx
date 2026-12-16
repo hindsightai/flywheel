@@ -2,8 +2,8 @@
 
 import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
-import { isNeedsYou, leadFirst, type Agent, type Team } from "@hindsight-os/shared";
-import { Badge, RelativeTime, SectionLabel } from "@hindsight-os/ui";
+import { isNeedsYou, leadFirst, type Agent, type Team } from "@hindsightai/shared";
+import { Badge, RelativeTime, SectionLabel } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useHarnesses } from "@/lib/api/harnesses";
 import { useTeams } from "@/lib/api/teams";

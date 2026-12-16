@@ -22,11 +22,11 @@ import {
   workProducts,
   type Database,
   type Executor,
-} from "@hindsight-os/db";
-import { youtubePublications } from "@hindsight-os/db/legacy-publications";
-import { findSolution, type EvidenceDefinition } from "@hindsight-os/shared";
+} from "@hindsightai/db";
+import { youtubePublications } from "@hindsightai/db/legacy-publications";
+import { findSolution, type EvidenceDefinition } from "@hindsightai/shared";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
-import { solutionSkills } from "@hindsight-os/skills-catalog";
+import { solutionSkills } from "@hindsightai/skills-catalog";
 import { terminalStagePredicate } from "../repos/work-products";
 import { checkFiles, writeSkillVersionWithin } from "./skills";
 import { ConflictError, NotFoundError } from "../errors";
@@ -69,7 +69,7 @@ const manifestTables = [
 async function sourceManifest(tx: Executor, companyId: string) {
   const manifest: Record<string, { id: string; checksum: string }[]> = {};
   const installed = await tx.execute<{ table_name: string }>(
-    sql`select table_name from information_schema.tables where table_schema='hindsight_os'`,
+    sql`select table_name from information_schema.tables where table_schema='flywheel'`,
   );
   const present = new Set(installed.map((row) => row.table_name));
   for (const table of manifestTables) {
@@ -77,7 +77,7 @@ async function sourceManifest(tx: Executor, companyId: string) {
     const rows = await tx.execute<{ id: string; checksum: string }>(sql`
       select coalesce(to_jsonb(r)->>'id',to_jsonb(r)->>'work_product_id') id,
         encode(sha256(convert_to(to_jsonb(r)::text, 'UTF8')), 'hex') checksum
-      from hindsight_os.${sql.identifier(table)} r where company_id = ${companyId} order by 1, 2`);
+      from flywheel.${sql.identifier(table)} r where company_id = ${companyId} order by 1, 2`);
     manifest[table] = Array.from(rows);
   }
   return manifest;
@@ -125,10 +125,10 @@ export async function workModelMigration(db: Database, instance: string, company
         await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${"work-model:" + companyId},0))`);
         // Hold the inputs steady until the observations, skills and scheduled checks commit together.
         const installed = await tx.execute<{ table_name: string }>(
-          sql`select table_name from information_schema.tables where table_schema='hindsight_os'`,
+          sql`select table_name from information_schema.tables where table_schema='flywheel'`,
         );
         const present = new Set(installed.map((row) => row.table_name));
-        const tables = manifestTables.filter((table) => present.has(table)).map((table) => sql`hindsight_os.${sql.identifier(table)}`);
+        const tables = manifestTables.filter((table) => present.has(table)).map((table) => sql`flywheel.${sql.identifier(table)}`);
         await tx.execute(sql`lock table ${sql.join(tables, sql`, `)} in share row exclusive mode`);
       }
       const [company] = await tx.select({ id: companies.id }).from(companies).where(eq(companies.id, companyId));

@@ -1,4 +1,4 @@
-import { cn } from "@hindsight-os/ui";
+import { cn } from "@hindsightai/ui";
 
 /**
  * P9: the rail beside a page's main column. 300px from `lg` up; below `lg` it stacks under the content at full width

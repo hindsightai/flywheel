@@ -2,9 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Button } from "@hindsight-os/ui";
+import { Button } from "@hindsightai/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApprovePayload, TaskInteraction, DocumentReviewTargetResponse, type DocumentReviewSubmit } from "@hindsight-os/shared";
+import { ApprovePayload, TaskInteraction, DocumentReviewTargetResponse, type DocumentReviewSubmit } from "@hindsightai/shared";
 import { ApiClientError, apiFetch } from "@/lib/api/client";
 import { queryKeys } from "@/lib/api/keys";
 import { useCan, useMe } from "@/lib/api/me";

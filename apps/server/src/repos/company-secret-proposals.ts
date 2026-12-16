@@ -1,6 +1,6 @@
 import { and, asc, eq, lt, sql } from "drizzle-orm";
-import { companySecretProposals, toolConnections, type Executor } from "@hindsight-os/db";
-import type { CompanySecretProposal, SecretProposalStatus } from "@hindsight-os/shared";
+import { companySecretProposals, toolConnections, type Executor } from "@hindsightai/db";
+import type { CompanySecretProposal, SecretProposalStatus } from "@hindsightai/shared";
 
 export type ProposalRow = typeof companySecretProposals.$inferSelect;
 export type NewProposalRow = typeof companySecretProposals.$inferInsert;

@@ -15,9 +15,9 @@ import {
   packageReleases,
   packageTargetArtifacts as cache,
   type Database,
-} from "@hindsight-os/db";
+} from "@hindsightai/db";
 import { openArchivedArtifact } from "./package-vendored-artifacts";
-import type { LockedVariant, PackageRelease } from "@hindsight-os/shared";
+import type { LockedVariant, PackageRelease } from "@hindsightai/shared";
 import { collectLocalPackageArtifacts } from "./package-artifact-retention";
 import { provisionIntent, provisionLockedFile, type ProvisionTarget } from "./package-provisioning";
 
@@ -32,7 +32,7 @@ const hosts = new Set([
 ]);
 async function fetchSource(source: string): Promise<Readable> {
   const approvedOrigins = new Set(
-    (process.env.HOS_PACKAGE_DOWNLOAD_ORIGINS ?? "")
+    (process.env.FLYWHEEL_PACKAGE_DOWNLOAD_ORIGINS ?? "")
       .split(",")
       .map((origin) => origin.trim())
       .filter(Boolean),
@@ -91,8 +91,8 @@ export function localTarget(instance: string, release: PackageRelease, db: Datab
   }
   async function cli(args: string[]) {
     const home = dirname(instance);
-    await run(join(home, "bin", "hindsight-os"), ["--instance", basename(instance), "media", ...args], {
-      env: { ...process.env, HOS_HOME: home },
+    await run(join(home, "bin", "flywheel"), ["--instance", basename(instance), "media", ...args], {
+      env: { ...process.env, FLYWHEEL_HOME: home },
       maxBuffer: 4 * 1024 * 1024,
       timeout: 30 * 60_000,
     });
@@ -192,7 +192,7 @@ export function localTarget(instance: string, release: PackageRelease, db: Datab
       }
     },
     async pullImage(variant) {
-      if (process.env.HOS_PACKAGE_ALLOW_IMAGE_PULL !== "1")
+      if (process.env.FLYWHEEL_PACKAGE_ALLOW_IMAGE_PULL !== "1")
         throw new Error("Local image pulls require instance administration approval");
       await run("docker", ["pull", imageReference(variant)], { timeout: 15 * 60_000, maxBuffer: 1024 * 1024 });
     },

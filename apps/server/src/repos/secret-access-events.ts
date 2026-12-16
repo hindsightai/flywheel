@@ -1,5 +1,5 @@
 import { and, desc, eq } from "drizzle-orm";
-import { secretAccessEvents, type Executor } from "@hindsight-os/db";
+import { secretAccessEvents, type Executor } from "@hindsightai/db";
 
 export type SecretAccessEventRow = typeof secretAccessEvents.$inferSelect;
 export type NewSecretAccessEventRow = typeof secretAccessEvents.$inferInsert;

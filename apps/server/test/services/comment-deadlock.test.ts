@@ -1,10 +1,10 @@
 import { and, eq, sql } from "drizzle-orm";
-import { agentWakeupRequests } from "@hindsight-os/db";
+import { agentWakeupRequests } from "@hindsightai/db";
 import { createCompany, createTask, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 /**
- * Run six, fault 6: `hos_add_comment` answered 500, "deadlock detected", twice.
+ * Run six, fault 6: `flywheel_add_comment` answered 500, "deadlock detected", twice.
  *
  * The comment's insert holds a key-share lock on its task. The comment then folds its wake into the agent's pending
  * wake and waits for that row. The scheduler, or a second comment, held the pending wake and waited for the task
@@ -45,7 +45,7 @@ describe("a comment and a held wake", () => {
       holding();
       await released;
       // The scheduler's blockers lock the task next.
-      await tx.execute(sql`select id from hindsight_os.tasks where id = ${task.id} for update`);
+      await tx.execute(sql`select id from flywheel.tasks where id = ${task.id} for update`);
     });
     await held;
     const second = comment("Second.");

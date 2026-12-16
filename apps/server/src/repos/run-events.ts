@@ -1,6 +1,6 @@
 import { and, asc, eq, gt, sql } from "drizzle-orm";
-import { runEvents, runs, type Executor } from "@hindsight-os/db";
-import type { RunEvent, RunEventKind } from "@hindsight-os/shared";
+import { runEvents, runs, type Executor } from "@hindsightai/db";
+import type { RunEvent, RunEventKind } from "@hindsightai/shared";
 
 export type RunEventRow = typeof runEvents.$inferSelect;
 

@@ -1,49 +1,49 @@
-# Run Hindsight OS in one container
+# Run Flywheel in one container
 
 Build from the repository root with Node 22, pnpm and Docker.
 
 ```sh
-scripts/build-app-image.sh -t hindsight-os:local
+scripts/build-app-image.sh -t flywheel:local
 docker volume create hindsight-data
-docker run -d --name hindsight-os --restart unless-stopped \
+docker run -d --name flywheel --restart unless-stopped \
   -p 127.0.0.1:8080:8080 --shm-size=1g \
   --security-opt "seccomp=$(pwd)/docker/browser/seccomp.json" \
-  -v hindsight-data:/data hindsight-os:local
+  -v hindsight-data:/data flywheel:local
 ```
 
 When `docker ps` shows the instance is healthy, print its sign-in link.
 
 ```sh
-docker exec hindsight-os hindsight-os access-token
+docker exec flywheel flywheel access-token
 ```
 
-Open that link in your browser. For an HTTPS reverse proxy, set `HOS_PUBLIC_URL` to its public origin on first startup. The web interface and API share port 8080. Embedded Postgres, the memory service and the sandboxed browser relay use private loopback ports. The browser supports an interactive window and keeps a profile for each team. Each image runs one desktop window at a time.
+Open that link in your browser. For an HTTPS reverse proxy, set `FLYWHEEL_PUBLIC_URL` to its public origin on first startup. The web interface and API share port 8080. Embedded Postgres, the memory service and the sandboxed browser relay use private loopback ports. The browser supports an interactive window and keeps a profile for each team. Each image runs one desktop window at a time.
 
-The application runs as UID 1000. A named Docker volume receives the image’s ownership automatically. For a bind mount, give that UID write access first. The volume includes both PostgreSQL clusters, the encryption key, access token, files, browser profiles, harness logins and model caches. First startup can download memory models. Check readiness with `docker inspect -f '{{.State.Health.Status}}' hindsight-os`. Progress and failure details appear under `/data/.hindsight-os/default/logs` and `onboard.log` inside the container. Treat these files and backups as private.
+The application runs as UID 1000. A named Docker volume receives the image’s ownership automatically. For a bind mount, give that UID write access first. The volume includes both PostgreSQL clusters, the encryption key, access token, files, browser profiles, harness logins and model caches. First startup can download memory models. Check readiness with `docker inspect -f '{{.State.Health.Status}}' flywheel`. Progress and failure details appear under `/data/.flywheel/default/logs` and `onboard.log` inside the container. Treat these files and backups as private.
 
-Sign into a supported harness in the application. The full image includes ffmpeg and Chromium. Install optional media production tools with `docker exec -it hindsight-os hindsight-os media install`. Ensure the container has space for downloads. Model providers may require a provider credential. To use an existing Hindsight service, supply `HOS_HINDSIGHT_URL` at first startup.
+Sign into a supported harness in the application. The full image includes ffmpeg and Chromium. Install optional media production tools with `docker exec -it flywheel flywheel media install`. Ensure the container has space for downloads. Model providers may require a provider credential. To use an existing Hindsight service, supply `FLYWHEEL_HINDSIGHT_URL` at first startup.
 
 ## Replace, back up and restore
 
 Stop the instance before copying its volume so both databases are consistent. For example, to make a cold snapshot in a second named volume:
 
 ```sh
-docker stop -t 60 hindsight-os
+docker stop -t 60 flywheel
 docker volume create hindsight-backup
 docker run --rm --user 0 --entrypoint cp \
   -v hindsight-data:/source:ro -v hindsight-backup:/target \
-  hindsight-os:local -a /source/. /target/
+  flywheel:local -a /source/. /target/
 ```
 
-Remove the stopped application container with `docker rm hindsight-os`. Recreate it with the upgraded image and the original data volume. For a rollback after a schema migration, start the previous image against a fresh volume copied from the backup using the same cold-copy command. Keep the backup until the upgraded instance is verified.
+Remove the stopped application container with `docker rm flywheel`. Recreate it with the upgraded image and the original data volume. For a rollback after a schema migration, start the previous image against a fresh volume copied from the backup using the same cold-copy command. Keep the backup until the upgraded instance is verified.
 
 ## Verify a build
 
 ```sh
-HOS_VERIFY_IMAGE=hindsight-os:local node scripts/verify-container.mjs
-HOS_VERIFY_IMAGE=hindsight-os:local node scripts/verify-container.mjs --real-memory
+FLYWHEEL_VERIFY_IMAGE=flywheel:local node scripts/verify-container.mjs
+FLYWHEEL_VERIFY_IMAGE=flywheel:local node scripts/verify-container.mjs --real-memory
 ```
 
-The smoke test creates unique temporary volumes, publishes a loopback-only port and runs a deterministic agent fixture. It verifies browser isolation, the first-party viewer, video approval, byte-range playback, encrypted secrets and a cold restore. Pass `--keep` to retain its fixture for diagnosis. The first command uses in-memory test memory. The second starts the release’s managed memory service and retains a document using Hindsight’s chunks extraction mode. Set `HOS_VERIFY_UPGRADE_FROM` to an earlier image to seed the volume on that release, upgrade it, and verify rollback by restoring the pre-upgrade copy. Neither command consumes a production sign-in.
+The smoke test creates unique temporary volumes, publishes a loopback-only port and runs a deterministic agent fixture. It verifies browser isolation, the first-party viewer, video approval, byte-range playback, encrypted secrets and a cold restore. Pass `--keep` to retain its fixture for diagnosis. The first command uses in-memory test memory. The second starts the release’s managed memory service and retains a document using Hindsight’s chunks extraction mode. Set `FLYWHEEL_VERIFY_UPGRADE_FROM` to an earlier image to seed the volume on that release, upgrade it, and verify rollback by restoring the pre-upgrade copy. Neither command consumes a production sign-in.
 
-For deployments supplying separate services, build the runtime target with `scripts/build-app-image.sh --target runtime -t hindsight-os:runtime`. The bundled server is at `/opt/hos/node_modules/@vectorize-io/hindsight-os/dist/server.js` and the web entry point at `/opt/hos/node_modules/@vectorize-io/hindsight-os/dist/web/apps/web/server.js`.
+For deployments supplying separate services, build the runtime target with `scripts/build-app-image.sh --target runtime -t flywheel:runtime`. The bundled server is at `/opt/flywheel/node_modules/@hindsightai/flywheel/dist/server.js` and the web entry point at `/opt/flywheel/node_modules/@hindsightai/flywheel/dist/web/apps/web/server.js`.

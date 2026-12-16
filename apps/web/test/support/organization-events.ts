@@ -1,4 +1,4 @@
-import type { EventTask, OrganizationEvent } from "@hindsight-os/shared";
+import type { EventTask, OrganizationEvent } from "@hindsightai/shared";
 import { ids } from "./fixtures";
 
 /** Test events: one maker per type, each with plain defaults a test overrides. */

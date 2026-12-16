@@ -1,6 +1,6 @@
 import type { Context, MiddlewareHandler } from "hono";
-import type { Database } from "@hindsight-os/db";
-import { type Capability, type MemberRole, type TenancySlot, type User, can } from "@hindsight-os/shared";
+import type { Database } from "@hindsightai/db";
+import { type Capability, type MemberRole, type TenancySlot, type User, can } from "@hindsightai/shared";
 import type { AppEnv } from "../env";
 import { ForbiddenError, NotFoundError } from "../errors";
 import { findCompanyById } from "../repos/companies";

@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
-import { agentSkills, companies, newId, pipelineStages, routineSkills, skillFiles, skillVersions, skills, tasks } from "@hindsight-os/db";
-import { AgentSkillWrite, RoutineCreate, type CompanyBundle, type Skill, type SkillDetail } from "@hindsight-os/shared";
-import { builtInOf, parseSkillMarkdown, shippedSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
+import { agentSkills, companies, newId, pipelineStages, routineSkills, skillFiles, skillVersions, skills, tasks } from "@hindsightai/db";
+import { AgentSkillWrite, RoutineCreate, type CompanyBundle, type Skill, type SkillDetail } from "@hindsightai/shared";
+import { builtInOf, parseSkillMarkdown, shippedSkills, type CatalogSkill } from "@hindsightai/skills-catalog";
 import { defaultTenancy } from "../../src/slots/defaults";
 import { createSkillService } from "../../src/services/skills";
 import { createCompany, hireAgent, skillAsAnAgentReadsIt } from "../support/fixtures";

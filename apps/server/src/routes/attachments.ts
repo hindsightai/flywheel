@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { Asset, Folder, FolderCreate, FolderKind, FolderList, FolderPatch, Label, LabelCreate, LabelList, MoveFolderItems, SetTaskLabels, TaskAttachment, TaskAttachmentList } from "@hindsight-os/shared";
+import { Asset, Folder, FolderCreate, FolderKind, FolderList, FolderPatch, Label, LabelCreate, LabelList, MoveFolderItems, SetTaskLabels, TaskAttachment, TaskAttachmentList } from "@hindsightai/shared";
 import { requireCapability, type CapabilityDeps } from "../auth/capabilities";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import type { Context } from "hono";

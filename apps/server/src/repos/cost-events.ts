@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, gte, inArray, lt, sql, type SQL } from "drizzle-orm";
-import { agents, costEvents, projects, tasks, users, type Executor } from "@hindsight-os/db";
-import type { BudgetScopeKind, CostBreakdownBy, CostBreakdownRow, CostEvent, CostSummary, TaskCost } from "@hindsight-os/shared";
+import { agents, costEvents, projects, tasks, users, type Executor } from "@hindsightai/db";
+import type { BudgetScopeKind, CostBreakdownBy, CostBreakdownRow, CostEvent, CostSummary, TaskCost } from "@hindsightai/shared";
 
 export type CostEventRow = typeof costEvents.$inferSelect;
 export type NewCostEventRow = typeof costEvents.$inferInsert;

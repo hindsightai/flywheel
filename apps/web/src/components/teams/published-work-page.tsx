@@ -8,8 +8,8 @@ import type {
   BusinessFunction,
   DeliverableType,
   WorkProductListItem,
-} from "@hindsight-os/shared";
-import { cn } from "@hindsight-os/ui";
+} from "@hindsightai/shared";
+import { cn } from "@hindsightai/ui";
 import { useWorkProducts } from "@/lib/api/work-products";
 import {
   isPublishedWork,

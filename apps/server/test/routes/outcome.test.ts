@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { agentWakeupRequests, businessFunctions, experiments, facts, goals, hypotheses, newId, northStarMeasures, northStars, routines, rules, runs, taskComments, taskInteractions, tasks, teamTests } from "@hindsight-os/db";
-import { FunctionProgress, MeasureDefine, NorthStarRead, RoutineCreate, STANDARD_GUARDRAILS } from "@hindsight-os/shared";
+import { agentWakeupRequests, businessFunctions, experiments, facts, goals, hypotheses, newId, northStarMeasures, northStars, routines, rules, runs, taskComments, taskInteractions, tasks, teamTests } from "@hindsightai/db";
+import { FunctionProgress, MeasureDefine, NorthStarRead, RoutineCreate, STANDARD_GUARDRAILS } from "@hindsightai/shared";
 import { boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, finishRun, hireAgent, startRun } from "../support/fixtures";
 import { sectionNamed } from "../runtime/prompt/base";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -311,7 +311,7 @@ describe("POST /agents/me/north-star/changes", () => {
       expect((await wakesOfLead()).map((wake) => [wake.reason, wake.status, wake.taskId])).toEqual([["question_answered", "pending", task.id]]);
       expect(await ctx.runtime.tick()).toMatchObject({ admitted: 1, dropped: 0 });
       await ctx.runtime.drain();
-      const prompt = ctx.fakeAdapter.calls.find((call) => call.env.HOS_TASK_ID === task.id)!.prompt;
+      const prompt = ctx.fakeAdapter.calls.find((call) => call.env.FLYWHEEL_TASK_ID === task.id)!.prompt;
       expect(sectionNamed(prompt, "## What the boss answered")).toContain('You asked for approval: "Change the north star: Site"\nThe boss approved it.');
     });
 
@@ -325,7 +325,7 @@ describe("POST /agents/me/north-star/changes", () => {
       expect(pending.map((wake) => [wake.reason, wake.status, wake.taskId])).toEqual([["question_answered", "pending", task.id]]);
       await ctx.runtime.tick();
       await ctx.runtime.drain();
-      const answered = sectionNamed(ctx.fakeAdapter.calls.find((call) => call.env.HOS_TASK_ID === task.id)!.prompt, "## What the boss answered");
+      const answered = sectionNamed(ctx.fakeAdapter.calls.find((call) => call.env.FLYWHEEL_TASK_ID === task.id)!.prompt, "## What the boss answered");
       expect(answered).toContain("The boss refused it. The act did not happen.");
       expect(answered).toContain("Readers stay the measure.");
     });

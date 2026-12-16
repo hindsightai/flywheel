@@ -1,4 +1,4 @@
-import type { ConnectorConnectResult } from "@hindsight-os/shared";
+import type { ConnectorConnectResult } from "@hindsightai/shared";
 import { createWaysToConnectService } from "../../src/services/ways-to-connect";
 import { createCompany } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";

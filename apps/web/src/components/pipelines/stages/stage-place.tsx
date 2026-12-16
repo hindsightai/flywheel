@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { Pipeline, PipelineStage, StageDefinition } from "@hindsight-os/shared";
+import type { Pipeline, PipelineStage, StageDefinition } from "@hindsightai/shared";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -20,7 +20,7 @@ import {
   Label,
   Switch,
   buttonVariants,
-} from "@hindsight-os/ui";
+} from "@hindsightai/ui";
 import { useCompany } from "@/components/company-context";
 import { Disclosure } from "@/components/disclosure";
 import { usePatchStage, useRemoveStage } from "@/lib/api/pipelines";

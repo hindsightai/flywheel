@@ -2,10 +2,10 @@ import { existsSync } from "node:fs";
 import { delimiter, join } from "node:path";
 
 /**
- * The media tools that `hindsight-os media install` puts under `<instance>/media`. The CLI installs to these paths
+ * The media tools that `flywheel media install` puts under `<instance>/media`. The CLI installs to these paths
  * and the server reads them, so both use this one layout.
  *
- * - `bin`: `hos-say`, `hos-transcribe`, and links to the venv's `python3` and `yt-dlp` and to `uv`.
+ * - `bin`: `flywheel-say`, `flywheel-transcribe`, and links to the venv's `python3` and `yt-dlp` and to `uv`.
  * - `venv`: one Python environment with numpy, scipy, Pillow, svgelements, faster-whisper, kokoro-onnx and yt-dlp.
  * - `nodeModules`: Playwright, for the scenes the video engine draws in Chromium. `browsers` holds its Chromium.
  * - `asrModel`: the faster-whisper `small.en` model, for caption timing and speech checks.

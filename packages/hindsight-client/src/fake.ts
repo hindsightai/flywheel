@@ -1,4 +1,4 @@
-import type { Disposition } from "@hindsight-os/shared";
+import type { Disposition } from "@hindsightai/shared";
 import type { EnsureBankInput, HindsightBanks, RetainDocumentInput } from "./banks";
 import { HindsightError } from "./errors";
 

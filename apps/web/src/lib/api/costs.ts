@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { CostBreakdown, CostSummary, TaskCost, type CostBreakdownBy } from "@hindsight-os/shared";
+import { CostBreakdown, CostSummary, TaskCost, type CostBreakdownBy } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
 

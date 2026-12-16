@@ -31,7 +31,7 @@ import {
   SkillVersionCompare,
   SkillWrite,
   Slug,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import { requireUser, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { SkillService } from "../services/skills";

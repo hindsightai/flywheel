@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Creates one VM for Hindsight OS, on a network of its own. Only MY_IP reaches ports 22 and 443. Port 80 is open to
+# Creates one VM for Flywheel, on a network of its own. Only MY_IP reaches ports 22 and 443. Port 80 is open to
 # everyone for the certificate check, and Caddy only redirects there.
 #
-#   PROJECT=hindsight-os-dev MY_IP=203.0.113.7 deploy/gce/create-vm.sh
+#   PROJECT=flywheel-dev MY_IP=203.0.113.7 deploy/gce/create-vm.sh
 #
 # A project's default network usually allows ssh from anywhere, so this script does not use it. The script stops at
 # the first thing that already exists. The VM costs money from the moment this runs.
@@ -11,7 +11,7 @@ set -euo pipefail
 : "${PROJECT:?set PROJECT}"
 : "${MY_IP:?set MY_IP to the one IPv4 address that may reach this VM}"
 ZONE="${ZONE:-us-central1-a}"
-NAME="${NAME:-hindsight-os}"
+NAME="${NAME:-flywheel}"
 MACHINE_TYPE="${MACHINE_TYPE:-e2-standard-8}"
 DISK_GB="${DISK_GB:-200}"
 REGION="${ZONE%-*}"

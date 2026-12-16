@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { Environment, EnvironmentCapabilities, EnvironmentProbeResult } from "@hindsight-os/shared";
+import type { Environment, EnvironmentCapabilities, EnvironmentProbeResult } from "@hindsightai/shared";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -16,7 +16,7 @@ import {
   Badge,
   Button,
   buttonVariants,
-} from "@hindsight-os/ui";
+} from "@hindsightai/ui";
 import { useDeleteEnvironment, useEnvironmentDeleteImpact, useProbeEnvironment, useUpdateEnvironment } from "@/lib/api/environments";
 import { useErrorToast } from "@/lib/api/errors";
 import { formatDateTime } from "@/lib/format";

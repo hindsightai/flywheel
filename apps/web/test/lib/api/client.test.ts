@@ -1,4 +1,4 @@
-import { Company, HealthResponse } from "@hindsight-os/shared";
+import { Company, HealthResponse } from "@hindsightai/shared";
 import { apiError, failingFetch, mockFetch } from "@test/mock-fetch";
 import { company, health } from "@test/fixtures";
 import { ApiClientError, apiFetch, fieldErrors, isApiError, REQUEST_TIMEOUT_MS } from "../../../src/lib/api/client";
@@ -83,13 +83,13 @@ describe("apiFetch", () => {
   it("keeps the server message for not_found and hindsight_unavailable", async () => {
     mockFetch([
       { path: "/api/v1/companies/by-slug/nope", status: 404, body: apiError("not_found", "Organization not found") },
-      { path: "/api/v1/companies/1/memory", status: 502, body: apiError("hindsight_unavailable", "Hindsight unreachable: connect ECONNREFUSED", { operation: "getBankStats", bankId: "hos-acme" }) },
+      { path: "/api/v1/companies/1/memory", status: 502, body: apiError("hindsight_unavailable", "Hindsight unreachable: connect ECONNREFUSED", { operation: "getBankStats", bankId: "flywheel-acme" }) },
     ]);
     const notFound = await apiFetch("/companies/by-slug/nope", { schema: Company }).catch((e: unknown) => e);
     expect(isApiError(notFound, "not_found")).toBe(true);
     const down = (await apiFetch("/companies/1/memory", { schema: Company }).catch((e: unknown) => e)) as ApiClientError;
     expect(down.code).toBe("hindsight_unavailable");
-    expect(down.details).toEqual({ operation: "getBankStats", bankId: "hos-acme" });
+    expect(down.details).toEqual({ operation: "getBankStats", bankId: "flywheel-acme" });
   });
 
   /** Run six: the server refuses a send-out from the wrong stage, and the person reads the server's sentence. */

@@ -1,7 +1,7 @@
 import { reserveReviewRecovery } from "./review-handoff-recovery-budget";
 import { and, desc, eq, gte, inArray, isNull, lt, ne, notExists, notInArray, sql } from "drizzle-orm";
-import { agents, businessFunctions, newId, requestReviewObligations, requestThreads, runs, supervisorActions, taskActivity, taskBlockers, tasks, teams, workProducts, type Database, type Executor } from "@hindsight-os/db";
-import { isRequestWait, NEEDS_YOU_CODES, type BlockedReasonCode, type BlockedReasonParams, type SupervisorActionKind } from "@hindsight-os/shared";
+import { agents, businessFunctions, newId, requestReviewObligations, requestThreads, runs, supervisorActions, taskActivity, taskBlockers, tasks, teams, workProducts, type Database, type Executor } from "@hindsightai/db";
+import { isRequestWait, NEEDS_YOU_CODES, type BlockedReasonCode, type BlockedReasonParams, type SupervisorActionKind } from "@hindsightai/shared";
 import { retryOnLockConflict } from "../db/errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";

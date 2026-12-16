@@ -1,4 +1,4 @@
-import type { Database } from "@hindsight-os/db";
+import type { Database } from "@hindsightai/db";
 import type { Logger } from "../log";
 import { revokeStaleRunKeys } from "../repos/agent-api-keys";
 import { listRunsByStatus } from "../repos/runs";

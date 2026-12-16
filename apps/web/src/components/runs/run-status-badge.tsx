@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { RunStatus } from "@hindsight-os/shared";
-import { Badge, type BadgeProps } from "@hindsight-os/ui";
+import type { RunStatus } from "@hindsightai/shared";
+import { Badge, type BadgeProps } from "@hindsightai/ui";
 
 const VARIANT: Record<RunStatus, BadgeProps["variant"]> = { queued: "info", running: "default", completed: "success", failed: "destructive", cancelled: "outline", scheduled_retry: "warning" };
 

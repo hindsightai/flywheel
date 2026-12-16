@@ -2,8 +2,8 @@
 
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { Run } from "@hindsight-os/shared";
-import { Button } from "@hindsight-os/ui";
+import type { Run } from "@hindsightai/shared";
+import { Button } from "@hindsightai/ui";
 import { useCancelRun, useRetryRun } from "@/lib/api/runs";
 
 /** Cancel while the run is live or waiting to retry; Retry now once it failed. The task page's one gradient button stays the composer's. */

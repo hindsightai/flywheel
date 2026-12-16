@@ -1,17 +1,17 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { slugify, type WaitingQueue } from "@hindsight-os/shared";
+import { slugify, type WaitingQueue } from "@hindsightai/shared";
 import { openNeedsAction } from "./inbox";
 import { endEveryRun, liveRunOf } from "./live-run";
 
 // Task D5, changed by Task A5 of the tool permissions plan: the tool's permission lets a team use a tool without
 // asking. The first flow shows that the team's rules screen links to the Tools page for that. The second flow
 // approves a held call, sets its tool to Allow, and the next call runs. The connector is the
-// in-process stub (`HOS_STUB_MCP=1`). Every tool of a connection is Allow by default, so the second flow first sets
+// in-process stub (`FLYWHEEL_STUB_MCP=1`). Every tool of a connection is Allow by default, so the second flow first sets
 // its `run_code` tool to Ask me first for the team. The function starts with the standard guardrails. The retire guardrail is the rule row the
 // flows read. 0098 dropped the delete guardrail, so no new team has it.
-const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
+const apiUrl = `http://localhost:${process.env.FLYWHEEL_E2E_SERVER_PORT ?? "4810"}`;
 const stamp = Date.now().toString(36);
 const name = `E2E allow ${stamp}`;
 const company = { name, slug: slugify(name) };
@@ -26,9 +26,9 @@ const STAGE_RULE = "Write each summary in short sentences.";
  */
 const SLEEP_MS = 240_000;
 
-/** With `HOS_E2E_SHOTS` set to a folder, each screen of the flow is saved there at 1280 and 390 pixels wide. */
+/** With `FLYWHEEL_E2E_SHOTS` set to a folder, each screen of the flow is saved there at 1280 and 390 pixels wide. */
 async function shot(page: Page, what: string) {
-  const folder = process.env.HOS_E2E_SHOTS;
+  const folder = process.env.FLYWHEEL_E2E_SHOTS;
   if (!folder) return;
   mkdirSync(folder, { recursive: true });
   for (const width of [1280, 390]) {
@@ -54,7 +54,7 @@ async function json<T>(promise: Promise<{ ok(): boolean; status(): number; json(
 /** The agent calls the code runner with its own key and its run. */
 async function runCode(request: APIRequestContext, ctx: { token: string; runId: string }, code: string): Promise<{ status: string }> {
   const res = await request.post(`${apiUrl}/api/v1/agents/me/tools/sandbox__run_code/call`, {
-    headers: { Authorization: `Bearer ${ctx.token}`, "x-hos-run-id": ctx.runId },
+    headers: { Authorization: `Bearer ${ctx.token}`, "x-flywheel-run-id": ctx.runId },
     data: { arguments: { code } },
   });
   if (!res.ok()) throw new Error(`the tool call answered ${res.status()}: ${await res.text()}`);

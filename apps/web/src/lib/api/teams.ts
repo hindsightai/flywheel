@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BusinessFunction, BusinessFunctionList, NorthStar, TaskList, type NorthStarSet, Team, TeamList, WaitingQueue, type BusinessFunctionPatch, type BusinessFunctionStatus, type FunctionTraits, type TaskListItem, type TeamPatch } from "@hindsight-os/shared";
+import { BusinessFunction, BusinessFunctionList, NorthStar, TaskList, type NorthStarSet, Team, TeamList, WaitingQueue, type BusinessFunctionPatch, type BusinessFunctionStatus, type FunctionTraits, type TaskListItem, type TeamPatch } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";

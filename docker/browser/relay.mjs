@@ -1,4 +1,4 @@
-// The relay inside the hindsight-browser image: Chromium behind a token, one process per session.
+// The relay inside the flywheel-browser image: Chromium behind a token, one process per session.
 //
 // The control plane never reaches Chromium directly. It asks this relay for a session over HTTP (behind the relay
 // token it was deployed with) and gets back a DevTools address on the relay plus a per-session token; the WebSocket
@@ -411,7 +411,7 @@ export function createRelay({
   xdotoolPath = "xdotool",
   ffmpegTermGraceMs = FFMPEG_TERM_GRACE_MS,
   /** Where noVNC answers inside this container; the entrypoint starts it on the same port. */
-  vncWebPort = Number(process.env.HOS_VNC_WEB_PORT ?? 6080),
+  vncWebPort = Number(process.env.FLYWHEEL_VNC_WEB_PORT ?? 6080),
 }) {
   if (!token) throw new Error("the relay needs a token");
   if (mode !== "page" && mode !== "full") throw new Error(`the relay's mode is page or full, not ${mode}`);
@@ -725,7 +725,7 @@ export function createRelay({
       let dir;
       let stored = false;
       try {
-        session.uploadRoot ??= mkdtemp(join(tmpdir(), "hos-browser-uploads-"));
+        session.uploadRoot ??= mkdtemp(join(tmpdir(), "flywheel-browser-uploads-"));
         dir = await mkdtemp(join(await session.uploadRoot, "file-"));
         const path = join(dir, name);
         const file = await open(path, "wx", 0o600);
@@ -754,7 +754,7 @@ export function createRelay({
     const desktop = url.pathname.match(/^\/sessions\/([^/]+)\/desktop\/(frames|input)$/);
     if (desktop && ((desktop[2] === "frames" && req.method === "GET") || (desktop[2] === "input" && req.method === "POST"))) {
       if (mode !== "full") {
-        json(res, 409, { error: "This relay runs the page view only; the full browser view needs the full browser image (HOS_BROWSER_MODE=full)" });
+        json(res, 409, { error: "This relay runs the page view only; the full browser view needs the full browser image (FLYWHEEL_BROWSER_MODE=full)" });
         return;
       }
       const session = sessions.get(desktop[1]);
@@ -777,7 +777,7 @@ export function createRelay({
     const window = url.pathname.match(/^\/sessions\/([^/]+)\/window(?:\/(.*))?$/);
     if (window && req.method === "GET") {
       if (mode !== "full") {
-        json(res, 409, { error: "This relay runs the page view only; a browser to use needs the full browser image (HOS_BROWSER_MODE=full)" });
+        json(res, 409, { error: "This relay runs the page view only; a browser to use needs the full browser image (FLYWHEEL_BROWSER_MODE=full)" });
         return;
       }
       if (!sessions.get(window[1])) {
@@ -928,29 +928,29 @@ export function createRelay({
 
 async function main() {
   const env = process.env;
-  if (!env.HOS_RELAY_TOKEN) {
-    console.error("HOS_RELAY_TOKEN is not set; the relay refuses to start without a token.");
+  if (!env.FLYWHEEL_RELAY_TOKEN) {
+    console.error("FLYWHEEL_RELAY_TOKEN is not set; the relay refuses to start without a token.");
     process.exit(1);
   }
   const relay = createRelay({
-    host: env.HOS_RELAY_HOST ?? "0.0.0.0",
-    port: Number(env.HOS_RELAY_PORT ?? 9222),
-    token: env.HOS_RELAY_TOKEN,
-    chromiumPath: env.HOS_CHROMIUM_PATH ?? "/usr/bin/chromium",
-    dataDir: env.HOS_BROWSER_DATA_DIR ?? "/data",
-    idleMs: Number(env.HOS_RELAY_IDLE_MS ?? 900_000),
+    host: env.FLYWHEEL_RELAY_HOST ?? "0.0.0.0",
+    port: Number(env.FLYWHEEL_RELAY_PORT ?? 9222),
+    token: env.FLYWHEEL_RELAY_TOKEN,
+    chromiumPath: env.FLYWHEEL_CHROMIUM_PATH ?? "/usr/bin/chromium",
+    dataDir: env.FLYWHEEL_BROWSER_DATA_DIR ?? "/data",
+    idleMs: Number(env.FLYWHEEL_RELAY_IDLE_MS ?? 900_000),
     // Only for hosts whose kernel and runtime forbid both of Chromium's sandboxes; the image runs unprivileged
     // so the default stays the sandbox.
-    extraArgs: env.HOS_CHROMIUM_NO_SANDBOX === "1" ? ["--no-sandbox"] : [],
+    extraArgs: env.FLYWHEEL_CHROMIUM_NO_SANDBOX === "1" ? ["--no-sandbox"] : [],
     // Chromium reads its token-free environment; the relay token stays with this process.
-    env: Object.fromEntries(Object.entries(env).filter(([key]) => key !== "HOS_RELAY_TOKEN")),
+    env: Object.fromEntries(Object.entries(env).filter(([key]) => key !== "FLYWHEEL_RELAY_TOKEN")),
     // The entrypoint started the display at this size and exported DISPLAY before this process began (D8).
-    mode: env.HOS_BROWSER_MODE === "full" ? "full" : "page",
+    mode: env.FLYWHEEL_BROWSER_MODE === "full" ? "full" : "page",
     display: env.DISPLAY ?? ":99",
-    displaySize: env.HOS_DISPLAY_SIZE ?? "1600x1000",
+    displaySize: env.FLYWHEEL_DISPLAY_SIZE ?? "1600x1000",
   });
   const { port } = await relay.listen();
-  console.error(`hindsight-browser relay listening on ${port} (${env.HOS_BROWSER_MODE === "full" ? "full" : "page"} mode)`);
+  console.error(`flywheel-browser relay listening on ${port} (${env.FLYWHEEL_BROWSER_MODE === "full" ? "full" : "page"} mode)`);
   // Node as PID 1 gets no default signal dispositions, so a stop from Docker or Kubernetes reaches the sessions here.
   for (const signal of ["SIGTERM", "SIGINT"]) {
     process.once(signal, () => {

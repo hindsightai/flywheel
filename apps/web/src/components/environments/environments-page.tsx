@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { Server } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { Environment } from "@hindsight-os/shared";
-import { Badge, Button, cn } from "@hindsight-os/ui";
+import type { Environment } from "@hindsightai/shared";
+import { Badge, Button, cn } from "@hindsightai/ui";
 import { useEnvironmentCapabilities, useEnvironments } from "@/lib/api/environments";
 import { formatDateTime } from "@/lib/format";
 import { PageContainer, PageHeader } from "@/components/app-shell";

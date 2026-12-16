@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { LearningEventList } from "@hindsight-os/shared";
+import { LearningEventList } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 
 const key = (companyId: string, ...rest: string[]) => ["company", companyId, "learnings", ...rest] as const;

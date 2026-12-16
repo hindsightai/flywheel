@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
-import type { DetectedHarness, DetectedHarnessKind, DetectedHarnessStatus } from "@hindsight-os/shared";
-import { Button, cn } from "@hindsight-os/ui";
+import type { DetectedHarness, DetectedHarnessKind, DetectedHarnessStatus } from "@hindsightai/shared";
+import { Button, cn } from "@hindsightai/ui";
 import { useHarnesses } from "@/lib/api/harnesses";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";

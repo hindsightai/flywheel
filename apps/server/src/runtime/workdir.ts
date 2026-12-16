@@ -8,7 +8,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
  * Where an agent's run works when nothing has told it otherwise.
  *
  * It used to be `process.cwd()`, which is the API server's own directory. On a developer's machine that is the
- * Hindsight OS checkout, so every agent ran inside the product's source with `workspace-write` — and one did
+ * Flywheel checkout, so every agent ran inside the product's source with `workspace-write` — and one did
  * exactly what you would expect: `ls`, then `head -80 README.md`, and then wrote marketing copy about agent memory
  * it had learned from our own documentation. On an operator's machine it would be wherever they happened to run
  * the CLI from. Either way it is somebody's directory that nobody chose.
@@ -31,7 +31,7 @@ export const SHARED_SEGMENT = "_shared";
 export function instanceRoot(instanceDir: string | undefined): string {
   // No instance directory means a server somebody started by hand, or a test. Still never the process's own cwd:
   // the default instance's home is predictable, outside every checkout, and obviously ours.
-  return instanceDir ?? join(homedir(), ".hindsight-os", "default");
+  return instanceDir ?? join(homedir(), ".flywheel", "default");
 }
 
 export function agentWorkDir(input: { instanceDir: string | undefined; companyId: string; taskId: string | null }): string {

@@ -1,8 +1,8 @@
 import { terminalReadings } from "./terminal-work-account";
 import { memoryContext } from "./work-product-memory-evidence";
 import { reconcileLegacyLookbacks } from "./legacy-lookback-reconciliation";
-import { workProductMemoryCases as cases, workProducts, allWorkProductLookbacks, workProductLookbackHistory, workProductLookbacks, documentRevisions, type Executor, type Database } from "@hindsight-os/db";
-import type { RetainDocumentInput } from "@hindsight-os/hindsight-client";
+import { workProductMemoryCases as cases, workProducts, allWorkProductLookbacks, workProductLookbackHistory, workProductLookbacks, documentRevisions, type Executor, type Database } from "@hindsightai/db";
+import type { RetainDocumentInput } from "@hindsightai/hindsight-client";
 import { and, eq, gt, lte, sql } from "drizzle-orm";
 import type { Logger } from "../log";
 import { findCompanyById } from "../repos/companies";

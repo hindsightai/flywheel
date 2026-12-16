@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { z } from "@hono/zod-openapi";
-import { Experiment, ExperimentDecide, ExperimentList, ExperimentStartRequest } from "@hindsight-os/shared";
+import { Experiment, ExperimentDecide, ExperimentList, ExperimentStartRequest } from "@hindsightai/shared";
 import { requireAgentPrincipal, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { ExperimentService } from "../services/experiments";

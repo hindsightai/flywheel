@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { AGENT_ACTION_SENTENCES } from "@hindsight-os/shared";
+import { AGENT_ACTION_SENTENCES } from "@hindsightai/shared";
 import messages from "@/messages/en.json";
 import { activityHub, api, cmo, company, costBreakdown, costSummary, ids, me, run, writer } from "@test/fixtures";
 import { mockFetch, pendingFetch, type MockRoute } from "@test/mock-fetch";

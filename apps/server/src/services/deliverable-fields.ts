@@ -1,6 +1,6 @@
 import { functionDefinition } from "../repos/function-definition";
-import type { Executor } from "@hindsight-os/db";
-import { declaredTypesOf, type DeliverableField } from "@hindsight-os/shared";
+import type { Executor } from "@hindsightai/db";
+import { declaredTypesOf, type DeliverableField } from "@hindsightai/shared";
 import { ValidationError } from "../errors";
 import { findFunction, type DeliverableTypeRow } from "../repos/business-functions";
 import { identityFieldIn } from "../repos/function-of-task";

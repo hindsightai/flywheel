@@ -1,4 +1,4 @@
-# Hindsight OS design rules
+# Flywheel design rules
 
 The code in `apps/web` and `packages/ui` cites this file. It is short on purpose: a rule that cannot be checked in
 review is a preference, and a preference is what every page drifts away from. `scripts/check-design-tokens.mjs`

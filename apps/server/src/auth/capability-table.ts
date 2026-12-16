@@ -1,4 +1,4 @@
-import type { Capability } from "@hindsight-os/shared";
+import type { Capability } from "@hindsightai/shared";
 
 /**
  * Which capability each company-scoped write needs.

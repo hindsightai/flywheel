@@ -3,7 +3,7 @@
 import type { MouseEvent } from "react";
 import { FileText } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { Artifact } from "@hindsight-os/shared";
+import type { Artifact } from "@hindsightai/shared";
 import { Link } from "@/i18n/navigation";
 import { companyHref } from "@/components/nav-items";
 

@@ -2,8 +2,8 @@
 
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { PluginDashboard } from "@hindsight-os/shared";
-import { Badge, Button, Card, CardContent } from "@hindsight-os/ui";
+import type { PluginDashboard } from "@hindsightai/shared";
+import { Badge, Button, Card, CardContent } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { channelOf, publishOnce } from "./publish-package.mjs";
 
-const NAME = "@vectorize-io/hindsight-os";
+const NAME = "@hindsightai/flywheel";
 
 /** A fake npm. `answers` maps "view" and "publish" to a list of results, taken in order. */
 function fakeNpm(answers) {

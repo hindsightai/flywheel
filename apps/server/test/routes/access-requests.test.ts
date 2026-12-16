@@ -1,7 +1,7 @@
 import { vi } from "vitest";
 import { eq } from "drizzle-orm";
-import { toolCallEvents, toolCatalogEntries, toolInvocations, accessRequestDependents, accessRequests, connectorAppSnapshots, agentWakeupRequests, browserIdentities, browserSettings, newId, runs, tasks, taskInteractions, toolApplications, toolConnections, users } from "@hindsight-os/db";
-import type { AccessRequest, AccessRequestView, BrowserIdentity, ConnectorConnectResult } from "@hindsight-os/shared";
+import { toolCallEvents, toolCatalogEntries, toolInvocations, accessRequestDependents, accessRequests, connectorAppSnapshots, agentWakeupRequests, browserIdentities, browserSettings, newId, runs, tasks, taskInteractions, toolApplications, toolConnections, users } from "@hindsightai/db";
+import type { AccessRequest, AccessRequestView, BrowserIdentity, ConnectorConnectResult } from "@hindsightai/shared";
 import { recordBrowserSignIn } from "../../src/repos/request-threads";
 import { sectionNamed } from "../runtime/prompt/base";
 import { aGrantedCatalog, asAgent, boundAgent, createCompany, createTask, finishRun, hireAgent, startRun } from "../support/fixtures";
@@ -395,7 +395,7 @@ describe("the browser door beside the list", () => {
 
   it("is the self-hosted browser's connection too, by the same predicate the browser service uses", async () => {
     const { company } = await anAgentWhoMayAsk();
-    const browser = await aConnectionNamed(company.id, "Hindsight Browser", "hindsight://browser");
+    const browser = await aConnectionNamed(company.id, "Flywheel Browser", "flywheel://browser");
     expect(((await (await view(company.id)).json()) as AccessRequestView).browserConnectionId).toBe(browser);
   });
 
@@ -673,7 +673,7 @@ describe("the agent that asked is told the answer", () => {
   async function nextPrompt(taskId: string) {
     expect(await ctx.runtime.tick()).toMatchObject({ admitted: 1, dropped: 0 });
     await ctx.runtime.drain();
-    const prompt = ctx.fakeAdapter.calls.find((call) => call.env.HOS_TASK_ID === taskId)!.prompt;
+    const prompt = ctx.fakeAdapter.calls.find((call) => call.env.FLYWHEEL_TASK_ID === taskId)!.prompt;
     return { why: sectionNamed(prompt, "## Why you run"), answered: sectionNamed(prompt, "## What the boss answered") };
   }
   async function aSlackLogin(companyId: string): Promise<{ connectionId: string; identityId: string }> {
@@ -830,7 +830,7 @@ it("records exactly one decision when a verified read races an owner's withdrawa
   const path = `/api/v1/companies/${company.id}/mailbox/conversations/${request.requestThreadId}`;
   const { currentAttemptId } = await (await ctx.request("GET", path)).json();
   await ctx.request("POST", path + "/reply", { expectedAttemptId: currentAttemptId, deliveryKey: newId(), body: "Try now." });
-  ctx.fakeMcp.answer("search_pages", { _meta: { "hindsight-os/access-observation": {
+  ctx.fakeMcp.answer("search_pages", { _meta: { "flywheel/access-observation": {
     kind: "read", operation: "read", resourceId: "ledger", service: "notion",
   } } });
   const call = await (await ctx.request("POST", "/api/v1/agents/me/tools/notion__search_pages/call", { arguments: {} }, key)).json();
@@ -983,7 +983,7 @@ async function captureResourceRead(companyId: string, connectionId: string, run:
 it("ignores an old browser callback after resuming and reopens the same thread after a mismatch", async () => {
   const ask = await targetedAsk({}, "read");
   const { company, task, agent, target, thread, accessPath, result, verify } = ask;
-  const connectionId = await aConnectionNamed(company.id, "Browser", "hindsight://browser");
+  const connectionId = await aConnectionNamed(company.id, "Browser", "flywheel://browser");
   const firstBrowserId = newId();
   const resumedBrowserId = newId();
   const thirdBrowserId = newId();
@@ -1195,7 +1195,7 @@ it.each(["regular connector", "pending setup"])("accepts only the Composio accou
 
 it("keeps a shared saved-login notice visible to a reader outside a private handoff", async () => {
   const { company, agent } = await anAgentWhoMayAsk();
-  const connectionId = await aConnectionNamed(company.id, "Shared Browser", "hindsight://browser");
+  const connectionId = await aConnectionNamed(company.id, "Shared Browser", "flywheel://browser");
   const identityId = newId();
   await ctx.db.insert(browserIdentities).values({
     id: identityId, companyId: company.id, connectionId, name: "Shared Studio Login", origins: STUDIO.origins,
@@ -1232,7 +1232,7 @@ it("keeps a shared saved-login notice visible to a reader outside a private hand
 it("marks a renewed login lapse unread with one fresh action in the original conversation", async () => {
   const company = await createCompany(ctx);
   await hireAgent(ctx, company.id, { role: "ceo", name: "Chief" });
-  const connectionId = await aConnectionNamed(company.id, "Browser", "hindsight://browser");
+  const connectionId = await aConnectionNamed(company.id, "Browser", "flywheel://browser");
   const identityId = newId();
   await ctx.db.insert(browserIdentities).values({
     id: identityId, companyId: company.id, connectionId, name: "Studio Login", origins: STUDIO.origins,
@@ -1288,7 +1288,7 @@ it.each([false, true])("settles an empty authorized resource read once and rejec
   const [current] = await ctx.db.select().from(accessRequests).where(eq(accessRequests.id, request.id));
   const read = async (resourceId: string) => {
     ctx.fakeMcp.answer("search_pages", { structuredContent: { rows: [] }, _meta: {
-      "hindsight-os/access-observation": { kind: "read", service: "notion", operation: "read", resourceId },
+      "flywheel/access-observation": { kind: "read", service: "notion", operation: "read", resourceId },
     } });
     const call = await ctx.request("POST", "/api/v1/agents/me/tools/notion__search_pages/call", { arguments: { resourceId } }, key);
     const result = await call.json();
@@ -1311,7 +1311,7 @@ it.each([false, true])("settles an empty authorized resource read once and rejec
 
 it.each([false, true])("checks a new team’s bank and respects an explicitly different Hindsight endpoint (%s)", async explicitEndpoint => {
   const { createTeam } = await import("../support/fixtures");
-  const { agents, teams } = await import("@hindsight-os/db");
+  const { agents, teams } = await import("@hindsightai/db");
   const { company, agent, token } = await anAgentWhoMayAsk();
   const team = await createTeam(ctx, company.id, { name: "Purchasing", slug: "purchasing" });
   await ctx.db.update(agents).set({ teamId: team.id }).where(eq(agents.id, agent.id));
@@ -1374,7 +1374,7 @@ it("requires the team's current write grant as well as the service's read-only p
   const path = `/api/v1/companies/${company.id}/mailbox/conversations/${request.requestThreadId}`;
   const { currentAttemptId } = await (await ctx.request("GET", path)).json();
   await ctx.request("POST", path + "/reply", { deliveryKey: newId(), expectedAttemptId: currentAttemptId, body: "Try now." });
-  ctx.fakeMcp.answer("search_pages", { _meta: { "hindsight-os/access-observation": {
+  ctx.fakeMcp.answer("search_pages", { _meta: { "flywheel/access-observation": {
     kind: "permission", allowed: true, operation: "write", permissionTool: "notion__create_page", service: "notion", resourceId: "purchasing",
   } } });
   const probe = await (await ctx.request("POST", "/api/v1/agents/me/tools/notion__search_pages/call", { arguments: {} }, key)).json();
@@ -1423,7 +1423,7 @@ it("needs an account-wide observation to fulfill an explicitly account-wide requ
   const { currentAttemptId } = await (await ctx.request("GET", path)).json();
   await ctx.request("POST", path + "/reply", { deliveryKey: newId(), expectedAttemptId: currentAttemptId, body: "Access is ready" });
   const verify = async (scope: string, accountId: string) => {
-    ctx.fakeMcp.answer("search_pages", { _meta: { "hindsight-os/access-observation": {
+    ctx.fakeMcp.answer("search_pages", { _meta: { "flywheel/access-observation": {
       kind: "read", resourceId: accountId, accountId, service: "notion", operation: "read", scope,
     } } });
     const result = await (await ctx.request("POST", "/api/v1/agents/me/tools/notion__search_pages/call", { arguments: {} }, key)).json();
@@ -1440,7 +1440,7 @@ it("needs an account-wide observation to fulfill an explicitly account-wide requ
 
 it("turns two answered requests for an unbound saved bank key into one scoped owner decision", async () => {
   const { createTeam } = await import("../support/fixtures");
-  const { agents } = await import("@hindsight-os/db");
+  const { agents } = await import("@hindsightai/db");
   const { company, agent, token } = await anAgentWhoMayAsk();
   const team = await createTeam(ctx, company.id, { name: "Procurement", slug: "procurement" });
   await ctx.db.update(agents).set({ teamId: team.id }).where(eq(agents.id, agent.id));

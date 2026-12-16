@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { InstalledServiceAccount } from "@hindsight-os/shared";
-import { Badge } from "@hindsight-os/ui";
+import type { InstalledServiceAccount } from "@hindsightai/shared";
+import { Badge } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useBrowserIdentityInventory } from "@/lib/api/browser-identities";
 import { ErrorState } from "@/components/error-state";

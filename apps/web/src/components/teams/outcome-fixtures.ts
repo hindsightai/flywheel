@@ -1,4 +1,4 @@
-import type { Hypothesis, ProgressGoal, ProgressNorthStar } from "@hindsight-os/shared";
+import type { Hypothesis, ProgressGoal, ProgressNorthStar } from "@hindsightai/shared";
 import { ids } from "@test/fixtures";
 import { functionIds, teamIds } from "@/components/teams/test-fixtures";
 

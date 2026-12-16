@@ -1,4 +1,4 @@
-import { connectionWorkTitle, findSolution, type Task, type TaskListItem } from "@hindsight-os/shared";
+import { connectionWorkTitle, findSolution, type Task, type TaskListItem } from "@hindsightai/shared";
 import { businessFunction, functionIds, oneOfEach, solution as videoSolution, team, teamIds, waitingGroup, waitingQuestion, workProduct } from "@/components/teams/test-fixtures";
 import { publishedOutcome, workProductItem } from "@/components/work-products/test-fixtures";
 import { ids } from "@test/fixtures";

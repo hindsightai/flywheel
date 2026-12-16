@@ -1,4 +1,4 @@
-import { businessFunctions, documentRevisions, legacyLookbackDocuments, teams, workProductLookbacks, workProductMemoryCases, workProducts, type Database, type Executor } from "@hindsight-os/db";
+import { businessFunctions, documentRevisions, legacyLookbackDocuments, teams, workProductLookbacks, workProductMemoryCases, workProducts, type Database, type Executor } from "@hindsightai/db";
 import { and, asc, desc, sql, gte, lt, eq, gt, isNotNull, or } from "drizzle-orm";
 import { refreshWorkMemoryWithin } from "./work-product-memory";
 import { captureLookbackWithin } from "./work-product-lookbacks";

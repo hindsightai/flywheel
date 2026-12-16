@@ -2,8 +2,8 @@
 
 import { CircleAlert } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { type KpiReading, type Measure, type MeasureUnit, type ReportSource } from "@hindsight-os/shared";
-import { cn } from "@hindsight-os/ui";
+import { type KpiReading, type Measure, type MeasureUnit, type ReportSource } from "@hindsightai/shared";
+import { cn } from "@hindsightai/ui";
 import { useKpiReadings, useMeasures } from "@/lib/api/kpis";
 import { formatCalendarDay, formatDateTime, formatMeasureValue } from "@/lib/format";
 import { useCompany } from "@/components/company-context";

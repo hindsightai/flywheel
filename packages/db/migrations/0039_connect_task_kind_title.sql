@@ -29,19 +29,19 @@ WITH m ("solution_key", "slot_key", "old_title", "title", "description", "prompt
     ('onboard-new-employees', 'calendar', 'Connect Google Calendar', 'Connect calendar', 'Read the start dates, and put the first week''s meetings on the calendar. Connect a tool for calendar. The task lists the tools and the ways to connect each one. One way is a sign-in in the browser this product opens. You sign in yourself, and we never see the password.', 'Connect a tool for calendar. The team suggests Google Calendar. Read the start dates, and put the first week''s meetings on the calendar.'),
     ('look-for-investment-opportunities', 'data-source', 'Pick where funding records come from', 'Connect market data', 'Read funding records and filings. Pick one. Connect a tool for market data. The task lists the tools and the ways to connect each one.', 'Connect a tool for market data. Read funding records and filings. Pick one.')
 ), open_tasks AS (
-  SELECT t."id", m.* FROM "hindsight_os"."tasks" AS t
-  JOIN "hindsight_os"."business_functions" AS f ON f."id" = t."business_function_id"
+  SELECT t."id", m.* FROM "flywheel"."tasks" AS t
+  JOIN "flywheel"."business_functions" AS f ON f."id" = t."business_function_id"
   JOIN m ON m."solution_key" = f."solution_key" AND m."slot_key" = t."setup_slot_key" AND m."old_title" = t."title"
   WHERE t."status" NOT IN ('done', 'cancelled')
 ), requests AS (
-  UPDATE "hindsight_os"."task_interactions" AS i
+  UPDATE "flywheel"."task_interactions" AS i
     SET "title" = CASE WHEN i."title" = o."old_title" THEN o."title" ELSE i."title" END,
       "payload" = i."payload" || jsonb_build_object('prompt', o."prompt", 'details', o."description"),
       "updated_at" = now()
     FROM open_tasks AS o
     WHERE i."task_id" = o."id" AND i."status" = 'pending' AND i."payload"->>'setup' = 'true'
 )
-UPDATE "hindsight_os"."tasks" AS t
+UPDATE "flywheel"."tasks" AS t
   SET "title" = o."title", "description" = o."description", "updated_at" = now()
   FROM open_tasks AS o
   WHERE t."id" = o."id";

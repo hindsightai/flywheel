@@ -19,14 +19,14 @@ The [independent renderer fixture](../../../apps/server/test/fixtures/catalog-pa
 Use the catalog entry's **Installation options**, or inspect the same plan from the CLI. The preview below chooses a support team without email support. Use the organization ID for the intended instance.
 
 ```sh
-hindsight-os catalog preview hindsight/answer-support-tickets \
+flywheel catalog preview hindsight/answer-support-tickets \
   --organization "$ORG_ID" --component email-support=false
 ```
 
 Apply the returned digest with the same choices and a request key. Reuse that key when retrying the same installation. Choose a new key for a second team.
 
 ```sh
-hindsight-os catalog apply hindsight/answer-support-tickets \
+flywheel catalog apply hindsight/answer-support-tickets \
   --organization "$ORG_ID" --component email-support=false \
   --digest "$PREVIEW_DIGEST" --request-key "$INSTALL_REQUEST_ID" \
   --name "Customer support"
@@ -52,9 +52,9 @@ The worker implements these paths relative to the connection URL:
 | GET `jobs/by-key/{key}` | Recover the job ID after an interrupted submission. Return 404 only when no such job was accepted. |
 | GET `jobs/{id}` and GET `jobs/{id}/output` | Return job status, then the completed output's filename, media type, byte count, SHA-256 and bytes. |
 
-For additional local download hosts, set `HOS_PACKAGE_DOWNLOAD_ORIGINS` to the approved comma-separated HTTPS origins on the instance. Redirect destinations must also be approved. A package can instead include locked files under its own directory.
+For additional local download hosts, set `FLYWHEEL_PACKAGE_DOWNLOAD_ORIGINS` to the approved comma-separated HTTPS origins on the instance. Redirect destinations must also be approved. A package can instead include locked files under its own directory.
 
 
 A job component may declare `jobInputs.fields` for work-product field names and `jobInputs.attachments` for standalone attachment filenames on the stage task. The provider receives these selected values and content-addressed file references. Each admitted run keeps its input snapshot across retries. Editing the scene and starting a new run gives the provider a new operation key.
 
-Run the offline-provider tests with `pnpm --dir apps/server exec vitest run test/services/package-provisioning.test.ts`. To repeat the stock video comparison, pass a scratch directory, the packed CLI binary in its installation's `node_modules/.bin` directory, and a disposable instance prepared by the previous CLI's explicit media install to `apps/server/test/smoke/portable-video.ts` using tsx. Set `HOS_DATABASE_URL` to a disposable PostgreSQL test server. The verifier installs both package environments, renders the same local Kokoro scene, retrieves both outputs and saves its measurements in the scratch directory.
+Run the offline-provider tests with `pnpm --dir apps/server exec vitest run test/services/package-provisioning.test.ts`. To repeat the stock video comparison, pass a scratch directory, the packed CLI binary in its installation's `node_modules/.bin` directory, and a disposable instance prepared by the previous CLI's explicit media install to `apps/server/test/smoke/portable-video.ts` using tsx. Set `FLYWHEEL_DATABASE_URL` to a disposable PostgreSQL test server. The verifier installs both package environments, renders the same local Kokoro scene, retrieves both outputs and saves its measurements in the scratch directory.

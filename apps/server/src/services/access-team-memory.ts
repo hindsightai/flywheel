@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { agents, newId, teams, type Executor } from "@hindsight-os/db";
+import { agents, newId, teams, type Executor } from "@hindsightai/db";
 import { canonicalArgumentsHash } from "../crypto/tool-hashes";
 import { ConflictError } from "../errors";
 import { findCompanyById } from "../repos/companies";

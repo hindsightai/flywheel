@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { WEB_TOOLS, type WebTool, type WebToolAccess } from "@hindsight-os/shared";
+import { WEB_TOOLS, type WebTool, type WebToolAccess } from "@hindsightai/shared";
 import type { AdapterExecutionContext } from "../contract";
 import { CLAUDE_DENIED_ARGS, filterExtraArgs } from "../extra-args";
 import { AGENT_MCP_SERVER_NAME } from "../mcp-config";
@@ -86,7 +86,7 @@ export function buildClaudeArgs(input: { config: ClaudeConfig; webTools: WebTool
   if (input.systemPrompt && !resume) args.push("--append-system-prompt", input.systemPrompt);
   // Everything the agent is meant to reach has to be named here: in print mode there is nobody to answer a prompt,
   // so an un-allowed tool is a denied tool, and `acceptEdits` covers file edits alone. A live 2.1.269 run answered
-  // "Claude requested permissions to use mcp__hindsight_os__hos_report_progress" and the task never heard from its
+  // "Claude requested permissions to use mcp__flywheel__flywheel_report_progress" and the task never heard from its
   // agent; the server prefix covers every tool the MCP server exposes.
   //
   // The web tools are `WebSearch` and `WebFetch`. The boss sets each one on the Tools page, and the executor passes
@@ -130,7 +130,7 @@ export function buildClaudeArgs(input: { config: ClaudeConfig; webTools: WebTool
 
 /**
  * The allowlisted part of the user's shell environment (login, keychain, PATH; never the server's own variables, so a
- * parent HOS_API_KEY or CLAUDECODE cannot leak in) minus ANTHROPIC_API_KEY unless the config opts into key auth, plus
+ * parent FLYWHEEL_API_KEY or CLAUDECODE cannot leak in) minus ANTHROPIC_API_KEY unless the config opts into key auth, plus
  * the run's identity.
  *
  * `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` turns off the auto memory of Claude Code (https://code.claude.com/docs/en/memory,

@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
-import { agentSkills, newId, reviewChecks, ruleHits, ruleTasks, runEvents, skills, type Database, type Executor } from "@hindsight-os/db";
-import { WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsight-os/shared";
+import { agentSkills, newId, reviewChecks, ruleHits, ruleTasks, runEvents, skills, type Database, type Executor } from "@hindsightai/db";
+import { WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsightai/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { DomainError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";

@@ -2,7 +2,7 @@ import { connect } from "node:net";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocketServer, type WebSocket } from "ws";
-import { BrowserInputEvent } from "@hindsight-os/shared";
+import { BrowserInputEvent } from "@hindsightai/shared";
 import type { Logger } from "../log";
 import type { BrowserService } from "../services/browsers";
 
@@ -43,7 +43,7 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
     if (toWindow) {
       const [, companyId, taskId, browserId] = toWindow as unknown as [string, string, string, string];
       // The page's own socket carries the cookie the first request left, not the query string.
-      const cookie = /(?:^|;\s*)hos_window=([^;]+)/.exec(request.headers.cookie ?? "")?.[1] ?? "";
+      const cookie = /(?:^|;\s*)flywheel_window=([^;]+)/.exec(request.headers.cookie ?? "")?.[1] ?? "";
       const ticket = url.searchParams.get("ticket") ?? cookie;
       if (!deps.browsers.acceptTicket(ticket, { companyId, taskId, browserId })) {
         socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");

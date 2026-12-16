@@ -2,7 +2,7 @@
 
 import { BookOpen, Compass, GitBranch } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { SubNav } from "@hindsight-os/ui";
+import { SubNav } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useCompany } from "@/components/company-context";
 

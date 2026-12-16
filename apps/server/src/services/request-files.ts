@@ -1,4 +1,4 @@
-import { artifacts, workProducts, type Executor } from "@hindsight-os/db";
+import { artifacts, workProducts, type Executor } from "@hindsightai/db";
 import { and, eq, inArray } from "drizzle-orm";
 import { ValidationError } from "../errors";
 import { functionIdOfAgent, functionIdOfTask } from "../repos/function-of-task";

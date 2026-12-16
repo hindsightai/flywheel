@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { taskComments, tasks, type Executor } from "@hindsight-os/db";
+import { taskComments, tasks, type Executor } from "@hindsightai/db";
 
 /**
  * A mention, as the composer writes one: `[Wren Ito](user://019a0f6e-…)`.

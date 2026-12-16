@@ -1,7 +1,7 @@
 import { createPackageUpgradeService } from "./package-upgrades";
-import { compilePackage, SolutionInstantiate as parsePick, type PackageApplyRequest, type PackagePreviewRequest, type EffectiveDefinition } from "@hindsight-os/shared";
-import { packageCatalogSkill, shippedPackage, shippedPackages } from "@hindsight-os/skills-catalog";
-import { packageApplyReceipts } from "@hindsight-os/db";
+import { compilePackage, SolutionInstantiate as parsePick, type PackageApplyRequest, type PackagePreviewRequest, type EffectiveDefinition } from "@hindsightai/shared";
+import { packageCatalogSkill, shippedPackage, shippedPackages } from "@hindsightai/skills-catalog";
+import { packageApplyReceipts } from "@hindsightai/db";
 import { activePackage, recordInstallation, resolvePackageRelease } from "./package-installations";
 import { packageDigest, planPackage, previewPackage, readPlanContext } from "./package-plans";
 import { upgradeStageOverviews } from "./catalog-stage-overviews";
@@ -10,9 +10,9 @@ import { installEvidencePolicy } from "./work-evidence";
 import { measuresOf, reportKpis, upgradeCatalogMetrics, METRIC_SOLUTIONS } from "./catalog-metrics";
 import {createHash} from "node:crypto";
 import { insertComment } from "../repos/task-comments";
-import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
+import catalogue from "@hindsightai/shared/connectors/catalogue.json" with { type: "json" };
 import { and, eq, inArray, isNull, ne } from "drizzle-orm";
-import { inboxSubjects,catalogStartReceipts,tasks as taskRows, newId, agents as agentRows, businessFunctions as functionRows, deliverableTypes as typeRows, pipelineStages, routines as routineRows, teams as teamRows, users as userRows, type Database, type Executor } from "@hindsight-os/db";
+import { inboxSubjects,catalogStartReceipts,tasks as taskRows, newId, agents as agentRows, businessFunctions as functionRows, deliverableTypes as typeRows, pipelineStages, routines as routineRows, teams as teamRows, users as userRows, type Database, type Executor } from "@hindsightai/db";
 import {
   stableStringify,Slug,
   composeRoleCharter,
@@ -47,7 +47,7 @@ import {
   CODING_HARNESS_KINDS,
   ANY_WORK_CATEGORY,
   defaultTeamName,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { findAgent, setAgentPermissions } from "../repos/agents";
 import { functionOfAgent } from "../repos/function-of-task";
@@ -1207,6 +1207,6 @@ export function createSolutionService(deps: SolutionServiceDeps) {
 export const DEFAULT_DELIVERABLE_HOLD = "Hold every deliverable for my approval before it goes out.";
 
 /** Re-exported: the roster lives in shared so the setup screen builds the same one. */
-export { hiresOf } from "@hindsight-os/shared";
+export { hiresOf } from "@hindsightai/shared";
 
 export type SolutionService = ReturnType<typeof createSolutionService>;

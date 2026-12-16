@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, Bot, Building2, Clock, FileText, ListChecks, Plus, Search, Workflow } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { SearchResult } from "@hindsight-os/shared";
-import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@hindsight-os/ui";
+import type { SearchResult } from "@hindsightai/shared";
+import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@hindsightai/ui";
 import { useRouter } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { useCompanies } from "@/lib/api/companies";

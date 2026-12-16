@@ -2,10 +2,10 @@ import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq, sql } from "drizzle-orm";
-import { newId, packageInstallations, packageInstallationRevisions as revisions, packageProvisioningIntents as intents, packageRunRevisions, packageTargetArtifacts, runs } from "@hindsight-os/db";
-import { shippedPackage } from "@hindsight-os/skills-catalog";
+import { newId, packageInstallations, packageInstallationRevisions as revisions, packageProvisioningIntents as intents, packageRunRevisions, packageTargetArtifacts, runs } from "@hindsightai/db";
+import { shippedPackage } from "@hindsightai/skills-catalog";
 import { packageDigest } from "../../src/services/package-plans";
-import { SYSTEM_ACTOR } from "@hindsight-os/shared";
+import { SYSTEM_ACTOR } from "@hindsightai/shared";
 import { collectLocalPackageArtifacts } from "../../src/services/package-artifact-retention";
 import { createCompany } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -16,7 +16,7 @@ let files: string;
 beforeAll(async () => { ctx = await createTestContext({}, { databaseSuffix: "packagegc" }); }, 120_000);
 beforeEach(async () => {
   await ctx.reset();
-  instance = await mkdtemp(join(tmpdir(), "hos-package-gc-"));
+  instance = await mkdtemp(join(tmpdir(), "flywheel-package-gc-"));
   files = join(instance, "packages", "cache");
   await mkdir(files, { recursive: true });
 });

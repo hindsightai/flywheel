@@ -1,6 +1,6 @@
 import { and, eq, isNotNull } from "drizzle-orm";
-import { businessFunctions, routines, skills, type Database, type Executor } from "@hindsight-os/db";
-import { SYSTEM_ACTOR } from "@hindsight-os/shared";
+import { businessFunctions, routines, skills, type Database, type Executor } from "@hindsightai/db";
+import { SYSTEM_ACTOR } from "@hindsightai/shared";
 import { ConflictError } from "../errors";
 import type { Logger } from "../log";
 import { leadOfFunction } from "../repos/function-of-task";

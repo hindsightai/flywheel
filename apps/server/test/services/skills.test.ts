@@ -1,7 +1,7 @@
 import { and, asc, eq } from "drizzle-orm";
-import { agentSkills, businessFunctions, newId, pipelineStages, skills } from "@hindsight-os/db";
-import { AgentSkillWrite, RoutineCreate } from "@hindsight-os/shared";
-import { builtInOf, shippedSkills } from "@hindsight-os/skills-catalog";
+import { agentSkills, businessFunctions, newId, pipelineStages, skills } from "@hindsightai/db";
+import { AgentSkillWrite, RoutineCreate } from "@hindsightai/shared";
+import { builtInOf, shippedSkills } from "@hindsightai/skills-catalog";
 import { createCompany, skillAsAnAgentReadsIt } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { slugify } from "@hindsight-os/shared";
+import { slugify } from "@hindsightai/shared";
 import { endEveryRun, liveRunOf } from "./live-run";
 
 /*
@@ -9,7 +9,7 @@ import { endEveryRun, liveRunOf } from "./live-run";
  * where it is on the screen through both. Then the agent asks again, and the boss answers that request from another
  * tab while this one shows it. It too stays where it is, marked as answered.
  */
-const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
+const apiUrl = `http://localhost:${process.env.FLYWHEEL_E2E_SERVER_PORT ?? "4810"}`;
 const SLEEP_MS = 240_000;
 const stamp = Date.now().toString(36);
 const name = `E2E reading ${stamp}`;
@@ -49,7 +49,7 @@ test("a request the boss reads stays where it is while the agent comments and th
     const team = await json<{ id: string }>(request.post(at("/teams"), { data: { name: "Scripts", slug: "scripts", leadAgentId: hired.id, agentIds: [hired.id] } }));
     const fn = await json<{ id: string }>(request.post(at("/business-functions"), { data: { teamId: team.id, name: "Scripts", slug: `scripts-${stamp}` } }));
     const wake = () => json(request.post(at("/tasks"), { data: { title: "Review the script", businessFunctionId: fn.id, assignee: { kind: "agent", id: hired.id } } }));
-    const headers = { Authorization: `Bearer ${hired.apiKey.token}`, "x-hos-run-id": await liveRunOf({ request, apiUrl, companyId, agentId: hired.id, sleepMs: SLEEP_MS, wake }) };
+    const headers = { Authorization: `Bearer ${hired.apiKey.token}`, "x-flywheel-run-id": await liveRunOf({ request, apiUrl, companyId, agentId: hired.id, sleepMs: SLEEP_MS, wake }) };
     const taskId = (await json<{ taskId: string }>(request.get(`${apiUrl}/api/v1/agents/me`, { headers }))).taskId;
     const task = await json<{ identifier: string }>(request.get(at(`/tasks/${taskId}`)));
     const say = (body: string) => json(request.post(at(`/tasks/${taskId}/comments`), { headers, data: { body } }));

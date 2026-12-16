@@ -1,4 +1,4 @@
-import { aggregatorAccounts, browserIdentities, connectorAppSnapshots, newId, toolApplications, toolConnections } from "@hindsight-os/db";
+import { aggregatorAccounts, browserIdentities, connectorAppSnapshots, newId, toolApplications, toolConnections } from "@hindsightai/db";
 import { createCompany } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -127,7 +127,7 @@ describe("waysToConnect", () => {
     const kind = await ctx.services.waysToConnect.toolsOfKind(companyId, "voice", null);
     expect(kind.tools.map((tool) => tool.identity)).toEqual(["elevenlabs", "gemini", "googlecloudtexttospeech", "openai"]);
     expect(kind.recommended).toBe("elevenlabs");
-    expect(kind.onThisMachine).toMatchObject({ command: "hos-say" });
+    expect(kind.onThisMachine).toMatchObject({ command: "flywheel-say" });
     expect(kind.tools.find((tool) => tool.identity === "googlecloudtexttospeech")!.ways).toEqual([{ kind: "direct", methodKey: "api_key", label: "Paste a Google Cloud key", auth: "api_key" }]);
   });
 

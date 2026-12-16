@@ -1,4 +1,4 @@
-import { BLOCKED_REASON_CODES, isNeedsYou } from "@hindsight-os/shared";
+import { BLOCKED_REASON_CODES, isNeedsYou } from "@hindsightai/shared";
 import messages from "@/messages/en.json";
 import { renderBlockedSentence } from "../../src/lib/blocked-reason";
 
@@ -56,7 +56,7 @@ describe("blocked reason sentences", () => {
   /**
    * The same refusal, for an agent that set nothing of its own. "Change its setup on the agent page" would send the
    * operator to a page with an empty field and no explanation, which is what actually happened to one: a first run
-   * died on a model Hindsight OS had never chosen. This sentence says where the value came from instead.
+   * died on a model Flywheel had never chosen. This sentence says where the value came from instead.
    */
   it("says where a refused setting came from when the agent page has nothing on it to change", () => {
     const at = "2026-10-19T00:00:00.000Z";

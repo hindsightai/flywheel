@@ -1,5 +1,5 @@
 import { and, asc, eq } from "drizzle-orm";
-import { newId, toolCallEvents, type Executor } from "@hindsight-os/db";
+import { newId, toolCallEvents, type Executor } from "@hindsightai/db";
 
 export type ToolCallEventRow = typeof toolCallEvents.$inferSelect;
 

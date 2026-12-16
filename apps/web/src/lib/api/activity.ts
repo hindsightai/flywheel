@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ActivityHub } from "@hindsight-os/shared";
+import { ActivityHub } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
 import { pollWhileClosed } from "@/lib/live/stream-state";

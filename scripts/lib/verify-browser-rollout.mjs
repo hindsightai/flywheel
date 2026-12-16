@@ -29,7 +29,7 @@ async function frame(ticket, api) {
 export async function prepareBrowserRollout(first, second) {
   async function request(api, path, body) {
     const headers = { "content-type": "application/json" };
-    if (process.env.HOS_ACCESS_TOKEN) headers["x-hos-access-token"] = process.env.HOS_ACCESS_TOKEN;
+    if (process.env.FLYWHEEL_ACCESS_TOKEN) headers["x-flywheel-access-token"] = process.env.FLYWHEEL_ACCESS_TOKEN;
     const res = await fetch(api + "/api/v1" + path, {
       headers, method: body === undefined ? "GET" : "POST",
       ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(45_000),

@@ -3,8 +3,8 @@
 import { GraduationCap, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { Agent, Skill } from "@hindsight-os/shared";
-import { Badge, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsight-os/ui";
+import type { Agent, Skill } from "@hindsightai/shared";
+import { Badge, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgentSkills, useGiveAgentSkill, useSkills, useTakeAgentSkill } from "@/lib/api/skills";
 import { EmptyState } from "@/components/empty-state";

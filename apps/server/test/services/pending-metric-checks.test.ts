@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { businessFunctions, resultCheckMeasures, tasks } from "@hindsight-os/db";
+import { businessFunctions, resultCheckMeasures, tasks } from "@hindsightai/db";
 import { aWorkProduct, createBusinessFunction, createCompany, createTask, createTeam } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

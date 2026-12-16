@@ -1,5 +1,5 @@
 import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
-import type { ConnectorConnectResult, ConnectorListItem, ToolConnection } from "@hindsight-os/shared";
+import type { ConnectorConnectResult, ConnectorListItem, ToolConnection } from "@hindsightai/shared";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { connectionOAuthKeys } from "../../src/services/connector-direct";
 import { createCompany } from "../support/fixtures";
@@ -54,7 +54,7 @@ const fakeAuth: AuthFn = (async (provider, options) => {
 let ctx: TestContext;
 let companyId: string;
 beforeAll(async () => {
-  ctx = await createTestContext({ publicUrl: "https://hos.test" }, { databaseSuffix: "directconnect", oauthAuth: fakeAuth });
+  ctx = await createTestContext({ publicUrl: "https://flywheel.test" }, { databaseSuffix: "directconnect", oauthAuth: fakeAuth });
 }, 120_000);
 afterAll(async () => {
   await ctx.close();
@@ -166,7 +166,7 @@ describe("connecting directly", () => {
 
   it("uses a shared registered Google web client, service-specific scopes and independent refresh tokens", async () => {
     const registration = `/api/v1/companies/${companyId}/connectors/oauth-clients/google`;
-    const redirectUri = "https://hos.test/api/v1/oauth/callback";
+    const redirectUri = "https://flywheel.test/api/v1/oauth/callback";
     expect(await (await ctx.request("GET", registration)).json()).toEqual({ configured: false, redirectUri });
     const missing = await connect("gmail", { method: "sign_in" });
     expect(missing.status).toBe(409);

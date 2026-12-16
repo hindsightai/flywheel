@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { RequestThreadMutationResult, type AccessRequest } from "@hindsight-os/shared";
-import { Button } from "@hindsight-os/ui";
+import { RequestThreadMutationResult, type AccessRequest } from "@hindsightai/shared";
+import { Button } from "@hindsightai/ui";
 import { useTranslations } from "next-intl";
 import { apiFetch } from "@/lib/api/client";
 import { useApiErrorMessage } from "@/lib/api/errors";

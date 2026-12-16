@@ -18,8 +18,8 @@ import {
   workProductMemoryCases as cases,
   type Database,
   type Executor,
-} from "@hindsight-os/db";
-import { DOCUMENT_MAX_CHARS, Id, type CompleteLookbackInput, type ReflectOnLookbacksInput } from "@hindsight-os/shared";
+} from "@hindsightai/db";
+import { DOCUMENT_MAX_CHARS, Id, type CompleteLookbackInput, type ReflectOnLookbacksInput } from "@hindsightai/shared";
 import type { AgentPrincipal } from "../auth/current-actor";
 import { ConflictError, ForbiddenError, ValidationError } from "../errors";
 import { findCompanyById, lockCompany } from "../repos/companies";

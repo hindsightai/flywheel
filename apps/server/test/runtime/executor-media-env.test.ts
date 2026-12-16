@@ -5,7 +5,7 @@ import { aConnection } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { mediaPaths } from "../../src/runtime/media-env";
 
-const instance = mkdtempSync(join(tmpdir(), "hos-executor-media-"));
+const instance = mkdtempSync(join(tmpdir(), "flywheel-executor-media-"));
 let ctx: TestContext;
 beforeAll(async () => {
   ctx = await createTestContext({ instanceDir: instance }, { runtime: "manual" });

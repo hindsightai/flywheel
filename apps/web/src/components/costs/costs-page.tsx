@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { Coins, Play, Sigma } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { CostBreakdownBy } from "@hindsight-os/shared";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, StatTile } from "@hindsight-os/ui";
+import { CostBreakdownBy } from "@hindsightai/shared";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, StatTile } from "@hindsightai/ui";
 import { useCostBreakdown, useCostSummary } from "@/lib/api/costs";
 import { formatMoney } from "@/lib/format";
 import { PageContainer, PageHeader } from "@/components/app-shell";

@@ -36,9 +36,9 @@
 -- writes nothing new.
 WITH "connection" AS (
   SELECT c."id", c."company_id", a."key" AS "application_key",
-    (coalesce(c."config"->>'url', '') = 'hindsight://browser' OR coalesce(c."config"->>'url', '') LIKE 'https://api.browser-use.com%') AS "built_in"
-  FROM "hindsight_os"."tool_connections" c
-  JOIN "hindsight_os"."tool_applications" a ON a."id" = c."application_id"
+    (coalesce(c."config"->>'url', '') = 'flywheel://browser' OR coalesce(c."config"->>'url', '') LIKE 'https://api.browser-use.com%') AS "built_in"
+  FROM "flywheel"."tool_connections" c
+  JOIN "flywheel"."tool_applications" a ON a."id" = c."application_id"
 ),
 "allow_rule" AS (
   SELECT r."company_id", r."business_function_id", c."id" AS "connection_id",
@@ -48,15 +48,15 @@ WITH "connection" AS (
       ELSE r."tool"->>'toolName'
     END AS "tool_name",
     'allow' AS "permission"
-  FROM "hindsight_os"."rules" r
+  FROM "flywheel"."rules" r
   JOIN "connection" c ON c."company_id" = r."company_id"
     AND CASE WHEN r."tool"->>'connectionId' IS NOT NULL THEN c."id"::text = r."tool"->>'connectionId' ELSE c."application_key" = r."tool"->>'applicationKey' END
   WHERE r."effect" = 'allow' AND r."tool" IS NOT NULL AND r."status" = 'active' AND r."retired_at" IS NULL
 ),
 "policy" AS (
   SELECT p."id", p."company_id", p."policy_type", p."selector", e."tool_name" AS "entry_tool_name", c."id" AS "connection_id"
-  FROM "hindsight_os"."tool_policies" p
-  LEFT JOIN "hindsight_os"."tool_catalog_entries" e ON e."company_id" = p."company_id" AND e."id"::text = p."selector"->>'catalogEntryId'
+  FROM "flywheel"."tool_policies" p
+  LEFT JOIN "flywheel"."tool_catalog_entries" e ON e."company_id" = p."company_id" AND e."id"::text = p."selector"->>'catalogEntryId'
   JOIN "connection" c ON c."company_id" = p."company_id" AND c."id"::text = coalesce(e."connection_id"::text, p."selector"->>'connectionId')
   WHERE p."enabled"
     AND (p."selector"->>'catalogEntryId' IS NULL OR e."id" IS NOT NULL)
@@ -74,16 +74,16 @@ WITH "connection" AS (
     AND (p."selector" - 'applicationKey' - 'connectionId' - 'catalogEntryId' - 'toolName') = '{}'::jsonb
 ),
 "own_function" AS (
-  SELECT a."id" AS "agent_id", a."business_function_id" AS "function_id" FROM "hindsight_os"."agents" a WHERE a."business_function_id" IS NOT NULL
+  SELECT a."id" AS "agent_id", a."business_function_id" AS "function_id" FROM "flywheel"."agents" a WHERE a."business_function_id" IS NOT NULL
   UNION
-  SELECT f."lead_agent_id", f."id" FROM "hindsight_os"."business_functions" f WHERE f."lead_agent_id" IS NOT NULL
+  SELECT f."lead_agent_id", f."id" FROM "flywheel"."business_functions" f WHERE f."lead_agent_id" IS NOT NULL
 ),
 "agent_function" AS (
   SELECT * FROM "own_function"
   UNION
   SELECT a."id", min(f."id"::text)::uuid
-  FROM "hindsight_os"."agents" a
-  JOIN "hindsight_os"."business_functions" f ON f."company_id" = a."company_id" AND f."team_id" = a."team_id"
+  FROM "flywheel"."agents" a
+  JOIN "flywheel"."business_functions" f ON f."company_id" = a."company_id" AND f."team_id" = a."team_id"
   WHERE NOT EXISTS (SELECT 1 FROM "own_function" o WHERE o."agent_id" = a."id")
   GROUP BY a."id"
   HAVING count(*) = 1
@@ -93,25 +93,25 @@ WITH "connection" AS (
     coalesce(p."entry_tool_name", p."selector"->>'toolName', '*') AS "tool_name",
     'allow' AS "permission"
   FROM "policy" p
-  JOIN "hindsight_os"."agents" a ON a."company_id" = p."company_id" AND a."id"::text = p."selector"->>'agentId'
+  JOIN "flywheel"."agents" a ON a."company_id" = p."company_id" AND a."id"::text = p."selector"->>'agentId'
   JOIN "agent_function" t ON t."agent_id" = a."id"
   WHERE p."policy_type" = 'trust_rule'
 ),
 "destructive_tool" AS (
   SELECT e."company_id", e."connection_id", e."tool_name"
-  FROM "hindsight_os"."tool_catalog_entries" e
+  FROM "flywheel"."tool_catalog_entries" e
   JOIN "connection" c ON c."id" = e."connection_id" AND c."company_id" = e."company_id"
   WHERE e."risk_level" = 'destructive' AND e."status" <> 'removed' AND NOT c."built_in"
 ),
 "person_delete_rule" AS (
   SELECT r."company_id", r."business_function_id", d."connection_id", d."tool_name", 'ask' AS "permission"
-  FROM "hindsight_os"."rules" r
+  FROM "flywheel"."rules" r
   JOIN "destructive_tool" d ON d."company_id" = r."company_id"
   WHERE r."act"::text = 'delete_outside' AND r."effect" = 'hold' AND r."source" IN ('person', 'proposed') AND r."status" = 'active' AND r."retired_at" IS NULL
 ),
 "dropped_delete_guardrail" AS (
   SELECT r."company_id", r."business_function_id", d."connection_id", d."tool_name", 'allow' AS "permission"
-  FROM "hindsight_os"."rules" r
+  FROM "flywheel"."rules" r
   JOIN "destructive_tool" d ON d."company_id" = r."company_id"
   WHERE r."act"::text = 'delete_outside' AND r."source" = 'guardrail' AND r."status" = 'dropped' AND r."retired_at" IS NULL
     -- A drop that this file wrote is no choice of the person. Its reason is the text of the drop below.
@@ -130,42 +130,42 @@ WITH "connection" AS (
   JOIN "connection" c ON c."id" = r."connection_id"
   WHERE NOT (c."application_key" = 'composio' AND upper(r."tool_name") IN ('COMPOSIO_MULTI_EXECUTE_TOOL', 'COMPOSIO_EXECUTE_TOOL'))
 )
-INSERT INTO "hindsight_os"."tool_permissions" ("id", "company_id", "business_function_id", "connection_id", "tool_name", "permission", "set_by_kind")
+INSERT INTO "flywheel"."tool_permissions" ("id", "company_id", "business_function_id", "connection_id", "tool_name", "permission", "set_by_kind")
 SELECT gen_random_uuid(), x."company_id", x."business_function_id", x."connection_id", x."tool_name",
-  (CASE max(CASE x."permission" WHEN 'off' THEN 3 WHEN 'ask' THEN 2 ELSE 1 END) WHEN 3 THEN 'off' WHEN 2 THEN 'ask' ELSE 'allow' END)::"hindsight_os"."tool_permission",
+  (CASE max(CASE x."permission" WHEN 'off' THEN 3 WHEN 'ask' THEN 2 ELSE 1 END) WHEN 3 THEN 'off' WHEN 2 THEN 'ask' ELSE 'allow' END)::"flywheel"."tool_permission",
   'migration'
 FROM "candidate" x
 WHERE x."business_function_id" IS NULL
-  OR EXISTS (SELECT 1 FROM "hindsight_os"."business_functions" f WHERE f."id" = x."business_function_id" AND f."company_id" = x."company_id")
+  OR EXISTS (SELECT 1 FROM "flywheel"."business_functions" f WHERE f."id" = x."business_function_id" AND f."company_id" = x."company_id")
 GROUP BY x."company_id", x."business_function_id", x."connection_id", x."tool_name"
 ON CONFLICT DO NOTHING;
 --> statement-breakpoint
 WITH "old" AS (
-  UPDATE "hindsight_os"."rules"
+  UPDATE "flywheel"."rules"
   SET "retired_at" = now(), "updated_at" = now()
   WHERE "effect" = 'allow' AND "tool" IS NOT NULL AND "status" = 'active' AND "retired_at" IS NULL
   RETURNING *
 )
-INSERT INTO "hindsight_os"."rules" ("id", "company_id", "business_function_id", "text", "reason", "act", "effect", "tool", "setting", "source", "status", "clean_in_a_row", "changes_asked", "replaces_rule_id", "created_by_kind", "created_by_id")
+INSERT INTO "flywheel"."rules" ("id", "company_id", "business_function_id", "text", "reason", "act", "effect", "tool", "setting", "source", "status", "clean_in_a_row", "changes_asked", "replaces_rule_id", "created_by_kind", "created_by_id")
 SELECT gen_random_uuid(), "company_id", "business_function_id", "text",
   'Each tool has a permission now: Allow, Ask me first or Off. This rule is the tool''s Allow on the Tools page.',
   "act", "effect", "tool", "setting", "source", 'dropped', 0, 0, "id", 'system', '00000000-0000-0000-0000-000000000000'
 FROM "old";
 --> statement-breakpoint
 WITH "old" AS (
-  UPDATE "hindsight_os"."rules"
+  UPDATE "flywheel"."rules"
   SET "retired_at" = now(), "updated_at" = now()
   WHERE "act"::text = 'delete_outside' AND "status" IN ('active', 'proposed') AND "retired_at" IS NULL
   RETURNING *
 )
-INSERT INTO "hindsight_os"."rules" ("id", "company_id", "business_function_id", "text", "reason", "act", "effect", "tool", "setting", "source", "status", "clean_in_a_row", "changes_asked", "replaces_rule_id", "created_by_kind", "created_by_id")
+INSERT INTO "flywheel"."rules" ("id", "company_id", "business_function_id", "text", "reason", "act", "effect", "tool", "setting", "source", "status", "clean_in_a_row", "changes_asked", "replaces_rule_id", "created_by_kind", "created_by_id")
 SELECT gen_random_uuid(), "company_id", "business_function_id", "text",
   'Each tool has a permission now: Allow, Ask me first or Off. A tool that deletes, spends or publishes asks first. Change a tool on the Tools page.',
   "act", "effect", "tool", "setting", "source", 'dropped', 0, 0, "id", 'system', '00000000-0000-0000-0000-000000000000'
 FROM "old";
 --> statement-breakpoint
 -- A policy on the Composio execute meta-tool wrote no row, so it stays as it is.
-UPDATE "hindsight_os"."tool_policies"
+UPDATE "flywheel"."tool_policies"
 SET "enabled" = false, "updated_at" = now()
 WHERE "enabled"
   AND "policy_type" = 'block'
@@ -174,6 +174,6 @@ WHERE "enabled"
   AND ("selector" - 'applicationKey' - 'connectionId' - 'catalogEntryId' - 'toolName') = '{}'::jsonb
   AND upper(coalesce("selector"->>'toolName', '')) NOT IN ('COMPOSIO_MULTI_EXECUTE_TOOL', 'COMPOSIO_EXECUTE_TOOL')
   AND NOT EXISTS (
-    SELECT 1 FROM "hindsight_os"."tool_catalog_entries" e
+    SELECT 1 FROM "flywheel"."tool_catalog_entries" e
     WHERE e."id"::text = "selector"->>'catalogEntryId' AND upper(e."tool_name") IN ('COMPOSIO_MULTI_EXECUTE_TOOL', 'COMPOSIO_EXECUTE_TOOL')
   );

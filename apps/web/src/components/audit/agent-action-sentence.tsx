@@ -2,7 +2,7 @@
 
 import { Fragment } from "react";
 import { useTranslations } from "next-intl";
-import { agentActionSentenceKey, agentActionTool, type AgentAction, type AgentActionOnBehalfOf } from "@hindsight-os/shared";
+import { agentActionSentenceKey, agentActionTool, type AgentAction, type AgentActionOnBehalfOf } from "@hindsightai/shared";
 import { Link } from "@/i18n/navigation";
 import { useUserDirectory } from "@/lib/api/people";
 import { useMe } from "@/lib/api/me";

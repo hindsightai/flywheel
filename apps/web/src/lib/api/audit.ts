@@ -1,7 +1,7 @@
 "use client";
 
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { AgentActionList, Timeline, TimelineEntry, type AgentAction, type AgentActionResultFilter } from "@hindsight-os/shared";
+import { AgentActionList, Timeline, TimelineEntry, type AgentAction, type AgentActionResultFilter } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";

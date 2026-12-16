@@ -1,6 +1,6 @@
 import { asc, eq } from "drizzle-orm";
-import { agents as agentsTable, northStars as northStarsTable, taskActivity, tasks as tasksTable, workProducts } from "@hindsight-os/db";
-import { MeasureDefine } from "@hindsight-os/shared";
+import { agents as agentsTable, northStars as northStarsTable, taskActivity, tasks as tasksTable, workProducts } from "@hindsightai/db";
+import { MeasureDefine } from "@hindsightai/shared";
 import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createProject, createTask, createTeam, hireAgent, stagesForType, startRun, UNKNOWN_ID, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

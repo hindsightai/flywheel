@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { agents } from "@hindsight-os/db";
+import { agents } from "@hindsightai/db";
 import { aConnection, bind, createTask } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -58,9 +58,9 @@ describe("the env a role names", () => {
   });
 
   it("never lets a role env value replace the run's own identity", async () => {
-    await anAgentWithRole({ env: [{ name: "HOS_API_KEY", value: "a-planted-key" }] });
+    await anAgentWithRole({ env: [{ name: "FLYWHEEL_API_KEY", value: "a-planted-key" }] });
     await run();
-    expect(ctx.fakeAdapter.calls.at(-1)!.env.HOS_API_KEY).not.toBe("a-planted-key");
+    expect(ctx.fakeAdapter.calls.at(-1)!.env.FLYWHEEL_API_KEY).not.toBe("a-planted-key");
   });
 
   it("fails the run once, with a sentence that names the connection, when the organization has no such connection", async () => {

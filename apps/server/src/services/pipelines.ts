@@ -1,7 +1,7 @@
 import { openWorkSql } from "../repos/work-outcomes";
 import { acceptedStageOverview } from "./catalog-stage-overviews";
 import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
-import { agents, newId, pipelineStages, pipelineTransitions, pipelines, skills, stageChanges, tasks, workProducts, type Database, type Executor, type StageChangeField } from "@hindsight-os/db";
+import { agents, newId, pipelineStages, pipelineTransitions, pipelines, skills, stageChanges, tasks, workProducts, type Database, type Executor, type StageChangeField } from "@hindsightai/db";
 import type {
   Actor,
   IntakeField,
@@ -13,7 +13,7 @@ import type {
   PipelineStageCreate,
   PipelineStagePatch,
   PipelineTransition,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";

@@ -1,8 +1,8 @@
 import { acceptsResearchQuestion } from "./task-research-source";
 import { createHash } from "node:crypto";
 import { and, eq, gt, lte } from "drizzle-orm";
-import { accessRequests, customMcpDrafts, toolConnections, newId, type Database, type SecretBox, type Tx } from "@hindsight-os/db";
-import { classifyRisk, type AccessConnectBinding, type CustomMcpDraftCreate, type CustomMcpCredential, type CustomMcpOAuth, type CustomMcpProbeResult, type CustomMcpSave } from "@hindsight-os/shared";
+import { accessRequests, customMcpDrafts, toolConnections, newId, type Database, type SecretBox, type Tx } from "@hindsightai/db";
+import { classifyRisk, type AccessConnectBinding, type CustomMcpDraftCreate, type CustomMcpCredential, type CustomMcpOAuth, type CustomMcpProbeResult, type CustomMcpSave } from "@hindsightai/shared";
 import type { z } from "zod";
 import { auth, discoverAuthorizationServerMetadata, discoverOAuthProtectedResourceMetadata, extractWWWAuthenticateParams } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";

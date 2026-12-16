@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { agentApiKeys, businessFunctions, functionPathSteps, newId, tasks } from "@hindsight-os/db";
-import { findSolution, MeasureDefine, teamRolesOf, type SolutionInstantiated } from "@hindsight-os/shared";
+import { agentApiKeys, businessFunctions, functionPathSteps, newId, tasks } from "@hindsightai/db";
+import { findSolution, MeasureDefine, teamRolesOf, type SolutionInstantiated } from "@hindsightai/shared";
 import { generateAgentKey } from "../../src/auth/agent-keys";
 import { PLAN_TASK_TITLE } from "../../src/services/setup";
 import { boundAgent, finishRun, startRun } from "./fixtures";

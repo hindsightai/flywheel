@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { documentReviewSubmissions, documentRevisions, requestThreadAttempts, requestThreads, taskInteractions } from "@hindsight-os/db";
+import { documentReviewSubmissions, documentRevisions, requestThreadAttempts, requestThreads, taskInteractions } from "@hindsightai/db";
 import { boundAgent, startRun, finishRun, createCompany, createTask, hireAgent, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -75,7 +75,7 @@ it.each([false, true])("delivers only the outstanding inline review after a depe
     await ctx.fakeAdapter.releaseAll();
     await ctx.runtime.drain();
   }
-  const call = ctx.fakeAdapter.calls.find(call => call.env.HOS_TASK_ID === task.id);
+  const call = ctx.fakeAdapter.calls.find(call => call.env.FLYWHEEL_TASK_ID === task.id);
   expect(call).toBeDefined();
   if (withdrawn) {
     expect(call!.prompt).not.toContain(`read_document_review with interactionId ${interaction.id}`);

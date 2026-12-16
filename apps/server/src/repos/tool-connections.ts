@@ -1,5 +1,5 @@
 import { and, asc, count, eq, inArray, type SQL } from "drizzle-orm";
-import { connectionGrantDelegations, connectionGrants, toolApplications, toolCatalogEntries, toolConnections, type Executor } from "@hindsight-os/db";
+import { connectionGrantDelegations, connectionGrants, toolApplications, toolCatalogEntries, toolConnections, type Executor } from "@hindsightai/db";
 
 export type ToolConnectionRow = typeof toolConnections.$inferSelect;
 export type NewToolConnectionRow = typeof toolConnections.$inferInsert;

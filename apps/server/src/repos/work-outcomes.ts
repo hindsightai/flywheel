@@ -1,9 +1,9 @@
-import { workProducts, type Executor } from "@hindsight-os/db";
-import type { WorkOutcome } from "@hindsight-os/shared";
+import { workProducts, type Executor } from "@hindsightai/db";
+import type { WorkOutcome } from "@hindsightai/shared";
 import { and, eq, sql, type SQLWrapper } from "drizzle-orm";
 
 /** All readers share this projection, including SQL filters applied before pagination. */
-export function workOutcomeSql(workId: SQLWrapper = sql`"hindsight_os"."work_products"."id"`) {
+export function workOutcomeSql(workId: SQLWrapper = sql`"flywheel"."work_products"."id"`) {
   const utc = (value: SQLWrapper) => sql`to_char(${value} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
   return sql<WorkOutcome>`(
     select jsonb_build_object(
@@ -36,27 +36,27 @@ export function workOutcomeSql(workId: SQLWrapper = sql`"hindsight_os"."work_pro
       'canConfirmPublication', result.status = 'handed_over' and w.approved_revision_id is not null
         and coalesce((v.definition#>>'{receipt,afterHandoff}')::boolean,false)
     )
-    from hindsight_os.work_products w
-    join hindsight_os.deliverable_types t on t.id = w.type_id and t.company_id = w.company_id
-    left join hindsight_os.final_stage_policies p on p.id = w.final_policy_id
+    from flywheel.work_products w
+    join flywheel.deliverable_types t on t.id = w.type_id and t.company_id = w.company_id
+    left join flywheel.final_stage_policies p on p.id = w.final_policy_id
       and p.company_id = w.company_id and p.type_id = t.id
-    left join hindsight_os.evidence_type_versions v on v.id = p.evidence_version_id
-    left join hindsight_os.work_evidence_targets target on target.work_product_id = w.id and target.policy_id = p.id
-    left join hindsight_os.work_product_evidence e on e.id = target.observation_id and e.work_product_id = w.id and e.policy_id = p.id
-    left join hindsight_os.artifacts handoff on handoff.work_product_id = w.id
+    left join flywheel.evidence_type_versions v on v.id = p.evidence_version_id
+    left join flywheel.work_evidence_targets target on target.work_product_id = w.id and target.policy_id = p.id
+    left join flywheel.work_product_evidence e on e.id = target.observation_id and e.work_product_id = w.id and e.policy_id = p.id
+    left join flywheel.artifacts handoff on handoff.work_product_id = w.id
       and handoff.company_id = w.company_id and handoff.delivery_revision_id = w.approved_revision_id
     cross join lateral (select case when w.approved_revision_id::text = w.delivery_authorization->>'revisionId'
       then w.delivery_authorization->'scope' end as scope) binding
     left join lateral (
-      select i.id, i.delivery_verification from hindsight_os.tool_invocations i
+      select i.id, i.delivery_verification from flywheel.tool_invocations i
       where binding.scope is not null and i.company_id = w.company_id and i.delivery_work_product_id = w.id
         and i.delivery_revision_id = w.approved_revision_id and i.delivery_scope = binding.scope
       order by i.created_at desc, i.id desc limit 1
     ) attempt on true
     left join lateral (
       select d_rev.author_id, d_rev.created_at as recorded_at, parsed.published_at
-      from hindsight_os.documents d
-      join hindsight_os.document_revisions d_rev on d_rev.id = d.current_revision_id and d_rev.document_id = d.id
+      from flywheel.documents d
+      join flywheel.document_revisions d_rev on d_rev.id = d.current_revision_id and d_rev.document_id = d.id
       cross join lateral (select case when d_rev.body is json object then d_rev.body::jsonb end as receipt) data
       cross join lateral (select case when pg_input_is_valid(data.receipt->>'publishedAt','timestamp with time zone')
         and data.receipt->>'publishedAt' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T'
@@ -78,7 +78,7 @@ export function workOutcomeSql(workId: SQLWrapper = sql`"hindsight_os"."work_pro
       case when w.delivery_authorization is not null
         and w.delivery_authorization->>'revisionId' is not distinct from w.approved_revision_id::text then
           coalesce(handoff.created_at, case when w.sent_out_at is not null and exists (
-            select 1 from hindsight_os.work_product_activity a where a.work_product_id = w.id
+            select 1 from flywheel.work_product_activity a where a.work_product_id = w.id
               and a.company_id = w.company_id and a.kind = 'sent_out') then w.sent_out_at end)
         end as handed_at,
       e.values @> (v.definition->'acceptedValues') as accepted,

@@ -13,11 +13,11 @@ import { until, verifyTwoApis } from "./lib/verify-two-apis.mjs";
 
 const cwd = fileURLToPath(new URL("../apps/server/", import.meta.url));
 const requireServer = createRequire(join(cwd, "package.json"));
-const admin = new URL(process.env.HOS_VERIFY_DATABASE_URL ?? "postgresql://hos:hos@127.0.0.1:5440/postgres");
+const admin = new URL(process.env.FLYWHEEL_VERIFY_DATABASE_URL ?? "postgresql://flywheel:flywheel@127.0.0.1:5440/postgres");
 if (!["localhost", "127.0.0.1", "[::1]"].includes(admin.hostname)) throw new Error("Use a disposable local Postgres server.");
 const sql = requireServer("postgres")(admin.href, { max: 1 });
-const database = "hos_roles_" + randomBytes(8).toString("hex");
-const dir = mkdtempSync(join(tmpdir(), "hos-roles-"));
+const database = "flywheel_roles_" + randomBytes(8).toString("hex");
+const dir = mkdtempSync(join(tmpdir(), "flywheel-roles-"));
 console.log("Runtime logs: " + dir);
 const processes = new Set();
 const ports = [];
@@ -38,15 +38,15 @@ function start(role, idx) {
   const output = openSync(join(dir, role + "-" + idx + ".log"), "a", 0o600);
   const child = spawn(process.execPath, ["--import", "tsx", "src/index.ts"], {
     cwd, stdio: ["ignore", output, output],
-    env: { PATH: process.env.PATH, HOME: dir, NODE_ENV: "production", HOS_INSTANCE_DIR: dir,
-      HOS_SERVER_PORT: String(ports[idx]), HOS_PROCESS_ROLE: role, HOS_DATABASE_URL: databaseUrl.href,
-      HOS_HINDSIGHT_MODE: "fake", HOS_FAKE_ADAPTER: "1", HOS_SECRETS_KEY: secret,
-      ...(process.env.HOS_VERIFY_BROWSER_RELAY_URL ? {
-        HOS_BROWSER_RELAY_URL: process.env.HOS_VERIFY_BROWSER_RELAY_URL,
-        HOS_BROWSER_RELAY_TOKEN: process.env.HOS_VERIFY_BROWSER_RELAY_TOKEN,
+    env: { PATH: process.env.PATH, HOME: dir, NODE_ENV: "production", FLYWHEEL_INSTANCE_DIR: dir,
+      FLYWHEEL_SERVER_PORT: String(ports[idx]), FLYWHEEL_PROCESS_ROLE: role, FLYWHEEL_DATABASE_URL: databaseUrl.href,
+      FLYWHEEL_HINDSIGHT_MODE: "fake", FLYWHEEL_FAKE_ADAPTER: "1", FLYWHEEL_SECRETS_KEY: secret,
+      ...(process.env.FLYWHEEL_VERIFY_BROWSER_RELAY_URL ? {
+        FLYWHEEL_BROWSER_RELAY_URL: process.env.FLYWHEEL_VERIFY_BROWSER_RELAY_URL,
+        FLYWHEEL_BROWSER_RELAY_TOKEN: process.env.FLYWHEEL_VERIFY_BROWSER_RELAY_TOKEN,
       } : {}),
-      HOS_AGENT_API_URL: endpoint(2), HOS_PUBLIC_URL: endpoint(2),
-      HOS_SHARED_ASSET_DIR: join(dir, "assets"), HOS_RUNTIME_TICK_MS: "10000" },
+      FLYWHEEL_AGENT_API_URL: endpoint(2), FLYWHEEL_PUBLIC_URL: endpoint(2),
+      FLYWHEEL_SHARED_ASSET_DIR: join(dir, "assets"), FLYWHEEL_RUNTIME_TICK_MS: "10000" },
   });
   closeSync(output);
   processes.add(child);
@@ -83,7 +83,7 @@ try {
   } finally { clearTimeout(expired); }
   const [first] = await Promise.all([ready("api", 1), ready("api", 2)]);
   await Promise.all([ready("scheduler", 3), ready("worker", 4)]);
-  const checkBrowser = process.env.HOS_VERIFY_BROWSER_RELAY_URL
+  const checkBrowser = process.env.FLYWHEEL_VERIFY_BROWSER_RELAY_URL
     ? await prepareBrowserRollout(endpoint(1), endpoint(2)) : undefined;
   await verifyTwoApis(endpoint(1), endpoint(2), async () => {
     await stop(first);

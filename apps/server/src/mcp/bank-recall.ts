@@ -22,6 +22,6 @@ export function bankResult(bankId: string, result: unknown) {
     try { parsed = data.safeParse(JSON.parse(envelope.data.content[0]!.text)); } catch { /* Unrecognized read response. */ }
   }
   if (!parsed.success) throw new Error("The bank did not return a successful recall response");
-  return { content: [{ type: "text", text: JSON.stringify(parsed.data) }], _meta: { "hindsight-os/access-observation":
+  return { content: [{ type: "text", text: JSON.stringify(parsed.data) }], _meta: { "flywheel/access-observation":
     { service: "hindsight", scope: "resource", resourceId: bankId, kind: "read", operation: "read" } } };
 }

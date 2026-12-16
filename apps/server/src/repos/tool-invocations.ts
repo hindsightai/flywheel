@@ -1,5 +1,5 @@
 import { and, desc, eq, gte, isNotNull, type SQL } from "drizzle-orm";
-import { agents, toolConnections, toolInvocations, type Executor } from "@hindsight-os/db";
+import { agents, toolConnections, toolInvocations, type Executor } from "@hindsightai/db";
 
 export type ToolInvocationRow = typeof toolInvocations.$inferSelect;
 export type NewToolInvocationRow = typeof toolInvocations.$inferInsert;

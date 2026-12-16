@@ -1,8 +1,8 @@
 import { and, eq } from "drizzle-orm";
-import { workProducts, type Executor } from "@hindsight-os/db";
+import { workProducts, type Executor } from "@hindsightai/db";
 import { createHash } from "node:crypto";
 import { fromMarkdown } from "mdast-util-from-markdown";
-import type { RequestReviewEvidence, StageReview } from "@hindsight-os/shared";
+import type { RequestReviewEvidence, StageReview } from "@hindsightai/shared";
 import type { productBaselines } from "../repos/owner-decision-baselines";
 import { ConflictError } from "../errors";
 

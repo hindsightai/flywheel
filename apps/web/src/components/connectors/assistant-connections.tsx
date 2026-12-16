@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { Badge, Button, Card, CardContent } from "@hindsight-os/ui";
+import { Badge, Button, Card, CardContent } from "@hindsightai/ui";
 import { usePublicMcpGrants, usePublicMcpSubscriptions, useRevokePublicMcpGrant, useStopPublicMcpSubscription } from "@/lib/api/public-mcp";
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : "—");

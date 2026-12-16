@@ -1,4 +1,4 @@
-import { migrate, pendingMigrations, seed, users, type Database } from "@hindsight-os/db";
+import { migrate, pendingMigrations, seed, users, type Database } from "@hindsightai/db";
 import type postgres from "postgres";
 import type { Logger } from "../log";
 

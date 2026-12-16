@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { TaskStatus, WorkProductDetail, type TaskDetail, type TaskOrigin, type TaskPatch } from "@hindsight-os/shared";
-import { Button, Input, RelativeTime, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, TaskStatusGlyph } from "@hindsight-os/ui";
+import { TaskStatus, WorkProductDetail, type TaskDetail, type TaskOrigin, type TaskPatch } from "@hindsightai/shared";
+import { Button, Input, RelativeTime, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, TaskStatusGlyph } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { apiFetch } from "@/lib/api/client";

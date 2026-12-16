@@ -81,7 +81,7 @@ function existingAsset(files, identity) {
 
 async function fetchLogo(url) {
   const res = await fetch(url, {
-    headers: { accept: "image/svg+xml,image/png,image/*", "user-agent": "hindsight-os-connector-logos" },
+    headers: { accept: "image/svg+xml,image/png,image/*", "user-agent": "flywheel-connector-logos" },
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`${res.status}`);

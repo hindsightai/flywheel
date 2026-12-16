@@ -1,7 +1,7 @@
 "use client";
 
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { WorkProductDetail, WorkProductHistoryPage, WorkProductList, type WorkProductHistoryOutcome, type WorkProductMove, type WorkProductStop } from "@hindsight-os/shared";
+import { WorkProductDetail, WorkProductHistoryPage, WorkProductList, type WorkProductHistoryOutcome, type WorkProductMove, type WorkProductStop } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";

@@ -20,15 +20,15 @@ jobs:
       postgres:
         image: mirror.gcr.io/pgvector/pgvector:pg16
         env:
-          POSTGRES_USER: hos
-          POSTGRES_PASSWORD: hos
-          POSTGRES_DB: hindsight_os
+          POSTGRES_USER: flywheel
+          POSTGRES_PASSWORD: flywheel
+          POSTGRES_DB: flywheel
         ports: ["5440:5432"]
         options: >-
-          --health-cmd "pg_isready -U hos -d hindsight_os"
+          --health-cmd "pg_isready -U flywheel -d flywheel"
           --health-interval 2s --health-timeout 3s --health-retries 30
     env:
-      HOS_DATABASE_URL: postgresql://hos:hos@localhost:5440/hindsight_os
+      FLYWHEEL_DATABASE_URL: postgresql://flywheel:flywheel@localhost:5440/flywheel
     steps:
       - uses: actions/checkout@v4
       # pnpm version comes from package.json#packageManager; passing `version` here would conflict with it.
@@ -45,7 +45,7 @@ jobs:
       - run: pnpm lint
       - run: pnpm lint:tokens
       - run: pnpm lint:dead
-      - run: pnpm -r --if-present --filter '!@hindsight-os/server' test
+      - run: pnpm -r --if-present --filter '!@hindsightai/server' test
       - run: pnpm test:scripts
       - run: pnpm parity:test
       - run: pnpm build
@@ -84,15 +84,15 @@ jobs:
       postgres:
         image: mirror.gcr.io/pgvector/pgvector:pg16
         env:
-          POSTGRES_USER: hos
-          POSTGRES_PASSWORD: hos
-          POSTGRES_DB: hindsight_os
+          POSTGRES_USER: flywheel
+          POSTGRES_PASSWORD: flywheel
+          POSTGRES_DB: flywheel
         ports: ["5440:5432"]
         options: >-
-          --health-cmd "pg_isready -U hos -d hindsight_os"
+          --health-cmd "pg_isready -U flywheel -d flywheel"
           --health-interval 2s --health-timeout 3s --health-retries 30
     env:
-      HOS_DATABASE_URL: postgresql://hos:hos@localhost:5440/hindsight_os
+      FLYWHEEL_DATABASE_URL: postgresql://flywheel:flywheel@localhost:5440/flywheel
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -101,7 +101,7 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @hindsight-os/server exec vitest run --shard=${{ matrix.shard }}/4
+      - run: pnpm --filter @hindsightai/server exec vitest run --shard=${{ matrix.shard }}/4
 
   install:
     # The install a stranger would do: `npm pack` the published package, install that tarball into an empty
@@ -122,17 +122,17 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - run: node scripts/verify-install.mjs --home "$RUNNER_TEMP/hindsight-os-verify" --keep --managed --upgrade
+      - run: node scripts/verify-install.mjs --home "$RUNNER_TEMP/flywheel-verify" --keep --managed --upgrade
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: install-logs
-          path: ${{ runner.temp }}/hindsight-os-verify/default/logs
+          path: ${{ runner.temp }}/flywheel-verify/default/logs
           retention-days: 7
 
   e2e:
     # Spec §11: the Playwright flow runs on main. Hindsight itself is not started here (see the phase 6 plan's
-    # decisions): provisioning is simulated with HOS_HINDSIGHT_MODE=fake; the real-Hindsight run is local.
+    # decisions): provisioning is simulated with FLYWHEEL_HINDSIGHT_MODE=fake; the real-Hindsight run is local.
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')
     needs: check
     runs-on: ubuntu-latest
@@ -141,27 +141,27 @@ jobs:
       postgres:
         image: mirror.gcr.io/pgvector/pgvector:pg16
         env:
-          POSTGRES_USER: hos
-          POSTGRES_PASSWORD: hos
-          POSTGRES_DB: hindsight_os
+          POSTGRES_USER: flywheel
+          POSTGRES_PASSWORD: flywheel
+          POSTGRES_DB: flywheel
         ports: ["5440:5432"]
         options: >-
-          --health-cmd "pg_isready -U hos -d hindsight_os"
+          --health-cmd "pg_isready -U flywheel -d flywheel"
           --health-interval 2s --health-timeout 3s --health-retries 30
     env:
       CI: "true"
-      HOS_DATABASE_URL: postgresql://hos:hos@localhost:5440/hindsight_os
-      HOS_HINDSIGHT_MODE: fake
+      FLYWHEEL_DATABASE_URL: postgresql://flywheel:flywheel@localhost:5440/flywheel
+      FLYWHEEL_HINDSIGHT_MODE: fake
       # No coding-agent CLI is installed on the runner: agents run on the fake harness, which calls the agent API over
       # HTTP exactly as a real one does (scripts/e2e.mjs sets this too; here so the job's env says it out loud).
-      HOS_FAKE_ADAPTER: "1"
+      FLYWHEEL_FAKE_ADAPTER: "1"
       # The tool-access flow connects a tool: the server serves it from the in-process stub connector, so the job
       # reaches nothing on the network (scripts/e2e.mjs sets this too; here so the job's env says it out loud).
-      HOS_STUB_MCP: "1"
+      FLYWHEEL_STUB_MCP: "1"
       # The flow stores a credential: a vault with no instance key answers 503. This key is the job's own.
-      HOS_SECRETS_KEY: "0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e"
+      FLYWHEEL_SECRETS_KEY: "0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e"
       # The governance flow starts a real run to cross a budget, so the scheduler has to be running.
-      HOS_RUNTIME: "on"
+      FLYWHEEL_RUNTIME: "on"
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -170,7 +170,7 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @hindsight-os/web exec playwright install --with-deps chromium
+      - run: pnpm --filter @hindsightai/web exec playwright install --with-deps chromium
       # Chromium rasterization is platform-specific. Capture Linux references from the
       # immutable pre-migration revision using the same browser as the candidate.
       - name: Capture original channel dashboard on Linux
@@ -180,11 +180,11 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/dashboard-reference" "$reference"
           pnpm -C "$RUNNER_TEMP/dashboard-reference" install --frozen-lockfile
           pnpm -C "$RUNNER_TEMP/dashboard-reference/apps/web" build
-          HOS_WEB_PORT=4231 pnpm -C "$RUNNER_TEMP/dashboard-reference/apps/web" start &
+          FLYWHEEL_WEB_PORT=4231 pnpm -C "$RUNNER_TEMP/dashboard-reference/apps/web" start &
           reference_server=$!
           trap 'kill "$reference_server" || true' EXIT
           curl --retry 60 --retry-connrefused --retry-delay 1 --fail --silent --output /dev/null http://localhost:4231/favicon.png
-          pnpm --filter @hindsight-os/web exec playwright test -c playwright.dashboard-reference.config.ts --update-snapshots
+          pnpm --filter @hindsightai/web exec playwright test -c playwright.dashboard-reference.config.ts --update-snapshots
       - run: pnpm e2e
       - uses: actions/upload-artifact@v4
         if: failure()

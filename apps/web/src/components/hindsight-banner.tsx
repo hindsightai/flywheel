@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { AnnouncementBanner } from "@hindsight-os/ui";
+import { AnnouncementBanner } from "@hindsightai/ui";
 import { isApiError } from "@/lib/api/client";
 import { useCompanyBySlug } from "@/lib/api/companies";
 import { useHealth, useRuntimeHealth } from "@/lib/api/health";

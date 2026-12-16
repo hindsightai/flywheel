@@ -1,6 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
-import { accessRequests, agentWakeupRequests, runs, type Database } from "@hindsight-os/db";
-import type { AccessRequestVerification } from "@hindsight-os/shared";
+import { accessRequests, agentWakeupRequests, runs, type Database } from "@hindsightai/db";
+import type { AccessRequestVerification } from "@hindsightai/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 
 export interface AssignedRead {

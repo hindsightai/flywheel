@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, getTableColumns, inArray, isNull, notInArray } from "drizzle-orm";
-import { taskBlockers, tasks, type Executor } from "@hindsight-os/db";
-import type { BlockedReasonCode, BlockedReasonParams, TaskBlocker } from "@hindsight-os/shared";
+import { taskBlockers, tasks, type Executor } from "@hindsightai/db";
+import type { BlockedReasonCode, BlockedReasonParams, TaskBlocker } from "@hindsightai/shared";
 
 export type BlockerRow = typeof taskBlockers.$inferSelect;
 

@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { CompanyBundle, ImportPreview, ImportResult } from "@hindsight-os/shared";
+import type { CompanyBundle, ImportPreview, ImportResult } from "@hindsightai/shared";
 import { api, company, ids } from "@test/fixtures";
 import { mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
@@ -8,7 +8,7 @@ import { ImportPage } from "../../../src/components/portability/import-page";
 
 const base = api(`/companies/${ids.company}`);
 const bundle = (): CompanyBundle => ({
-  schema: "hindsight-company-bundle/1",
+  schema: "flywheel-company-bundle/1",
   generatedAt: "2026-10-22T09:00:00.000Z",
   source: { companyId: ids.other, companySlug: "northwind", companyName: "Northwind" },
   includes: { company: true, labels: true, agents: true, skills: true, projects: true, tasks: true, routines: true, pipelines: true, documents: true },
@@ -47,13 +47,13 @@ const routes = (extra: MockRoute[] = []): MockRoute[] => [
 
 describe("ImportPage", () => {
   /** The apply button does not exist until a preview of the same request has been on screen. */
-  it("previews the plan with every collision named, then imports", async () => {
+  it.each(["flywheel-company-bundle/1", "hindsight-company-bundle/1"])("previews and imports %s with every collision named", async (schema) => {
     const calls = mockFetch(routes());
     renderWithProviders(<ImportPage />, { company: company() });
     expect(screen.queryByRole("button", { name: "Import" })).not.toBeInTheDocument();
     const box = screen.getByLabelText("Or paste it");
     await userEvent.click(box);
-    await userEvent.paste(JSON.stringify(bundle()));
+    await userEvent.paste(JSON.stringify({ ...bundle(), schema }));
     await userEvent.click(screen.getByRole("button", { name: "Preview" }));
     const plan = await screen.findByTestId("import-preview");
     expect(within(plan).getByText("→ ada-2")).toBeInTheDocument();

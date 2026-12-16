@@ -1,4 +1,4 @@
-import { ORGANIZATION_DEFAULT_RULES } from "@hindsight-os/shared";
+import { ORGANIZATION_DEFAULT_RULES } from "@hindsightai/shared";
 import { ensureDefaultRulesOfEveryOrganization } from "../../src/services/guardrail-rules";
 import { createCompany } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";

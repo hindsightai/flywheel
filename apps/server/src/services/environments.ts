@@ -1,4 +1,4 @@
-import { newId, type Database, type Executor } from "@hindsight-os/db";
+import { newId, type Database, type Executor } from "@hindsightai/db";
 import {
   getEnvironmentCapabilities, PACKAGE_TARGET_FIELDS,
   type Environment,
@@ -14,7 +14,7 @@ import {
   type EnvironmentProbeConfig,
   type EnvironmentProbeResult,
   type SandboxProviderKey,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import type { AdapterRegistry } from "../adapters/registry";
 import type { ExecRequest, ExecutionBackend } from "../environments/backend";
 import type { LeasePolicy, ProviderContext, ProviderLease, ProviderLeaseRef, SandboxProviderModule } from "../environments/contract";
@@ -48,7 +48,7 @@ export const LOCAL_ENVIRONMENT_NAME = "Local";
 export const PROBE_CODES = { ok: "environments.probe.ok", failed: "environments.probe.failed", invalidConfig: "environments.probe.invalidConfig" } as const;
 
 /** What a probe runs, everywhere it runs anything. No output is required of it: the exit status is the answer. */
-const PROBE_COMMAND = { command: "printf", args: ["hos-probe"] };
+const PROBE_COMMAND = { command: "printf", args: ["flywheel-probe"] };
 
 /** A probe is a question, not a job. A place that cannot answer in this long has answered. */
 const PROBE_TIMEOUT_MS = 60_000;
@@ -78,7 +78,7 @@ export interface EnvironmentServiceDeps {
   };
   /**
    * Where a browser runs for the `Local` environment: the Chromium on this machine, or the relay at
-   * `HOS_BROWSER_RELAY_URL` (D1). Null where neither exists, and `browserLauncherFor` says so in the sentence the
+   * `FLYWHEEL_BROWSER_RELAY_URL` (D1). Null where neither exists, and `browserLauncherFor` says so in the sentence the
    * connection's health already uses.
    */
   localBrowserLauncher: BrowserLauncher | null;
@@ -392,7 +392,7 @@ export function createEnvironmentService(deps: EnvironmentServiceDeps) {
     return Object.assign(opened.backend, { release: opened.release });
   }
 
-  /** `printf hos-probe` through whatever backend this place is, with a ceiling of its own. */
+  /** `printf flywheel-probe` through whatever backend this place is, with a ceiling of its own. */
   async function execProbe(backend: ExecutionBackend): Promise<{ ok: boolean; detail: string | null }> {
     const controller = new AbortController();
     const stderr: string[] = [];
@@ -499,13 +499,13 @@ export function createEnvironmentService(deps: EnvironmentServiceDeps) {
    */
   async function browserLauncherFor(environment: repo.EnvironmentRow): Promise<BrowserLauncher> {
     if (environment.driver === "local") {
-      if (deps.localBrowserLauncher === null) throw new ConflictError("No Chromium was found on this machine. Run hindsight-os browser install, then restart Hindsight OS. You can also install Google Chrome or Chromium, or set HOS_CHROMIUM_PATH.");
+      if (deps.localBrowserLauncher === null) throw new ConflictError("No Chromium was found on this machine. Run flywheel browser install, then restart Flywheel. You can also install Google Chrome or Chromium, or set FLYWHEEL_CHROMIUM_PATH.");
       return deps.localBrowserLauncher;
     }
     const credentials = await resolveCredentials(environment.companyId, environment.name, environment.config);
     if (environment.driver === "ssh") {
-      // The operator's own HOS_CHROMIUM_PATH for that machine, if they set one among the environment's variables.
-      return createSshBrowserLauncher({ config: environment.config, credentials, chromiumPath: environment.envVars.HOS_CHROMIUM_PATH });
+      // The operator's own FLYWHEEL_CHROMIUM_PATH for that machine, if they set one among the environment's variables.
+      return createSshBrowserLauncher({ config: environment.config, credentials, chromiumPath: environment.envVars.FLYWHEEL_CHROMIUM_PATH });
     }
     const module = environment.provider === null ? null : deps.providers.get(environment.provider as SandboxProviderKey);
     const launchBrowser = module?.capabilities.browser ? module.launchBrowser?.bind(module) : undefined;

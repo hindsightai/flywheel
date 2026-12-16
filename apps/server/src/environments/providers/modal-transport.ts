@@ -1,7 +1,7 @@
 /**
  * Everything the provider needs from Modal, and nothing else. The SDK appears here and in no other file, which is
  * what lets the provider be fully tested with no account: `modal.test.ts` passes a fake of this interface, and
- * this file's only test is the live one (Task 9), skipped unless HOS_LIVE_MODAL=1.
+ * this file's only test is the live one (Task 9), skipped unless FLYWHEEL_LIVE_MODAL=1.
  */
 export interface ModalSession {
   createSandbox(appName: string, image: string, params: Record<string, unknown>): Promise<{ sandboxId: string }>;

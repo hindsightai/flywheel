@@ -1,9 +1,9 @@
-import * as catalog from "@hindsight-os/skills-catalog";
+import * as catalog from "@hindsightai/skills-catalog";
 import { fileURLToPath } from "node:url";
 import { defaultBankId } from "../../src/slots/defaults";
 import { and, eq } from "drizzle-orm";
-import { accessRequests, agents, agentWakeupRequests, packageProvisioningIntents, packageInstallations, businessFunctions, deliverableTypes, documentRevisions, documents, measures, northStars, pipelineStages, pipelines, routines, rules, taskInteractions, tasks, teams } from "@hindsight-os/db";
-import { MeasureDefine, RUN_A_YOUTUBE_CHANNEL, SOLUTIONS, STANDARD_GUARDRAILS } from "@hindsight-os/shared";
+import { accessRequests, agents, agentWakeupRequests, packageProvisioningIntents, packageInstallations, businessFunctions, deliverableTypes, documentRevisions, documents, measures, northStars, pipelineStages, pipelines, routines, rules, taskInteractions, tasks, teams } from "@hindsightai/db";
+import { MeasureDefine, RUN_A_YOUTUBE_CHANNEL, SOLUTIONS, STANDARD_GUARDRAILS } from "@hindsightai/shared";
 import { aSandboxEnvironment, createCompany, createTeam, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { purposeOfPlan } from "../../src/services/team-banks";
@@ -495,7 +495,7 @@ describe("portable package installation", () => {
   const releaseId = "hindsight/answer-support-tickets";
   const post = (path: string, body: unknown) => ctx.request("POST", "/api/v1/solutions/" + path, body);
   it("previews without writing and replays concurrent apply requests to one installation", async () => {
-    const {packageInstallations, packageInstallationRevisions} = await import("@hindsight-os/db");
+    const {packageInstallations, packageInstallationRevisions} = await import("@hindsightai/db");
     const input = {releaseId, companyId};
     const preview = await post("preview", input);
     expect(preview.status).toBe(200);
@@ -526,7 +526,7 @@ describe("portable package installation", () => {
   });
   it("rejects a stale first-run preview without leaving an organization", async () => {
     await ctx.reset();
-    const {companies} = await import("@hindsight-os/db");
+    const {companies} = await import("@hindsightai/db");
     expect((await post("preview",{releaseId})).status).toBe(200);
     expect(await ctx.db.select().from(companies)).toHaveLength(0);
     expect((await post("apply",{releaseId,requestKey:"stale",previewDigest:"a".repeat(64)})).status).toBe(409);

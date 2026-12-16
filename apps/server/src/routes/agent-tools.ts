@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AgentConnections, AgentToolCall, AgentToolList, AgentToolResult, ConnectorKindKey } from "@hindsight-os/shared";
+import { AgentConnections, AgentToolCall, AgentToolList, AgentToolResult, ConnectorKindKey } from "@hindsightai/shared";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { ConnectionReachService } from "../services/connection-reach";

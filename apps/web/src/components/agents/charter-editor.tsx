@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { CHARTER_DOCUMENT, type Agent, type DocumentRevisionSummary } from "@hindsight-os/shared";
-import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Label, Textarea } from "@hindsight-os/ui";
+import { CHARTER_DOCUMENT, type Agent, type DocumentRevisionSummary } from "@hindsightai/shared";
+import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Label, Textarea } from "@hindsightai/ui";
 import { usePatchAgent } from "@/lib/api/agents";
 import { useDocuments, useRestoreRevision, useRevisions } from "@/lib/api/documents";
 import { useApiErrorMessage } from "@/lib/api/errors";

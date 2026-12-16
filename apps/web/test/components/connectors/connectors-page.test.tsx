@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { connectionWorkTitle } from "@hindsight-os/shared";
+import { connectionWorkTitle } from "@hindsightai/shared";
 import { businessFunction, functionTasksPath, solution, workProduct } from "@/components/teams/test-fixtures";
 import { accessRequest, api, company, ids, me, toolConnection } from "@test/fixtures";
 import { mockFetch, type MockRoute } from "@test/mock-fetch";
@@ -62,10 +62,10 @@ describe("the Connectors page", () => {
 
   it("opens the connection it names, and the Browser page for the company's browser", async () => {
     // `apps/{id}` was the old link and no such route exists, so every connection name answered 404.
-    mockFetch(connections([toolConnection({ name: "Notion (team)" }), toolConnection({ id: ids.catalogEntry, name: "Hindsight Browser", config: { url: "hindsight://browser" } })]));
+    mockFetch(connections([toolConnection({ name: "Notion (team)" }), toolConnection({ id: ids.catalogEntry, name: "Flywheel Browser", config: { url: "flywheel://browser" } })]));
     open();
     expect(await screen.findByRole("link", { name: "Notion (team)" })).toHaveAttribute("href", `/c/acme/connectors/${ids.connection}`);
-    expect(screen.getByRole("link", { name: "Hindsight Browser" })).toHaveAttribute("href", "/c/acme/browser");
+    expect(screen.getByRole("link", { name: "Flywheel Browser" })).toHaveAttribute("href", "/c/acme/browser");
   });
 
   it("one tool is one tool, not 1 tools", async () => {

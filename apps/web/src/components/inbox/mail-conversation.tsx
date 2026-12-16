@@ -2,8 +2,8 @@
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
-import { TaskComment, type MailThread } from "@hindsight-os/shared";
-import { Button, Textarea } from "@hindsight-os/ui";
+import { TaskComment, type MailThread } from "@hindsightai/shared";
+import { Button, Textarea } from "@hindsightai/ui";
 import { apiFetch } from "@/lib/api/client";
 import { markTaskRead } from "@/lib/api/inbox";
 import { useAgents } from "@/lib/api/agents";

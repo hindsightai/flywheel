@@ -1,8 +1,8 @@
 import { text, timestamp, uuid } from "drizzle-orm/pg-core";
-import { hos } from "./schema";
+import { flywheel } from "./schema";
 
 /** A-schema reader for offline conversion only. The current application schema has no publication table. */
-export const youtubePublications = hos.table("youtube_publications", {
+export const youtubePublications = flywheel.table("youtube_publications", {
   workProductId: uuid("work_product_id").primaryKey(),
   companyId: uuid("company_id").notNull(),
   revisionId: uuid("revision_id").notNull(),

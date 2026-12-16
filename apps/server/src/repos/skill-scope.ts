@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, or, type SQL } from "drizzle-orm";
-import { agents, skillFiles, skills, type Executor } from "@hindsight-os/db";
-import { builtInOf, parseSkillMarkdown, type CatalogSkill } from "@hindsight-os/skills-catalog";
+import { agents, skillFiles, skills, type Executor } from "@hindsightai/db";
+import { builtInOf, parseSkillMarkdown, type CatalogSkill } from "@hindsightai/skills-catalog";
 import type { Logger } from "../log";
 
 /**
@@ -35,7 +35,7 @@ export const isBuiltInSlug = (catalog: SkillCatalog, slug: string): boolean => b
 
 export type SkillRow = typeof skills.$inferSelect;
 
-/** A skill that every agent of a team reads. `builtIn`: Hindsight OS ships it. `always`: the prompt prints its body in every run. */
+/** A skill that every agent of a team reads. `builtIn`: Flywheel ships it. `always`: the prompt prints its body in every run. */
 export type EveryAgentSkill = SkillRow & { builtIn: boolean; always: boolean };
 
 /**

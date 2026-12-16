@@ -1,7 +1,7 @@
 import { appendRequestMessage, appendRequestAttempt, createRequestThread } from "../../src/repos/request-threads";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
-import { agentWakeupRequests, newId, requestThreadAttempts, requestThreads, tasks, taskInteractions } from "@hindsight-os/db";
+import { agentWakeupRequests, newId, requestThreadAttempts, requestThreads, tasks, taskInteractions } from "@hindsightai/db";
 import { createCompany, createTask, createTeam, hireAgent, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

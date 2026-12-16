@@ -1,4 +1,4 @@
-import type { DetectedHarnessKind } from "@hindsight-os/shared";
+import type { DetectedHarnessKind } from "@hindsightai/shared";
 import type { CheckState } from "./types";
 
 /**
@@ -7,7 +7,7 @@ import type { CheckState } from "./types";
  */
 export async function startCommand(state: CheckState): Promise<string> {
   const service = await state.service();
-  return service?.installed ? "Run `hindsight-os service start`" : "Run `hindsight-os start`";
+  return service?.installed ? "Run `flywheel service start`" : "Run `flywheel start`";
 }
 
 /** A database URL with no password in it, short enough for one line. */

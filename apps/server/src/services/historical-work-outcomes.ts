@@ -1,7 +1,7 @@
 import {
   businessFunctions, deliverableTypes, facts, functionMilestones, measures, newId, workProductActivity,
   workProductLookbacks, workProducts, type Database, type Executor,
-} from "@hindsight-os/db";
+} from "@hindsightai/db";
 import { and, desc, eq, gt, isNotNull, or, sql } from "drizzle-orm";
 import { counterFor } from "../repos/facts";
 import { findDeliveryApproval } from "../repos/interactions";

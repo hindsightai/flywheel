@@ -1,6 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
-import { agents, agentApiKeys, agentWakeupRequests, taskInteractions, functionPathSteps, newId, runs, tasks } from "@hindsight-os/db";
-import { type ConversationList, MeasureDefine, WATCH_COMPETITORS } from "@hindsight-os/shared";
+import { agents, agentApiKeys, agentWakeupRequests, taskInteractions, functionPathSteps, newId, runs, tasks } from "@hindsightai/db";
+import { type ConversationList, MeasureDefine, WATCH_COMPETITORS } from "@hindsightai/shared";
 import { generateAgentKey } from "../../src/auth/agent-keys";
 import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, finishRun, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";

@@ -2,8 +2,8 @@
 
 import { Check } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { findKind, kindToolName, type ConnectionLevel, type ConnectorKindKey, type Improvement } from "@hindsight-os/shared";
-import { Badge } from "@hindsight-os/ui";
+import { findKind, kindToolName, type ConnectionLevel, type ConnectorKindKey, type Improvement } from "@hindsightai/shared";
+import { Badge } from "@hindsightai/ui";
 import { ErrorState } from "@/components/error-state";
 import { Link } from "@/i18n/navigation";
 import { useKindTools } from "@/lib/api/connector-ways";

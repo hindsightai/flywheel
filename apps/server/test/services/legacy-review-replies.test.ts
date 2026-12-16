@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { newId, requestThreadAttempts, requestThreadCommands, requestThreadMessages, requestThreads, taskInteractions } from "@hindsight-os/db";
+import { newId, requestThreadAttempts, requestThreadCommands, requestThreadMessages, requestThreads, taskInteractions } from "@hindsightai/db";
 import { appendRequestMessage, createRequestThreadWithin, getOpenRequestAttempt } from "../../src/repos/request-threads";
 import { repairLegacyReviewReplies } from "../../src/services/legacy-review-replies";
 import { createCompany, createTask, hireAgent } from "../support/fixtures";

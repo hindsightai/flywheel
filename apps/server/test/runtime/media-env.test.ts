@@ -4,13 +4,13 @@ import { delimiter, join } from "node:path";
 import { mediaEnv, mediaPaths } from "../../src/runtime/media-env";
 
 /**
- * `hindsight-os media install` puts the media tools under `<instance>/media`. A run of an agent finds them on its
+ * `flywheel media install` puts the media tools under `<instance>/media`. A run of an agent finds them on its
  * PATH, and finds the Python environment and the models by name.
  */
 describe("the media tools in an agent's environment", () => {
   let instance: string;
   beforeEach(() => {
-    instance = mkdtempSync(join(tmpdir(), "hos-media-env-"));
+    instance = mkdtempSync(join(tmpdir(), "flywheel-media-env-"));
   });
   afterEach(() => rmSync(instance, { recursive: true, force: true }));
 
@@ -20,21 +20,21 @@ describe("the media tools in an agent's environment", () => {
   };
 
   it("names the layout under the instance", () => {
-    expect(mediaPaths("/srv/hos")).toEqual({
-      root: "/srv/hos/media",
-      bin: "/srv/hos/media/bin",
-      lib: "/srv/hos/media/lib",
-      venv: "/srv/hos/media/venv",
-      python: "/srv/hos/media/venv/bin/python",
-      node: "/srv/hos/media/node",
-      nodeModules: "/srv/hos/media/node/node_modules",
-      browsers: "/srv/hos/media/ms-playwright",
-      asrModel: "/srv/hos/media/models/faster-whisper-small.en",
-      voiceModel: "/srv/hos/media/models/kokoro/kokoro-v1.0.onnx",
-      voiceVoices: "/srv/hos/media/models/kokoro/voices-v1.0.bin",
-      sfxLibrary: "/srv/hos/media/sfx-library",
-      soundFont: "/srv/hos/media/sfx-library/soundfonts/GeneralUser-GS.sf2",
-      tools: "/srv/hos/media/tools",
+    expect(mediaPaths("/srv/flywheel")).toEqual({
+      root: "/srv/flywheel/media",
+      bin: "/srv/flywheel/media/bin",
+      lib: "/srv/flywheel/media/lib",
+      venv: "/srv/flywheel/media/venv",
+      python: "/srv/flywheel/media/venv/bin/python",
+      node: "/srv/flywheel/media/node",
+      nodeModules: "/srv/flywheel/media/node/node_modules",
+      browsers: "/srv/flywheel/media/ms-playwright",
+      asrModel: "/srv/flywheel/media/models/faster-whisper-small.en",
+      voiceModel: "/srv/flywheel/media/models/kokoro/kokoro-v1.0.onnx",
+      voiceVoices: "/srv/flywheel/media/models/kokoro/voices-v1.0.bin",
+      sfxLibrary: "/srv/flywheel/media/sfx-library",
+      soundFont: "/srv/flywheel/media/sfx-library/soundfonts/GeneralUser-GS.sf2",
+      tools: "/srv/flywheel/media/tools",
     });
   });
 

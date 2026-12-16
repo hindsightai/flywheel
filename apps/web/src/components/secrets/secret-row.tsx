@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { CompanySecretDetail } from "@hindsight-os/shared";
+import type { CompanySecretDetail } from "@hindsightai/shared";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -17,7 +17,7 @@ import {
   Badge,
   Button,
   buttonVariants,
-} from "@hindsight-os/ui";
+} from "@hindsightai/ui";
 import { isApiError } from "@/lib/api/client";
 import { useApiErrorMessage } from "@/lib/api/errors";
 import { useDeleteSecret } from "@/lib/api/secrets-vault";

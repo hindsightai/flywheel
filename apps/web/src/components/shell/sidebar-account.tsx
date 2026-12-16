@@ -2,7 +2,7 @@
 
 import { Check, MoreHorizontal, Monitor, Moon, Sun } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { Avatar, cn, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@hindsight-os/ui";
+import { Avatar, cn, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useProfile } from "@/lib/api/people";
 import { useTheme, type ThemeMode } from "@/lib/theme-context";

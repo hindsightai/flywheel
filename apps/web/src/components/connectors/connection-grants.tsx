@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { Agent, ConnectionGrant } from "@hindsight-os/shared";
-import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsight-os/ui";
+import type { Agent, ConnectionGrant } from "@hindsightai/shared";
+import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsightai/ui";
 import { useApiErrorMessage } from "@/lib/api/errors";
 import { useCreateConnectionGrant, useRevokeConnectionGrant } from "@/lib/api/tool-access";
 

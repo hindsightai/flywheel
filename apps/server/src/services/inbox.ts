@@ -1,6 +1,6 @@
 import {mailVisibleTo} from "../repos/mail-recipient";
 import { and,eq,not } from "drizzle-orm";
-import { tasks, type Database, type Executor } from "@hindsight-os/db";
+import { tasks, type Database, type Executor } from "@hindsightai/db";
 import {
   heldRequestFacts,
   heldRequestTitle,
@@ -15,7 +15,7 @@ import {
   type BlockedReasonCode,
   type Task,
   type User,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import { NotFoundError } from "../errors";
 import { findAgent } from "../repos/agents";
 import { findCompanyById } from "../repos/companies";

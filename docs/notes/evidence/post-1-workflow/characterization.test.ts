@@ -1,4 +1,4 @@
-import { newId } from "@hindsight-os/db";
+import { newId } from "@hindsightai/db";
 import { setUpArticleStages } from "../support/article-stages";
 import { startRun, boundAgent, createTask } from "../support/fixtures";
 

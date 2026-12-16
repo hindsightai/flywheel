@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
-import { newId, toolPermissions, type Executor } from "@hindsight-os/db";
-import type { ToolPermission } from "@hindsight-os/shared";
+import { newId, toolPermissions, type Executor } from "@hindsightai/db";
+import type { ToolPermission } from "@hindsightai/shared";
 
 export type ToolPermissionRow = typeof toolPermissions.$inferSelect;
 

@@ -1,11 +1,11 @@
 -- A version written before 0092 names no file, so its card showed text and the team page showed no videos.
 -- The current version of each such deliverable names the newest file of its kind on the work product or its tasks.
 -- That is the file the card played before 0092. A deliverable with no such file keeps none.
-UPDATE "hindsight_os"."document_revisions" AS r
+UPDATE "flywheel"."document_revisions" AS r
 SET "media_artifact_id" = (
   SELECT a."id"
-  FROM "hindsight_os"."artifacts" AS a
-  LEFT JOIN "hindsight_os"."tasks" AS t ON t."id" = a."task_id"
+  FROM "flywheel"."artifacts" AS a
+  LEFT JOIN "flywheel"."tasks" AS t ON t."id" = a."task_id"
   WHERE a."company_id" = wp."company_id"
     AND a."kind"::text = dt."deliverable_media"
     AND a."asset_id" IS NOT NULL
@@ -13,9 +13,9 @@ SET "media_artifact_id" = (
   ORDER BY a."created_at" DESC, a."id" DESC
   LIMIT 1
 )
-FROM "hindsight_os"."documents" AS d,
-     "hindsight_os"."work_products" AS wp,
-     "hindsight_os"."deliverable_types" AS dt
+FROM "flywheel"."documents" AS d,
+     "flywheel"."work_products" AS wp,
+     "flywheel"."deliverable_types" AS dt
 WHERE d."current_revision_id" = r."id"
   AND d."owner_kind" = 'work_product'
   AND d."key" = 'deliverable'

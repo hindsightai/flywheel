@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Project, ProjectList, type ProjectCreateInput, type ProjectPatch } from "@hindsight-os/shared";
+import { Project, ProjectList, type ProjectCreateInput, type ProjectPatch } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";

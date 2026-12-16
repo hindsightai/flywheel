@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
-import type { Run } from "@hindsight-os/shared";
-import { Button } from "@hindsight-os/ui";
+import type { Run } from "@hindsightai/shared";
+import { Button } from "@hindsightai/ui";
 import { TAIL_BYTES, useRunLog } from "@/lib/api/runs";
 
 /** A native <details> over the byte-ranged log: opens on the last 64 KiB, refetches every 3 s while live, loads earlier output on demand. */

@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { Button, Input } from "@hindsight-os/ui";
+import { Button, Input } from "@hindsightai/ui";
 import { usePutSecret } from "@/lib/api/secrets";
 import { Field, fieldControlProps } from "@/components/field";
 

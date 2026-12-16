@@ -76,7 +76,7 @@ export const CONNECTOR_KINDS: readonly ConnectorKind[] = [
     label: "Narration voice",
     phrase: "narration voice",
     job: "Reads a script aloud for a video.",
-    onThisMachine: { name: "Kokoro voice on this machine", command: "hos-say", job: "Reads a script aloud at no cost. The media install puts it on this machine, and it needs no account." },
+    onThisMachine: { name: "Kokoro voice on this machine", command: "flywheel-say", job: "Reads a script aloud at no cost. The media install puts it on this machine, and it needs no account." },
     tools: [tool("elevenlabs", "ElevenLabs"), tool("gemini", "Gemini"), tool("openai", "OpenAI"), tool("googlecloudtexttospeech", "Google Cloud Text-to-Speech")],
     recommended: "elevenlabs",
   },

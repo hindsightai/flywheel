@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { NorthStar, NorthStarSet } from "@hindsight-os/shared";
+import type { NorthStar, NorthStarSet } from "@hindsightai/shared";
 import { accessRequest, api, company, ids, me, webTools } from "@test/fixtures";
 import { apiError, mockFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";

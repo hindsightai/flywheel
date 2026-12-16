@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
-import { agents, experiments, goals, hypotheses, runs, taskComments, teamTests, tasks, type Executor } from "@hindsight-os/db";
-import type { FunctionProgress, ProgressGoal } from "@hindsight-os/shared";
+import { agents, experiments, goals, hypotheses, runs, taskComments, teamTests, tasks, type Executor } from "@hindsightai/db";
+import type { FunctionProgress, ProgressGoal } from "@hindsightai/shared";
 import type { BusinessFunctionRow } from "../repos/business-functions";
 import { leadOfFunction } from "../repos/function-of-task";
 import { findOpenApproveForEffect } from "../repos/interactions";

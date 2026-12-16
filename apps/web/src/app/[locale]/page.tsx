@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { setRequestLocale } from "next-intl/server";
-import { ACCESS_COOKIE, CompanyList, Slug } from "@hindsight-os/shared";
+import { ACCESS_COOKIE, CompanyList, Slug } from "@hindsightai/shared";
 import { redirect } from "@/i18n/navigation";
 import { apiFetch } from "@/lib/api/client";
 import { LAST_COMPANY_COOKIE } from "@/lib/last-company";

@@ -4,7 +4,7 @@ import { createTestContext, type TestContext } from "../support/harness";
 let ctx: TestContext;
 let companyId: string;
 beforeAll(async () => {
-  // Without HOS_FAKE_ADAPTER the hire default is the registry's recommendation, which never probes here.
+  // Without FLYWHEEL_FAKE_ADAPTER the hire default is the registry's recommendation, which never probes here.
   ctx = await createTestContext({ fakeAdapter: false }, { runtime: "manual" });
 });
 beforeEach(async () => {

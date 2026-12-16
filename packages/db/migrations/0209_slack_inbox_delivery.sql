@@ -1,8 +1,8 @@
-CREATE TABLE "hindsight_os"."slack_inbox_deliveries" (
+CREATE TABLE "flywheel"."slack_inbox_deliveries" (
 	"id" uuid PRIMARY KEY NOT NULL,
 	"mirror_id" uuid NOT NULL,
 	"message_id" uuid NOT NULL,
-	"sequence" bigint GENERATED ALWAYS AS IDENTITY (sequence name "hindsight_os"."slack_inbox_deliveries_sequence_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
+	"sequence" bigint GENERATED ALWAYS AS IDENTITY (sequence name "flywheel"."slack_inbox_deliveries_sequence_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
 	"state" text DEFAULT 'pending' NOT NULL,
 	"slack_ts" text,
 	"next_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -12,7 +12,7 @@ CREATE TABLE "hindsight_os"."slack_inbox_deliveries" (
 	CONSTRAINT "slack_inbox_message_uq" UNIQUE("mirror_id","message_id")
 );
 --> statement-breakpoint
-CREATE TABLE "hindsight_os"."slack_inbox_link_challenges" (
+CREATE TABLE "flywheel"."slack_inbox_link_challenges" (
 	"company_id" uuid NOT NULL,
 	"user_id" uuid NOT NULL,
 	"endpoint_id" uuid NOT NULL,
@@ -24,7 +24,7 @@ CREATE TABLE "hindsight_os"."slack_inbox_link_challenges" (
 	CONSTRAINT "slack_inbox_link_challenges_company_id_user_id_pk" PRIMARY KEY("company_id","user_id")
 );
 --> statement-breakpoint
-CREATE TABLE "hindsight_os"."slack_inbox_mirrors" (
+CREATE TABLE "flywheel"."slack_inbox_mirrors" (
 	"company_id" uuid NOT NULL,
 	"user_id" uuid NOT NULL,
 	"endpoint_id" uuid NOT NULL,
@@ -40,7 +40,7 @@ CREATE TABLE "hindsight_os"."slack_inbox_mirrors" (
 	CONSTRAINT "slack_inbox_dm_thread_uq" UNIQUE("endpoint_id","dm_id","root_ts")
 );
 --> statement-breakpoint
-CREATE TABLE "hindsight_os"."slack_inbox_preferences" (
+CREATE TABLE "flywheel"."slack_inbox_preferences" (
 	"company_id" uuid NOT NULL,
 	"user_id" uuid NOT NULL,
 	"endpoint_id" uuid NOT NULL,
@@ -55,21 +55,21 @@ CREATE TABLE "hindsight_os"."slack_inbox_preferences" (
 	CONSTRAINT "slack_inbox_generation_uq" UNIQUE("generation")
 );
 --> statement-breakpoint
-ALTER TABLE "hindsight_os"."slack_inbox_deliveries" ADD CONSTRAINT "slack_inbox_deliveries_mirror_id_slack_inbox_mirrors_id_fk" FOREIGN KEY ("mirror_id") REFERENCES "hindsight_os"."slack_inbox_mirrors"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "hindsight_os"."slack_inbox_link_challenges" ADD CONSTRAINT "slack_inbox_link_challenges_company_id_companies_id_fk" FOREIGN KEY ("company_id") REFERENCES "hindsight_os"."companies"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "hindsight_os"."slack_inbox_link_challenges" ADD CONSTRAINT "slack_inbox_link_challenges_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "hindsight_os"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "hindsight_os"."slack_inbox_link_challenges" ADD CONSTRAINT "slack_inbox_link_challenges_endpoint_id_chat_endpoints_id_fk" FOREIGN KEY ("endpoint_id") REFERENCES "hindsight_os"."chat_endpoints"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "hindsight_os"."slack_inbox_mirrors" ADD CONSTRAINT "slack_inbox_mirrors_company_id_companies_id_fk" FOREIGN KEY ("company_id") REFERENCES "hindsight_os"."companies"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "hindsight_os"."slack_inbox_mirrors" ADD CONSTRAINT "slack_inbox_mirrors_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "hindsight_os"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "hindsight_os"."slack_inbox_mirrors" ADD CONSTRAINT "slack_inbox_mirrors_endpoint_id_chat_endpoints_id_fk" FOREIGN KEY ("endpoint_id") REFERENCES "hindsight_os"."chat_endpoints"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "hindsight_os"."slack_inbox_preferences" ADD CONSTRAINT "slack_inbox_preferences_company_id_companies_id_fk" FOREIGN KEY ("company_id") REFERENCES "hindsight_os"."companies"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "hindsight_os"."slack_inbox_preferences" ADD CONSTRAINT "slack_inbox_preferences_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "hindsight_os"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "hindsight_os"."slack_inbox_preferences" ADD CONSTRAINT "slack_inbox_preferences_endpoint_id_chat_endpoints_id_fk" FOREIGN KEY ("endpoint_id") REFERENCES "hindsight_os"."chat_endpoints"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-CREATE INDEX "slack_inbox_ready_idx" ON "hindsight_os"."slack_inbox_deliveries" USING btree ("state","next_at");
+ALTER TABLE "flywheel"."slack_inbox_deliveries" ADD CONSTRAINT "slack_inbox_deliveries_mirror_id_slack_inbox_mirrors_id_fk" FOREIGN KEY ("mirror_id") REFERENCES "flywheel"."slack_inbox_mirrors"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "flywheel"."slack_inbox_link_challenges" ADD CONSTRAINT "slack_inbox_link_challenges_company_id_companies_id_fk" FOREIGN KEY ("company_id") REFERENCES "flywheel"."companies"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "flywheel"."slack_inbox_link_challenges" ADD CONSTRAINT "slack_inbox_link_challenges_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "flywheel"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "flywheel"."slack_inbox_link_challenges" ADD CONSTRAINT "slack_inbox_link_challenges_endpoint_id_chat_endpoints_id_fk" FOREIGN KEY ("endpoint_id") REFERENCES "flywheel"."chat_endpoints"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "flywheel"."slack_inbox_mirrors" ADD CONSTRAINT "slack_inbox_mirrors_company_id_companies_id_fk" FOREIGN KEY ("company_id") REFERENCES "flywheel"."companies"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "flywheel"."slack_inbox_mirrors" ADD CONSTRAINT "slack_inbox_mirrors_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "flywheel"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "flywheel"."slack_inbox_mirrors" ADD CONSTRAINT "slack_inbox_mirrors_endpoint_id_chat_endpoints_id_fk" FOREIGN KEY ("endpoint_id") REFERENCES "flywheel"."chat_endpoints"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "flywheel"."slack_inbox_preferences" ADD CONSTRAINT "slack_inbox_preferences_company_id_companies_id_fk" FOREIGN KEY ("company_id") REFERENCES "flywheel"."companies"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "flywheel"."slack_inbox_preferences" ADD CONSTRAINT "slack_inbox_preferences_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "flywheel"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "flywheel"."slack_inbox_preferences" ADD CONSTRAINT "slack_inbox_preferences_endpoint_id_chat_endpoints_id_fk" FOREIGN KEY ("endpoint_id") REFERENCES "flywheel"."chat_endpoints"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "slack_inbox_ready_idx" ON "flywheel"."slack_inbox_deliveries" USING btree ("state","next_at");
 --> statement-breakpoint
 -- Feed the outbox from the transactions that make inbox records visible. A refresh/read receipt cannot enqueue.
-CREATE FUNCTION hindsight_os.capture_slack_inbox_message() RETURNS trigger
-LANGUAGE plpgsql SET search_path = hindsight_os, pg_catalog AS $$
+CREATE FUNCTION flywheel.capture_slack_inbox_message() RETURNS trigger
+LANGUAGE plpgsql SET search_path = flywheel, pg_catalog AS $$
 DECLARE
   event_time timestamptz := NEW.created_at;
   recipient uuid;
@@ -83,7 +83,7 @@ BEGIN
   PERFORM pg_advisory_xact_lock_shared(hashtextextended('slack-inbox-opt-in:' || NEW.company_id::text, 0));
   IF NOT EXISTS (SELECT 1 FROM slack_inbox_preferences WHERE company_id = NEW.company_id AND enabled) THEN RETURN NEW; END IF;
   IF TG_TABLE_NAME = 'request_thread_messages' THEN
-    event_time := coalesce(nullif(current_setting('hindsight_os.legacy_inbox_since', true), '')::timestamptz, event_time);
+    event_time := coalesce(nullif(current_setting('flywheel.legacy_inbox_since', true), '')::timestamptz, event_time);
     SELECT r.recipient_user_id,
       CASE WHEN t.conversation_agent_id = r.owner_agent_id AND r.team_id IS NOT DISTINCT FROM a.team_id
             AND coalesce(t.conversation_user_id, s.user_id) = r.recipient_user_id THEN t.id END
@@ -128,17 +128,17 @@ BEGIN
   RETURN NEW;
 END $$;
 --> statement-breakpoint
-CREATE TRIGGER slack_inbox_request AFTER INSERT ON hindsight_os.request_thread_messages
-FOR EACH ROW EXECUTE FUNCTION hindsight_os.capture_slack_inbox_message();
+CREATE TRIGGER slack_inbox_request AFTER INSERT ON flywheel.request_thread_messages
+FOR EACH ROW EXECUTE FUNCTION flywheel.capture_slack_inbox_message();
 --> statement-breakpoint
-CREATE TRIGGER slack_inbox_mail AFTER INSERT OR UPDATE OF source_trust, mail_kind ON hindsight_os.task_comments
-FOR EACH ROW EXECUTE FUNCTION hindsight_os.capture_slack_inbox_message();
+CREATE TRIGGER slack_inbox_mail AFTER INSERT OR UPDATE OF source_trust, mail_kind ON flywheel.task_comments
+FOR EACH ROW EXECUTE FUNCTION flywheel.capture_slack_inbox_message();
 
 --> statement-breakpoint
 -- Authoring can replace a system placeholder and move the SAME decision onto its new message.
 -- Preserve its Slack timestamp and idempotency key, including when Slack's acknowledgement was lost.
-CREATE FUNCTION hindsight_os.replace_slack_inbox_prompt() RETURNS trigger
-LANGUAGE plpgsql SET search_path = hindsight_os, pg_catalog AS $$
+CREATE FUNCTION flywheel.replace_slack_inbox_prompt() RETURNS trigger
+LANGUAGE plpgsql SET search_path = flywheel, pg_catalog AS $$
 DECLARE
   previous slack_inbox_deliveries%ROWTYPE;
 BEGIN
@@ -156,16 +156,16 @@ BEGIN
   RETURN NEW;
 END $$;
 --> statement-breakpoint
-CREATE TRIGGER slack_inbox_replace_prompt AFTER UPDATE OF message_id ON hindsight_os.request_thread_attempts
-FOR EACH ROW WHEN (OLD.message_id IS DISTINCT FROM NEW.message_id) EXECUTE FUNCTION hindsight_os.replace_slack_inbox_prompt();
+CREATE TRIGGER slack_inbox_replace_prompt AFTER UPDATE OF message_id ON flywheel.request_thread_attempts
+FOR EACH ROW WHEN (OLD.message_id IS DISTINCT FROM NEW.message_id) EXECUTE FUNCTION flywheel.replace_slack_inbox_prompt();
 
 --> statement-breakpoint
-CREATE FUNCTION hindsight_os.serialize_slack_inbox_opt_in() RETURNS trigger
-LANGUAGE plpgsql SET search_path = hindsight_os, pg_catalog AS $$
+CREATE FUNCTION flywheel.serialize_slack_inbox_opt_in() RETURNS trigger
+LANGUAGE plpgsql SET search_path = flywheel, pg_catalog AS $$
 BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended('slack-inbox-opt-in:' || NEW.company_id::text, 0));
   RETURN NEW;
 END $$;
 --> statement-breakpoint
-CREATE TRIGGER slack_inbox_opt_in_boundary BEFORE INSERT OR UPDATE OF enabled, generation ON hindsight_os.slack_inbox_preferences
-FOR EACH ROW EXECUTE FUNCTION hindsight_os.serialize_slack_inbox_opt_in();
+CREATE TRIGGER slack_inbox_opt_in_boundary BEFORE INSERT OR UPDATE OF enabled, generation ON flywheel.slack_inbox_preferences
+FOR EACH ROW EXECUTE FUNCTION flywheel.serialize_slack_inbox_opt_in();

@@ -1,4 +1,4 @@
-import type { EnvironmentCapabilities } from "@hindsight-os/shared";
+import type { EnvironmentCapabilities } from "@hindsightai/shared";
 import { createCompany } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

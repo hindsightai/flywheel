@@ -2,8 +2,8 @@
 
 import { ArrowRight } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { TaskWorkProduct, WaitingQuestion, WaitingRule, WaitingSignIn } from "@hindsight-os/shared";
-import { Badge, cn, RelativeTime } from "@hindsight-os/ui";
+import type { TaskWorkProduct, WaitingQuestion, WaitingRule, WaitingSignIn } from "@hindsightai/shared";
+import { Badge, cn, RelativeTime } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgentLabel } from "@/components/actor-chip";
 import { useCompany } from "@/components/company-context";

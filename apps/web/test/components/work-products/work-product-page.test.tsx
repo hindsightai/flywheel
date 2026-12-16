@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { WorkProductDetail } from "@hindsight-os/shared";
+import type { WorkProductDetail } from "@hindsightai/shared";
 import { stageIds } from "@/components/pipelines/test-fixtures";
 import { api, artifact, company, documentDetail, documentRow, ids, me, revision } from "@test/fixtures";
 import { mockFetch } from "@test/mock-fetch";

@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { Clock, Coins, Play, Users } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { runStartedBy, type RunListItem } from "@hindsight-os/shared";
-import { cn, Input, StatTile } from "@hindsight-os/ui";
+import { runStartedBy, type RunListItem } from "@hindsightai/shared";
+import { cn, Input, StatTile } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { useRuns } from "@/lib/api/runs";

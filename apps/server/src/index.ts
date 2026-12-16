@@ -1,10 +1,10 @@
 import { serve } from "@hono/node-server";
 import { once } from "node:events";
 import { pathToFileURL } from "node:url";
-import { describeError } from "@hindsight-os/shared";
+import { describeError } from "@hindsightai/shared";
 import { startWorker, startDistributedScheduler, assertDistributedUpgradeDrained } from "./runtime/distributed";
-import { createDatabase, pendingMigrations } from "@hindsight-os/db";
-import { createFakeHindsight, createRealHindsight, health as hindsightHealth } from "@hindsight-os/hindsight-client";
+import { createDatabase, pendingMigrations } from "@hindsightai/db";
+import { createFakeHindsight, createRealHindsight, health as hindsightHealth } from "@hindsightai/hindsight-client";
 import { createAdapterRegistry } from "./adapters/registry";
 import { createApp, createServices } from "./app";
 import { identityResolver, localOperator } from "./auth/current-user";
@@ -50,14 +50,14 @@ export async function main() {
     }
     throw err;
   }
-  for (const slot of loadedSlots.loaded) log.info(`the ${slot} slot comes from HOS_${slot}_EXTENSION=${process.env[`HOS_${slot}_EXTENSION`]}`);
+  for (const slot of loadedSlots.loaded) log.info(`the ${slot} slot comes from FLYWHEEL_${slot}_EXTENSION=${process.env[`FLYWHEEL_${slot}_EXTENSION`]}`);
   // The code and the database agree before the first query; see migrate-on-boot.ts for the day they did not.
   // The default identity has one person, and the start adds that person to a database with none. An identity
   // extension gives its own people, so the start adds nobody then.
   try {
     if (role === "all" || role === "migrate") {
-      await migrateOnBoot({ database, sql: db.sql, log, dir: process.env.HOS_MIGRATIONS_DIR, seedPerson: !loadedSlots.loaded.has("IDENTITY") });
-    } else if ((await pendingMigrations(database, { dir: process.env.HOS_MIGRATIONS_DIR })).length) {
+      await migrateOnBoot({ database, sql: db.sql, log, dir: process.env.FLYWHEEL_MIGRATIONS_DIR, seedPerson: !loadedSlots.loaded.has("IDENTITY") });
+    } else if ((await pendingMigrations(database, { dir: process.env.FLYWHEEL_MIGRATIONS_DIR })).length) {
       throw new Error("Pending database migrations. Run the migrate role before starting replicas.");
     }
   } catch (err) {
@@ -71,14 +71,14 @@ export async function main() {
       ? createFakeHindsight()
       : createRealHindsight({ baseUrl: config.hindsightUrl, apiKey: config.hindsightApiKey });
   if (config.hindsightMode === "fake") {
-    log.warn("HOS_HINDSIGHT_MODE=fake: the banks are simulated in memory; no bank is created in Hindsight");
+    log.warn("FLYWHEEL_HINDSIGHT_MODE=fake: the banks are simulated in memory; no bank is created in Hindsight");
   } else {
     void hindsightHealth(config.hindsightUrl, { timeoutMs: 2000 }).then((probe) => {
       if (probe.ok) log.info(`Hindsight reachable at ${config.hindsightUrl}`, { latencyMs: probe.latencyMs });
-      else log.warn(`Hindsight unreachable at ${config.hindsightUrl} (${probe.error}); a team create answers 502 until it is up; run \`hindsight-os doctor\``);
+      else log.warn(`Hindsight unreachable at ${config.hindsightUrl} (${probe.error}); a team create answers 502 until it is up; run \`flywheel doctor\``);
     });
   }
-  // Built once: the fake harness exists outside production (and whenever HOS_FAKE_ADAPTER=1 asks for it).
+  // Built once: the fake harness exists outside production (and whenever FLYWHEEL_FAKE_ADAPTER=1 asks for it).
   const registry = createAdapterRegistry({ includeFake: config.fakeAdapter || process.env.NODE_ENV !== "production", preferFake: config.fakeAdapter });
   const guard = role === "api" ? createDb(config.databaseUrl, { maxConnections: 3 }) : undefined;
   const deps = {
@@ -154,7 +154,7 @@ export async function main() {
     if (request.method === "GET" && new URL(request.url).pathname === "/api/v1/health") return app.fetch(request);
     return new Response(null, { status: 404 });
   }, port: config.serverPort, hostname: config.serverHost }, (info) => {
-    log.info(`hindsight-os server listening on http://${info.address}:${info.port}`, { port: info.port, host: config.serverHost });
+    log.info(`flywheel server listening on http://${info.address}:${info.port}`, { port: info.port, host: config.serverHost });
   });
   // The live browser view is a socket on this same server; anything else asking to upgrade is turned away.
   server.on("upgrade", (request, socket, head) => {
@@ -180,7 +180,7 @@ export async function main() {
         log.info("runtime scheduler started", { tickMs: config.runtimeTickMs });
       });
   } else if (config.runtime === "off") {
-    log.warn("HOS_RUNTIME=off: the scheduler is not running; assigned agents will not wake");
+    log.warn("FLYWHEEL_RUNTIME=off: the scheduler is not running; assigned agents will not wake");
   }
 
   const shutdown = async () => {

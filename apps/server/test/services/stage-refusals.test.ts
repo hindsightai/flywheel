@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
-import { pipelineStages, tasks as tasksTable, workProducts } from "@hindsight-os/db";
-import { TaskPatch } from "@hindsight-os/shared";
+import { pipelineStages, tasks as tasksTable, workProducts } from "@hindsightai/db";
+import { TaskPatch } from "@hindsightai/shared";
 import type { TestContext } from "../support/harness";
 import { setUpArticleStages } from "../support/article-stages";
 

@@ -1,5 +1,5 @@
-import type { Executor } from "@hindsight-os/db";
-import { SYSTEM_ACTOR, type Task, type WakeReason } from "@hindsight-os/shared";
+import type { Executor } from "@hindsightai/db";
+import { SYSTEM_ACTOR, type Task, type WakeReason } from "@hindsightai/shared";
 import type { TaskService } from "./tasks";
 import type { WakeService } from "./wakes";
 

@@ -1,6 +1,6 @@
 import { drizzle } from "drizzle-orm/postgres-js";
-import { KpiDefine, MeasureDefine } from "@hindsight-os/shared";
-import { schema } from "@hindsight-os/db";
+import { KpiDefine, MeasureDefine } from "@hindsightai/shared";
+import { schema } from "@hindsightai/db";
 import { createProgressService } from "../../src/services/progress";
 import { createBusinessFunction, createCompany, createTeam } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -22,12 +22,12 @@ it("reads the requested reporting days from a year of observations received the 
   }));
   // Hourly snapshots of a day's running total. The last one closes that reporting day.
   await ctx.sql`
-    insert into hindsight_os.facts (id, company_id, business_function_id, measure_id, value, read_at, effective_date, created_at, source, observation_key)
+    insert into flywheel.facts (id, company_id, business_function_id, measure_id, value, read_at, effective_date, created_at, source, observation_key)
     select gen_random_uuid(), ${companyId}, ${functionId}, ${metric.id}, d + h,
       date '2024-01-01' + d + interval '1 day' + h * interval '1 minute',
       date '2024-01-01' + d, date '2024-01-01' + d + interval '2 days', 'agent', d || '-' || h
     from generate_series(0,364) d cross join generate_series(0,23) h`;
-  await ctx.sql`analyze hindsight_os.facts`;
+  await ctx.sql`analyze flywheel.facts`;
   const queries: Array<{ query: string; params: string[] }> = [];
   const db = drizzle(ctx.sql, { schema, logger: { logQuery(query, params) { queries.push({ query, params: params.map(String) }); } } });
   const service = createProgressService({ db, now: () => new Date("2025-01-03T12:00:00Z") });
@@ -42,18 +42,18 @@ it("reads the requested reporting days from a year of observations received the 
   expect(typed.measure.points.map(point => point.value)).toEqual([175, 176, 177]);
   expect(typed.measure.metric?.headline).toEqual({ day: "2024-06-03", value: 177 });
   // Operators can compare both readers on the same fixture without altering a stored observation.
-  vi.stubEnv("HOS_METRIC_READER", "legacy");
+  vi.stubEnv("FLYWHEEL_METRIC_READER", "legacy");
   try {
     const legacy = await run();
     expect(legacy.measure.points.map(point => point.value)).toEqual([174, 175, 176]);
-    if (process.env.HOS_METRIC_BENCH === "1") {
+    if (process.env.FLYWHEEL_METRIC_BENCH === "1") {
       if (!seriesSql) throw new Error("Missing observation series query");
       const plan = await ctx.sql.unsafe("explain (analyze, buffers, format text) " + seriesSql.query, seriesSql.params);
       const timings = { typed: [] as number[], legacy: [] as number[] };
       for (let iteration = 0; iteration < 7; iteration++) {
         const order = iteration % 2 ? ["typed", "legacy"] as const : ["legacy", "typed"] as const;
         for (const reader of order) {
-          vi.stubEnv("HOS_METRIC_READER", reader);
+          vi.stubEnv("FLYWHEEL_METRIC_READER", reader);
           timings[reader].push((await run()).ms);
         }
       }

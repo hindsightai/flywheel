@@ -1,6 +1,6 @@
 import { videoObservations } from "../support/metric-observations";
-import { costEvents, newId } from "@hindsight-os/db";
-import type { Overview, WaitingQueue } from "@hindsight-os/shared";
+import { costEvents, newId } from "@hindsightai/db";
+import type { Overview, WaitingQueue } from "@hindsightai/shared";
 import { writeTestDeliverable, aWorkProduct, aWrittenNextTask, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -48,13 +48,13 @@ async function aQuestion(agentId: string, functionId: string | null, since: stri
     person(),
   );
   // A task assigned to an agent takes the agent's function (issue #7). A request under no function needs a task with none.
-  if (functionId === null) await ctx.db.execute(`update hindsight_os.tasks set business_function_id = null where id = '${task.id}'`);
+  if (functionId === null) await ctx.db.execute(`update flywheel.tasks set business_function_id = null where id = '${task.id}'`);
   const asked = await ctx.services.interactions.ask(companyId, agentId, task.id, null, {
     kind: "questions",
     title: "Which one?",
     payload: { questions: [{ id: "which", prompt: "Which one?", selectionMode: "single", required: true, options: [], allowOther: true }] },
   });
-  await ctx.db.execute(`update hindsight_os.task_interactions set pending_since = '${since}' where id = '${asked.id}'`);
+  await ctx.db.execute(`update flywheel.task_interactions set pending_since = '${since}' where id = '${asked.id}'`);
   return task;
 }
 

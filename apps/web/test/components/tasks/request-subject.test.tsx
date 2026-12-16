@@ -86,7 +86,7 @@ describe("RequestSubject", () => {
     renderWithProviders(
       <RequestSubject subject={{ kind: "tool_call", toolName: "composio__COMPOSIO_REMOTE_WORKBENCH", connectionName: "Composio", riskLevel: "destructive", argumentsPreview: [{ key: "code_to_execute", value: "print(1)" }] }} />,
     );
-    expect(screen.getByTestId("approval-act")).toHaveTextContent("Run the code below through Composio, against the real account. Hindsight OS cannot tell from the code what it changes.");
+    expect(screen.getByTestId("approval-act")).toHaveTextContent("Run the code below through Composio, against the real account. Flywheel cannot tell from the code what it changes.");
     expect(screen.getByTestId("held-chip")).toHaveTextContent("Can run any code");
     expect(screen.getByTestId("held-code")).toHaveTextContent("print(1)");
     expect(screen.queryByText(/cannot be undone/u)).toBeNull();

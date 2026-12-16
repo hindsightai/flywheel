@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { ToolConnection } from "@hindsight-os/shared";
-import { Badge } from "@hindsight-os/ui";
+import type { ToolConnection } from "@hindsightai/shared";
+import { Badge } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { browserProviderOf } from "@/components/connectors/browser-settings-section";
 import { companyHref } from "@/components/nav-items";

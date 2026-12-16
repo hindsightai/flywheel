@@ -3,7 +3,7 @@ import { type ReadStream, createReadStream, closeSync, existsSync, lstatSync, op
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
-import { PackageComponent, PackageDefinition, PackageLibraryManifest, PackageLock, PackageManifest, PackageResourcePath, type LockedVariant, type PackageRelease } from "@hindsight-os/shared";
+import { PackageComponent, PackageDefinition, PackageLibraryManifest, PackageLock, PackageManifest, PackageResourcePath, type LockedVariant, type PackageRelease } from "@hindsightai/shared";
 import { parseSkillMarkdown } from "./frontmatter";
 
 function contained(root: string, path: string) {
@@ -66,7 +66,7 @@ function readBundle(directory: string, hostApiVersion: number, resolve: Resolver
     if (!owner || resource !== kind + "/" + key) throw new Error("Resource name differs from " + key);
     const origin = resolve(owner);
     if (!origin) throw new Error("Unknown package release " + owner);
-    if (origin.digest !== reference.releaseDigest) throw new Error("Shared resource release digest differs for " + owner);
+    if (origin.digest !== reference.releaseDigest) throw new Error(`Shared resource release digest differs for ${owner}: expected ${reference.releaseDigest}, found ${origin.digest}`);
     if (!Object.hasOwn(origin[kind], key)) throw new Error("Missing shared resource " + reference.source);
     return origin;
   }

@@ -126,7 +126,7 @@ export const RUN_A_YOUTUBE_CHANNEL = Solution.parse({
           {
             "name": "scheduledFor",
             "kind": "datetime",
-            "description": "The release time and timezone shown in YouTube Studio when visibility is Scheduled. For a private upload, omit this field even if HOS has booked a publishing slot.",
+            "description": "The release time and timezone shown in YouTube Studio when visibility is Scheduled. For a private upload, omit this field even if Flywheel has booked a publishing slot.",
             "allowedWhen": {
               "field": "visibility",
               "value": "scheduled"

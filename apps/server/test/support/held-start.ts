@@ -1,6 +1,6 @@
 import { vi } from "vitest";
-import * as catalog from "@hindsight-os/skills-catalog";
-import { SOLUTIONS, Solution, findSolution } from "@hindsight-os/shared";
+import * as catalog from "@hindsightai/skills-catalog";
+import { SOLUTIONS, Solution, findSolution } from "@hindsightai/shared";
 
 /** The job that holds the start of an entry in a test. */
 export const HOLDING_JOB = { key: "confirm-the-site", title: "Confirm the site", instruction: "Open the site and confirm that it is the right one.", confirmLabel: "I confirmed it", blocks: true };

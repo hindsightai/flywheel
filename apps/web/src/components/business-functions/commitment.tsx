@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { BusinessFunction } from "@hindsight-os/shared";
+import type { BusinessFunction } from "@hindsightai/shared";
 import { rateLine } from "@/components/catalog/solution-lines";
 
 /**

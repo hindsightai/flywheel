@@ -1,6 +1,6 @@
 import { and, eq, or, sql } from "drizzle-orm";
-import { newId, toolRateLimitCounters, type Executor } from "@hindsight-os/db";
-import { utcWindow, type ToolRateWindowKind } from "@hindsight-os/shared";
+import { newId, toolRateLimitCounters, type Executor } from "@hindsightai/db";
+import { utcWindow, type ToolRateWindowKind } from "@hindsightai/shared";
 
 /**
  * Consume one unit of a window and answer the count *after* the increment. One statement, so two concurrent calls

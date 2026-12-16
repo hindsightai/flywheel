@@ -11,9 +11,9 @@ import {
   teams,
   workTypeVersions,
   type Database,
-} from "@hindsight-os/db";
+} from "@hindsightai/db";
 import { and, asc, eq } from "drizzle-orm";
-import { FunctionTraits, type BundleWorkFunction, type DeliverableMedia, type EvidenceDefinition } from "@hindsight-os/shared";
+import { FunctionTraits, type BundleWorkFunction, type DeliverableMedia, type EvidenceDefinition } from "@hindsightai/shared";
 import { insertTeam } from "../repos/teams";
 import { terminalStagePredicate } from "../repos/work-products";
 import { ValidationError } from "../errors";

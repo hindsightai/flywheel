@@ -1,5 +1,5 @@
-import { newId, type Database, type Executor } from "@hindsight-os/db";
-import { CHARTER_DOCUMENT, SYSTEM_ACTOR, type Actor, type DocumentOwnerKind } from "@hindsight-os/shared";
+import { newId, type Database, type Executor } from "@hindsightai/db";
+import { CHARTER_DOCUMENT, SYSTEM_ACTOR, type Actor, type DocumentOwnerKind } from "@hindsightai/shared";
 import { NotFoundError } from "../errors";
 import { findAgent, updateAgent } from "../repos/agents";
 import { lockCompany } from "../repos/companies";

@@ -10,61 +10,61 @@ const { home, cleanup } = tempHome();
 after(cleanup);
 const paths = instancePaths(home, "default");
 
-test("names: io.hindsight.os.<instance> and hindsight-os-<instance>.service", () => {
-  assert.equal(launchdLabel("default"), "io.hindsight.os.default");
-  assert.equal(systemdUnitName("work"), "hindsight-os-work.service");
+test("names: io.hindsightai.flywheel.<instance> and flywheel-<instance>.service", () => {
+  assert.equal(launchdLabel("default"), "io.hindsightai.flywheel.default");
+  assert.equal(systemdUnitName("work"), "flywheel-work.service");
 });
 
 test("the launchd plist runs the managed CLI at login with KeepAlive, the user's PATH, and the instance's logs", () => {
-  const plist = renderLaunchdPlist({ instanceId: "default", cli: "/u/.hindsight-os/bin/hindsight-os", home: "/u/.hindsight-os", path: "/opt/homebrew/bin:/usr/bin", logDir: "/u/.hindsight-os/default/logs" });
-  assert.match(plist, /<key>Label<\/key><string>io\.hindsight\.os\.default<\/string>/);
-  assert.match(plist, /<string>\/u\/\.hindsight-os\/bin\/hindsight-os<\/string><string>start<\/string><string>--instance<\/string><string>default<\/string><string>--foreground<\/string>/);
+  const plist = renderLaunchdPlist({ instanceId: "default", cli: "/u/.flywheel/bin/flywheel", home: "/u/.flywheel", path: "/opt/homebrew/bin:/usr/bin", logDir: "/u/.flywheel/default/logs" });
+  assert.match(plist, /<key>Label<\/key><string>io\.hindsightai\.flywheel\.default<\/string>/);
+  assert.match(plist, /<string>\/u\/\.flywheel\/bin\/flywheel<\/string><string>start<\/string><string>--instance<\/string><string>default<\/string><string>--foreground<\/string>/);
   assert.match(plist, /<key>RunAtLoad<\/key><true\/>/);
   assert.match(plist, /<key>KeepAlive<\/key><true\/>/);
   assert.match(plist, /<key>PATH<\/key><string>\/opt\/homebrew\/bin:\/usr\/bin<\/string>/);
-  assert.match(plist, /<key>HOS_HOME<\/key><string>\/u\/\.hindsight-os<\/string>/);
-  assert.match(plist, /<key>StandardErrorPath<\/key><string>\/u\/\.hindsight-os\/default\/logs\/service\.log<\/string>/);
+  assert.match(plist, /<key>FLYWHEEL_HOME<\/key><string>\/u\/\.flywheel<\/string>/);
+  assert.match(plist, /<key>StandardErrorPath<\/key><string>\/u\/\.flywheel\/default\/logs\/service\.log<\/string>/);
   assert.ok(!plist.includes("&"), "values are XML-escaped");
 });
 
 test("the systemd unit is a user unit with Restart=always and the same command", () => {
-  const unit = renderSystemdUnit({ instanceId: "default", cli: "/u/.hindsight-os/bin/hindsight-os", home: "/u/.hindsight-os", path: "/usr/local/bin:/usr/bin", logDir: "/u/logs" });
-  assert.match(unit, /ExecStart="\/u\/\.hindsight-os\/bin\/hindsight-os" start --instance "default" --foreground/);
+  const unit = renderSystemdUnit({ instanceId: "default", cli: "/u/.flywheel/bin/flywheel", home: "/u/.flywheel", path: "/usr/local/bin:/usr/bin", logDir: "/u/logs" });
+  assert.match(unit, /ExecStart="\/u\/\.flywheel\/bin\/flywheel" start --instance "default" --foreground/);
   assert.match(unit, /Restart=always/);
-  assert.match(unit, /Environment="HOS_HOME=\/u\/\.hindsight-os"/);
+  assert.match(unit, /Environment="FLYWHEEL_HOME=\/u\/\.flywheel"/);
   assert.match(unit, /WantedBy=default\.target/);
 });
 
 test("install writes the definition under the user's home and bootstraps it; status reads it back", async () => {
   const exec = fakeExec({
-    [`launchctl bootstrap gui/501 ${join(home, "Library/LaunchAgents/io.hindsight.os.default.plist")}`]: {},
-    "launchctl enable gui/501/io.hindsight.os.default": {},
-    "launchctl print gui/501/io.hindsight.os.default": { stdout: "state = running\npid = 4242\n" },
+    [`launchctl bootstrap gui/501 ${join(home, "Library/LaunchAgents/io.hindsightai.flywheel.default.plist")}`]: {},
+    "launchctl enable gui/501/io.hindsightai.flywheel.default": {},
+    "launchctl print gui/501/io.hindsightai.flywheel.default": { stdout: "state = running\npid = 4242\n" },
   });
-  const m = new LaunchdManager({ instanceId: "default", userHome: home, uid: 501, cli: paths.managedCli, hosHome: home, logDir: paths.logs, exec });
+  const m = new LaunchdManager({ instanceId: "default", userHome: home, uid: 501, cli: paths.managedCli, flywheelHome: home, logDir: paths.logs, exec });
   const result = await m.install({ startNow: true, startOnLogin: true });
   assert.equal(result.changed, true);
   assert.ok(existsSync(m.definitionPath));
-  assert.match(readFileSync(m.definitionPath, "utf8"), /io\.hindsight\.os\.default/);
+  assert.match(readFileSync(m.definitionPath, "utf8"), /io\.hindsightai\.flywheel\.default/);
   const status = await m.status();
-  assert.deepEqual(status, { platform: "launchd", name: "io.hindsight.os.default", installed: true, active: true, pid: 4242, definitionPath: m.definitionPath });
+  assert.deepEqual(status, { platform: "launchd", name: "io.hindsightai.flywheel.default", installed: true, active: true, pid: 4242, definitionPath: m.definitionPath });
   assert.equal((await m.install({ startNow: false, startOnLogin: true })).changed, false);
 });
 
 test("uninstall boots the job out and removes the definition, so nothing is left to start at login", async () => {
-  const exec = fakeExec({ "launchctl bootout gui/501/io.hindsight.os.gone": {}, "launchctl disable gui/501/io.hindsight.os.gone": {} });
-  const m = new LaunchdManager({ instanceId: "gone", userHome: home, uid: 501, cli: paths.managedCli, hosHome: home, logDir: paths.logs, exec });
+  const exec = fakeExec({ "launchctl bootout gui/501/io.hindsightai.flywheel.gone": {}, "launchctl disable gui/501/io.hindsightai.flywheel.gone": {} });
+  const m = new LaunchdManager({ instanceId: "gone", userHome: home, uid: 501, cli: paths.managedCli, flywheelHome: home, logDir: paths.logs, exec });
   await m.install({ startNow: false, startOnLogin: false });
   assert.ok(existsSync(m.definitionPath));
   await m.uninstall();
   assert.ok(!existsSync(m.definitionPath));
-  assert.ok(exec.calls.includes("launchctl bootout gui/501/io.hindsight.os.gone"));
-  assert.ok(exec.calls.includes("launchctl disable gui/501/io.hindsight.os.gone"), "the installed service is told not to come back at login");
+  assert.ok(exec.calls.includes("launchctl bootout gui/501/io.hindsightai.flywheel.gone"));
+  assert.ok(exec.calls.includes("launchctl disable gui/501/io.hindsightai.flywheel.gone"), "the installed service is told not to come back at login");
 });
 
 test("uninstall leaves no launchd override behind for a service it never installed", async () => {
-  const exec = fakeExec({ "launchctl bootout gui/501/io.hindsight.os.absent": {} });
-  const m = new LaunchdManager({ instanceId: "absent", userHome: home, uid: 501, cli: paths.managedCli, hosHome: home, logDir: paths.logs, exec });
+  const exec = fakeExec({ "launchctl bootout gui/501/io.hindsightai.flywheel.absent": {} });
+  const m = new LaunchdManager({ instanceId: "absent", userHome: home, uid: 501, cli: paths.managedCli, flywheelHome: home, logDir: paths.logs, exec });
   assert.ok(!existsSync(m.definitionPath));
   await m.uninstall();
   // `launchctl disable` writes a permanent override into launchd's database, even for a label with no job.
@@ -90,7 +90,7 @@ test("servicePath dedupes PATH, resolves symlinked entries, and drops directorie
 });
 
 test("detectServiceManager picks launchd on darwin, systemd on linux with a user manager, and nothing elsewhere", async () => {
-  const base = { instanceId: "default", userHome: home, cli: paths.managedCli, hosHome: home, logDir: paths.logs };
+  const base = { instanceId: "default", userHome: home, cli: paths.managedCli, flywheelHome: home, logDir: paths.logs };
   assert.equal((await detectServiceManager({ ...base, platform: "darwin", exec: fakeExec({}) }))?.platform, "launchd");
   assert.equal((await detectServiceManager({ ...base, platform: "linux", exec: fakeExec({ "systemctl --user show-environment": {} }) }))?.platform, "systemd");
   assert.equal(await detectServiceManager({ ...base, platform: "linux", exec: fakeExec({}) }), null);
@@ -100,8 +100,8 @@ test("detectServiceManager picks launchd on darwin, systemd on linux with a user
 
 test("stop waits up to 90 seconds, and throws with the command's last line on a non-zero exit", async () => {
   for (const make of [
-    (exec: Exec) => new LaunchdManager({ instanceId: "stopping", userHome: home, uid: 501, cli: paths.managedCli, hosHome: home, logDir: paths.logs, exec }),
-    (exec: Exec) => new SystemdManager({ instanceId: "stopping", userHome: home, cli: paths.managedCli, hosHome: home, logDir: paths.logs, exec }),
+    (exec: Exec) => new LaunchdManager({ instanceId: "stopping", userHome: home, uid: 501, cli: paths.managedCli, flywheelHome: home, logDir: paths.logs, exec }),
+    (exec: Exec) => new SystemdManager({ instanceId: "stopping", userHome: home, cli: paths.managedCli, flywheelHome: home, logDir: paths.logs, exec }),
   ]) {
     const timeouts: (number | undefined)[] = [];
     const ok: Exec = async (_file, _args, options) => {
@@ -119,7 +119,7 @@ test("stop waits up to 90 seconds, and throws with the command's last line on a 
 test("launchd stop takes exit 3, 5 and 113 as a job that is not loaded", async () => {
   for (const code of [3, 5, 113]) {
     const exec: Exec = async () => ({ code, stdout: "", stderr: "Boot-out failed" });
-    await new LaunchdManager({ instanceId: "absent", userHome: home, uid: 501, cli: paths.managedCli, hosHome: home, logDir: paths.logs, exec }).stop();
+    await new LaunchdManager({ instanceId: "absent", userHome: home, uid: 501, cli: paths.managedCli, flywheelHome: home, logDir: paths.logs, exec }).stop();
   }
 });
 

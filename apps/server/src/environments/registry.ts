@@ -1,5 +1,5 @@
-import { PACKAGE_TARGET_FIELDS } from "@hindsight-os/shared";
-import type { SandboxProviderDeclaration, SandboxProviderKey } from "@hindsight-os/shared";
+import { PACKAGE_TARGET_FIELDS } from "@hindsightai/shared";
+import type { SandboxProviderDeclaration, SandboxProviderKey } from "@hindsightai/shared";
 import type { SandboxProviderModule } from "./contract";
 import { createFakeProviderModule } from "./providers/fake";
 import { createKubernetesProvider } from "./providers/kubernetes";

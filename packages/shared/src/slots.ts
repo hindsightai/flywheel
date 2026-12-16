@@ -5,7 +5,7 @@ import type { User } from "./api/users";
 /**
  * The slots. Each one is a place where a deployment replaces part of the server.
  *
- * The server loads a slot from `HOS_<SLOT>_EXTENSION=<module specifier>#<export>`. Every other `HOS_<SLOT>_*`
+ * The server loads a slot from `FLYWHEEL_<SLOT>_EXTENSION=<module specifier>#<export>`. Every other `FLYWHEEL_<SLOT>_*`
  * variable reaches the export as config: the prefix is removed and the key is lowercased. With no variable set,
  * the server uses the open-source default. Open-source Hindsight does the same in `extensions/loader.py`.
  *
@@ -19,9 +19,9 @@ export type SlotName = (typeof SLOT_NAMES)[number];
 
 /** What the server gives an export when it builds it. */
 export interface SlotContext {
-  /** Every `HOS_<SLOT>_*` variable except `HOS_<SLOT>_EXTENSION`, with the prefix removed and the key lowercased. */
+  /** Every `FLYWHEEL_<SLOT>_*` variable except `FLYWHEEL_<SLOT>_EXTENSION`, with the prefix removed and the key lowercased. */
   config: Readonly<Record<string, string>>;
-  /** The server's `Database` from `@hindsight-os/db`. A slot that keeps rows of its own uses it. */
+  /** The server's `Database` from `@hindsightai/db`. A slot that keeps rows of its own uses it. */
   db: unknown;
   log: { info(message: string, data?: Record<string, unknown>): void; warn(message: string, data?: Record<string, unknown>): void; error(message: string, data?: Record<string, unknown>): void };
 }

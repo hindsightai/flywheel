@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
-import { teamTests, newId, type Database, type Executor } from "@hindsight-os/db";
-import { EVIDENCE_NOTE_MAX, PACING_LABELS, pacingOf, type TeamTest, type TeamTestCreate, type TeamTestDecide, type TeamTestPeriod, type TeamTestPlannedPeriod } from "@hindsight-os/shared";
+import { teamTests, newId, type Database, type Executor } from "@hindsightai/db";
+import { EVIDENCE_NOTE_MAX, PACING_LABELS, pacingOf, type TeamTest, type TeamTestCreate, type TeamTestDecide, type TeamTestPeriod, type TeamTestPlannedPeriod } from "@hindsightai/shared";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction, findFunctionForUpdate } from "../repos/business-functions";

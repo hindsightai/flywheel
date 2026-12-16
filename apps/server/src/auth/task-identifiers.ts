@@ -1,5 +1,5 @@
 import type { MiddlewareHandler } from "hono";
-import type { Database } from "@hindsight-os/db";
+import type { Database } from "@hindsightai/db";
 import type { AppEnv } from "../env";
 import { NotFoundError } from "../errors";
 import { findTaskByIdentifier } from "../repos/tasks";

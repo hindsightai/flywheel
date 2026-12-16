@@ -1,4 +1,4 @@
-import { EXPECTED_TABLES } from "@hindsight-os/db";
+import { EXPECTED_TABLES } from "@hindsightai/db";
 import { describe, expect, it } from "vitest";
 import { TABLE_PORTABILITY } from "../../src/services/portability-map";
 

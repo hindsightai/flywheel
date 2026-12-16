@@ -1,4 +1,4 @@
-import { isCodeArgument, toolDisplayName, type ApprovalSubject, type TaskInteraction } from "@hindsight-os/shared";
+import { isCodeArgument, toolDisplayName, type ApprovalSubject, type TaskInteraction } from "@hindsightai/shared";
 
 export function displayedApprovalAttempt(interaction: TaskInteraction) {
   const id = interaction.payload.requestAttemptId;

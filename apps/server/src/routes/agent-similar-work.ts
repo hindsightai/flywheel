@@ -4,7 +4,7 @@ import type { Context } from "hono";
 import { OpenAPIHono, createRoute } from "@hono/zod-openapi";
 import { z } from "zod";
 import { and, eq, desc, inArray, isNull, isNotNull } from "drizzle-orm";
-import { type Database, type Executor, documents, tasks, teams, workProductMemoryCases as cases } from "@hindsight-os/db";
+import { type Database, type Executor, documents, tasks, teams, workProductMemoryCases as cases } from "@hindsightai/db";
 import {
   FindSimilarWorkInput,
   Id,
@@ -12,7 +12,7 @@ import {
   WORK_PRODUCT_DELIVERABLE_KEY,
   SubmitWorkMemory,
   WorkMemoryPolicy,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import { requireAgentPrincipal, requireRun, requireUser, type AgentPrincipal, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { ConflictError, ForbiddenError, ValidationError } from "../errors";

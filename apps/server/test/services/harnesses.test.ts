@@ -1,4 +1,4 @@
-import type { DetectedHarness, DetectedHarnessKind, DetectedHarnessList, DetectedHarnessStatus } from "@hindsight-os/shared";
+import type { DetectedHarness, DetectedHarnessKind, DetectedHarnessList, DetectedHarnessStatus } from "@hindsightai/shared";
 import type { AdapterRegistry } from "../../src/adapters/registry";
 import { createHarnessService, type HarnessProbeDeps } from "../../src/services/harnesses";
 

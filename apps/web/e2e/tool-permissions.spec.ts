@@ -1,16 +1,16 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { slugify, type WaitingQueue } from "@hindsight-os/shared";
+import { slugify, type WaitingQueue } from "@hindsightai/shared";
 import { openNeedsAction } from "./inbox";
 import { endEveryRun, liveRunOf } from "./live-run";
 
 // Task C4 of the tool permissions plan. An agent calls a tool that is set to Ask me first. The person sees the card
 // with the tool's phrase and its setting, and clicks "Approve and allow this tool". The team's Tools page shows Allow
 // and "This team". A second call runs with no card. The person sets the tool to Off, and the agent's next call is
-// refused. The connector is the in-process stub (`HOS_STUB_MCP=1`). Every tool of a connection is Allow by default,
+// refused. The connector is the in-process stub (`FLYWHEEL_STUB_MCP=1`). Every tool of a connection is Allow by default,
 // so the person first sets `run_code` to Ask me first for every team.
-const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
+const apiUrl = `http://localhost:${process.env.FLYWHEEL_E2E_SERVER_PORT ?? "4810"}`;
 const stamp = Date.now().toString(36);
 const name = `E2E permissions ${stamp}`;
 const company = { name, slug: slugify(name) };
@@ -23,12 +23,12 @@ const team = { name: "Sandbox team", slug: `sandbox-${stamp}` };
 const SLEEP_MS = 240_000;
 
 /**
- * With `HOS_E2E_SHOTS` set to a folder, the screen is saved there at 1280 pixels wide, in the light theme and in the
+ * With `FLYWHEEL_E2E_SHOTS` set to a folder, the screen is saved there at 1280 pixels wide, in the light theme and in the
  * dark theme. The page loads again in each theme, so no color is caught in its transition. `ready` lists the texts
  * that the page shows when each part has loaded.
  */
 async function shotBothThemes(page: Page, what: string, ready: string[]) {
-  const folder = process.env.HOS_E2E_SHOTS;
+  const folder = process.env.FLYWHEEL_E2E_SHOTS;
   if (!folder) return;
   mkdirSync(folder, { recursive: true });
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -57,7 +57,7 @@ async function json<T>(promise: Promise<{ ok(): boolean; status(): number; json(
 /** The agent calls the code runner with its own key and its run. */
 async function runCode(request: APIRequestContext, ctx: { token: string; runId: string }, code: string): Promise<{ status: string; message: string }> {
   const res = await request.post(`${apiUrl}/api/v1/agents/me/tools/sandbox__run_code/call`, {
-    headers: { Authorization: `Bearer ${ctx.token}`, "x-hos-run-id": ctx.runId },
+    headers: { Authorization: `Bearer ${ctx.token}`, "x-flywheel-run-id": ctx.runId },
     data: { arguments: { code } },
   });
   if (!res.ok()) throw new Error(`the tool call answered ${res.status()}: ${await res.text()}`);

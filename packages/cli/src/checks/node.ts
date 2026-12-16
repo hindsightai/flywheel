@@ -16,7 +16,7 @@ function tooOld(version: string): boolean {
 export const nodeCheck: Check = async (ctx) => {
   const version = ctx.nodeVersion;
   if (tooOld(version)) {
-    return [{ name: "Node", status: "fail", message: `Node ${version}; Hindsight OS needs ${MINIMUM_NODE} or newer`, fix: "Install Node 22 LTS from https://nodejs.org and run this again" }];
+    return [{ name: "Node", status: "fail", message: `Node ${version}; Flywheel needs ${MINIMUM_NODE} or newer`, fix: "Install Node 22 LTS from https://nodejs.org and run this again" }];
   }
   return [{ name: "Node", status: "pass", message: version }];
 };

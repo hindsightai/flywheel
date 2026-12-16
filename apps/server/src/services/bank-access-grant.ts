@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
-import { accessRequests, companySecretBindings, companySecrets, newId, requestThreadAttempts, requestThreadMessages, type requestThreads, toolApplications, toolConnections, type Tx } from "@hindsight-os/db";
-import { connectorIdentity } from "@hindsight-os/shared";
+import { accessRequests, companySecretBindings, companySecrets, newId, requestThreadAttempts, requestThreadMessages, type requestThreads, toolApplications, toolConnections, type Tx } from "@hindsightai/db";
+import { connectorIdentity } from "@hindsightai/shared";
 import type { AccessRequestRow } from "../repos/access-requests";
 import { appendRequestAttempt, appendRequestMessage, getOpenRequestAttempt } from "../repos/request-threads";
 import { bankSetupHints } from "./bank-setup-hints";

@@ -2,7 +2,7 @@
 
 import { Workflow } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { Badge, Tabs, TabsContent, TabsList, TabsTrigger } from "@hindsight-os/ui";
+import { Badge, Tabs, TabsContent, TabsList, TabsTrigger } from "@hindsightai/ui";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";

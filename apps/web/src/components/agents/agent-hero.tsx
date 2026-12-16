@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { MoreHorizontal, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { Agent } from "@hindsight-os/shared";
-import { Button, Popover, PopoverTrigger, PopoverContent } from "@hindsight-os/ui";
+import type { Agent } from "@hindsightai/shared";
+import { Button, Popover, PopoverTrigger, PopoverContent } from "@hindsightai/ui";
 import { useHarnesses } from "@/lib/api/harnesses";
 import { useWorkingAgents } from "@/lib/api/runs";
 import { AgentFace } from "@/components/agent-character/agent-face";

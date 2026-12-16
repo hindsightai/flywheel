@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
-import { assets, artifacts, deliverableTypes, pipelineStages, workProducts, newId, requestReviewObligations, taskInteractions } from "@hindsight-os/db";
-import { WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsight-os/shared";
+import { assets, artifacts, deliverableTypes, pipelineStages, workProducts, newId, requestReviewObligations, taskInteractions } from "@hindsightai/db";
+import { WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsightai/shared";
 import { createRequestThreadReads, createRequestThreadWithin } from "../../src/repos/request-threads";
 import type { TestContext } from "../support/harness";
 import { setUpArticleStages } from "../support/article-stages";

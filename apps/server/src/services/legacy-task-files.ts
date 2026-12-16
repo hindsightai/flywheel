@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { basename } from "node:path";
 import { and, eq, sql } from "drizzle-orm";
-import { agents, assets, runEvents, runs, taskAttachments, taskRelations, type Database } from "@hindsight-os/db";
+import { agents, assets, runEvents, runs, taskAttachments, taskRelations, type Database } from "@hindsightai/db";
 import { ValidationError } from "../errors";
 import { readHandoverBytes, resolveHandoverPath } from "../runtime/workdir";
 import { MAX_ASSET_BYTES, type AttachmentService } from "./attachments";
@@ -43,7 +43,7 @@ export async function restoreFailedTaskFiles(db: Database, attachments: Pick<Att
       and result.kind = 'tool_result' and result.data->>'id' = call.data->>'id' and result.data->'isError' = 'true'::jsonb
     where edge.company_id = ${companyId} and edge.task_id = ${sourceId} and edge.related_task_id = ${targetId} and edge.kind = 'blocks'
       and r.status in ('completed','failed','cancelled')
-      and call.data->>'tool' in ('mcp__hindsight_os__hos_attach_file','hos_attach_file')
+      and call.data->>'tool' in ('mcp__flywheel__flywheel_attach_file','flywheel_attach_file')
       and coalesce(call.data->'input'->>'taskId', edge.task_id::text) = edge.task_id::text
       and lower(right(call.data->'input'->>'path', 4)) = '.svg'
       and not exists (select 1 from ${assets} saved where saved.id = call.id)

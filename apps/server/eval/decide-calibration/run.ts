@@ -5,19 +5,19 @@
  * decision. Each row gives the accuracy of the answers at or above a confidence, and the share of the answers below it.
  * The last line of each table gives the lowest step where the accuracy is at least 0.95.
  *
- * `HOS_DECIDE_BACKEND` names the backend. `model`, the default, sends each case to the decision model. The hosted model
- * needs the Hindsight Cloud key, in `HOS_HINDSIGHT_API_KEY` or `HOS_DECIDE_API_KEY`. `harness` runs each case on the
- * agent CLI of this machine, as the server does when no decision model is configured. `HOS_DECIDE_HARNESS` names the
+ * `FLYWHEEL_DECIDE_BACKEND` names the backend. `model`, the default, sends each case to the decision model. The hosted model
+ * needs the Hindsight Cloud key, in `FLYWHEEL_HINDSIGHT_API_KEY` or `FLYWHEEL_DECIDE_API_KEY`. `harness` runs each case on the
+ * agent CLI of this machine, as the server does when no decision model is configured. `FLYWHEEL_DECIDE_HARNESS` names the
  * CLI, `claude_local` or `codex_local`. With none, the runner takes the CLI that the server recommends for agents.
  * CI does not run it. See README.md.
  *
- *   pnpm --filter @hindsight-os/server eval:decide [file.jsonl ...]
- *   HOS_DECIDE_BACKEND=harness pnpm --filter @hindsight-os/server eval:decide [file.jsonl ...]
+ *   pnpm --filter @hindsightai/server eval:decide [file.jsonl ...]
+ *   FLYWHEEL_DECIDE_BACKEND=harness pnpm --filter @hindsightai/server eval:decide [file.jsonl ...]
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Database, DecideKind } from "@hindsight-os/db";
+import type { Database, DecideKind } from "@hindsightai/db";
 import { calibrationTable, lowestPassingStep, parseLabeledSet, TARGET_ACCURACY, type LabeledCase, type ScoredAnswer } from "../../src/eval/decide-format";
 import { resolveClaudeBinary } from "../../src/adapters/claude-local/args";
 import { resolveOnPath } from "../../src/adapters/process";
@@ -49,7 +49,7 @@ const noDatabase = new Proxy({} as Database, {
 
 const log: Logger = { debug() {}, info() {}, warn: (msg, meta) => console.error(msg, meta ?? {}), error: (msg, meta) => console.error(msg, meta ?? {}) };
 
-/** The CLI of a harness run: the one `HOS_DECIDE_HARNESS` names, else the one the server recommends. */
+/** The CLI of a harness run: the one `FLYWHEEL_DECIDE_HARNESS` names, else the one the server recommends. */
 async function harnessChoice(named: string | undefined): Promise<HarnessChoice | null> {
   const registry = createAdapterRegistry({ includeFake: false });
   if (named === undefined || named === "") return instanceHarness(registry)();
@@ -67,26 +67,26 @@ async function main(): Promise<number> {
     console.error(`No labeled set. Give a file, or put .jsonl files in ${PRIVATE_DIR}.`);
     return 2;
   }
-  const backend = process.env.HOS_DECIDE_BACKEND || "model";
+  const backend = process.env.FLYWHEEL_DECIDE_BACKEND || "model";
   if (backend !== "model" && backend !== "harness") {
-    console.error(`HOS_DECIDE_BACKEND is "${backend}". Give "model" or "harness".`);
+    console.error(`FLYWHEEL_DECIDE_BACKEND is "${backend}". Give "model" or "harness".`);
     return 2;
   }
   let harness: HarnessChoice | null = null;
   if (backend === "harness") {
-    harness = await harnessChoice(process.env.HOS_DECIDE_HARNESS);
+    harness = await harnessChoice(process.env.FLYWHEEL_DECIDE_HARNESS);
     if (!harness) {
-      console.error(`No harness CLI that can decide was found. Set HOS_DECIDE_HARNESS to one of ${DECIDING_HARNESSES.join(", ")}, and install and sign in to it.`);
+      console.error(`No harness CLI that can decide was found. Set FLYWHEEL_DECIDE_HARNESS to one of ${DECIDING_HARNESSES.join(", ")}, and install and sign in to it.`);
       return 2;
     }
   }
   // A harness run never calls the decision model: the hosted URL with no key is the model that is not configured.
-  const decideUrl = backend === "harness" ? HOSTED_DECIDE_URL : (process.env.HOS_DECIDE_URL ?? HOSTED_DECIDE_URL).replace(/\/+$/, "");
+  const decideUrl = backend === "harness" ? HOSTED_DECIDE_URL : (process.env.FLYWHEEL_DECIDE_URL ?? HOSTED_DECIDE_URL).replace(/\/+$/, "");
   // The hosted model takes the Hindsight Cloud key. A local model gets no key.
   const decideApiKey =
-    backend === "harness" ? undefined : decideUrl === HOSTED_DECIDE_URL ? process.env.HOS_DECIDE_API_KEY || process.env.HOS_HINDSIGHT_API_KEY || undefined : process.env.HOS_DECIDE_API_KEY || undefined;
+    backend === "harness" ? undefined : decideUrl === HOSTED_DECIDE_URL ? process.env.FLYWHEEL_DECIDE_API_KEY || process.env.FLYWHEEL_HINDSIGHT_API_KEY || undefined : process.env.FLYWHEEL_DECIDE_API_KEY || undefined;
   if (backend === "model" && decideUrl === HOSTED_DECIDE_URL && decideApiKey === undefined) {
-    console.error("The hosted decision model needs the Hindsight Cloud key in HOS_HINDSIGHT_API_KEY or HOS_DECIDE_API_KEY. Or set HOS_DECIDE_URL to a local model.");
+    console.error("The hosted decision model needs the Hindsight Cloud key in FLYWHEEL_HINDSIGHT_API_KEY or FLYWHEEL_DECIDE_API_KEY. Or set FLYWHEEL_DECIDE_URL to a local model.");
     return 2;
   }
 

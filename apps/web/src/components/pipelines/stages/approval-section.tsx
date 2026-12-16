@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { Rule } from "@hindsight-os/shared";
-import { Card } from "@hindsight-os/ui";
+import type { Rule } from "@hindsightai/shared";
+import { Card } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { settingWords } from "@/components/teams/team-rules";
 import { useMe } from "@/lib/api/me";

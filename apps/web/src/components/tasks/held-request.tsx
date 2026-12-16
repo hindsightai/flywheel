@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { ApprovePayload, heldRequestFacts, heldSettingWords, isCodeArgument, isReasonArgument, readsAsPermission, OLD_ARGUMENT_PREVIEW_CHARS, ARGUMENT_PREVIEW_CHARS, type ActKind, type ApprovalSubject, type HeldRequestFacts, type RequestEffect, type Rule, type TaskComment, type TaskInteraction } from "@hindsight-os/shared";
-import { Badge, Button } from "@hindsight-os/ui";
+import { ApprovePayload, heldRequestFacts, heldSettingWords, isCodeArgument, isReasonArgument, readsAsPermission, OLD_ARGUMENT_PREVIEW_CHARS, ARGUMENT_PREVIEW_CHARS, type ActKind, type ApprovalSubject, type HeldRequestFacts, type RequestEffect, type Rule, type TaskComment, type TaskInteraction } from "@hindsightai/shared";
+import { Badge, Button } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useCan } from "@/lib/api/me";
 import { useRuleHistory } from "@/lib/api/rules";
@@ -244,7 +244,7 @@ function AllowSettingWords({ facts, answers, team }: { facts: Extract<HeldReques
   );
 }
 
-/** The words of "Approve and stop asking for this tool": the call runs, the rules Hindsight OS adds, and where they go. */
+/** The words of "Approve and stop asking for this tool": the call runs, the rules Flywheel adds, and where they go. */
 function AllowWords({ facts, answers, slug }: { facts: Extract<HeldRequestFacts, { kind: "tool_call" }>; answers: ToolCallAnswers; slug: string | null }) {
   const t = useTranslations("interactions.held");
   const where = { tool: facts.tool, connection: facts.connectionName, count: answers.ruleCount };

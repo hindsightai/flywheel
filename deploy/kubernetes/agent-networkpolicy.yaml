@@ -10,7 +10,7 @@
 # The cluster must have a network plugin that enforces NetworkPolicy. A plugin without enforcement accepts this
 # object and ignores it.
 #
-# What it selects. Every pod of an agent Job has the label `hindsight-os/role: agent`.
+# What it selects. Every pod of an agent Job has the label `flywheel/role: agent`.
 #
 # What it does:
 #
@@ -43,11 +43,11 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: hindsight-agent-egress
+  name: flywheel-agent-egress
 spec:
   podSelector:
     matchLabels:
-      hindsight-os/role: agent
+      flywheel/role: agent
   policyTypes:
     - Ingress
     - Egress

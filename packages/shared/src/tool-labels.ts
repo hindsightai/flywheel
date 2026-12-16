@@ -1,7 +1,7 @@
 import type { HostedBrowserToolName, LocalBrowserToolName } from "./domain/browsers";
 
 /**
- * What a tool call reads as in a thread or a transcript. The model sees `mcp__hindsight_os__hos_list_tasks`; the
+ * What a tool call reads as in a thread or a transcript. The model sees `mcp__flywheel__flywheel_list_tasks`; the
  * person reading the run should see "Listed the tasks". One sentence per tool the company offers, one per browser
  * action, one per tool a coding harness brings of its own; a connection's tool names the connection; anything
  * else is humanised rather than shown raw.
@@ -242,10 +242,10 @@ export interface ToolCallDescription {
 const humanize = (name: string): string => name.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
 const titleCase = (words: string): string => words.replace(/(^|\s)\S/g, (c) => c.toUpperCase());
 
-/** `mcp__hindsight_os__hos_list_tasks` → `list_tasks`; `hos_notion__search_pages` → `notion__search_pages`. */
+/** `mcp__flywheel__flywheel_list_tasks` → `list_tasks`; `flywheel_notion__search_pages` → `notion__search_pages`. */
 export function bareToolName(raw: string): string {
-  const withoutServer = raw.replace(/^mcp__[^_]+(?:_[^_]+)*?__(?=hos_)/, "").replace(/^mcp__[A-Za-z0-9-]+__/, "");
-  return withoutServer.replace(/^hos_/, "");
+  const withoutServer = raw.replace(/^mcp__[^_]+(?:_[^_]+)*?__(?=flywheel_)/, "").replace(/^mcp__[A-Za-z0-9-]+__/, "");
+  return withoutServer.replace(/^flywheel_/, "");
 }
 
 export function describeToolCall(raw: string): ToolCallDescription {
@@ -258,7 +258,7 @@ export function describeToolCall(raw: string): ToolCallDescription {
   if (split > 0) {
     const application = name.slice(0, split);
     const action = name.slice(split + 2);
-    if (application === "hindsight_browser" && BROWSER[action]) return { label: BROWSER[action], known: true, raw };
+    if (application === "flywheel_browser" && BROWSER[action]) return { label: BROWSER[action], known: true, raw };
     return { label: `Used ${titleCase(humanize(application))} to ${humanize(action)}`, known: false, raw };
   }
   return { label: `Used ${humanize(name)}`, known: false, raw };
@@ -269,7 +269,7 @@ export function describeToolCall(raw: string): ToolCallDescription {
  * that names a tool shows this or the server's own label, and never the tool's name. `describeToolCall` is the
  * sentence for a call that happened; this is the name for a call that waits, a rule, or a row.
  *
- * Tool names are written for programs: `composio__COMPOSIO_MANAGE_CONNECTIONS`, `mcp__hindsight_os__hos_update_task`,
+ * Tool names are written for programs: `composio__COMPOSIO_MANAGE_CONNECTIONS`, `mcp__flywheel__flywheel_update_task`,
  * `GOOGLE_SEARCH_CONSOLE_LIST_SITES`. The person saw them on task titles, approvals, sentences and the thread.
  */
 /** Composio's own tools, which run or manage other tools. Their names say nothing a person can use. */
@@ -307,7 +307,7 @@ export function toolDisplayName(name: string): string {
   return COMPOSIO_TOOLS[bare.toUpperCase()] ?? words(bare);
 }
 
-/** A tool name inside text: `composio__COMPOSIO_MANAGE_CONNECTIONS`, `mcp__hindsight_os__hos_update_task`, `COMPOSIO_SEARCH_TOOLS`. */
+/** A tool name inside text: `composio__COMPOSIO_MANAGE_CONNECTIONS`, `mcp__flywheel__flywheel_update_task`, `COMPOSIO_SEARCH_TOOLS`. */
 const TOOL_NAME_IN_TEXT = /\b(?:mcp__[A-Za-z0-9_-]+|[A-Za-z0-9-]+__[A-Za-z0-9_.-]+|COMPOSIO_[A-Z0-9_]+)\b/gu;
 
 /**

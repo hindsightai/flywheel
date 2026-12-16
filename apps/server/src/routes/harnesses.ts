@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { ClaudeLoginCode, ClaudeLoginSession, ClaudeLoginStart, DetectedHarnessList } from "@hindsight-os/shared";
+import { ClaudeLoginCode, ClaudeLoginSession, ClaudeLoginStart, DetectedHarnessList } from "@hindsightai/shared";
 import type { AppEnv } from "../env";
 import { NotFoundError } from "../errors";
 import type { ClaudeLoginService } from "../services/claude-login";

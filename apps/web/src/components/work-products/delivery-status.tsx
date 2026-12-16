@@ -1,5 +1,5 @@
 import { useTranslations } from "next-intl";
-import type { WorkProductListItem } from "@hindsight-os/shared";
+import type { WorkProductListItem } from "@hindsightai/shared";
 
 /** The configured last stage can itself be named Published. Its name alone cannot describe a piece's outcome. */
 export function DeliveryStatus({ item, fallback }: { item: WorkProductListItem; fallback: React.ReactNode }) {

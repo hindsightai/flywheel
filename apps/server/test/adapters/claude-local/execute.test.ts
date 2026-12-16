@@ -11,7 +11,7 @@ const authFixture = fileURLToPath(new URL("./__fixtures__/auth-failed.jsonl", im
 const SESSION = "2a48f336-5708-440b-ac15-e465e9c77e10";
 
 describe("claude_local execute", () => {
-  it("runs the binary in print mode, feeds the prompt on stdin, passes the MCP config as a 0600 file (removed after) and HOS env, parses the stream, and reports usage", async () => {
+  it("runs the binary in print mode, feeds the prompt on stdin, passes the MCP config as a 0600 file (removed after) and Flywheel env, parses the stream, and reports usage", async () => {
     const record = join(mkdtempSync(join(tmpdir(), "fake-claude-")), "record.json");
     const ctx = makeContext({ prompt: "Write the hook", systemPrompt: "You are Wren.", config: { command: fakeClaude }, env: { FAKE_CLAUDE_RECORD: record } });
     const r = await createClaudeLocalAdapter().execute(ctx);
@@ -20,12 +20,12 @@ describe("claude_local execute", () => {
     expect(seen.stdin).toBe("Write the hook");
     expect(seen.argv.slice(0, 4)).toEqual(["-p", "--output-format", "stream-json", "--verbose"]);
     const mcpPath = seen.argv[seen.argv.indexOf("--mcp-config") + 1]!;
-    expect(mcpPath).toMatch(/hos-mcp-.*mcp\.json$/);
-    expect(JSON.parse(seen.mcpConfig)).toEqual({ mcpServers: { hindsight_os: { command: ctx.mcp.command, args: ctx.mcp.args, env: ctx.env } } });
-    expect(seen.argv.join(" ")).not.toContain(ctx.env.HOS_API_KEY); // the key is in the file, never on argv
+    expect(mcpPath).toMatch(/flywheel-mcp-.*mcp\.json$/);
+    expect(JSON.parse(seen.mcpConfig)).toEqual({ mcpServers: { flywheel: { command: ctx.mcp.command, args: ctx.mcp.args, env: ctx.env } } });
+    expect(seen.argv.join(" ")).not.toContain(ctx.env.FLYWHEEL_API_KEY); // the key is in the file, never on argv
     expect(existsSync(mcpPath)).toBe(false); // gone once the run ends
     expect(seen.argv[seen.argv.indexOf("--append-system-prompt") + 1]).toBe("You are Wren.");
-    expect(seen.env.HOS_RUN_ID).toBe(ctx.runId);
+    expect(seen.env.FLYWHEEL_RUN_ID).toBe(ctx.runId);
     expect(seen.env.ANTHROPIC_API_KEY).toBeUndefined();
     // 2026-11-30: three agents of one run wrote files to the auto memory of Claude Code. The process starts with it off.
     expect(seen.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe("1");

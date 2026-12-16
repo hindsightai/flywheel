@@ -1,7 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
-import type { AgentTrust } from "@hindsight-os/shared";
+import type { AgentTrust } from "@hindsightai/shared";
 import { agentTrust, api, company, ids, project, secretDetail, secretList } from "@test/fixtures";
 import { failingFetch, mockFetch, pendingFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";

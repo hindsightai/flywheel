@@ -1,8 +1,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isNull,and, asc, eq, inArray, isNotNull } from "drizzle-orm";
-import { agentApiKeys, agents, newId, pipelineStages, runEvents, runs as runRows, taskInteractions, tasks, workProductActivity, workProducts } from "@hindsight-os/db";
-import { findSolution, type ScheduleResult } from "@hindsight-os/shared";
+import { agentApiKeys, agents, newId, pipelineStages, runEvents, runs as runRows, taskInteractions, tasks, workProductActivity, workProducts } from "@hindsightai/db";
+import { findSolution, type ScheduleResult } from "@hindsightai/shared";
 import { generateAgentKey } from "../../src/auth/agent-keys";
 import type { PromptInput } from "../../src/runtime/prompt";
 import { boundAgent, createCompany, finishRun, startRun } from "../support/fixtures";
@@ -36,7 +36,7 @@ afterAll(() => ctx.close());
 const SEO = "automate-seo-strategy";
 const STAGES = findSolution(SEO)!.steps;
 /** A folder for the prompt of 1 run of each stage. The test writes the files only when the variable gives a folder. */
-const PROOF_DIR = process.env.HOS_PROOF_DIR ?? null;
+const PROOF_DIR = process.env.FLYWHEEL_PROOF_DIR ?? null;
 
 /**
  * 1 article of the SEO entry goes from an item on the schedule to out, on the fake harness. The entry gives the

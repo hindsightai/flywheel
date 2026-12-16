@@ -1,6 +1,6 @@
 import { shippedPackageReleases, shippedPackageResources } from "./package-reader";
 import { parseSkillMarkdown } from "./frontmatter";
-import type { PackageSkillSource } from "@hindsight-os/shared";
+import type { PackageSkillSource } from "@hindsightai/shared";
 import type { CatalogSkill } from "./catalog";
 
 export function shippedPackages() {

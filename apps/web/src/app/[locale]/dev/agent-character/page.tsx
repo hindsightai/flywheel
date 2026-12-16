@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, Label, Slider, Tabs, TabsList, TabsTrigger } from "@hindsight-os/ui";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle, Label, Slider, Tabs, TabsList, TabsTrigger } from "@hindsightai/ui";
 
 import { ThemeToggle } from "@/components/theme-toggle";
 import { AgentCharacter, type AgentCharacterState } from "@/components/agent-character/agent-character";

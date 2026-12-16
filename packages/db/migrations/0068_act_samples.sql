@@ -1,6 +1,6 @@
-CREATE TABLE "hindsight_os"."act_samples" (
-	"company_id" uuid NOT NULL REFERENCES "hindsight_os"."companies"("id") ON DELETE cascade,
-	"act" "hindsight_os"."act_kind" NOT NULL,
+CREATE TABLE "flywheel"."act_samples" (
+	"company_id" uuid NOT NULL REFERENCES "flywheel"."companies"("id") ON DELETE cascade,
+	"act" "flywheel"."act_kind" NOT NULL,
 	"scope" text NOT NULL,
 	"seen" integer DEFAULT 0 NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,

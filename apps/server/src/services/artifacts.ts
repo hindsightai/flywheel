@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
-import { agents, artifacts, assets, documentRevisions, documents, newId, tasks, type Database } from "@hindsight-os/db";
-import type { Actor, Artifact, ArtifactCreate, ArtifactGallery, ArtifactGroup, ArtifactKind } from "@hindsight-os/shared";
+import { agents, artifacts, assets, documentRevisions, documents, newId, tasks, type Database } from "@hindsightai/db";
+import type { Actor, Artifact, ArtifactCreate, ArtifactGallery, ArtifactGroup, ArtifactKind } from "@hindsightai/shared";
 import { NotFoundError, ValidationError } from "../errors";
 import { findCompanyById } from "../repos/companies";
 

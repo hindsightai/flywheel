@@ -2,7 +2,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import postgres from "postgres";
-import { createSecretBox, newId } from "@hindsight-os/db";
+import { createSecretBox, newId } from "@hindsightai/db";
 import { tempHome } from "./helpers";
 import { defaultConfig } from "../src/config";
 import { instancePaths } from "../src/home";
@@ -59,16 +59,16 @@ test("the supervisor opens the API key the wizard stored, with the key the serve
   const paths = instancePaths(home, "default");
   const cluster = new EmbeddedCluster({ dataDir: paths.postgres, port: await findFreePort(54460), log: () => {} });
   await cluster.start();
-  const url = cluster.url("hindsight_os");
+  const url = cluster.url("flywheel");
   try {
     await migrateAndSeed(url);
     const hexKey = "a".repeat(64);
     const companyId = newId();
     const sql = postgres(url, { max: 1 });
-    await sql`insert into hindsight_os.companies (id, slug, name, task_key, settings) values (${companyId}, 'acme', 'Acme', 'ACME', '{}'::jsonb)`;
+    await sql`insert into flywheel.companies (id, slug, name, task_key, settings) values (${companyId}, 'acme', 'Acme', 'ACME', '{}'::jsonb)`;
     // Exactly what the server writes: AES-256-GCM, bound to the company and key.
     const sealed = createSecretBox(hexKey).seal("sk-ant-api03-secret", `company:${companyId}:ANTHROPIC_API_KEY`);
-    await sql`insert into hindsight_os.company_secrets (id, company_id, key, ciphertext) values (${newId()}, ${companyId}, 'ANTHROPIC_API_KEY', ${sealed})`;
+    await sql`insert into flywheel.company_secrets (id, company_id, key, ciphertext) values (${newId()}, ${companyId}, 'ANTHROPIC_API_KEY', ${sealed})`;
     await sql.end();
 
     const reader = createSecretReader(url, hexKey);

@@ -1,9 +1,9 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { agentWakeupRequests } from "@hindsight-os/db";
+import { agentWakeupRequests } from "@hindsightai/db";
 import { and, eq, sql } from "drizzle-orm";
-import { isNeedsYou } from "@hindsight-os/shared";
+import { isNeedsYou } from "@hindsightai/shared";
 import { createCompany, createTask, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -35,12 +35,12 @@ const task = async (id: string) => (await ctx.request("GET", `/api/v1/companies/
 const health = async (company = companyId) => (await ctx.request("GET", `/api/v1/companies/${company}/runtime-health`)).json();
 
 // The harness's own events, as the Codex parser names them. A tool's output is never read for a fault.
-const WRITE_FAILED = { kind: "system" as const, data: { subtype: "write_failed", id: "c1", path: "/srv/hos/workspaces/a/_shared/.write-test", message: "Failed to write file /srv/hos/workspaces/a/_shared/.write-test: Operation not permitted" } };
+const WRITE_FAILED = { kind: "system" as const, data: { subtype: "write_failed", id: "c1", path: "/srv/flywheel/workspaces/a/_shared/.write-test", message: "Failed to write file /srv/flywheel/workspaces/a/_shared/.write-test: Operation not permitted" } };
 const SHELL_FAILED = { kind: "system" as const, data: { subtype: "sandbox_failed", id: "c2", message: "bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted" } };
 
 describe("a fault in the agent's own runtime", () => {
   it("waits for the worker shell and resumes the original task once when the shell becomes healthy", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "hos-recovery-"));
+    const dir = await mkdtemp(join(tmpdir(), "flywheel-recovery-"));
     const command = join(dir, "codex");
     const adapter = vi.spyOn(ctx.services.registry.get("codex_local")!, "execute").mockImplementation(ctx.fakeAdapter.execute);
     try {
@@ -73,7 +73,7 @@ describe("a fault in the agent's own runtime", () => {
 
     const [first] = await runsOf(t.id);
     expect(first).toMatchObject({ status: "scheduled_retry", failureCode: "runtime_fault", attempt: 1 });
-    expect(first.marks.runtimeFault).toMatchObject({ kind: "file_write", path: "/srv/hos/workspaces/a/_shared/.write-test", error: expect.stringContaining("Failed to write file") });
+    expect(first.marks.runtimeFault).toMatchObject({ kind: "file_write", path: "/srv/flywheel/workspaces/a/_shared/.write-test", error: expect.stringContaining("Failed to write file") });
     expect(first.failureMessage).toContain("Failed to write file");
 
     const reason = (await task(t.id)).blockedReason;
@@ -179,15 +179,15 @@ describe("a tool result that holds a NUL byte", () => {
     const t = await createTask(ctx, companyId, { title: "Read the PDF", assignee: me(), status: "todo" });
     // Another task of the agent that a runtime fault stopped. A run that works starts it again after its row is final.
     const stopped = await createTask(ctx, companyId, { title: "Export the images", status: "todo" });
-    await ctx.db.execute(sql`update hindsight_os.tasks set assignee_kind = 'agent', assignee_id = ${agentId}, blocked_reason_code = 'runtime_fault', blocked_reason_params = '{"agent":"Writer"}'::jsonb, blocked_since = now() where id = ${stopped.id}`);
+    await ctx.db.execute(sql`update flywheel.tasks set assignee_kind = 'agent', assignee_id = ${agentId}, blocked_reason_code = 'runtime_fault', blocked_reason_params = '{"agent":"Writer"}'::jsonb, blocked_since = now() where id = ${stopped.id}`);
     // The database refuses the run's final status event, as it refused the NUL on 2026-11-21.
-    await ctx.db.execute(sql`create or replace function hindsight_os.refuse_status_event() returns trigger language plpgsql as $$ begin if new.kind = 'status' and new.data->>'status' = 'completed' then raise exception 'refused for the test'; end if; return new; end $$`);
-    await ctx.db.execute(sql`create trigger refuse_status_event before insert on hindsight_os.run_events for each row execute function hindsight_os.refuse_status_event()`);
+    await ctx.db.execute(sql`create or replace function flywheel.refuse_status_event() returns trigger language plpgsql as $$ begin if new.kind = 'status' and new.data->>'status' = 'completed' then raise exception 'refused for the test'; end if; return new; end $$`);
+    await ctx.db.execute(sql`create trigger refuse_status_event before insert on flywheel.run_events for each row execute function flywheel.refuse_status_event()`);
     try {
       await run();
     } finally {
-      await ctx.db.execute(sql`drop trigger if exists refuse_status_event on hindsight_os.run_events`);
-      await ctx.db.execute(sql`drop function if exists hindsight_os.refuse_status_event()`);
+      await ctx.db.execute(sql`drop trigger if exists refuse_status_event on flywheel.run_events`);
+      await ctx.db.execute(sql`drop function if exists flywheel.refuse_status_event()`);
     }
     const [done] = await runsOf(t.id);
     expect(done.status).toBe("completed");

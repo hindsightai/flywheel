@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { agentApiKeys, agentWakeupRequests } from "@hindsight-os/db";
+import { agentApiKeys, agentWakeupRequests } from "@hindsightai/db";
 import { generateAgentKey } from "../../src/auth/agent-keys";
 import { createCompany, createTask, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -44,7 +44,7 @@ describe("orphan reconciliation on boot", () => {
       expect(row?.revokedAt).not.toBeNull();
       const run = await ctx.runtime.runs.create(null, { companyId, agentId: agent.id, taskId: null, wakeId: null, invocationSource: "manual", harness: "fake" });
       await ctx.runtime.runs.start(run.id);
-      expect((await ctx.request("GET", "/api/v1/agents/me", undefined, { authorization: `Bearer ${generated.token}`, "x-hos-run-id": run.id })).status).toBe(401);
+      expect((await ctx.request("GET", "/api/v1/agents/me", undefined, { authorization: `Bearer ${generated.token}`, "x-flywheel-run-id": run.id })).status).toBe(401);
       expect((await ctx.request("GET", "/api/v1/agents/me", undefined, { authorization: `Bearer ${agent.apiKey.token}` })).status).toBe(200);
     } finally {
       await ctx.close();

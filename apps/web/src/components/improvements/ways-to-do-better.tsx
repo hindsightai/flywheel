@@ -2,8 +2,8 @@
 
 import { ArrowRight } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { Improvement } from "@hindsight-os/shared";
-import { SectionLabel } from "@hindsight-os/ui";
+import type { Improvement } from "@hindsightai/shared";
+import { SectionLabel } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useImprovements } from "@/lib/api/improvements";
 import { useCompany } from "@/components/company-context";

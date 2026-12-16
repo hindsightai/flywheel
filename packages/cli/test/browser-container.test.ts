@@ -18,7 +18,7 @@ function dockerExec(o: { pull?: "fails"; daemon?: "stopped"; compose?: "running"
     calls.push({ key, args, env: options?.env });
     if (key === "docker --version") return { code: 0, stdout: "Docker version 28.5.1\n", stderr: "" };
     if (args[0] === "info" && o.daemon === "stopped") return { code: 1, stdout: "", stderr: "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n" };
-    if (key === "docker ps -q -f name=^hindsight-os-browser$" && o.compose === "running") return { code: 0, stdout: "3f2a\n", stderr: "" };
+    if (key === "docker ps -q -f name=^flywheel-browser$" && o.compose === "running") return { code: 0, stdout: "3f2a\n", stderr: "" };
     if (args[0] === "pull" && o.pull === "fails") return { code: 1, stdout: "", stderr: "Error response from daemon: denied\n" };
     return { code: 0, stdout: "", stderr: "" };
   };
@@ -32,7 +32,7 @@ test("browser start runs the release's full image on 127.0.0.1:9222, with what d
   const lines: string[] = [];
   await startBrowser(paths, { exec, say: (l) => lines.push(l) });
 
-  const image = `ghcr.io/vectorize-io/hindsight-browser:${VERSION}-full`;
+  const image = `ghcr.io/vectorize-io/flywheel-browser:${VERSION}-full`;
   assert.equal(browserImage(VERSION), image);
   assert.ok(calls.some((c) => c.key === `docker pull ${image}`));
   const run = calls.find((c) => c.args[0] === "run")!;
@@ -41,25 +41,25 @@ test("browser start runs the release's full image on 127.0.0.1:9222, with what d
   const after = (flag: string) => args.filter((_, i) => args[i - 1] === flag);
   assert.ok(args.includes("-d"));
   assert.deepEqual(after("-p"), ["127.0.0.1:9222:9222"]);
-  assert.deepEqual(after("-v"), ["hindsight-os-browser-browser-data:/data"]);
-  assert.deepEqual(after("-e").sort(), ["HOS_BROWSER_MODE=full", "HOS_RELAY_TOKEN"]);
+  assert.deepEqual(after("-v"), ["flywheel-browser-browser-data:/data"]);
+  assert.deepEqual(after("-e").sort(), ["FLYWHEEL_BROWSER_MODE=full", "FLYWHEEL_RELAY_TOKEN"]);
   const seccomp = after("--security-opt")[0]!;
   assert.match(seccomp, /^seccomp=.*seccomp\.json$/);
   assert.ok(existsSync(seccomp.slice("seccomp=".length)), "the profile is a file docker can read");
   assert.equal(JSON.parse(readFileSync(seccomp.slice("seccomp=".length), "utf8")).defaultAction, "SCMP_ACT_ERRNO");
 
   const env = readEnvFile(paths.envFile);
-  assert.equal(env.HOS_BROWSER_RELAY_URL, "http://127.0.0.1:9222");
-  assert.match(env.HOS_BROWSER_RELAY_TOKEN!, /^[0-9a-f]{64}$/);
-  assert.equal(run.env?.HOS_RELAY_TOKEN, env.HOS_BROWSER_RELAY_TOKEN, "the container gets the same token");
-  assert.ok(!args.some((a) => a.includes(env.HOS_BROWSER_RELAY_TOKEN!)), "the token is not on the command line");
+  assert.equal(env.FLYWHEEL_BROWSER_RELAY_URL, "http://127.0.0.1:9222");
+  assert.match(env.FLYWHEEL_BROWSER_RELAY_TOKEN!, /^[0-9a-f]{64}$/);
+  assert.equal(run.env?.FLYWHEEL_RELAY_TOKEN, env.FLYWHEEL_BROWSER_RELAY_TOKEN, "the container gets the same token");
+  assert.ok(!args.some((a) => a.includes(env.FLYWHEEL_BROWSER_RELAY_TOKEN!)), "the token is not on the command line");
   assert.deepEqual(readConfig(paths)?.browser, { image });
-  assert.match(lines.join("\n"), /hindsight-os service restart/);
+  assert.match(lines.join("\n"), /flywheel service restart/);
 
   // A second start keeps the token, so the server's .env stays right.
   const again = dockerExec();
   await startBrowser(paths, { exec: again.exec, say: () => {} });
-  assert.equal(readEnvFile(paths.envFile).HOS_BROWSER_RELAY_TOKEN, env.HOS_BROWSER_RELAY_TOKEN);
+  assert.equal(readEnvFile(paths.envFile).FLYWHEEL_BROWSER_RELAY_TOKEN, env.FLYWHEEL_BROWSER_RELAY_TOKEN);
   assert.ok(again.calls.findIndex((c) => c.args[0] === "rm") < again.calls.findIndex((c) => c.args[0] === "run"), "the old container goes first");
 });
 
@@ -88,6 +88,6 @@ test("browser start names the step when the browser from docker compose still ru
   const paths = instancePaths(home, "browser-compose");
   writeConfig(paths, defaultConfig("browser-compose"));
   const { exec, calls } = dockerExec({ compose: "running" });
-  await assert.rejects(startBrowser(paths, { exec, say: () => {} }), /docker rm -f hindsight-os-browser/);
+  await assert.rejects(startBrowser(paths, { exec, say: () => {} }), /docker rm -f flywheel-browser/);
   assert.ok(!calls.some((c) => c.args[0] === "pull" || c.args[0] === "run"));
 });

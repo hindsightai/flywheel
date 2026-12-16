@@ -14,7 +14,7 @@ Never create a business-function-specific database table. Represent the structur
 
 ## Read this first
 
-Hindsight OS is an agentic operating system. Agents run real business functions. They get better on their own as they
+Flywheel is an agentic operating system. Agents run real business functions. They get better on their own as they
 work, from their own results and from what a person tells them. Memory drives that. The test: a person picks the
 YouTube channel entry and spends 15 minutes on setup. A month later the channel has 100,000 views a day, after
 steady growth. The agents chose what to try, measured it, and kept what works.
@@ -105,12 +105,12 @@ same fault before reporting that you fixed it.
   makes. The run is done only when nothing waits on the Boss. Never hand the Boss a pending request.
 - Read what you wrote as the Boss will read it.
 - Run the tests you touched.
-- Before you merge, run the whole unit suite the way CI does: `pnpm -r --filter '!@hindsight-os/server' test`, then
+- Before you merge, run the whole unit suite the way CI does: `pnpm -r --filter '!@hindsightai/server' test`, then
   `npx vitest run --maxWorkers=2` in `apps/server`. A test far from your change can depend on what you changed. CI
   runs every test, and a stale one fails the build.
 - When you change a screen, run the e2e flows that visit it. Give `pnpm e2e` its own database, such as
-  `HOS_DATABASE_URL=postgresql://hos:hos@127.0.0.1:5440/hindsight_os_e2e`, with `HOS_HINDSIGHT_MODE=fake` and
-  `HOS_FAKE_ADAPTER=1`. Without it, e2e uses the database in `.env`, and its server runs the scheduler on real work.
+  `FLYWHEEL_DATABASE_URL=postgresql://flywheel:flywheel@127.0.0.1:5440/flywheel_e2e`, with `FLYWHEEL_HINDSIGHT_MODE=fake` and
+  `FLYWHEEL_FAKE_ADAPTER=1`. Without it, e2e uses the database in `.env`, and its server runs the scheduler on real work.
 - A new migration keeps the schema usable by the previous version. It may add a table, a nullable column, a column
   with a default, or an index that is not unique. Any other change needs the first line `-- contract: <release>`.
   Run `node scripts/check-migrations.mjs`.

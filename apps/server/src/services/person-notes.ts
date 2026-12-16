@@ -1,5 +1,5 @@
-import { businessFunctions, documentAnnotations, requestThreadMessages, requestThreads, taskActivity, taskComments, type Executor } from "@hindsight-os/db";
-import { WORK_PRODUCT_DELIVERABLE_KEY, type ApprovalSubject, type RequestThreadReply } from "@hindsight-os/shared";
+import { businessFunctions, documentAnnotations, requestThreadMessages, requestThreads, taskActivity, taskComments, type Executor } from "@hindsightai/db";
+import { WORK_PRODUCT_DELIVERABLE_KEY, type ApprovalSubject, type RequestThreadReply } from "@hindsightai/shared";
 import { and, asc, desc, eq, isNull } from "drizzle-orm";
 import { findAgent } from "../repos/agents";
 import { findFunction } from "../repos/business-functions";

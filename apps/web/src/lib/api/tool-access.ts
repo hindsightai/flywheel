@@ -21,7 +21,7 @@ import {
   type ToolPolicyCreate,
   type ToolPolicyTest,
   type ToolScopePut,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
 

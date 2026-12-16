@@ -6,12 +6,12 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, eq, inArray } from "drizzle-orm";
-import { accessRequests, agentWakeupRequests, browserCapacityWaits, browserIdentities, browserSettings, pipelineStages, browserInstances, browserSessions, businessFunctions, companies, connectorAppSnapshots, costEvents, documentRevisions, environmentLeases, newId, runs, tasks, toolApplications, toolCatalogEntries, toolConnections, toolInvocations, workProducts } from "@hindsight-os/db";
+import { accessRequests, agentWakeupRequests, browserCapacityWaits, browserIdentities, browserSettings, pipelineStages, browserInstances, browserSessions, businessFunctions, companies, connectorAppSnapshots, costEvents, documentRevisions, environmentLeases, newId, runs, tasks, toolApplications, toolCatalogEntries, toolConnections, toolInvocations, workProducts } from "@hindsightai/db";
 import { repairStrandedBrowser } from "../../src/services/browser-capacity";
 import { findOpenBlocker } from "../../src/repos/task-blockers";
 import { browserScopeOfFunction } from "../../src/repos/browser-scope";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { LOCAL_BROWSER_IDENTITY, type TaskBrowser, type ToolConnection } from "@hindsight-os/shared";
+import { LOCAL_BROWSER_IDENTITY, type TaskBrowser, type ToolConnection } from "@hindsightai/shared";
 import { ProfileInUseError, type BrowserLauncher, type BrowserLaunchOptions } from "../../src/services/browser-launcher";
 import { PERSON_HOLDS_PROFILE, PROFILE_HELD, cookieJarKey, judge } from "../../src/services/browsers";
 import { assertPublicHttpUrl, createLocalBrowserHost, renderAxTree } from "../../src/services/browser-local";
@@ -181,7 +181,7 @@ let host: ReturnType<typeof createLocalBrowserHost>;
 let startupTime: number;
 beforeAll(async () => {
   host = createLocalBrowserHost({ log: createLogger("error"), launcher: chromium.launcher, connect: chromium.connect });
-  ctx = await createTestContext({ publicUrl: "https://hos.test" }, { databaseSuffix: "browserslocal", browserLocal: host });
+  ctx = await createTestContext({ publicUrl: "https://flywheel.test" }, { databaseSuffix: "browserslocal", browserLocal: host });
   startupTime = Date.now();
 }, 120_000);
 afterAll(async () => {
@@ -205,7 +205,7 @@ beforeEach(async () => {
   companyId = (await createCompany(ctx)).id;
   const res = await ctx.request("POST", `/api/v1/companies/${companyId}/connectors/${LOCAL_BROWSER_IDENTITY}/connect`, { method: "open" });
   if (res.status !== 200) throw new Error(`connect: ${res.status} ${await res.text()}`);
-  connection = ((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tool-connections`)).json()).items as ToolConnection[]).find((row) => row.applicationKey === "hindsight_browser")!;
+  connection = ((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tool-connections`)).json()).items as ToolConnection[]).find((row) => row.applicationKey === "flywheel_browser")!;
   agent = (await hireAgent(ctx, companyId, { role: "engineer", name: "Operator" })) as typeof agent;
   await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agent.id}/trust`, { extraClaims: ["tools:read", "tools:use"] });
   await aProfile(ctx, companyId, { key: "browsing", name: "Browsing", defaultAction: "allow" }, { bindTo: agent.id });
@@ -217,7 +217,7 @@ beforeEach(async () => {
   key = boundAgent(agent.apiKey.token, run.id);
 });
 
-const call = async (name: string, args: Record<string, unknown> = {}, callerKey = key) => (await (await ctx.request("POST", `/api/v1/agents/me/tools/hindsight_browser__${name}/call`, { arguments: args }, callerKey)).json()) as { status: string; message?: string; result: Record<string, unknown> | null };
+const call = async (name: string, args: Record<string, unknown> = {}, callerKey = key) => (await (await ctx.request("POST", `/api/v1/agents/me/tools/flywheel_browser__${name}/call`, { arguments: args }, callerKey)).json()) as { status: string; message?: string; result: Record<string, unknown> | null };
 const list = async (): Promise<TaskBrowser[]> => (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}/browsers`)).json()).items;
 const sent = (method: string) => chromium.state.commands.filter((c) => c.method === method);
 
@@ -253,10 +253,10 @@ describe("the page as the agent reads it", () => {
 
 describe("the connection", () => {
   it("is healthy where a Chromium was found, and offers the page-level tools", async () => {
-    expect(connection).toMatchObject({ transport: "rest_api", authKind: "none", health: "healthy", config: { url: "hindsight://browser" } });
+    expect(connection).toMatchObject({ transport: "rest_api", authKind: "none", health: "healthy", config: { url: "flywheel://browser" } });
     const catalog = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/catalog`)).json()).items as Array<{ toolName: string; riskLevel: string }>;
     expect(catalog.map((t) => t.toolName).sort()).toEqual(["browser_click", "browser_deliver_revision", "browser_end", "browser_navigate", "browser_press", "browser_profiles", "browser_read", "browser_screenshot", "browser_scroll", "browser_sessions", "browser_start", "browser_status", "browser_type", "browser_upload"]);
-    // 2026-11-20, MYORGA-529: "Ask me before you delete anything outside Hindsight OS" held the Reviewer's browser_end.
+    // 2026-11-20, MYORGA-529: "Ask me before you delete anything outside Flywheel" held the Reviewer's browser_end.
     expect(catalog.find((t) => t.toolName === "browser_end")!.riskLevel).toBe("read");
   });
 
@@ -270,13 +270,13 @@ describe("the connection", () => {
   });
 
   it("says plainly when there is no Chromium on the machine", async () => {
-    const bare = await createTestContext({ publicUrl: "https://hos.test" }, { databaseSuffix: "browserslocalnone" });
+    const bare = await createTestContext({ publicUrl: "https://flywheel.test" }, { databaseSuffix: "browserslocalnone" });
     try {
       const co = (await createCompany(bare)).id;
       const res = await bare.request("POST", `/api/v1/companies/${co}/connectors/${LOCAL_BROWSER_IDENTITY}/connect`, { method: "open" });
       expect(res.status).toBe(200);
       expect(await res.json()).toMatchObject({ status: "not_connected" });
-      const row = ((await (await bare.request("GET", `/api/v1/companies/${co}/tool-connections`)).json()).items as ToolConnection[]).find((r) => r.applicationKey === "hindsight_browser")!;
+      const row = ((await (await bare.request("GET", `/api/v1/companies/${co}/tool-connections`)).json()).items as ToolConnection[]).find((r) => r.applicationKey === "flywheel_browser")!;
       expect(row.health).toBe("failed");
       expect(row.healthMessage).toContain("No Chromium was found on this machine");
     } finally {
@@ -563,7 +563,7 @@ describe("the agent drives it", () => {
 describe("two installs of one catalog entry", () => {
   const google = { name: "SID", value: "first-channel", domain: ".google.com", path: "/", expires: 4102444800 };
   const asks = async () => (await ctx.db.select().from(accessRequests).where(eq(accessRequests.companyId, companyId))).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
-  const callAs = (bound: Record<string, string>) => async (name: string, args: Record<string, unknown> = {}) => (await (await ctx.request("POST", `/api/v1/agents/me/tools/hindsight_browser__${name}/call`, { arguments: args }, bound)).json()) as { status: string; message?: string; result: Record<string, unknown> | null };
+  const callAs = (bound: Record<string, string>) => async (name: string, args: Record<string, unknown> = {}) => (await (await ctx.request("POST", `/api/v1/agents/me/tools/flywheel_browser__${name}/call`, { arguments: args }, bound)).json()) as { status: string; message?: string; result: Record<string, unknown> | null };
   const runOn = async (businessFunctionId: string, title: string) => {
     const made = (await createTask(ctx, companyId, { title, businessFunctionId, assignee: { kind: "agent", id: agent.id } })) as { id: string };
     const run = await startRun(ctx, companyId, agent.id, made.id);
@@ -1376,7 +1376,7 @@ describe("the Boss signs in to an account the team asked for", () => {
     const where = await res.json();
     const connections = (await (await ctx.request("GET", `/api/v1/companies/${bare}/tool-connections`)).json()).items as ToolConnection[];
     expect(connections.map((row) => row.id)).toEqual([where.connectionId]);
-    expect(connections[0]).toMatchObject({ applicationKey: "hindsight_browser", config: { url: "hindsight://browser" } });
+    expect(connections[0]).toMatchObject({ applicationKey: "flywheel_browser", config: { url: "flywheel://browser" } });
   });
 
   it("asks which page to sign in on when the ask names none, and takes the one the Boss gives", async () => {
@@ -1563,7 +1563,7 @@ describe("the Boss signs in to an account the team asked for", () => {
     // The run of the lead reads the answer, and that it checks the browser before it relies on the sign-in.
     expect(await ctx.runtime.tick()).toMatchObject({ admitted: 1 });
     await ctx.runtime.drain();
-    const prompt = ctx.fakeAdapter.calls.find((call) => call.env.HOS_TASK_ID === task.id)!.prompt;
+    const prompt = ctx.fakeAdapter.calls.find((call) => call.env.FLYWHEEL_TASK_ID === task.id)!.prompt;
     expect(sectionNamed(prompt, "## What the boss answered")).toContain(
       [
         `You asked the boss for the account ${JSON.stringify(account)}.`,
@@ -2036,7 +2036,7 @@ describe("a browser the agents cannot start", () => {
     await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${secondAgent.id}/trust`, { extraClaims: ["tools:read", "tools:use"] });
     await aProfile(ctx, companyId, { key: "editorial", name: "Editorial", defaultAction: "allow" }, { bindTo: secondAgent.id });
     const secondRun = await startRun(ctx, companyId, secondAgent.id, secondTask.id);
-    const second = await (await ctx.request("POST", "/api/v1/agents/me/tools/hindsight_browser__browser_start/call", { arguments: {} }, boundAgent(secondAgent.apiKey.token, secondRun.id))).json();
+    const second = await (await ctx.request("POST", "/api/v1/agents/me/tools/flywheel_browser__browser_start/call", { arguments: {} }, boundAgent(secondAgent.apiKey.token, secondRun.id))).json();
     expect(second.status).toBe("waiting");
     await ctx.db.update(browserSessions).set({ status: "closed" }).where(eq(browserSessions.id, heldId));
     await Promise.all([ctx.services.browsers.sweep(), ctx.services.browsers.sweep()]);
@@ -2050,7 +2050,7 @@ describe("a browser the agents cannot start", () => {
     await finishRun(ctx, runId, { outcome: "no_progress" });
     await ctx.db.update(runs).set({ marks: { runtimeFault: fault } }).where(eq(runs.id, runId));
     await ctx.db.insert(toolInvocations).values({ id: newId(), companyId, taskId: task.id, agentId: agent.id, runId, connectionId: connection.id,
-      status: "failed", argumentsHash: "old-call", argumentsSummary: { keys: ["url"], bytes: 32 }, errorCode: "timeout", toolName: "hindsight_browser__browser_start" });
+      status: "failed", argumentsHash: "old-call", argumentsSummary: { keys: ["url"], bytes: 32 }, errorCode: "timeout", toolName: "flywheel_browser__browser_start" });
     await ctx.runtime.blockers.block(null, { companyId, taskId: task.id, runId, cause: "stranded", params: {} });
   }
 

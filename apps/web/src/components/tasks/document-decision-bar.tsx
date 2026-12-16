@@ -3,8 +3,8 @@
 import { displayedApprovalAttempt } from "@/lib/approval-act";
 
 import { useLocale, useTranslations } from "next-intl";
-import type { TaskInteraction } from "@hindsight-os/shared";
-import { Button } from "@hindsight-os/ui";
+import type { TaskInteraction } from "@hindsightai/shared";
+import { Button } from "@hindsightai/ui";
 import { useAcceptInteraction, useRequestChange } from "@/lib/api/interactions";
 import { useApiErrorMessage } from "@/lib/api/errors";
 import { useRules } from "@/lib/api/rules";

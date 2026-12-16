@@ -2,9 +2,9 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LOCAL_BROWSER_IDENTITY, type ToolConnection } from "@hindsight-os/shared";
+import { LOCAL_BROWSER_IDENTITY, type ToolConnection } from "@hindsightai/shared";
 import { eq, sql } from "drizzle-orm";
-import { agentWakeupRequests, browserSessions } from "@hindsight-os/db";
+import { agentWakeupRequests, browserSessions } from "@hindsightai/db";
 import { expect, it } from "vitest";
 import { createLogger } from "../../src/log";
 import { createLocalChromiumLauncher } from "../../src/services/browser-launcher";
@@ -16,8 +16,8 @@ import { createTestContext } from "../support/harness";
 
 const binary = findChromium();
 
-it.skipIf(process.env.HOS_LIVE_CHROMIUM !== "1" || !binary).each(["new", "upgraded"] as const)("three Video tasks share one signed-in Chromium on a %s installation", async install => {
-  const dataDir = await mkdtemp(join(tmpdir(), "hos-team-browser-"));
+it.skipIf(process.env.FLYWHEEL_LIVE_CHROMIUM !== "1" || !binary).each(["new", "upgraded"] as const)("three Video tasks share one signed-in Chromium on a %s installation", async install => {
+  const dataDir = await mkdtemp(join(tmpdir(), "flywheel-team-browser-"));
   const chromium = createChromiumLauncher(binary!);
   let launches = 0;
   const launcher = createLocalChromiumLauncher({ dataDir, chromium: async options => {
@@ -37,17 +37,17 @@ it.skipIf(process.env.HOS_LIVE_CHROMIUM !== "1" || !binary).each(["new", "upgrad
   });
   await new Promise<void>(resolve => site.listen(0, "127.0.0.1", resolve));
   const url = `http://127.0.0.1:${(site.address() as { port: number }).port}`;
-  const ctx = await createTestContext({ publicUrl: "https://hos.test" }, { databaseSuffix: "team_browser_live", browserLocal: host });
+  const ctx = await createTestContext({ publicUrl: "https://flywheel.test" }, { databaseSuffix: "team_browser_live", browserLocal: host });
   const restartedHost = createLocalBrowserHost({ log: createLogger("error"), launcher, connect: connectCdp, allowPrivateUrls: true });
   const restarted = install === "upgraded"
-    ? await createTestContext({ publicUrl: "https://hos.test" }, { databaseSuffix: "team_browser_live", browserLocal: restartedHost })
+    ? await createTestContext({ publicUrl: "https://flywheel.test" }, { databaseSuffix: "team_browser_live", browserLocal: restartedHost })
     : null;
   try {
     const company = await createCompany(ctx);
     const base = `/api/v1/companies/${company.id}`;
     expect((await ctx.request("POST", `${base}/connectors/${LOCAL_BROWSER_IDENTITY}/connect`, { method: "open" })).status).toBe(200);
     const connections = (await (await ctx.request("GET", `${base}/tool-connections`)).json()).items as ToolConnection[];
-    const connection = connections.find(c => c.applicationKey === "hindsight_browser")!;
+    const connection = connections.find(c => c.applicationKey === "flywheel_browser")!;
     await ctx.request("POST", `${base}/tool-connections/${connection.id}/grants`, { kind: "organization" });
     async function makeTeam(name: string) {
       const agent = await hireAgent(ctx, company.id, { role: "engineer", name });
@@ -60,7 +60,7 @@ it.skipIf(process.env.HOS_LIVE_CHROMIUM !== "1" || !binary).each(["new", "upgrad
         const run = await startRun(ctx, company.id, agent.id, task.id);
         const key = boundAgent(agent.apiKey.token, run.id);
         const call = async (tool: string, args: Record<string, unknown> = {}) => (await ctx.request(
-          "POST", `/api/v1/agents/me/tools/hindsight_browser__${tool}/call`, { arguments: args }, key,
+          "POST", `/api/v1/agents/me/tools/flywheel_browser__${tool}/call`, { arguments: args }, key,
         )).json();
         return {
           taskId: task.id as string,
@@ -87,7 +87,7 @@ it.skipIf(process.env.HOS_LIVE_CHROMIUM !== "1" || !binary).each(["new", "upgrad
       await old.navigate(`${url}/login`);
       await old.close();
       launches = 0;
-      await ctx.db.execute(sql`ALTER TABLE hindsight_os.browser_settings DROP COLUMN profile_mappings`);
+      await ctx.db.execute(sql`ALTER TABLE flywheel.browser_settings DROP COLUMN profile_mappings`);
       const migration = await readFile(new URL("../../../../packages/db/migrations/0165_team_browser_profiles.sql", import.meta.url), "utf8");
       for (let pass = 0; pass < 2; pass++) await ctx.db.transaction(async tx => {
         for (const statement of migration.split("--> statement-breakpoint")) await tx.execute(sql.raw(statement));

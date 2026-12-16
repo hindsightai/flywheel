@@ -1,5 +1,5 @@
 import { asc, eq } from "drizzle-orm";
-import { taskActivity, taskRelations } from "@hindsight-os/db";
+import { taskActivity, taskRelations } from "@hindsightai/db";
 import { createCompany, createTask, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AggregatorAccount, AggregatorAccountList, AggregatorOAuthStarted, type AggregatorProvider } from "@hindsight-os/shared";
+import { AggregatorAccount, AggregatorAccountList, AggregatorOAuthStarted, type AggregatorProvider } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
 

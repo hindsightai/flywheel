@@ -7,19 +7,19 @@ import { createSandboxBackend } from "../../../src/environments/sandbox";
 import { createKubernetesProvider, type KubeFetch } from "../../../src/environments/providers/kubernetes";
 
 /**
- * A real cluster, over the real API. Skipped unless HOS_LIVE_KUBERNETES=1 and the cluster is named, the same
+ * A real cluster, over the real API. Skipped unless FLYWHEEL_LIVE_KUBERNETES=1 and the cluster is named, the same
  * shape as `modal-live.test.ts`. Nothing in CI sets these.
  *
- *   HOS_LIVE_KUBERNETES=1
- *   HOS_LIVE_KUBE_API_URL=https://…        the API server, https only (a token on plain http is a leak)
- *   HOS_LIVE_KUBE_TOKEN=…                  a Service Account token with pods and secrets in the namespace
- *   HOS_LIVE_KUBE_NAMESPACE=…              where the pod is made
- *   HOS_LIVE_BROWSER_IMAGE=…               the image `scripts/build-browser-image.sh` built, default hindsight-browser:dev
- *   HOS_LIVE_AGENT_IMAGE=…                 the image of an agent's Job, default node:24
- *   HOS_LIVE_KUBE_TOKEN_NO_SECRETS=…       optional: a token whose Role has no permission on secrets
- *   HOS_LIVE_KUBE_RUNTIME_CLASS=…          optional: a RuntimeClass that exists in the cluster
- *   HOS_LIVE_KUBE_NETWORK_POLICY=…         optional: `applied` or `absent`, the state of agent-networkpolicy.yaml
- *   HOS_LIVE_KUBECONFIG=…                  an admin kubeconfig for this cluster. The agent suites need it to label the namespace
+ *   FLYWHEEL_LIVE_KUBERNETES=1
+ *   FLYWHEEL_LIVE_KUBE_API_URL=https://…        the API server, https only (a token on plain http is a leak)
+ *   FLYWHEEL_LIVE_KUBE_TOKEN=…                  a Service Account token with pods and secrets in the namespace
+ *   FLYWHEEL_LIVE_KUBE_NAMESPACE=…              where the pod is made
+ *   FLYWHEEL_LIVE_BROWSER_IMAGE=…               the image `scripts/build-browser-image.sh` built, default flywheel-browser:dev
+ *   FLYWHEEL_LIVE_AGENT_IMAGE=…                 the image of an agent's Job, default node:24
+ *   FLYWHEEL_LIVE_KUBE_TOKEN_NO_SECRETS=…       optional: a token whose Role has no permission on secrets
+ *   FLYWHEEL_LIVE_KUBE_RUNTIME_CLASS=…          optional: a RuntimeClass that exists in the cluster
+ *   FLYWHEEL_LIVE_KUBE_NETWORK_POLICY=…         optional: `applied` or `absent`, the state of agent-networkpolicy.yaml
+ *   FLYWHEEL_LIVE_KUBECONFIG=…                  an admin kubeconfig for this cluster. The agent suites need it to label the namespace
  *
  * The two agent suites need only the Role in `docs/environments/kubernetes.md`. Lines that begin `LIVE ` are the
  * measured results. Nothing here prints a token.
@@ -41,12 +41,12 @@ import { createKubernetesProvider, type KubeFetch } from "../../../src/environme
 /** A local logger, for the reason `modal-live.test.ts` gives: `silentLog` pulls the database harness in. */
 const silentLog: Logger = { debug() {}, info() {}, warn() {}, error() {} };
 
-const apiServerUrl = process.env.HOS_LIVE_KUBE_API_URL ?? "";
-const token = process.env.HOS_LIVE_KUBE_TOKEN ?? "";
-const namespace = process.env.HOS_LIVE_KUBE_NAMESPACE ?? "";
-const browserImage = process.env.HOS_LIVE_BROWSER_IMAGE ?? "hindsight-browser:dev";
-const enabled = process.env.HOS_LIVE_KUBERNETES === "1" && apiServerUrl !== "" && token !== "" && namespace !== "";
-if (!enabled) console.log("kubernetes-live.test.ts: set HOS_LIVE_KUBERNETES=1 with HOS_LIVE_KUBE_API_URL, HOS_LIVE_KUBE_TOKEN and HOS_LIVE_KUBE_NAMESPACE to run the live Kubernetes browser test");
+const apiServerUrl = process.env.FLYWHEEL_LIVE_KUBE_API_URL ?? "";
+const token = process.env.FLYWHEEL_LIVE_KUBE_TOKEN ?? "";
+const namespace = process.env.FLYWHEEL_LIVE_KUBE_NAMESPACE ?? "";
+const browserImage = process.env.FLYWHEEL_LIVE_BROWSER_IMAGE ?? "flywheel-browser:dev";
+const enabled = process.env.FLYWHEEL_LIVE_KUBERNETES === "1" && apiServerUrl !== "" && token !== "" && namespace !== "";
+if (!enabled) console.log("kubernetes-live.test.ts: set FLYWHEEL_LIVE_KUBERNETES=1 with FLYWHEEL_LIVE_KUBE_API_URL, FLYWHEEL_LIVE_KUBE_TOKEN and FLYWHEEL_LIVE_KUBE_NAMESPACE to run the live Kubernetes browser test");
 
 /**
  * The context as the service would build it: the config names the vault **key** and the resolved token
@@ -112,10 +112,10 @@ describe.skipIf(!enabled)("kubernetes provider against a real cluster", () => {
   });
 });
 
-const agentImage = process.env.HOS_LIVE_AGENT_IMAGE ?? "node:24";
-const tokenNoSecrets = process.env.HOS_LIVE_KUBE_TOKEN_NO_SECRETS ?? "";
-const runtimeClass = process.env.HOS_LIVE_KUBE_RUNTIME_CLASS ?? "";
-const networkPolicy = process.env.HOS_LIVE_KUBE_NETWORK_POLICY ?? "";
+const agentImage = process.env.FLYWHEEL_LIVE_AGENT_IMAGE ?? "node:24";
+const tokenNoSecrets = process.env.FLYWHEEL_LIVE_KUBE_TOKEN_NO_SECRETS ?? "";
+const runtimeClass = process.env.FLYWHEEL_LIVE_KUBE_RUNTIME_CLASS ?? "";
+const networkPolicy = process.env.FLYWHEEL_LIVE_KUBE_NETWORK_POLICY ?? "";
 const JOB_TEST_TIMEOUT_MS = 300_000;
 
 const agentCtx = (over: Record<string, unknown> = {}, credential = token): ProviderContext => ({ ...ctx(), config: { apiServerUrl, namespace, image: agentImage, token: { secretKey: "K8S_API_TOKEN" }, startupBudgetSeconds: 180, ...over }, credentials: { K8S_API_TOKEN: credential } });
@@ -148,8 +148,8 @@ const linesOf = (stdout: string): Record<string, string> => Object.fromEntries(s
 
 /** The docs say the pods satisfy the `restricted` standard. This setup makes the suite prove it, and fails clearly if it cannot. */
 const enforceRestricted = (): void => {
-  const kubeconfig = process.env.HOS_LIVE_KUBECONFIG ?? "";
-  if (kubeconfig === "") throw new Error("Set HOS_LIVE_KUBECONFIG to an admin kubeconfig. The agent suites must label the namespace pod-security.kubernetes.io/enforce=restricted.");
+  const kubeconfig = process.env.FLYWHEEL_LIVE_KUBECONFIG ?? "";
+  if (kubeconfig === "") throw new Error("Set FLYWHEEL_LIVE_KUBECONFIG to an admin kubeconfig. The agent suites must label the namespace pod-security.kubernetes.io/enforce=restricted.");
   const kubectl = (args: string[], input?: string): string => execFileSync("kubectl", ["--kubeconfig", kubeconfig, ...args], { encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], ...(input === undefined ? {} : { input }) });
   kubectl(["label", "namespace", namespace, "pod-security.kubernetes.io/enforce=restricted", "--overwrite"]);
   // A control: a pod that breaks the standard must be refused, or the namespace proves nothing.
@@ -181,7 +181,7 @@ describe.skipIf(!enabled)("agent Job containment against a real cluster", () => 
       `echo gid=$(id -g)`,
       `echo groups=$(id -G)`,
       `if touch /root-write 2>/dev/null; then echo root_write=ok; else echo root_write=refused; fi`,
-      `if touch /run/hos/write 2>/dev/null; then echo script_dir_write=ok; else echo script_dir_write=refused; fi`,
+      `if touch /run/flywheel/write 2>/dev/null; then echo script_dir_write=ok; else echo script_dir_write=refused; fi`,
       `for d in /workspace "$HOME" /tmp; do if touch "$d/probe"; then echo "write:$d=ok"; else echo "write:$d=refused"; fi; done`,
       `echo home=$HOME`,
       `echo tmpdir=$TMPDIR`,
@@ -189,7 +189,7 @@ describe.skipIf(!enabled)("agent Job containment against a real cluster", () => 
       // Output loses exact env values, so the upper-case form shows that the value arrived.
       `echo env_value_upper=$(printf %s "$LIVE_VALUE" | tr a-z A-Z)`,
       `echo env_value=$LIVE_VALUE`,
-      `echo script_mode=$(stat -Lc '%a %u %g' /run/hos/script)`,
+      `echo script_mode=$(stat -Lc '%a %u %g' /run/flywheel/script)`,
       `echo cap_eff=$(grep CapEff /proc/self/status | cut -f2)`,
       `echo no_new_privs=$(grep NoNewPrivs /proc/self/status | cut -f2)`,
       `echo seccomp=$(grep '^Seccomp:' /proc/self/status | cut -f2)`,
@@ -216,7 +216,7 @@ describe.skipIf(!enabled)("agent Job containment against a real cluster", () => 
     report("pod output", r.stdout);
     expect(r).toMatchObject({ exitCode: 0, timedOut: false, startFailure: null });
     const seen = linesOf(r.stdout);
-    expect(seen).toMatchObject({ uid: "1000", gid: "1000", root_write: "refused", script_dir_write: "refused", "write:/workspace": "ok", "write:/home/hos": "ok", "write:/tmp": "ok", home: "/home/hos", tmpdir: "/tmp", token_dir: "absent", env_value_upper: value.toUpperCase(), env_value: "[redacted]", script_mode: "440 0 1000", cap_eff: "0000000000000000", no_new_privs: "1", seccomp: "2", service_links: "0", done: "yes" });
+    expect(seen).toMatchObject({ uid: "1000", gid: "1000", root_write: "refused", script_dir_write: "refused", "write:/workspace": "ok", "write:/home/flywheel": "ok", "write:/tmp": "ok", home: "/home/flywheel", tmpdir: "/tmp", token_dir: "absent", env_value_upper: value.toUpperCase(), env_value: "[redacted]", script_mode: "440 0 1000", cap_eff: "0000000000000000", no_new_privs: "1", seccomp: "2", service_links: "0", done: "yes" });
 
     const after = { secretExists: await secretExists(secretName), jobStatus: await jobStatus(lease.providerLeaseId) };
     report("after exec returns", after);
@@ -332,8 +332,8 @@ describe.skipIf(!enabled)("agent Job containment against a real cluster", () => 
   it("a command that prints its own script does not put an env value in the output", { timeout: JOB_TEST_TIMEOUT_MS }, async () => {
     const value = `live-secret-in-script-${Date.now().toString(36)}`;
     const lease = await provider.acquire(agentCtx(), { runId: null, leasePolicy: "ephemeral" });
-    const r = await provider.exec(agentCtx(), lease, shell("cat /run/hos/script", { LIVE_SECRET: value }));
-    report("cat /run/hos/script", { exitCode: r.exitCode, stdout: r.stdout });
+    const r = await provider.exec(agentCtx(), lease, shell("cat /run/flywheel/script", { LIVE_SECRET: value }));
+    report("cat /run/flywheel/script", { exitCode: r.exitCode, stdout: r.stdout });
     expect(r.exitCode).toBe(0);
     expect(r.stdout).toContain("LIVE_SECRET='[redacted]'");
     expect(r.stdout).not.toContain(value);
@@ -396,7 +396,7 @@ describe.skipIf(!enabled)("agent Job containment against a real cluster", () => 
   });
 
   it("a flood of output stops at the log limit", { timeout: JOB_TEST_TIMEOUT_MS }, async () => {
-    const MARK = "[hindsight-os: the pod log stopped at 8388608 bytes]";
+    const MARK = "[flywheel: the pod log stopped at 8388608 bytes]";
     const limit = 8 * 1024 * 1024;
     // Under the kubelet's 10 MiB rotation size, so the whole log is in one file and the cut is certain.
     const exact = await provider.exec(agentCtx(), await provider.acquire(agentCtx(), { runId: null, leasePolicy: "ephemeral" }), shell(`head -c 9500000 /dev/zero | tr '\\000' x; echo`));

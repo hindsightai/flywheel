@@ -17,11 +17,11 @@ import {
   pluginWebhookDeliveries,
   plugins,
   type Database,
-} from "@hindsight-os/db";
+} from "@hindsightai/db";
 import type postgres from "postgres";
-import { ManifestError, parseManifest, type PluginManifest } from "@hindsight-os/plugin-sdk";
-import type { HealthResult, LifecycleEvent } from "@hindsight-os/plugin-sdk";
-import type { Plugin, PluginConfigValues, PluginDashboard, PluginHealth, PluginJobRun, PluginLifecycleAck, PluginLogLine, PluginManagedResource, PluginWebhookDelivery } from "@hindsight-os/shared";
+import { ManifestError, parseManifest, type PluginManifest } from "@hindsightai/plugin-sdk";
+import type { HealthResult, LifecycleEvent } from "@hindsightai/plugin-sdk";
+import type { Plugin, PluginConfigValues, PluginDashboard, PluginHealth, PluginJobRun, PluginLifecycleAck, PluginLogLine, PluginManagedResource, PluginWebhookDelivery } from "@hindsightai/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import type { McpSession, McpToolDescriptor } from "../mcp/client";

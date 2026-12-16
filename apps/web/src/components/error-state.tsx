@@ -2,7 +2,7 @@
 
 import { TriangleAlert } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { Button } from "@hindsight-os/ui";
+import { Button } from "@hindsightai/ui";
 import { useApiErrorMessage } from "@/lib/api/errors";
 
 /** Spec §10: a design-system error surface. Flat card, danger icon badge, the real reason, and a way forward. */

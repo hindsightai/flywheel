@@ -36,7 +36,7 @@ describe("HindsightBanner", () => {
     renderWithProviders(<HindsightBanner slug={company().slug} />);
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Agents cannot save files on this server.");
-    expect(alert).toHaveTextContent("Hindsight OS is retrying.");
+    expect(alert).toHaveTextContent("Flywheel is retrying.");
     expect(alert).not.toHaveTextContent("bwrap");
     expect(calls.some((call) => call.url === api(`/companies/${ids.company}/runtime-health`))).toBe(true);
   });
@@ -48,7 +48,7 @@ describe("HindsightBanner", () => {
       { path: api(`/companies/${ids.company}/runtime-health`), body: { ok: false, problem: "shell_unavailable" } },
     ]);
     renderWithProviders(<HindsightBanner slug={company().slug} />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Run hindsight-os doctor on the worker");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Run flywheel doctor on the worker");
   });
 
   it("asks for no organization's runtime outside an organization", async () => {

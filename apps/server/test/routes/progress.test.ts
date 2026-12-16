@@ -1,7 +1,7 @@
 import { videoObservations } from "../support/metric-observations";
 import { and, eq } from "drizzle-orm";
-import { businessFunctions, deliverableTypes, facts, goals, kpis, measures, newId, workProducts } from "@hindsight-os/db";
-import type { FunctionProgress } from "@hindsight-os/shared";
+import { businessFunctions, deliverableTypes, facts, goals, kpis, measures, newId, workProducts } from "@hindsightai/db";
+import type { FunctionProgress } from "@hindsightai/shared";
 import { asAgent, createCompany, createTask, hireAgent, startRun } from "../support/fixtures";
 import { updateKpiTarget } from "../../src/repos/facts";
 import { createTestContext, type TestContext } from "../support/harness";

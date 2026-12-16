@@ -61,7 +61,7 @@ test("no to images writes nothing and says how to set it up later", async () => 
   const { d, said } = deps({ envFile, choice: "none" });
   assert.equal(await setUpImages(d), false);
   assert.equal(existsSync(envFile), false);
-  assert.match(said.join(), /hindsight-os onboard again/);
+  assert.match(said.join(), /flywheel onboard again/);
 });
 
 test("Codex runs its own setup and writes no key", async () => {

@@ -52,7 +52,7 @@ export type MemoryAccess = { ok: true } | { ok: false; reason: "refused" | "unre
  */
 export async function memoryAccess(url: string, apiKey: string | undefined, timeoutMs = 5000): Promise<MemoryAccess> {
   try {
-    const headers: Record<string, string> = { "User-Agent": "hindsight-os" };
+    const headers: Record<string, string> = { "User-Agent": "flywheel" };
     if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
     const res = await fetch(new URL("/v1/default/banks", url), { headers, signal: AbortSignal.timeout(timeoutMs) });
     if (res.ok) return { ok: true };
@@ -106,7 +106,7 @@ export function hindsightChildEnv(config: ManagedConfig, env: NodeJS.ProcessEnv)
   if (config.hindsight.llmModel) out.HINDSIGHT_API_LLM_MODEL ??= config.hindsight.llmModel;
   const baseUrl = hindsightBaseUrl({ provider: config.hindsight.llmProvider, baseUrl: config.hindsight.llmBaseUrl });
   if (baseUrl) out.HINDSIGHT_API_LLM_BASE_URL ??= baseUrl;
-  if (env.HOS_LOG_LEVEL) out.HINDSIGHT_API_LOG_LEVEL ??= env.HOS_LOG_LEVEL;
+  if (env.FLYWHEEL_LOG_LEVEL) out.HINDSIGHT_API_LOG_LEVEL ??= env.FLYWHEEL_LOG_LEVEL;
   return out;
 }
 
@@ -152,10 +152,10 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
   const ensureUv = deps.ensureUv ?? realEnsureUv;
   const { env, log, paths, say } = input;
 
-  if (input.config.hindsight.mode === "fake") return { url: env.HOS_HINDSIGHT_URL ?? hindsightUrl(input.config), child: null, source: "fake" };
+  if (input.config.hindsight.mode === "fake") return { url: env.FLYWHEEL_HINDSIGHT_URL ?? hindsightUrl(input.config), child: null, source: "fake" };
 
   // 1. Something the operator pointed at, if it answers.
-  const external = env.HOS_HINDSIGHT_URL ?? (input.config.hindsight.mode === "external" ? input.config.hindsight.url : undefined);
+  const external = env.FLYWHEEL_HINDSIGHT_URL ?? (input.config.hindsight.mode === "external" ? input.config.hindsight.url : undefined);
   if (external && (await isHealthy(external))) {
     say(`memory service reachable at ${external}`);
     return { url: external, child: null, source: "external" };
@@ -176,8 +176,8 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
   const childEnv = hindsightChildEnv(config, env);
   // Container releases install the pinned service at build time. Keep the supervisor, readiness
   // checks, credential filtering, and managed Postgres settings identical to the desktop install.
-  if (env.HOS_BUNDLED_MEMORY) {
-    const command = env.HOS_BUNDLED_MEMORY;
+  if (env.FLYWHEEL_BUNDLED_MEMORY) {
+    const command = env.FLYWHEEL_BUNDLED_MEMORY;
     if (!existsSync(command)) throw new Error(`Bundled memory executable is missing: ${command}`);
     return {
       url: managedUrl,
@@ -246,7 +246,7 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
     };
   }
   // 5. A source checkout (developers).
-  const source = env.HOS_HINDSIGHT_SOURCE_DIR;
+  const source = env.FLYWHEEL_HINDSIGHT_SOURCE_DIR;
   if (source && existsSync(join(source, "pyproject.toml")) && (await exec("uv", ["--version"])).code === 0) {
     say("starting the memory service");
     log(`memory service: source checkout at ${source}`);
@@ -265,7 +265,7 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
     };
   }
   throw new Error(
-    "Could not start the memory service: uv could not be installed, Docker is not available, and HOS_HINDSIGHT_SOURCE_DIR does not point at a checkout.\n" +
-      "Fix one of: install uv (https://docs.astral.sh/uv/), start Docker, or set HOS_HINDSIGHT_URL to a running memory service and rerun.",
+    "Could not start the memory service: uv could not be installed, Docker is not available, and FLYWHEEL_HINDSIGHT_SOURCE_DIR does not point at a checkout.\n" +
+      "Fix one of: install uv (https://docs.astral.sh/uv/), start Docker, or set FLYWHEEL_HINDSIGHT_URL to a running memory service and rerun.",
   );
 }

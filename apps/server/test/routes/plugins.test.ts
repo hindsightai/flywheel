@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { eq, sql } from "drizzle-orm";
-import { newId, pluginConfig, pluginJobSchedules, pluginLogs, plugins } from "@hindsight-os/db";
-import type { Plugin, PluginConfigValues, PluginDashboard, PluginJobRun, PluginWebhookDelivery } from "@hindsight-os/shared";
+import { newId, pluginConfig, pluginJobSchedules, pluginLogs, plugins } from "@hindsightai/db";
+import type { Plugin, PluginConfigValues, PluginDashboard, PluginJobRun, PluginWebhookDelivery } from "@hindsightai/shared";
 import { beforeAll, beforeEach, afterAll, describe, expect, it } from "vitest";
 import { aWorkProduct, createBusinessFunction, createCompany, createTask, createTeam } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -18,7 +18,7 @@ const SDK = resolve(here, "../../../../packages/plugin-sdk/src/index.ts");
 
 /** A plugin written to a temp directory. Its worker imports the SDK by absolute path, since no node_modules is beside it. */
 function fixturePlugin(name: string, manifest: Record<string, unknown>, workerBody: string): string {
-  const dir = mkdtempSync(join(tmpdir(), `hos-plugin-${name}-`));
+  const dir = mkdtempSync(join(tmpdir(), `flywheel-plugin-${name}-`));
   writeFileSync(join(dir, "manifest.json"), JSON.stringify({ id: `test.${name}`, apiVersion: 1, version: "1.0.0", displayName: name, entrypoints: { worker: "./worker.mjs" }, ...manifest }));
   writeFileSync(join(dir, "worker.mjs"), `import { definePlugin, runWorker } from ${JSON.stringify(SDK)};\nrunWorker(definePlugin({ async setup(ctx) {\n${workerBody}\n} }));\n`);
   return dir;
@@ -62,9 +62,9 @@ describe("the shipped examples", () => {
     expect(examples.items.map((e) => e.key)).toEqual(["hello-dashboard", "webhook-echo"]);
 
     const plugin = await installedAndOn("hello-dashboard");
-    expect(plugin).toMatchObject({ pluginKey: "hindsight.hello-dashboard", status: "enabled", enabledForCompany: true, workerRunning: true, hasUi: true });
+    expect(plugin).toMatchObject({ pluginKey: "flywheel.hello-dashboard", status: "enabled", enabledForCompany: true, workerRunning: true, hasUi: true });
     expect(plugin.jobs[0]).toMatchObject({ key: "tick", scheduled: true, describes: "Every hour" });
-    expect(plugin.ui[0]?.url).toBe("/_plugins/hindsight.hello-dashboard/ui/index.html");
+    expect(plugin.ui[0]?.url).toBe("/_plugins/flywheel.hello-dashboard/ui/index.html");
 
     // Every hook so far was acknowledged, in order, and nothing failed.
     const acks = await api.json<{ items: { event: string; companyId: string | null; ok: boolean }[] }>(await ctx.request("GET", `/api/v1/plugins/${plugin.id}/acknowledgments`));
@@ -148,10 +148,10 @@ describe("the shipped examples", () => {
 
   it("a webhook is recorded once with how it went, reaches the plugin's own table, and the tool reads it back", async () => {
     const plugin = await installedAndOn("webhook-echo");
-    expect(plugin.webhooks[0]?.url).toBe("/api/v1/plugin-webhooks/hindsight.webhook-echo/inbound");
+    expect(plugin.webhooks[0]?.url).toBe("/api/v1/plugin-webhooks/flywheel.webhook-echo/inbound");
     // The migration ran in the plugin's own schema, and nowhere else.
     const schemas = await ctx.sql<{ nspname: string }[]>`select nspname from pg_namespace where nspname like 'plugin_%'`;
-    expect(schemas.map((s) => s.nspname)).toEqual([expect.stringMatching(/^plugin_hindsight_webhook_echo_[0-9a-f]{8}$/)]);
+    expect(schemas.map((s) => s.nspname)).toEqual([expect.stringMatching(/^plugin_flywheel_webhook_echo_[0-9a-f]{8}$/)]);
     const tables = await ctx.sql<{ table_schema: string }[]>`select table_schema from information_schema.tables where table_name = 'events'`;
     expect(tables.map((t) => t.table_schema)).toEqual([schemas[0]!.nspname]);
 
@@ -162,10 +162,10 @@ describe("the shipped examples", () => {
 
     // The secret is set per company and lands in the vault: the row keeps the key, the listing says only "set".
     const config = await api.json<PluginConfigValues>(await ctx.request("PUT", `/api/v1/companies/${companyId}/plugins/${plugin.pluginKey}/config`, { values: { "shared-secret": "hunter2" } }));
-    expect(config).toEqual({ values: {}, secrets: { "shared-secret": { set: true, vaultKey: "PLUGIN_HINDSIGHT_WEBHOOK_ECHO_SHARED_SECRET" } } });
+    expect(config).toEqual({ values: {}, secrets: { "shared-secret": { set: true, vaultKey: "PLUGIN_FLYWHEEL_WEBHOOK_ECHO_SHARED_SECRET" } } });
     const [row] = await ctx.db.select().from(pluginConfig).where(eq(pluginConfig.pluginId, plugin.id));
-    expect(row).toMatchObject({ key: "shared-secret", value: null, secretKey: "PLUGIN_HINDSIGHT_WEBHOOK_ECHO_SHARED_SECRET" });
-    expect(await ctx.services.secrets.readValue(companyId, "PLUGIN_HINDSIGHT_WEBHOOK_ECHO_SHARED_SECRET")).toBe("hunter2");
+    expect(row).toMatchObject({ key: "shared-secret", value: null, secretKey: "PLUGIN_FLYWHEEL_WEBHOOK_ECHO_SHARED_SECRET" });
+    expect(await ctx.services.secrets.readValue(companyId, "PLUGIN_FLYWHEEL_WEBHOOK_ECHO_SHARED_SECRET")).toBe("hunter2");
     expect(JSON.stringify(await api.json(await ctx.request("GET", `/api/v1/companies/${companyId}/plugins/${plugin.pluginKey}/config`)))).not.toContain("hunter2");
     expect(JSON.stringify(await api.json(await ctx.request("GET", `/api/v1/plugins/${plugin.id}/logs`)))).not.toContain("hunter2");
 
@@ -204,7 +204,7 @@ describe("the shipped examples", () => {
     await ctx.request("PUT", `/api/v1/companies/${companyId}/plugins/${plugin.pluginKey}/config`, { values: { "shared-secret": "hunter2" } });
     expect((await ctx.request("DELETE", `/api/v1/plugins/${plugin.id}`)).status).toBe(204);
     expect(await ctx.sql`select nspname from pg_namespace where nspname like 'plugin_%'`).toHaveLength(0);
-    expect(await ctx.services.secrets.readValue(companyId, "PLUGIN_HINDSIGHT_WEBHOOK_ECHO_SHARED_SECRET")).toBeNull();
+    expect(await ctx.services.secrets.readValue(companyId, "PLUGIN_FLYWHEEL_WEBHOOK_ECHO_SHARED_SECRET")).toBeNull();
     expect(await ctx.db.select().from(plugins)).toHaveLength(0);
     expect(ctx.services.plugins.runningCount()).toBe(0);
     // Installing it again starts from nothing, including its migrations.
@@ -217,7 +217,7 @@ describe("the shipped examples", () => {
     const twice = await api.post("/api/v1/plugins", { example: "hello-dashboard" });
     expect(twice.status).toBe(409);
     expect((await twice.json()).error.message).toContain("already installed");
-    const empty = mkdtempSync(join(tmpdir(), "hos-empty-"));
+    const empty = mkdtempSync(join(tmpdir(), "flywheel-empty-"));
     const nothing = await api.post("/api/v1/plugins", { path: empty });
     expect(nothing.status).toBe(400);
     expect((await nothing.json()).error.message).toContain("manifest.json");
@@ -235,7 +235,7 @@ describe("isolation", () => {
     const dir = fixturePlugin(
       "reach",
       { capabilities: ["db:own-schema"], jobs: [{ key: "peek", displayName: "Peek", scope: "instance" }, { key: "own", displayName: "Own", scope: "instance" }], migrations: [{ key: "0001", sql: "create table notes (id serial primary key, body text)" }] },
-      `ctx.jobs.register("peek", async () => ctx.db.query("select name from hindsight_os.companies"));
+      `ctx.jobs.register("peek", async () => ctx.db.query("select name from flywheel.companies"));
        ctx.jobs.register("own", async () => { await ctx.db.query("insert into notes (body) values ($1)", ["kept"]); return ctx.db.query("select body from notes"); });`,
     );
     const plugin = await api.install({ path: dir });
@@ -244,7 +244,7 @@ describe("isolation", () => {
     expect(own).toMatchObject({ status: "succeeded", result: [{ body: "kept" }] });
     const peek = await api.json<PluginJobRun>(await api.post(`/api/v1/plugins/${plugin.id}/jobs/peek/run`, { companyId: null }));
     expect(peek.status).toBe("failed");
-    expect(peek.error).toContain("may only reach its own schema; it named hindsight_os.companies");
+    expect(peek.error).toContain("may only reach its own schema; it named flywheel.companies");
     // The worker is still up and the plugin is not in error: a refused query is the plugin's problem, not an outage.
     expect((await api.json<Plugin>(await ctx.request("GET", `/api/v1/plugins/${plugin.id}`))).status).toBe("enabled");
   });
@@ -350,7 +350,7 @@ ctx.jobs.register("old", async (job) => ctx.host.call("cases.list", { companyId:
     await ctx.request("PUT", `/api/v1/companies/${companyId}/plugins/${plugin.pluginKey}/config`, { values: { "shared-secret": "x" } });
     const cleared = await api.json<PluginConfigValues>(await ctx.request("PUT", `/api/v1/companies/${companyId}/plugins/${plugin.pluginKey}/config`, { values: { "shared-secret": null } }));
     expect(cleared.secrets["shared-secret"]).toEqual({ set: false, vaultKey: null });
-    expect(await ctx.services.secrets.readValue(companyId, "PLUGIN_HINDSIGHT_WEBHOOK_ECHO_SHARED_SECRET")).toBeNull();
+    expect(await ctx.services.secrets.readValue(companyId, "PLUGIN_FLYWHEEL_WEBHOOK_ECHO_SHARED_SECRET")).toBeNull();
   });
 
   it("upgrade re-reads the manifest: a new version runs the new migration and the upgrade hook, same version is a reload", async () => {

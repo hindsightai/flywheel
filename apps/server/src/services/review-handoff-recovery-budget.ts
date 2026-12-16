@@ -1,4 +1,4 @@
-import { agentWakeupRequests, newId, requestReviewObligations, requestThreadAttempts, requestThreadMessages, requestThreads, runs, supervisorActions, tasks, teams, workProducts, type Database, type Tx } from "@hindsight-os/db";
+import { agentWakeupRequests, newId, requestReviewObligations, requestThreadAttempts, requestThreadMessages, requestThreads, runs, supervisorActions, tasks, teams, workProducts, type Database, type Tx } from "@hindsightai/db";
 import { and, desc, eq, inArray, notInArray, or, sql } from "drizzle-orm";
 import type { WakeService } from "./wakes";
 

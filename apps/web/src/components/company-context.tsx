@@ -3,8 +3,8 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { Building2 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { Company } from "@hindsight-os/shared";
-import { Button } from "@hindsight-os/ui";
+import type { Company } from "@hindsightai/shared";
+import { Button } from "@hindsightai/ui";
 import { isApiError } from "@/lib/api/client";
 import { useCompanyBySlug } from "@/lib/api/companies";
 import { CreateCompanyDialog } from "@/components/create-company-dialog";

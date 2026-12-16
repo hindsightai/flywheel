@@ -45,22 +45,22 @@ To build the real set:
 The run sends the private cases to the hosted model. Get the person's yes first.
 
 ```sh
-HOS_HINDSIGHT_API_KEY=<key> pnpm --filter @hindsight-os/server eval:decide
-HOS_HINDSIGHT_API_KEY=<key> pnpm --filter @hindsight-os/server eval:decide path/to/one.jsonl
+FLYWHEEL_HINDSIGHT_API_KEY=<key> pnpm --filter @hindsightai/server eval:decide
+FLYWHEEL_HINDSIGHT_API_KEY=<key> pnpm --filter @hindsightai/server eval:decide path/to/one.jsonl
 ```
 
-The hosted model takes the Hindsight Cloud key. `HOS_DECIDE_API_KEY` replaces it, if set. A local model needs no key: set
-`HOS_DECIDE_URL` to it.
+The hosted model takes the Hindsight Cloud key. `FLYWHEEL_DECIDE_API_KEY` replaces it, if set. A local model needs no key: set
+`FLYWHEEL_DECIDE_URL` to it.
 
 Without a decision model, the server asks the harness: the agent CLI that runs the agents. To calibrate the harness,
-set `HOS_DECIDE_BACKEND=harness`. The run then never calls the decision model. It sends each case to the CLI of this
-machine, with the CLI's sign-in and the default model of an agent. `HOS_DECIDE_HARNESS` names the CLI, `claude_local`
+set `FLYWHEEL_DECIDE_BACKEND=harness`. The run then never calls the decision model. It sends each case to the CLI of this
+machine, with the CLI's sign-in and the default model of an agent. `FLYWHEEL_DECIDE_HARNESS` names the CLI, `claude_local`
 or `codex_local`. With none, the runner takes the CLI that the server recommends. The run sends the private cases to
 the CLI's provider, so get the person's yes first here too.
 
 ```sh
-HOS_DECIDE_BACKEND=harness pnpm --filter @hindsight-os/server eval:decide
-HOS_DECIDE_BACKEND=harness HOS_DECIDE_HARNESS=codex_local pnpm --filter @hindsight-os/server eval:decide path/to/one.jsonl
+FLYWHEEL_DECIDE_BACKEND=harness pnpm --filter @hindsightai/server eval:decide
+FLYWHEEL_DECIDE_BACKEND=harness FLYWHEEL_DECIDE_HARNESS=codex_local pnpm --filter @hindsightai/server eval:decide path/to/one.jsonl
 ```
 
 A harness that says it is unsure gives no confidence. The table counts it in **below the step**.

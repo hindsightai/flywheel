@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { agentWakeupRequests } from "@hindsight-os/db";
+import { agentWakeupRequests } from "@hindsightai/db";
 import { countActionableTasksForAgent } from "../../src/repos/tasks";
 import { claimDueWakes } from "../../src/repos/wakes";
 import { boundAgent, createCompany, createTask, finishRun, hireAgent, startRun } from "../support/fixtures";
@@ -211,7 +211,7 @@ describe("scheduler tick", () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     const holder = ctx.sql.begin(async (tx) => {
-      await tx`select id from hindsight_os.agents where id = ${agent.id} for update`;
+      await tx`select id from flywheel.agents where id = ${agent.id} for update`;
       await gate;
     });
     try {
@@ -240,7 +240,7 @@ describe("scheduler tick", () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     const holder = ctx.sql.begin(async (tx) => {
-      await tx`select id from hindsight_os.agents where id = ${agent.id} for update`;
+      await tx`select id from flywheel.agents where id = ${agent.id} for update`;
       await gate;
     });
     try {
@@ -399,7 +399,7 @@ describe("the USAGE slot and the claim transaction", () => {
       // Another connection takes the wake's row lock with NOWAIT. It fails at once if the claim transaction holds it.
       try {
         await ctx.sql.begin(async (q) => {
-          await q`select id from hindsight_os.agent_wakeup_requests where agent_id = ${run.agentId} for update nowait`;
+          await q`select id from flywheel.agent_wakeup_requests where agent_id = ${run.agentId} for update nowait`;
         });
         locked.push(false);
       } catch {

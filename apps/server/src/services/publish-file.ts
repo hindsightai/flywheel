@@ -3,7 +3,7 @@ import { findWorkProduct } from "../repos/work-products";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
-import type { Executor } from "@hindsight-os/db";
+import type { Executor } from "@hindsightai/db";
 import { ConflictError, ValidationError } from "../errors";
 import { findTask } from "../repos/tasks";
 import { approvedVersionOf, deliverableMediaOf, workProductOfMedia } from "../repos/work-product-reads";

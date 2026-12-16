@@ -1,5 +1,5 @@
 {
-  "name": "@hindsight-os/server",
+  "name": "@hindsightai/server",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -12,13 +12,13 @@
     "eval:decide": "tsx eval/decide-calibration/run.ts"
   },
   "dependencies": {
-    "@hindsight-os/agent-mcp": "workspace:*",
-    "@hindsight-os/db": "workspace:*",
-    "@hindsight-os/hindsight-client": "workspace:*",
-    "@hindsight-os/plugin-examples": "workspace:*",
-    "@hindsight-os/plugin-sdk": "workspace:*",
-    "@hindsight-os/shared": "workspace:*",
-    "@hindsight-os/skills-catalog": "workspace:*",
+    "@hindsightai/agent-mcp": "workspace:*",
+    "@hindsightai/db": "workspace:*",
+    "@hindsightai/hindsight-client": "workspace:*",
+    "@hindsightai/plugin-examples": "workspace:*",
+    "@hindsightai/plugin-sdk": "workspace:*",
+    "@hindsightai/shared": "workspace:*",
+    "@hindsightai/skills-catalog": "workspace:*",
     "@hono/node-server": "^2.1.5",
     "@hono/zod-openapi": "^1.6.3",
     "@modelcontextprotocol/sdk": "1.32.1",

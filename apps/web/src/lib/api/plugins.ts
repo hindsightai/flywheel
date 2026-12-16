@@ -12,7 +12,7 @@ import {
   PluginManagedResourceList,
   type PluginConfigWrite,
   type PluginInstall,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";

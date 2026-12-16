@@ -5,7 +5,7 @@ script and HTML scenes. The other tools check it, cut Shorts from long videos, l
 make pixel art and images, and back up a published project. Narration costs nothing by default: a voice on this
 machine reads it.
 
-`hindsight-os media install` installs what the tools need (ffmpeg, Python packages, Playwright and its Chromium, the
+`flywheel media install` installs what the tools need (ffmpeg, Python packages, Playwright and its Chromium, the
 faster-whisper model, the Kokoro voice and the sound-effect library) under the instance folder. It puts `bin/` on the
 PATH of every agent run.
 
@@ -50,13 +50,13 @@ It holds the channel's name and @handle, its narration voice, and the music mood
  "narration": {"local": {"voice": "af_heart", "speed": 1.0}}}
 ```
 
-`hos-say --list-voices` lists the local voices. `video-engine/README.md` (Channel) has every field. Without the file
+`flywheel-say --list-voices` lists the local voices. `video-engine/README.md` (Channel) has every field. Without the file
 a video has no channel name and uses the local voice `af_heart`. The two channels in
 `video-engine/examples/channels.json` are examples for the example projects and the tests. They are never a default.
 
 ## Narration
 
-- With no key, the local voice reads the narration: `hos-say` (Kokoro, on this machine, no account, no cost). The
+- With no key, the local voice reads the narration: `flywheel-say` (Kokoro, on this machine, no account, no cost). The
   faster-whisper model gives each word its time.
 - With `GEMINI_API_KEY` set, Gemini TTS reads it. When Gemini cannot (quota, billing, outage), the local voice reads
   the whole narration instead, and the build facts say why.
@@ -69,7 +69,7 @@ The media install sets the first group. A run needs none of the others.
 
 | Variable | Read by | Use |
 |---|---|---|
-| `PATH` | all | Holds `bin/` and the media bin (`hos-say`, `hos-transcribe`, `python3`, `uv`) |
+| `PATH` | all | Holds `bin/` and the media bin (`flywheel-say`, `flywheel-transcribe`, `python3`, `uv`) |
 | `QC_VENV` | qc, pixel-art, the engine's recognizer, `tools-test` | The venv with numpy, Pillow, svgelements and faster-whisper |
 | `QC_ASR_MODEL`, `ASR_MODEL` | qc, the engine's recognizer | The faster-whisper `small.en` model folder |
 | `NODE_PATH`, `PLAYWRIGHT_BROWSERS_PATH` | the engine | Where Playwright and its Chromium are |
@@ -78,7 +78,7 @@ The media install sets the first group. A run needs none of the others.
 | `GEMINI_API_KEY` | the engine, qc coldview, imagegen | Gemini narration (and the default engine when set), the cold viewer, Gemini images |
 | `VERTEX_API_KEY`, `VERTEX_PROJECT`, `VERTEX_LOCATION` | the engine | Gemini narration through Vertex AI when the free tier runs out |
 | `NARRATION_BACKEND` | the engine | `local` or `gemini` for every project; `tts` or `elevenlabs` for a project that names no engine |
-| `HOS_SAY` | the engine | The local voice's command, in place of `hos-say` on PATH |
+| `FLYWHEEL_SAY` | the engine | The local voice's command, in place of `flywheel-say` on PATH |
 | `TTS_URL`, `NARRATION_TTS_*` | the engine | A TTS service, for a project that names the `qwen` or `kokoro` engine |
 | `ELEVENLABS_API_KEY`, `NARRATION_VOICE_ID`, `NARRATION_MODEL`, `NARRATION_STABILITY` | the engine | The ElevenLabs engine, and the build's speech-to-text check (the local recognizer without the key) |
 | `IMAGEGEN_CODEX_HOME`, `CODEX_HOME` | imagegen, pixel-art | The Codex sign-in for `imagegen luna` (default `~/.codex`) |
@@ -106,7 +106,7 @@ The tools come from the media tools of an earlier agent business (agent-business
 - `media-db`, the video experiment database: the product's deliverables, readings and progress medians hold that data.
 - `plan-day` and `video-dispatch`: they read a task API the product does not have. The product's schedule and the
   Producer's assignment do this work.
-- `tools/tts`: the local voice (`hos-say`) replaces the TTS service.
+- `tools/tts`: the local voice (`flywheel-say`) replaces the TTS service.
 - `tools/heavy`: the engine and clip run directly when `heavy` is not on PATH.
 - `ledger`, `recap`, the task-upload command, `sms`, `upload-worker`, `plan-usage`, `usage-report`, `tools-update` and
   `tools-edit`: they served the earlier platform and server.

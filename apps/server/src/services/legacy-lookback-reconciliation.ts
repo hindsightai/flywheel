@@ -2,8 +2,8 @@ import { and, eq, inArray, isNull, lte } from "drizzle-orm";
 import {
   businessFunctions, documentRevisions, documents, legacyLookbackDocuments as legacy,
   allWorkProductLookbacks as reports, workProductMemoryCases as cases, type Database, type Executor,
-} from "@hindsight-os/db";
-import type { HindsightDocumentProof } from "@hindsight-os/hindsight-client";
+} from "@hindsightai/db";
+import type { HindsightDocumentProof } from "@hindsightai/hindsight-client";
 import { findCompanyById } from "../repos/companies";
 import { legacyKey } from "./legacy-lookback-identity";
 import type { TeamBanks } from "./team-banks";

@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { Routine, RoutineRun, RoutineTrigger } from "@hindsight-os/shared";
+import type { Routine, RoutineRun, RoutineTrigger } from "@hindsightai/shared";
 import { api, company, documentRow, ids } from "@test/fixtures";
 import { mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
@@ -12,7 +12,7 @@ import { RoutinePage } from "../../../src/components/routines/routine-page";
 const base = api(`/companies/${ids.company}`);
 const routineId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f40";
 const triggerId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f41";
-const SECRET = "hos_rt_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd";
+const SECRET = "flywheel_rt_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd";
 
 const trigger = (overrides: Partial<RoutineTrigger> = {}): RoutineTrigger => ({
   id: triggerId,

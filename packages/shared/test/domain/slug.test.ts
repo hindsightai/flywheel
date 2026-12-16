@@ -40,9 +40,9 @@ describe("deriveTaskKey", () => {
     expect(deriveTaskKey("ab")).toBe("AB");
   });
 
-  it("falls back to HOS when fewer than two letters remain", () => {
-    expect(deriveTaskKey("x1")).toBe("HOS");
-    expect(deriveTaskKey("2024")).toBe("HOS");
+  it("falls back to Flywheel when fewer than two letters remain", () => {
+    expect(deriveTaskKey("x1")).toBe("Flywheel");
+    expect(deriveTaskKey("2024")).toBe("Flywheel");
   });
 });
 

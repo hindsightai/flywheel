@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { ChevronDown, Pencil } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { Pipeline, PipelineHealth, PipelineStage } from "@hindsight-os/shared";
-import { Button, Card, DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger, Identity, Skeleton, Textarea } from "@hindsight-os/ui";
+import type { Pipeline, PipelineHealth, PipelineStage } from "@hindsightai/shared";
+import { Button, Card, DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger, Identity, Skeleton, Textarea } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useCompany } from "@/components/company-context";
 import { ErrorState } from "@/components/error-state";

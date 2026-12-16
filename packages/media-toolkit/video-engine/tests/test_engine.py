@@ -537,7 +537,7 @@ class FakeTtsService(http.server.BaseHTTPRequestHandler):
 
 
 FAKE_SAY = '''#!/bin/sh
-# A stand-in for hos-say: logs its arguments and writes a 2.4 s tone.
+# A stand-in for flywheel-say: logs its arguments and writes a 2.4 s tone.
 echo "$@" >> "$FAKE_SAY_LOG"
 while [ $# -gt 0 ]; do [ "$1" = --out ] && out="$2"; shift; done
 exec ffmpeg -v error -y -f lavfi -i sine=f=220:d=2.4 -ar 24000 -ac 1 "$out"
@@ -556,7 +556,7 @@ def even_alignment(wav: Path, text_file: Path) -> AlignResult:
 
 
 class NarrationRulesTest(unittest.TestCase):
-    """Which engine reads the narration: Gemini when GEMINI_API_KEY is set, else the local voice (hos-say); the local
+    """Which engine reads the narration: Gemini when GEMINI_API_KEY is set, else the local voice (flywheel-say); the local
     voice when Gemini cannot narrate; any other engine only when the script names it, with no gate."""
     SCRIPT = ("NAME = 'p'\n"
               "NARRATION = {'engine': 'gemini', 'voice': 'Achird'}\n"
@@ -573,13 +573,13 @@ class NarrationRulesTest(unittest.TestCase):
         FakeTtsService.requests = []
         self.server = http.server.HTTPServer(('127.0.0.1', 0), FakeTtsService)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
-        self.say = Path(self.tmp.name) / 'hos-say'
+        self.say = Path(self.tmp.name) / 'flywheel-say'
         self.say.write_text(FAKE_SAY)
         self.say.chmod(0o755)
         self.say_log = Path(self.tmp.name) / 'say.log'
         self.env = {'GEMINI_API_KEY': '', 'VERTEX_API_KEY': '', 'TTS_URL': f'http://127.0.0.1:{self.server.server_port}',
                     'NARRATION_BACKEND': '', 'NARRATION_TTS_VOICE': '', 'CHANNEL_FILE': '',
-                    'HOS_SAY': str(self.say), 'FAKE_SAY_LOG': str(self.say_log)}
+                    'FLYWHEEL_SAY': str(self.say), 'FAKE_SAY_LOG': str(self.say_log)}
 
     def tearDown(self) -> None:
         self.server.shutdown()
@@ -588,11 +588,11 @@ class NarrationRulesTest(unittest.TestCase):
 
     def build_in_process(self, project: Path, google: 'FakeGoogle', *flags: str, gemini_key: bool = True,
                          say: bool = True) -> str:
-        """voice.main() with Gemini answered by `google`, the fake hos-say (or none), the even alignment and no waits
+        """voice.main() with Gemini answered by `google`, the fake flywheel-say (or none), the even alignment and no waits
         between retries; returns what it printed."""
         env = {**self.env, 'GEMINI_API_KEY': 'gemini-test-key' if gemini_key else '', 'VERTEX_API_KEY': 'vertex-test-key'}
         if not say:
-            env['HOS_SAY'] = ''
+            env['FLYWHEEL_SAY'] = ''
         out = io.StringIO()
         with (mock.patch.dict(os.environ, env), mock.patch.object(voice, 'TTS_URL', env['TTS_URL']),
               mock.patch.object(voice, 'BACKEND', ''), mock.patch.object(voice, 'GEMINI_RETRY_DELAYS', (0.0, 0.0)),
@@ -686,7 +686,7 @@ class NarrationRulesTest(unittest.TestCase):
     def test_an_old_fallback_setting_is_ignored(self) -> None:
         project = write_project(Path(self.tmp.name) / 'p', self.SCRIPT.replace(
             "'voice': 'Achird'}", "'voice': 'Achird', 'fallback': {'engine': 'qwen', 'voice': 'Vivian'}}"))
-        res = run_voice(project, {**self.env, 'HOS_SAY': ''}, '--no-voice')
+        res = run_voice(project, {**self.env, 'FLYWHEEL_SAY': ''}, '--no-voice')
         self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
         self.assertIn("NARRATION['fallback'] is ignored", res.stdout)
         self.assertEqual(FakeTtsService.requests, [])

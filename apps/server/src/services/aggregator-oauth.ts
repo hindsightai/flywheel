@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
-import type { AggregatorProvider } from "@hindsight-os/shared";
+import type { AggregatorProvider } from "@hindsightai/shared";
 
 /**
  * The OAuth half of connecting an aggregator — the half that means an operator never makes an API key.
@@ -42,7 +42,7 @@ export const oauthRedirectUri = (publicUrl: string): string => `${publicUrl.repl
  */
 function clientMetadata(redirectUri: string): OAuthClientMetadata {
   return {
-    client_name: "Hindsight OS",
+    client_name: "Flywheel",
     redirect_uris: [redirectUri],
     grant_types: ["authorization_code", "refresh_token"],
     response_types: ["code"],

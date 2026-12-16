@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { agents, newId, type Database, type Executor } from "@hindsight-os/db";
+import { agents, newId, type Database, type Executor } from "@hindsightai/db";
 import { parseHeartbeatPolicy } from "../runtime/policy";
 import {
   AGENT_ROLE_CHARTERS,
@@ -27,7 +27,7 @@ import {
   type TaskInteraction,
   type WakeupCreate,
   type WakeupResult,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import type { AdapterRegistry } from "../adapters/registry";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, DomainError, NotFoundError, ValidationError } from "../errors";

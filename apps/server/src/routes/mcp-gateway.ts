@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { McpJsonRpcRequest, McpJsonRpcResponse, type AgentTool, type AgentToolResult } from "@hindsight-os/shared";
+import { McpJsonRpcRequest, McpJsonRpcResponse, type AgentTool, type AgentToolResult } from "@hindsightai/shared";
 import { parseBearer } from "../auth/agent-keys";
 import type { AppEnv } from "../env";
 import type { ToolGatewaysService } from "../services/tool-gateways";
@@ -59,7 +59,7 @@ const asMcpTool = (tool: AgentTool) => ({
   title: tool.title,
   description: tool.description,
   inputSchema: tool.inputSchema,
-  _meta: { "hindsight-os/riskLevel": tool.riskLevel, "hindsight-os/connection": tool.connectionName },
+  _meta: { "flywheel/riskLevel": tool.riskLevel, "flywheel/connection": tool.connectionName },
 });
 
 /**
@@ -115,7 +115,7 @@ export function mcpGatewayRoutes(deps: { toolGateways: ToolGatewaysService }) {
             // Tools and nothing else. A gateway is the tool layer; it has no resources and no prompts to offer,
             // and declaring capabilities we do not have would have clients asking for them.
             capabilities: { tools: {} },
-            serverInfo: { name: `Hindsight-OS: ${caller.gatewayName}`, version: "1" },
+            serverInfo: { name: `Flywheel: ${caller.gatewayName}`, version: "1" },
           },
         },
         200,

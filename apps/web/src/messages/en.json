@@ -1,7 +1,7 @@
 {
   "slackInboxAlerts": {
     "title": "Slack inbox alerts for {company}",
-    "description": "Get new inbox messages in a Slack DM. Reply to questions there and open approvals in Hindsight OS.",
+    "description": "Get new inbox messages in a Slack DM. Reply to questions there and open approvals in Flywheel.",
     "disabled": "Slack alerts are off.",
     "codeSent": "Check your Slack DMs for the verification code. It expires in ten minutes.",
     "testSent": "Test message sent to your Slack DM.",
@@ -191,7 +191,7 @@
     "keepHidden": "Keep hidden"
   },
   "app": {
-    "name": "Hindsight OS"
+    "name": "Flywheel"
   },
   "theme": {
     "toggle": "Toggle theme",
@@ -201,15 +201,15 @@
     "system": "Match the system"
   },
   "accessGate": {
-    "title": "Open Hindsight OS",
-    "heading": "Open your team's Hindsight OS",
-    "body": "The owner of this Hindsight OS sends each person a link. Open that link, or paste the code from the end of it here.",
+    "title": "Open Flywheel",
+    "heading": "Open your team's Flywheel",
+    "body": "The owner of this Flywheel sends each person a link. Open that link, or paste the code from the end of it here.",
     "label": "Code from your link",
     "show": "Show",
     "hide": "Hide",
-    "submit": "Open Hindsight OS",
-    "wrong": "This code does not open this Hindsight OS. The owner may have made a new code. Ask the owner for a new link.",
-    "noLink": "No link? Ask the owner of this Hindsight OS to send it again."
+    "submit": "Open Flywheel",
+    "wrong": "This code does not open this Flywheel. The owner may have made a new code. Ask the owner for a new link.",
+    "noLink": "No link? Ask the owner of this Flywheel to send it again."
   },
   "devCharacter": {
     "title": "Agent character",
@@ -366,28 +366,28 @@
     "apiInvalid": "The health check returned an unexpected response. This page will retry in 10 seconds.",
     "apiDownHint": "The connection failed. This page will retry in 10 seconds.",
     "shellUnavailable": "Work is waiting for a worker shell.",
-    "shellUnavailableHint": "Run hindsight-os doctor on the worker. Affected tasks resume after the shell check passes.",
+    "shellUnavailableHint": "Run flywheel doctor on the worker. Affected tasks resume after the shell check passes.",
     "runtimeDown": "Agents cannot save files on this server.",
-    "runtimeDownHint": "Hindsight OS is retrying."
+    "runtimeDownHint": "Flywheel is retrying."
   },
   "updates": {
-    "running": "You run Hindsight OS {version}.",
+    "running": "You run Flywheel {version}.",
     "available": "{version} is available",
     "whatChanges": "What changes",
     "noNotes": "This release has no notes.",
-    "commandLabel": "Run this command on the machine that runs Hindsight OS.",
+    "commandLabel": "Run this command on the machine that runs Flywheel.",
     "commandDetail": "It waits for running work to finish, backs up your data, and starts {next}. If {next} fails to start, it puts {current} back.",
     "copy": "Copy",
     "copied": "Copied. Paste it into a terminal on that machine.",
     "copyFailed": "The browser did not allow the copy. Select the command and copy it.",
     "newest": "This is the newest version. Checked {time}.",
-    "checkFailed": "The last check for a new version failed on {time}. Hindsight OS tries again in 24 hours.",
-    "notChecked": "Hindsight OS checks for a new version once a day. No check has run yet.",
+    "checkFailed": "The last check for a new version failed on {time}. Flywheel tries again in 24 hours.",
+    "notChecked": "Flywheel checks for a new version once a day. No check has run yet.",
     "development": "This server runs from a checkout. It has no release to update.",
     "loading": "Reading the version of this server.",
     "loadFailed": "Could not read the version of this server.",
-    "noAccess": "The package registry refused this machine. Add a GitHub token with read:packages to ~/.npmrc on the machine that runs Hindsight OS.",
-    "noVersion": "No version is published on your release channel yet. Run hindsight-os update on the machine that runs Hindsight OS. It says which channel has a version.",
+    "noAccess": "Flywheel could not read @hindsightai/flywheel from the package registry. Check that this machine can reach registry.npmjs.org.",
+    "noVersion": "No version is published on your release channel yet. Run flywheel update on the machine that runs Flywheel. It says which channel has a version.",
     "skills": {
       "heading": "Skills",
       "summary": "{total} skills have an update. {unedited, plural, =0 {Each one was changed here.} one {1 of them was never changed here.} other {# of them were never changed here.}}",
@@ -403,7 +403,7 @@
     "label": "Update available: {version}"
   },
   "updatedBanner": {
-    "title": "Hindsight OS is now {version}",
+    "title": "Flywheel is now {version}",
     "whatChanged": "What changed",
     "dialogTitle": "What changed in {version}",
     "dialogDescription": "These are the release notes of {version}.",
@@ -871,7 +871,7 @@
     "agents": "Agents",
     "someone": "Someone",
     "unknownAgent": "Unknown agent",
-    "system": "Hindsight OS",
+    "system": "Flywheel",
     "agentOfTeam": "{agent} · {team}",
     "columns": {
       "identifier": "ID",
@@ -1373,7 +1373,7 @@
     "acceptThePlan": "Accept the plan",
     "runtimeFix": {
       "title": "{agent} cannot run commands on this server. Turn on network access for its shell?",
-      "body": "This server cannot start a shell for {agent} while its network access is off. Turn it on, and Hindsight OS starts the task again.",
+      "body": "This server cannot start a shell for {agent} while its network access is off. Turn it on, and Flywheel starts the task again.",
       "turnOn": "Turn it on",
       "details": "Details",
       "notYours": "Only a person who can change agents can turn this on."
@@ -1420,7 +1420,7 @@
         "hire": "Hire {name} as {title}, starting at once.",
         "toolCall": "Run {tool} through {connection}, against the real account.",
         "toolCallDestructive": "Run {tool} through {connection}, against the real account. This cannot be undone.",
-        "toolCallCode": "Run the code below through {connection}, against the real account. Hindsight OS cannot tell from the code what it changes."
+        "toolCallCode": "Run the code below through {connection}, against the real account. Flywheel cannot tell from the code what it changes."
       },
       "subjectUnavailable": "The agent did not include what it wants approved, so there is nothing to show here. Ask it in a comment before deciding.",
       "northStarProposed": "The team proposes",
@@ -1447,12 +1447,12 @@
       "statedReason": "With the call, {agent} wrote: \"{reason}\"",
       "noStatedReason": "The call itself gives no reason.",
       "hireReason": "With the hire, {agent} wrote: \"{reason}\"",
-      "readCode": "Hindsight OS cannot tell from the code what it changes. If you are not sure, ask {agent} in a comment below.",
+      "readCode": "Flywheel cannot tell from the code what it changes. If you are not sure, ask {agent} in a comment below.",
       "whyHeldHeading": "Why it waits for you",
       "ruleQuote": "It says: \"{rule}\"",
       "ruleKind": {
         "send_out_deliverable": "{owner, select, yours {Your rule} other {A rule}} holds each deliverable before it goes out.",
-        "outside_tool_write": "{owner, select, yours {Your rule} other {A rule}} holds every call of a tool that writes outside Hindsight OS.",
+        "outside_tool_write": "{owner, select, yours {Your rule} other {A rule}} holds every call of a tool that writes outside Flywheel.",
         "message_many": "{owner, select, yours {Your rule} other {A rule}} holds every message to many outside people.",
         "spend": "{owner, select, yours {Your rule} other {A rule}} holds every call of a tool that spends money.",
         "account_change": "{owner, select, yours {Your rule} other {A rule}} holds every change to the settings, access or sign-in of an account.",
@@ -1486,14 +1486,14 @@
       "approveRemembers": "Approve: the call runs one time. After this, the team uses this tool without asking you.",
       "approveAllow": "Approve and stop asking for this tool: the call runs.",
       "approveAllowConnection": "Approve and allow every tool of this connection: the call runs.",
-      "allowOne": "Hindsight OS adds a rule that lets the team use \"{tool}\" in {connection} without asking.",
-      "allowOneCode": "Hindsight OS adds a rule that lets the team run code in {connection} without asking.",
-      "allowTools": "Hindsight OS adds {count} rules: one for each tool. Each rule lets the team use its tool without asking.",
-      "allowFunctionsOne": "Hindsight OS adds {count} rules, one for each function of the team. They let the team use \"{tool}\" in {connection} without asking.",
-      "allowFunctionsOneCode": "Hindsight OS adds {count} rules, one for each function of the team. They let the team run code in {connection} without asking.",
-      "allowConnection": "Hindsight OS adds a rule that lets the team use every tool of {connection} without asking.",
-      "allowFunctionsConnection": "Hindsight OS adds {count} rules, one for each function of the team. They let the team use every tool of {connection} without asking.",
-      "allowFunctionsTools": "Hindsight OS adds {count} rules: one for each tool in each function of the team. They let the team use these tools without asking.",
+      "allowOne": "Flywheel adds a rule that lets the team use \"{tool}\" in {connection} without asking.",
+      "allowOneCode": "Flywheel adds a rule that lets the team run code in {connection} without asking.",
+      "allowTools": "Flywheel adds {count} rules: one for each tool. Each rule lets the team use its tool without asking.",
+      "allowFunctionsOne": "Flywheel adds {count} rules, one for each function of the team. They let the team use \"{tool}\" in {connection} without asking.",
+      "allowFunctionsOneCode": "Flywheel adds {count} rules, one for each function of the team. They let the team run code in {connection} without asking.",
+      "allowConnection": "Flywheel adds a rule that lets the team use every tool of {connection} without asking.",
+      "allowFunctionsConnection": "Flywheel adds {count} rules, one for each function of the team. They let the team use every tool of {connection} without asking.",
+      "allowFunctionsTools": "Flywheel adds {count} rules: one for each tool in each function of the team. They let the team use these tools without asking.",
       "allowWhereTeam": "You can remove {count, plural, one {it} other {them}} in the team's rules.",
       "allowWhereOrganization": "{count, plural, one {The rule is} other {The rules are}} for every team. You can remove {count, plural, one {it} other {them}} in the organization's rules.",
       "organizationRules": "Open the organization's rules",
@@ -1504,7 +1504,7 @@
         "off": "Off is set for \"{tool}\" in {where}.",
         "byDefault": "{effect, select, delete {This is the default for a tool that can delete or change data.} spend {This is the default for a tool that spends money.} publish {This is the default for a tool that publishes.} other {This is the default for this tool.}}",
         "byPerson": "You set this.",
-        "byMigration": "Hindsight OS set this from an old rule."
+        "byMigration": "Flywheel set this from an old rule."
       },
       "allowSetting": "Approve and allow this tool: the call runs. {count, plural, one {\"{tool}\" is} other {Its # tools are}} set to Allow for {team}. You can change {count, plural, one {it} other {them}} in Tools.",
       "theTeam": "the team",
@@ -1909,7 +1909,7 @@
         }
       },
       "people": {
-        "title": "{count, plural, one {1 person here is not linked to anyone in Hindsight} other {# people here are not linked to anyone in Hindsight}}",
+        "title": "{count, plural, one {1 person here is not linked to anyone in Flywheel} other {# people here are not linked to anyone in Flywheel}}",
         "hintRefused": "Their messages are being ignored. Link someone to let them direct this agent.",
         "hintAdmitted": "Their messages reach this agent as context, but cannot direct it until they are linked.",
         "thisIsMe": "This is me",
@@ -2348,8 +2348,8 @@
           "does": "The agent opens the page at an address and reads it."
         }
       },
-      "hindsightOs": {
-        "lead": "Things the team does inside Hindsight OS. Each one has a rule that makes the team ask you first. Pick Allow to remove that rule for this team.",
+      "flywheel": {
+        "lead": "Things the team does inside Flywheel. Each one has a rule that makes the team ask you first. Pick Allow to remove that rule for this team.",
         "backedBy": "Rule: {rule}",
         "everyTeam": "Asks for every team",
         "changeForEveryTeam": "Change it on the organization's Rules page",
@@ -2887,7 +2887,7 @@
       "save": "Save changes",
       "saving": "Saving…",
       "saved": "Organization saved",
-      "cleanApprovalsBeforeOffer": "Approvals before Hindsight OS offers to stop asking",
+      "cleanApprovalsBeforeOffer": "Approvals before Flywheel offers to stop asking",
       "cleanApprovalsBeforeOfferHint": "Default: {value}. This applies to a rule with no function. A function's own setting applies to its rules.",
       "cleanApprovalsBeforeOfferRange": "Use a whole number from {min} to {max}.",
       "cleanApprovalsBeforeOfferRangeAtLeast": "Use a whole number of {min} or more.",
@@ -3886,9 +3886,9 @@
       "you": "You",
       "aPerson": "A person",
       "anAgent": "An agent",
-      "product": "Hindsight OS",
+      "product": "Flywheel",
       "wrote": "{writer} wrote version {n} of the skill.",
-      "installed": "Hindsight OS installed version {n} of the skill.",
+      "installed": "Flywheel installed version {n} of the skill.",
       "changed": {
         "description": "{writer} changed what this stage hands over.",
         "owner": "{writer} changed the owner of this stage.",
@@ -3922,7 +3922,7 @@
       "compareWith": "Compare with version {n}",
       "goBackTo": "Go back to version {n}",
       "goBackTitle": "Go back to version {n}?",
-      "goBackDescription": "Hindsight OS writes the text of version {n} as a new version of the skill {skill}. Each agent then reads that text. The history keeps each version.",
+      "goBackDescription": "Flywheel writes the text of version {n} as a new version of the skill {skill}. Each agent then reads that text. The history keeps each version.",
       "wentBack": "The skill has the text of version {n} again."
     },
     "compare": {
@@ -3946,7 +3946,7 @@
       "youWrote": "You wrote this rule on {date}.",
       "personWrote": "The boss wrote this rule on {date}.",
       "agentProposed": "An agent proposed this rule on {date}.",
-      "serverStops": "Hindsight OS stops the work itself. It does not depend on an agent.",
+      "serverStops": "Flywheel stops the work itself. It does not depend on an agent.",
       "changeTitle": "When you ask for a change",
       "change": "You write the note and nothing else. The team sends the work back to the stage that must change it.",
       "place": "Before the last stage. Work waits here before it moves to {stage}."
@@ -4439,11 +4439,11 @@
       "rule_changed": "What the team did with your changed rule",
       "rule_removed": "What the team did after you removed a rule"
     },
-    "loading": "Hindsight OS reads what the team did.",
+    "loading": "Flywheel reads what the team did.",
     "failed": "What the team did with this did not load: {reason}",
     "gone": {
-      "note": "Hindsight OS can no longer read this note.",
-      "rule": "Hindsight OS can no longer read this rule."
+      "note": "Flywheel can no longer read this note.",
+      "rule": "Flywheel can no longer read this rule."
     },
     "source": {
       "youWrote": "You wrote this note on {date}.",
@@ -5022,19 +5022,19 @@
     "loading": "Loading the rules.",
     "none": "No rule here yet.",
     "everyTeam": "Every team",
-    "note": "Hindsight OS acts on a rule when it can see the act. For example, it sees a deliverable that goes out, a hire and a call to a connected tool. Each rule says what Hindsight OS does with it. A rule does not let the team use a tool without asking. The tool's permission on the Tools page does that. A permission that is Off or Ask me first wins over every rule. The agents check every other rule, and each review checks that they did. A rule wins over the plan. You can remove any rule, including a rule that every team starts with.",
+    "note": "Flywheel acts on a rule when it can see the act. For example, it sees a deliverable that goes out, a hire and a call to a connected tool. Each rule says what Flywheel does with it. A rule does not let the team use a tool without asking. The tool's permission on the Tools page does that. A permission that is Off or Ask me first wins over every rule. The agents check every other rule, and each review checks that they did. A rule wins over the plan. You can remove any rule, including a rule that every team starts with.",
     "proposed": "Proposed",
-    "serverHolds": "Hindsight OS stops it until you approve",
-    "serverAllows": "Hindsight OS no longer reads this rule",
+    "serverHolds": "Flywheel stops it until you approve",
+    "serverAllows": "Flywheel no longer reads this rule",
     "agentsCheck": "The agents check this",
     "toolOn": "Tool: {application}, {tool}, on {connection}",
     "toolOnEvery": "Tool: {application}, {tool}, on every connection",
     "oneConnection": "one connection",
     "everyTool": "every tool",
-    "acceptSetsAllow": "If you accept, Hindsight OS sets this tool to Allow for this team. Calls of it no longer wait for your approval. No rule is kept.",
-    "acceptSetsAllowEveryTeam": "If you accept, Hindsight OS sets this tool to Allow for every team. Calls of it no longer wait for your approval. No rule is kept.",
+    "acceptSetsAllow": "If you accept, Flywheel sets this tool to Allow for this team. Calls of it no longer wait for your approval. No rule is kept.",
+    "acceptSetsAllowEveryTeam": "If you accept, Flywheel sets this tool to Allow for every team. Calls of it no longer wait for your approval. No rule is kept.",
     "allowRuleLetsNothing": "This rule lets no call through. The tool's permission decides now.",
-    "permissionAsHold": "This rule reads as a permission, but it is saved as a hold. Hindsight OS asks you before this act.",
+    "permissionAsHold": "This rule reads as a permission, but it is saved as a hold. Flywheel asks you before this act.",
     "allowOnTools": "To let the team use a tool without asking, set the tool to Allow on the Tools page.",
     "openTools": "Open Tools",
     "change": "Change",
@@ -5098,9 +5098,9 @@
     "written": {
       "hold": "Ask me before {act}."
     },
-    "writtenHint": "Hindsight OS wrote this from your choice. You can change it.",
+    "writtenHint": "Flywheel wrote this from your choice. You can change it.",
     "permissionHint": "This sentence gives permission. A rule cannot give it. Set the tool to Allow on the Tools page.",
-    "runsOtherTools": "This rule names a Composio tool that runs other tools. Hindsight OS matches each run by the tools it runs, so this rule lets no call through. Change it to name each tool.",
+    "runsOtherTools": "This rule names a Composio tool that runs other tools. Flywheel matches each run by the tools it runs, so this rule lets no call through. Change it to name each tool.",
     "missing": {
       "text": "Write the rule.",
       "choice": "Choose what the rule does.",
@@ -5118,7 +5118,7 @@
         "organization": "Stop asking for this in every team?",
         "function": "Stop asking for this in {name}?"
       },
-      "counting": "Stop asking for this? Hindsight OS counts what goes ahead now.",
+      "counting": "Stop asking for this? Flywheel counts what goes ahead now.",
       "unknown": "Stop asking for this? What this rule holds now goes ahead.",
       "onlyThis": "This one goes ahead now too.",
       "total": "{total, plural, =0 {Nothing waits on this rule now.} one {# request goes ahead now.} other {# requests go ahead now.}}",
@@ -5130,7 +5130,7 @@
       "outside_tool_write": "A write with an outside tool",
       "message_many": "A message to many outside people",
       "spend": "A payment or a paid plan",
-      "delete_outside": "A delete outside Hindsight OS",
+      "delete_outside": "A delete outside Flywheel",
       "account_change": "A change to an account",
       "accept_terms": "Terms or an agreement",
       "new_kind_of_act": "The first outside act of a kind",
@@ -5203,7 +5203,7 @@
     "you": "You",
     "someone": "Someone",
     "anAgent": "An agent",
-    "system": "Hindsight OS",
+    "system": "Flywheel",
     "planText": "The plan",
     "why": "Reason for the change (optional)",
     "save": "Save",
@@ -5487,7 +5487,7 @@
     "pick": "Pick this process",
     "picking": "Picking it",
     "pickSub": "It hires the team, installs the skills and raises the first work items.",
-    "product": "Hindsight OS",
+    "product": "Flywheel",
     "myAutomations": "My automations",
     "searchPlaceholder": "Search teams",
     "nothingMatches": "Nothing matches {query}.",
@@ -5572,7 +5572,7 @@
       "open": "Copy setup prompt",
       "title": "Set up a team with your assistant",
       "detail": "Paste this into an assistant that can run commands, such as Claude Code or Codex. It asks you each setup question and sends your answers. You still pick the team and connect each tool.",
-      "sentence": "Set up Hindsight OS for me. Follow the steps at {url}. Ask me each question and send only my answers. I connect each tool myself.",
+      "sentence": "Set up Flywheel for me. Follow the steps at {url}. Ask me each question and send only my answers. I connect each tool myself.",
       "copy": "Copy",
       "copied": "Copied. Paste it into your assistant.",
       "copyFailed": "The browser did not allow the copy. Select the text and copy it."
@@ -6016,7 +6016,7 @@
     "pacingOf": "Pacing of {name}",
     "pacing": {
       "maxActiveGoals": "Most active goals at once",
-      "cleanApprovalsBeforeOffer": "Approvals before Hindsight OS offers to stop asking",
+      "cleanApprovalsBeforeOffer": "Approvals before Flywheel offers to stop asking",
       "maxOpenHypotheses": "Most open hypotheses",
       "maxTeamTests": "Most team tests at once",
       "planAheadDays": "Days the team plans ahead",
@@ -6034,7 +6034,7 @@
     "pacingRangeAtMost": "Use a whole number of {max} or less.",
     "pacingRangeAny": "Use a number.",
     "pacingSave": "Save",
-    "pacingSaved": "Hindsight OS saved the pacing of {name}.",
+    "pacingSaved": "Flywheel saved the pacing of {name}.",
     "resultReader": "Who reads results",
     "resultReaderLead": "The lead",
     "resultReaderGone": "This agent is no longer on the team.",

@@ -1,11 +1,11 @@
 import { requireCapability, type CapabilityDeps } from "../auth/capabilities";
-import { ConnectorOAuthClientPut, ConnectorOAuthClientStatus } from "@hindsight-os/shared";
+import { ConnectorOAuthClientPut, ConnectorOAuthClientStatus } from "@hindsightai/shared";
 import type { AccessRequestService } from "../services/access-requests";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AggregatorProvider, ConnectorAppSyncState, ConnectorCategory, InstalledServiceAccounts, ConnectorConnectRequest, ConnectorConnectResult, ConnectorPage, ConnectorRoute, ConnectorSource } from "@hindsight-os/shared";
+import { AggregatorProvider, ConnectorAppSyncState, ConnectorCategory, InstalledServiceAccounts, ConnectorConnectRequest, ConnectorConnectResult, ConnectorPage, ConnectorRoute, ConnectorSource } from "@hindsightai/shared";
 import type { CurrentUserResolver } from "../auth/current-user";
 import type { AppEnv } from "../env";
-import type { Executor } from "@hindsight-os/db";
+import type { Executor } from "@hindsightai/db";
 import type { ConnectTasksService } from "../services/connect-tasks";
 import type { ConnectorAppsService } from "../services/connector-apps";
 import type { ConnectorConnectService } from "../services/connector-connect";

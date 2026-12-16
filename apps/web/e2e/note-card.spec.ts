@@ -1,23 +1,23 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { slugify } from "@hindsight-os/shared";
+import { slugify } from "@hindsightai/shared";
 
 // A note of the person that goes to the team lead. The person writes a comment on a task. The server opens a task
 // for the lead. The lead writes a new version of a skill and changes a stage in the run of that task, and closes the
 // task. The card "What the team did with your note" then shows the closing words and each change, on the lead's task,
 // under the comment and in the settings of the team.
-const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
+const apiUrl = `http://localhost:${process.env.FLYWHEEL_E2E_SERVER_PORT ?? "4810"}`;
 const stamp = Date.now().toString(36);
 const name = `E2E note card ${stamp}`;
 const company = { name, slug: slugify(name) };
 const NOTE = "Each piece must have the link to its preview at the top.";
 const CLOSING = "The skill of the stage Draft asks for the link now, and the stage hands it over.";
 
-const shots = process.env.HOS_E2E_SHOTS;
+const shots = process.env.FLYWHEEL_E2E_SHOTS;
 
 /**
- * With `HOS_E2E_SHOTS` set to a folder, the screen is saved there at the width of the window, in the theme of the
+ * With `FLYWHEEL_E2E_SHOTS` set to a folder, the screen is saved there at the width of the window, in the theme of the
  * page. The main area scrolls inside the window, so the window gets the height of the content first. The page then
  * waits until each transition is done, so no color is caught in its transition.
  */
@@ -34,7 +34,7 @@ async function shot(page: Page, what: string) {
 
 /** The person chooses a theme in the product, and the product keeps the choice under this key. The page loads again in that theme. */
 async function loadInTheme(page: Page, theme: "light" | "dark") {
-  await page.evaluate((chosen) => localStorage.setItem("hos-theme", chosen), theme);
+  await page.evaluate((chosen) => localStorage.setItem("flywheel-theme", chosen), theme);
   await page.reload();
 }
 
@@ -92,7 +92,7 @@ test.describe.serial("what the team did with a note", () => {
     await json(request.put(`${base()}/pipelines/${pipeline.id}/transitions`, { data: { transitions: [{ fromStageId: draft!.id, toStageId: done!.id }] } }));
     teamSlug = `pieces-team-${stamp}`;
     const team = await json<{ id: string }>(request.post(`${base()}/teams`, { data: { name: "Pieces team", slug: teamSlug, agentIds: [editor.id, writer.id], leadAgentId: editor.id } }));
-    const asAgent = (agent: Hired, runId?: string) => ({ Authorization: `Bearer ${agent.apiKey.token}`, ...(runId ? { "x-hos-run-id": runId } : {}) });
+    const asAgent = (agent: Hired, runId?: string) => ({ Authorization: `Bearer ${agent.apiKey.token}`, ...(runId ? { "x-flywheel-run-id": runId } : {}) });
     const writeSkill = (headers: Record<string, string>, reason: string, body: string) =>
       json(request.post(`${apiUrl}/api/v1/agents/me/skills`, { headers, data: { slug: "drafting-a-piece", reason, files: [{ path: "SKILL.md", body: skillMd(body) }] } }));
     await writeSkill(asAgent(writer), "The team needs a skill for this work.", "Read the outline first.\n\n## Write the piece\n\nWrite the piece in short sentences.");

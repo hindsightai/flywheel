@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { TaskWorkProduct } from "@hindsight-os/shared";
-import { cn } from "@hindsight-os/ui";
+import type { TaskWorkProduct } from "@hindsightai/shared";
+import { cn } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 
 /** The path of one work product's page. */

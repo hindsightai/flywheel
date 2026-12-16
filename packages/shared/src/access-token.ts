@@ -1,15 +1,15 @@
 /**
- * The access token. When an instance has one (HOS_ACCESS_TOKEN), a browser gets into the web app and the API only with
+ * The access token. When an instance has one (FLYWHEEL_ACCESS_TOKEN), a browser gets into the web app and the API only with
  * it. A person opens the link `<address>/?token=<token>` once. The web app then keeps a cookie and removes the token
  * from the address.
  *
  * The cookie holds a hash of the token, never the token. A new token makes every old cookie fail.
  */
-export const ACCESS_COOKIE = "hos_access";
+export const ACCESS_COOKIE = "flywheel_access";
 /** The query parameter the link carries. */
 export const ACCESS_PARAM = "token";
 /** A script that has no cookie sends the token in this header. */
-export const ACCESS_HEADER = "x-hos-access-token";
+export const ACCESS_HEADER = "x-flywheel-access-token";
 /** One year. A person opens the link once per browser. */
 export const ACCESS_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 
@@ -25,7 +25,7 @@ const web = globalThis as unknown as {
 
 /** The value the cookie holds for this token: SHA-256 of a fixed prefix and the token, in base64url. */
 export async function accessCookieValue(token: string): Promise<string> {
-  const digest = await web.crypto.subtle.digest("SHA-256", new web.TextEncoder().encode(`hindsight-os access:${token}`));
+  const digest = await web.crypto.subtle.digest("SHA-256", new web.TextEncoder().encode(`flywheel access:${token}`));
   let binary = "";
   for (const byte of new Uint8Array(digest)) binary += String.fromCharCode(byte);
   return web.btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");

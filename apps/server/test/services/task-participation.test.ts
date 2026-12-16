@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
-import { newId, taskComments, tasks, users } from "@hindsight-os/db";
+import { newId, taskComments, tasks, users } from "@hindsightai/db";
 import { createCompany, createTask, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { isParticipant, mentionedUserIds } from "../../src/services/task-participation";

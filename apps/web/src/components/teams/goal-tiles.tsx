@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { MeasureUnit, ProgressGoal } from "@hindsight-os/shared";
-import { cn } from "@hindsight-os/ui";
+import type { MeasureUnit, ProgressGoal } from "@hindsightai/shared";
+import { cn } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { formatCalendarDay, formatDay, formatMeasureValue } from "@/lib/format";
 import { useCompany } from "@/components/company-context";

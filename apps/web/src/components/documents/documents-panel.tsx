@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { FileText, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { AttachedDocument, DocumentOwnerKind } from "@hindsight-os/shared";
-import { Button, cn } from "@hindsight-os/ui";
+import type { AttachedDocument, DocumentOwnerKind } from "@hindsightai/shared";
+import { Button, cn } from "@hindsightai/ui";
 import { useDocuments } from "@/lib/api/documents";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";

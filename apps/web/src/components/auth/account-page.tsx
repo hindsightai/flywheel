@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { Button, Card, CardContent, Input, Textarea } from "@hindsight-os/ui";
+import { Button, Card, CardContent, Input, Textarea } from "@hindsightai/ui";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { fieldErrors, isApiError } from "@/lib/api/client";
 import { useProfile, useUpdateProfile } from "@/lib/api/people";

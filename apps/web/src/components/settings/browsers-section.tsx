@@ -3,8 +3,8 @@
 import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { MAX_BROWSER_MAX_OPEN, MAX_BROWSER_PRICE_PER_MINUTE_CENTS, type Company } from "@hindsight-os/shared";
-import { Button, Card, CardContent, CardHeader, CardTitle, Input } from "@hindsight-os/ui";
+import { MAX_BROWSER_MAX_OPEN, MAX_BROWSER_PRICE_PER_MINUTE_CENTS, type Company } from "@hindsightai/shared";
+import { Button, Card, CardContent, CardHeader, CardTitle, Input } from "@hindsightai/ui";
 import { fieldErrors } from "@/lib/api/client";
 import { usePatchCompany, usePutBrowserEgress } from "@/lib/api/companies";
 import { Field, fieldControlProps } from "@/components/field";

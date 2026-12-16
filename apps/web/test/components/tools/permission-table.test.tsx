@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { HindsightOsActSetting, ToolPermissionConnection, ToolPermissionList, ToolPermissionSetting, WebToolSetting } from "@hindsight-os/shared";
+import type { FlywheelActSetting, ToolPermissionConnection, ToolPermissionList, ToolPermissionSetting, WebToolSetting } from "@hindsightai/shared";
 import { api, company, ids, me, webTools } from "@test/fixtures";
 import { mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
@@ -44,7 +44,7 @@ function serve(items: ToolPermissionConnection[], over: { role?: "owner" | "memb
   });
   const calls = mockFetch([
     withRole(over.role ?? "owner"),
-    { path: new RegExp(`^${base}(\\?businessFunctionId=.*)?$`), body: (): ToolPermissionList => ({ businessFunctionId: fnId, webTools: webTools(), items: state, hindsightOs: null }) },
+    { path: new RegExp(`^${base}(\\?businessFunctionId=.*)?$`), body: (): ToolPermissionList => ({ businessFunctionId: fnId, webTools: webTools(), items: state, flywheel: null }) },
     {
       method: "PUT",
       path: base,
@@ -196,7 +196,7 @@ describe("the group of the web tools", () => {
     const find = (toolName: string) => state.find((one) => one.toolName === toolName)!;
     return mockFetch([
       withRole(role),
-      { path: new RegExp(`^${base}(\\?businessFunctionId=.*)?$`), body: (): ToolPermissionList => ({ businessFunctionId: fnId, webTools: state, items: [], hindsightOs: null }) },
+      { path: new RegExp(`^${base}(\\?businessFunctionId=.*)?$`), body: (): ToolPermissionList => ({ businessFunctionId: fnId, webTools: state, items: [], flywheel: null }) },
       {
         method: "PUT",
         path: webBase,
@@ -269,13 +269,13 @@ describe("the group of the web tools", () => {
   });
 });
 
-describe("the group Hindsight OS (Task C2)", () => {
+describe("the group Flywheel (Task C2)", () => {
   const rules = api(`/companies/${ids.company}/rules`);
   const testingRule = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fa1";
   const droppedPlan = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fa2";
   const guardrailOfRetire = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fa3";
   const ownRetire = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fa4";
-  const act = (over: Partial<HindsightOsActSetting> & Pick<HindsightOsActSetting, "act" | "phrase">): HindsightOsActSetting => ({
+  const act = (over: Partial<FlywheelActSetting> & Pick<FlywheelActSetting, "act" | "phrase">): FlywheelActSetting => ({
     text: `Ask me before you ${over.phrase}.`,
     setting: null,
     permission: "ask",
@@ -285,7 +285,7 @@ describe("the group Hindsight OS (Task C2)", () => {
     restoreRuleId: null,
     ...over,
   });
-  const acts = (): HindsightOsActSetting[] => [
+  const acts = (): FlywheelActSetting[] => [
     act({ act: "change_testing", phrase: "turn testing on or off", text: "Ask me before the lead turns testing on or off.", holdingRuleIds: [testingRule] }),
     act({ act: "accept_plan", phrase: "accept the team's plan", permission: "allow", scope: null, restoreRuleId: droppedPlan }),
     act({ act: "cancel_task", phrase: "cancel a task it did not create", permission: "allow", scope: null }),
@@ -300,7 +300,7 @@ describe("the group Hindsight OS (Task C2)", () => {
     const set = (name: string, permission: "ask" | "allow") => Object.assign(find(name), { permission, scope: permission === "ask" ? "team" : null });
     return mockFetch([
       withRole(role),
-      { path: new RegExp(`^${base}\\?businessFunctionId=`), body: (): ToolPermissionList => ({ businessFunctionId: fnId, webTools: webTools(), items: [], hindsightOs: { name: "Hindsight OS", acts: state } }) },
+      { path: new RegExp(`^${base}\\?businessFunctionId=`), body: (): ToolPermissionList => ({ businessFunctionId: fnId, webTools: webTools(), items: [], flywheel: { name: "Flywheel", acts: state } }) },
       { method: "POST", path: `${rules}/${testingRule}/drop`, status: 200, body: () => (set("change_testing", "allow"), rule({ id: testingRule, status: "dropped", source: "guardrail" })) },
       { method: "POST", path: `${rules}/${droppedPlan}/restore`, status: 200, body: () => (set("accept_plan", "ask"), rule({ source: "guardrail" })) },
       { method: "POST", path: rules, body: () => (set("cancel_task", "ask"), rule({ source: "person" })) },
@@ -308,16 +308,16 @@ describe("the group Hindsight OS (Task C2)", () => {
   }
   const renderGroup = () => renderWithProviders(<PermissionTable businessFunctionId={fnId} rulesHref="/c/acme/teams/video-production/settings/rules" />, { company: company() });
   const actRow = async (name: string) => {
-    await screen.findAllByTestId("hindsight-os-row");
-    return screen.getAllByTestId("hindsight-os-row").find((row) => row.getAttribute("data-act") === name)!;
+    await screen.findAllByTestId("flywheel-row");
+    return screen.getAllByTestId("flywheel-row").find((row) => row.getAttribute("data-act") === name)!;
   };
 
   it("shows one row for each act, with its phrase and its rule, and a menu with Allow and Ask me first and no Off", async () => {
     const user = userEvent.setup();
     serveGroup();
     renderGroup();
-    const group = await screen.findByTestId("hindsight-os-group");
-    expect(within(group).getByRole("heading", { name: "Hindsight OS" })).toBeInTheDocument();
+    const group = await screen.findByTestId("flywheel-group");
+    expect(within(group).getByRole("heading", { name: "Flywheel" })).toBeInTheDocument();
     const row = await actRow("change_testing");
     expect(row).toHaveTextContent("Turn testing on or off");
     expect(row).toHaveTextContent("Rule: Ask me before the lead turns testing on or off.");
@@ -367,7 +367,7 @@ describe("the group Hindsight OS (Task C2)", () => {
   it("ends with one line that links to the team's Rules page for the outside acts", async () => {
     serveGroup();
     renderGroup();
-    const line = await screen.findByTestId("hindsight-os-outside");
+    const line = await screen.findByTestId("flywheel-outside");
     expect(line).toHaveTextContent("Messages to many people, spending, account changes and terms stay on the Rules page.");
     expect(within(line).getByRole("link", { name: "Open Rules" })).toHaveAttribute("href", "/c/acme/teams/video-production/settings/rules");
   });

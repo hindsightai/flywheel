@@ -1,12 +1,12 @@
 import { expect, test } from "@playwright/test";
-import { PLAN_DOCUMENT, RUN_A_YOUTUBE_CHANNEL as YOUTUBE, slugify } from "@hindsight-os/shared";
+import { PLAN_DOCUMENT, RUN_A_YOUTUBE_CHANNEL as YOUTUBE, slugify } from "@hindsightai/shared";
 import { endEveryRun } from "./live-run";
 
 // The Start form of a catalog entry. The entry's name says what the boss wants, so the form asks only for what the
 // lead cannot find: a link to what exists, a pick, or a short line for what does not exist yet. The install writes the
 // entry and each answer for the team, sets no north star, and holds the start for no account. The lead has its first
 // task at once. The browser's timezone reaches the routines.
-const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
+const apiUrl = `http://localhost:${process.env.FLYWHEEL_E2E_SERVER_PORT ?? "4810"}`;
 const stamp = Date.now().toString(36);
 const name = `E2E start ${stamp}`;
 const company = { name, slug: slugify(name) };

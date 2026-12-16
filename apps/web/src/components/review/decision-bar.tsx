@@ -2,7 +2,7 @@
 
 import { useState, type MouseEvent, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
-import { Button, Textarea } from "@hindsight-os/ui";
+import { Button, Textarea } from "@hindsightai/ui";
 
 /**
  * The decision, always in view: a bar at the foot of the window while the person reads what they decide.

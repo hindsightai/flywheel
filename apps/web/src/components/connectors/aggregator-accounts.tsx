@@ -2,8 +2,8 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
-import { kindToolName, type AggregatorAccount, type AggregatorProvider, type PendingConnect } from "@hindsight-os/shared";
-import { Badge, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input } from "@hindsight-os/ui";
+import { kindToolName, type AggregatorAccount, type AggregatorProvider, type PendingConnect } from "@hindsightai/shared";
+import { Badge, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input } from "@hindsightai/ui";
 import { useCheckAggregator, useConnectAggregator, useDisconnectAggregator, useStartAggregatorOAuth } from "@/lib/api/aggregators";
 import { useErrorToast } from "@/lib/api/errors";
 import { useFinishPendingConnect, usePendingConnect } from "@/lib/api/connector-ways";

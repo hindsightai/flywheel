@@ -1,4 +1,4 @@
-import type { Executor } from "@hindsight-os/db";
+import type { Executor } from "@hindsightai/db";
 import { ConflictError } from "../errors";
 import { findTask } from "../repos/tasks";
 import { sameFileRefusal, signOffRefusal, versionMediaRefusal } from "../repos/work-product-reads";

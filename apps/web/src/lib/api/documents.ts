@@ -11,7 +11,7 @@ import {
   type DocumentPatch,
   type DocumentRevise,
   type DocumentRevisionSummary,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";

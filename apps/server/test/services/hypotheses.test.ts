@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
-import { businessFunctions, experiments, hypotheses, taskInteractions } from "@hindsight-os/db";
-import { MeasureDefine, PACING_LABELS } from "@hindsight-os/shared";
+import { businessFunctions, experiments, hypotheses, taskInteractions } from "@hindsightai/db";
+import { MeasureDefine, PACING_LABELS } from "@hindsightai/shared";
 import { boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

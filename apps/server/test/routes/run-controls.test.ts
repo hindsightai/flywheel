@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { agentWakeupRequests } from "@hindsight-os/db";
+import { agentWakeupRequests } from "@hindsightai/db";
 import { createCompany, createTask, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

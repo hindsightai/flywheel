@@ -21,8 +21,8 @@ import {
   requestReviewObligations,
   type Executor,
   type workProductMemoryCases,
-} from "@hindsight-os/db";
-import { ApprovePayload, EvidencePublicLink, memoryObservationRequirements, WORK_PRODUCT_DELIVERABLE_KEY, type EvidenceDefinition, type WorkMemoryPolicy } from "@hindsight-os/shared";
+} from "@hindsightai/db";
+import { ApprovePayload, EvidencePublicLink, memoryObservationRequirements, WORK_PRODUCT_DELIVERABLE_KEY, type EvidenceDefinition, type WorkMemoryPolicy } from "@hindsightai/shared";
 import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { workOutcomeSql } from "../repos/work-outcomes";
 import { currentCompletionEvidence } from "../repos/completion-evidence";

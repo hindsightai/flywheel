@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { Team } from "@hindsight-os/shared";
+import type { Team } from "@hindsightai/shared";
 import { useRouter } from "@/i18n/navigation";
 import { api, company, ids, liveRunItem, me, profile } from "@test/fixtures";
 import { mockFetch, type MockRoute } from "@test/mock-fetch";

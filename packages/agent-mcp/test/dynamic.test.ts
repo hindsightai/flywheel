@@ -16,7 +16,7 @@ describe("the agent's dynamic tools", () => {
     const tools = await dynamicTools(env, fetchImpl as unknown as typeof fetch);
     expect(fetchImpl).toHaveBeenCalledWith("http://localhost:1/api/v1/agents/me/tools", expect.objectContaining({ method: "GET" }));
     expect(tools).toHaveLength(1);
-    expect(toolNameOf(tools[0]!)).toBe("hos_notion__search_pages");
+    expect(toolNameOf(tools[0]!)).toBe("flywheel_notion__search_pages");
     expect(tools[0]!.description).toContain("Notion (team)");
   });
 

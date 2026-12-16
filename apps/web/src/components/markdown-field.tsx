@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Pencil } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { Button, Label, Textarea } from "@hindsight-os/ui";
+import { Button, Label, Textarea } from "@hindsightai/ui";
 import { Markdown } from "@/components/markdown";
 
 /** A markdown string shown rendered, with Edit → textarea → Save. Used for the task description, the project summary, and the goal description. */

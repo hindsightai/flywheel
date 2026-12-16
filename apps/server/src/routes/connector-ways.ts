@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AccessRequest, ConnectTaskConnection, ConnectTaskPick, ConnectTaskView, ConnectorConnectResult, KindTools, PendingConnect, PendingConnectCreate, ToolWays } from "@hindsight-os/shared";
+import { AccessRequest, ConnectTaskConnection, ConnectTaskPick, ConnectTaskView, ConnectorConnectResult, KindTools, PendingConnect, PendingConnectCreate, ToolWays } from "@hindsightai/shared";
 import type { CurrentUserResolver } from "../auth/current-user";
 import type { AppEnv } from "../env";
 import type { ConnectTasksService } from "../services/connect-tasks";

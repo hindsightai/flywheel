@@ -1,4 +1,4 @@
-import { cn } from "@hindsight-os/ui";
+import { cn } from "@hindsightai/ui";
 
 /**
  * How the rail draws.

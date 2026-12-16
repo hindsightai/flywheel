@@ -1,6 +1,6 @@
 import { missingBankGrant, type GrantTeamBanks } from "./bank-access-grant";
-import { accessRequests, agentWakeupRequests, companies, newId, requestThreadAttempts, requestThreadCommands, requestThreadMessages, tasks, requestThreads, type Database, type Tx } from "@hindsight-os/db";
-import { declaredAccessNeed } from "@hindsight-os/shared";
+import { accessRequests, agentWakeupRequests, companies, newId, requestThreadAttempts, requestThreadCommands, requestThreadMessages, tasks, requestThreads, type Database, type Tx } from "@hindsightai/db";
+import { declaredAccessNeed } from "@hindsightai/shared";
 import { and, asc, eq, gt, isNotNull, sql } from "drizzle-orm";
 import { retryOnLockConflict } from "../db/errors";
 import type { ReuseAccessReceipt } from "./access-request-shared-receipts";

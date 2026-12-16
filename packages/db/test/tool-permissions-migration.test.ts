@@ -50,24 +50,24 @@ describe("0098 old rules and policies become permissions", () => {
       // The foreign keys are off. The migration must check each team and each connection itself.
       await tx.unsafe("set local session_replication_role = replica");
       for (const [fn, team, slug] of [[fn1, teamA, "one"], [fn2, teamA, "two"], [fn3, teamB, "three"], [fn4, teamB, "four"]] as const) {
-        await tx.unsafe(`insert into hindsight_os.business_functions (id, company_id, team_id, name, slug) values ('${fn}', '${org}', '${team}', 'Site', '${slug}')`);
+        await tx.unsafe(`insert into flywheel.business_functions (id, company_id, team_id, name, slug) values ('${fn}', '${org}', '${team}', 'Site', '${slug}')`);
       }
-      await tx.unsafe(`insert into hindsight_os.agents (id, company_id, slug, name, title, avatar_seed, business_function_id) values ('${agentX}', '${org}', 'x', 'X', 'Writer', 'x', '${fn2}')`);
-      await tx.unsafe(`update hindsight_os.business_functions set lead_agent_id = '${agentX}' where id = '${fn3}'`);
+      await tx.unsafe(`insert into flywheel.agents (id, company_id, slug, name, title, avatar_seed, business_function_id) values ('${agentX}', '${org}', 'x', 'X', 'Writer', 'x', '${fn2}')`);
+      await tx.unsafe(`update flywheel.business_functions set lead_agent_id = '${agentX}' where id = '${fn3}'`);
       // An agent on a team with two functions, with no function of its own and none it leads.
-      await tx.unsafe(`insert into hindsight_os.agents (id, company_id, slug, name, title, avatar_seed, team_id) values ('${agentY}', '${org}', 'y', 'Y', 'Helper', 'y', '${teamB}')`);
-      for (const [app, company, key] of [[appGh, org, "github"], [appComposio, org, "composio"], [appBrowser, org, "hindsight_browser"], [appOther, other, "github"]] as const) {
-        await tx.unsafe(`insert into hindsight_os.tool_applications (id, company_id, key, name, type) values ('${app}', '${company}', '${key}', '${key}', 'mcp_http')`);
+      await tx.unsafe(`insert into flywheel.agents (id, company_id, slug, name, title, avatar_seed, team_id) values ('${agentY}', '${org}', 'y', 'Y', 'Helper', 'y', '${teamB}')`);
+      for (const [app, company, key] of [[appGh, org, "github"], [appComposio, org, "composio"], [appBrowser, org, "flywheel_browser"], [appOther, other, "github"]] as const) {
+        await tx.unsafe(`insert into flywheel.tool_applications (id, company_id, key, name, type) values ('${app}', '${company}', '${key}', '${key}', 'mcp_http')`);
       }
       for (const [conn, company, app, name, config] of [
         [gh1, org, appGh, "GitHub one", "{}"],
         [gh2, org, appGh, "GitHub two", "{}"],
         [composio, org, appComposio, "Composio", "{}"],
         [composio2, org, appComposio, "Composio two", "{}"],
-        [browser, org, appBrowser, "Hindsight Browser", `{"url":"hindsight://browser"}`],
+        [browser, org, appBrowser, "Flywheel Browser", `{"url":"flywheel://browser"}`],
         [otherConn, other, appOther, "GitHub", "{}"],
       ] as const) {
-        await tx.unsafe(`insert into hindsight_os.tool_connections (id, company_id, application_id, name, transport, config) values ('${conn}', '${company}', '${app}', '${name}', 'mcp_http', '${config}')`);
+        await tx.unsafe(`insert into flywheel.tool_connections (id, company_id, application_id, name, transport, config) values ('${conn}', '${company}', '${app}', '${name}', 'mcp_http', '${config}')`);
       }
       for (const [entry, company, conn, toolName, risk, status] of [
         [deleteRepo, org, gh1, "delete_repo", "destructive", "active"],
@@ -79,12 +79,12 @@ describe("0098 old rules and policies become permissions", () => {
         [browserEnd, org, browser, "browser_end", "destructive", "active"],
         [dropTable, other, otherConn, "drop_table", "destructive", "active"],
       ] as const) {
-        await tx.unsafe(`insert into hindsight_os.tool_catalog_entries (id, company_id, connection_id, name, tool_name, risk_level, status, version_hash) values ('${entry}', '${company}', '${conn}', '${entry}', '${toolName}', '${risk}', '${status}', 'h')`);
+        await tx.unsafe(`insert into flywheel.tool_catalog_entries (id, company_id, connection_id, name, tool_name, risk_level, status, version_hash) values ('${entry}', '${company}', '${conn}', '${entry}', '${toolName}', '${risk}', '${status}', 'h')`);
       }
 
       const aRule = (ruleId: string, fn: string | null, values: { act?: string; effect?: string; tool?: object; source?: string; status?: string; by?: string }) =>
         tx.unsafe(
-          `insert into hindsight_os.rules (id, company_id, business_function_id, text, act, effect, tool, source, status, created_by_kind, created_by_id) values ('${ruleId}', '${org}', ${fn ? `'${fn}'` : "null"}, 'A rule.', ${values.act ? `'${values.act}'` : "null"}, '${values.effect ?? "allow"}', ${values.tool ? `'${JSON.stringify(values.tool)}'` : "null"}, '${values.source ?? "person"}', '${values.status ?? "active"}', 'user', '${values.by ?? person}')`,
+          `insert into flywheel.rules (id, company_id, business_function_id, text, act, effect, tool, source, status, created_by_kind, created_by_id) values ('${ruleId}', '${org}', ${fn ? `'${fn}'` : "null"}, 'A rule.', ${values.act ? `'${values.act}'` : "null"}, '${values.effect ?? "allow"}', ${values.tool ? `'${JSON.stringify(values.tool)}'` : "null"}, '${values.source ?? "person"}', '${values.status ?? "active"}', 'user', '${values.by ?? person}')`,
         );
       // Allow rules.
       await aRule(rule.allowOne, fn1, { tool: { applicationKey: "github", connectionId: gh1, toolName: "create_issue" } });
@@ -109,7 +109,7 @@ describe("0098 old rules and policies become permissions", () => {
       await aRule(rule.droppedFn4, fn4, { act: "delete_outside", effect: "hold", source: "guardrail", status: "dropped" });
 
       const aPolicy = (policyId: string, type: string, selector: object, config: object = {}) =>
-        tx.unsafe(`insert into hindsight_os.tool_policies (id, company_id, name, policy_type, selector, config) values ('${policyId}', '${org}', '${policyId}', '${type}', '${JSON.stringify(selector)}', '${JSON.stringify(config)}')`);
+        tx.unsafe(`insert into flywheel.tool_policies (id, company_id, name, policy_type, selector, config) values ('${policyId}', '${org}', '${policyId}', '${type}', '${JSON.stringify(selector)}', '${JSON.stringify(config)}')`);
       // Two policies for the same tool: Ask me first wins over Allow.
       await aPolicy(policy.askTool, "require_approval", { connectionId: gh1, toolName: "close_issue" });
       await aPolicy(policy.allowEntry, "allow", { catalogEntryId: closeIssue });
@@ -132,16 +132,16 @@ describe("0098 old rules and policies become permissions", () => {
       await aPolicy(policy.trustNoFunction, "trust_rule", { agentId: agentY, connectionId: gh1, toolName: "create_issue" }, { versionHash: "h" });
 
       // A row the person set already stays as it is.
-      await tx.unsafe(`insert into hindsight_os.tool_permissions (id, company_id, business_function_id, connection_id, tool_name, permission, set_by_kind, set_by_id) values (gen_random_uuid(), '${org}', '${fn4}', '${gh1}', 'list_repos', 'off', 'person', '${person}')`);
+      await tx.unsafe(`insert into flywheel.tool_permissions (id, company_id, business_function_id, connection_id, tool_name, permission, set_by_kind, set_by_id) values (gen_random_uuid(), '${org}', '${fn4}', '${gh1}', 'list_repos', 'off', 'person', '${person}')`);
 
       for (const statement of sql.split("--> statement-breakpoint")) await tx.unsafe(statement);
       const permissions = () =>
         tx.unsafe<PermissionRow[]>(
-          `select business_function_id, connection_id, tool_name, permission::text, set_by_kind from hindsight_os.tool_permissions where company_id in ('${org}', '${other}') order by connection_id, tool_name, business_function_id nulls first`,
+          `select business_function_id, connection_id, tool_name, permission::text, set_by_kind from flywheel.tool_permissions where company_id in ('${org}', '${other}') order by connection_id, tool_name, business_function_id nulls first`,
         );
       const rules = () =>
-        tx.unsafe<RuleRow[]>(`select id, act::text, effect::text, status::text, retired_at is not null as retired, replaces_rule_id, created_by_kind::text from hindsight_os.rules where company_id = '${org}'`);
-      const policies = () => tx.unsafe<{ id: string; enabled: boolean; policy_type: string }[]>(`select id, enabled, policy_type::text from hindsight_os.tool_policies where company_id = '${org}'`);
+        tx.unsafe<RuleRow[]>(`select id, act::text, effect::text, status::text, retired_at is not null as retired, replaces_rule_id, created_by_kind::text from flywheel.rules where company_id = '${org}'`);
+      const policies = () => tx.unsafe<{ id: string; enabled: boolean; policy_type: string }[]>(`select id, enabled, policy_type::text from flywheel.tool_policies where company_id = '${org}'`);
       const first = { permissions: await permissions(), rules: await rules(), policies: await policies() };
 
       const row = (fn: string | null, conn: string, tool: string, permission: string, by = "migration"): PermissionRow => ({ business_function_id: fn, connection_id: conn, tool_name: tool, permission, set_by_kind: by });
@@ -218,7 +218,7 @@ describe("0098 old rules and policies become permissions", () => {
       expect(await policies()).toEqual(expect.arrayContaining(first.policies));
 
       for (const table of ["tool_permissions", "tool_policies", "rules", "tool_catalog_entries", "tool_connections", "tool_applications", "agents", "business_functions"]) {
-        await tx.unsafe(`delete from hindsight_os.${table} where company_id in ('${org}', '${other}')`);
+        await tx.unsafe(`delete from flywheel.${table} where company_id in ('${org}', '${other}')`);
       }
     });
   });
@@ -241,13 +241,13 @@ describe("0099 a Composio Allow-all row from an old rule goes back to the defaul
     await t.sql.begin(async (tx) => {
       await tx.unsafe("set local session_replication_role = replica");
       for (const [app, key] of [[appComposio, "composio"], [appGh, "github"]] as const) {
-        await tx.unsafe(`insert into hindsight_os.tool_applications (id, company_id, key, name, type) values ('${app}', '${org}', '${key}', '${key}', 'mcp_http')`);
+        await tx.unsafe(`insert into flywheel.tool_applications (id, company_id, key, name, type) values ('${app}', '${org}', '${key}', '${key}', 'mcp_http')`);
       }
       for (const [conn, app] of [[composio, appComposio], [gh, appGh]] as const) {
-        await tx.unsafe(`insert into hindsight_os.tool_connections (id, company_id, application_id, name, transport, config) values ('${conn}', '${org}', '${app}', '${conn}', 'mcp_http', '{}')`);
+        await tx.unsafe(`insert into flywheel.tool_connections (id, company_id, application_id, name, transport, config) values ('${conn}', '${org}', '${app}', '${conn}', 'mcp_http', '{}')`);
       }
       const aRow = (fn: string, conn: string, toolName: string, permission: string, kind: string) =>
-        tx.unsafe(`insert into hindsight_os.tool_permissions (id, company_id, business_function_id, connection_id, tool_name, permission, set_by_kind, set_by_id) values (gen_random_uuid(), '${org}', '${fn}', '${conn}', '${toolName}', '${permission}', '${kind}', ${kind === "person" ? `'${person}'` : "null"})`);
+        tx.unsafe(`insert into flywheel.tool_permissions (id, company_id, business_function_id, connection_id, tool_name, permission, set_by_kind, set_by_id) values (gen_random_uuid(), '${org}', '${fn}', '${conn}', '${toolName}', '${permission}', '${kind}', ${kind === "person" ? `'${person}'` : "null"})`);
       // Deleted: a "*" Allow that 0098 wrote on Composio. It let each delete, spend and publish slug run unasked.
       await aRow(fn1, composio, "*", "allow", "migration");
       // Kept: the person's own choice, a slug row, an Ask me first, and a "*" row on another application.
@@ -258,7 +258,7 @@ describe("0099 a Composio Allow-all row from an old rule goes back to the defaul
 
       const rows = () =>
         tx.unsafe<{ business_function_id: string; connection_id: string; tool_name: string; permission: string; set_by_kind: string }[]>(
-          `select business_function_id, connection_id, tool_name, permission::text, set_by_kind from hindsight_os.tool_permissions where company_id = '${org}' order by connection_id, tool_name, business_function_id`,
+          `select business_function_id, connection_id, tool_name, permission::text, set_by_kind from flywheel.tool_permissions where company_id = '${org}' order by connection_id, tool_name, business_function_id`,
         );
       const before = await rows();
       for (const statement of sql.split("--> statement-breakpoint")) await tx.unsafe(statement);
@@ -270,7 +270,7 @@ describe("0099 a Composio Allow-all row from an old rule goes back to the defaul
       for (const statement of sql.split("--> statement-breakpoint")) await tx.unsafe(statement);
       expect(await rows()).toEqual(after);
 
-      for (const table of ["tool_permissions", "tool_connections", "tool_applications"]) await tx.unsafe(`delete from hindsight_os.${table} where company_id = '${org}'`);
+      for (const table of ["tool_permissions", "tool_connections", "tool_applications"]) await tx.unsafe(`delete from flywheel.${table} where company_id = '${org}'`);
     });
   });
 });
@@ -291,10 +291,10 @@ describe("0111 an Ask me first row from an old rule goes back to the default", (
     const org = id(), fn1 = id(), fn2 = id(), appComposio = id(), composio = id(), person = id();
     await t.sql.begin(async (tx) => {
       await tx.unsafe("set local session_replication_role = replica");
-      await tx.unsafe(`insert into hindsight_os.tool_applications (id, company_id, key, name, type) values ('${appComposio}', '${org}', 'composio', 'composio', 'mcp_http')`);
-      await tx.unsafe(`insert into hindsight_os.tool_connections (id, company_id, application_id, name, transport, config) values ('${composio}', '${org}', '${appComposio}', 'Composio', 'mcp_http', '{}')`);
+      await tx.unsafe(`insert into flywheel.tool_applications (id, company_id, key, name, type) values ('${appComposio}', '${org}', 'composio', 'composio', 'mcp_http')`);
+      await tx.unsafe(`insert into flywheel.tool_connections (id, company_id, application_id, name, transport, config) values ('${composio}', '${org}', '${appComposio}', 'Composio', 'mcp_http', '{}')`);
       const aRow = (fn: string, toolName: string, permission: string, kind: string) =>
-        tx.unsafe(`insert into hindsight_os.tool_permissions (id, company_id, business_function_id, connection_id, tool_name, permission, set_by_kind, set_by_id) values (gen_random_uuid(), '${org}', '${fn}', '${composio}', '${toolName}', '${permission}', '${kind}', ${kind === "person" ? `'${person}'` : "null"})`);
+        tx.unsafe(`insert into flywheel.tool_permissions (id, company_id, business_function_id, connection_id, tool_name, permission, set_by_kind, set_by_id) values (gen_random_uuid(), '${org}', '${fn}', '${composio}', '${toolName}', '${permission}', '${kind}', ${kind === "person" ? `'${person}'` : "null"})`);
       // Deleted: the Ask me first rows that 0098 wrote.
       await aRow(fn1, "COMPOSIO_REMOTE_BASH_TOOL", "ask", "migration");
       await aRow(fn1, "COMPOSIO_REMOTE_WORKBENCH", "ask", "migration");
@@ -306,7 +306,7 @@ describe("0111 an Ask me first row from an old rule goes back to the default", (
 
       const rows = () =>
         tx.unsafe<{ business_function_id: string; tool_name: string; permission: string; set_by_kind: string }[]>(
-          `select business_function_id, tool_name, permission::text, set_by_kind from hindsight_os.tool_permissions where company_id = '${org}' order by business_function_id, tool_name`,
+          `select business_function_id, tool_name, permission::text, set_by_kind from flywheel.tool_permissions where company_id = '${org}' order by business_function_id, tool_name`,
         );
       const before = await rows();
       for (const statement of sql.split("--> statement-breakpoint")) await tx.unsafe(statement);
@@ -318,7 +318,7 @@ describe("0111 an Ask me first row from an old rule goes back to the default", (
       for (const statement of sql.split("--> statement-breakpoint")) await tx.unsafe(statement);
       expect(await rows()).toEqual(after);
 
-      for (const table of ["tool_permissions", "tool_connections", "tool_applications"]) await tx.unsafe(`delete from hindsight_os.${table} where company_id = '${org}'`);
+      for (const table of ["tool_permissions", "tool_connections", "tool_applications"]) await tx.unsafe(`delete from flywheel.${table} where company_id = '${org}'`);
     });
   });
 });

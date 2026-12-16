@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { CATALOG, CLAIMS, liveTools } from "../src/catalog";
-import { ASK_PROMPT_MAX, ASK_SHORT_PROMPT, describeToolCall } from "@hindsight-os/shared";
+import { ASK_PROMPT_MAX, ASK_SHORT_PROMPT, describeToolCall } from "@hindsightai/shared";
 import { ApiCallError } from "../src/client";
 import { toolsFor } from "../src/server";
 
@@ -17,7 +17,7 @@ describe("tool catalog", () => {
   it("sends a readable document with an addressed private reply", async () => {
     const reply = CATALOG.find(tool => tool.name === "reply_to_message")!;
     const api = vi.fn().mockResolvedValue({});
-    const env = { apiUrl: "http://hos.test", apiKey: "test", companyId: "c", agentId: "a", runId: "r", taskId: "t" };
+    const env = { apiUrl: "http://flywheel.test", apiKey: "test", companyId: "c", agentId: "a", runId: "r", taskId: "t" };
     const address = { turnId: crypto.randomUUID(), deliveryKey: crypto.randomUUID(), intent: "final" };
     const document = { title: "Maintenance checklist", body: "# Before the inspection\n\nCheck the pressure." };
     const schema = z.object(reply.input);
@@ -54,7 +54,7 @@ describe("tool catalog", () => {
       calls.push({ method, path, body });
       return { id: "in1", status: "withdrawn" };
     }) as Parameters<typeof tool.call>[1];
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
     const message = "I found the answer in the brief, so I’m withdrawing my question.";
     expect(z.object(tool.input).safeParse({ interactionId: "in1" }).success).toBe(false);
     await tool.call(z.object(tool.input).parse({ interactionId: "in1", message }), api, env);
@@ -64,7 +64,7 @@ describe("tool catalog", () => {
   it("retrieves a page of edits and submits the chosen citation alongside the lead's explanation", async () => {
     const context = CATALOG.find(tool => tool.name === "get_feedback_context")!;
     const record = CATALOG.find(tool => tool.name === "record_feedback_decision")!;
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c", agentId: "a", runId: "r", taskId: "t" };
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c", agentId: "a", runId: "r", taskId: "t" };
     const api = vi.fn().mockResolvedValue({});
     const id = crypto.randomUUID();
     const selection = { sourceId: "comment:" + id, effect: { kind: "revision", id }, cursor: "page-2" };
@@ -84,7 +84,7 @@ describe("tool catalog", () => {
     const tool = CATALOG.find(t => t.name === "request_task_changes");
     expect(tool).toBeDefined();
     const api = vi.fn().mockResolvedValue({});
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c", agentId: "a", runId: "r", taskId: "review" };
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c", agentId: "a", runId: "r", taskId: "review" };
     await tool!.call({ authorTaskId: "draft", instructions: "Check the source." }, api, env);
     expect(api).toHaveBeenCalledWith("POST", "/api/v1/agents/me/tasks/review/request-changes", { authorTaskId: "draft", instructions: "Check the source." });
     expect(tool!.claims).toEqual([]);
@@ -111,7 +111,7 @@ describe("tool catalog", () => {
       calls.push({ method, path });
       return { connections: [], kind: null };
     }) as Parameters<typeof tool.call>[1];
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
     await tool.call({ kind: "crm" }, api, env);
     await tool.call({}, api, env);
     expect(calls).toEqual([{ method: "GET", path: "/api/v1/agents/me/connections?kind=crm" }, { method: "GET", path: "/api/v1/agents/me/connections" }]);
@@ -200,7 +200,7 @@ describe("tool catalog", () => {
       calls.push({ method, path, body });
       return {};
     }) as Parameters<typeof upsert.call>[1];
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
     await upsert.call(z.object(upsert.input).parse({ key: "competitor-list", title: "Competitor list", body: "# Competitor list", ownerKind: "pipeline", ownerId: "p1" }), api, env);
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/documents", body: { key: "competitor-list", title: "Competitor list", body: "# Competitor list", ownerKind: "pipeline", ownerId: "p1" } }]);
   });
@@ -211,7 +211,7 @@ describe("tool catalog", () => {
       calls.push({ method, path, body });
       return {};
     }) as Parameters<(typeof CATALOG)[number]["call"]>[1];
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
     const call = (name: string, args: Record<string, unknown>) => {
       const tool = CATALOG.find((t) => t.name === name)!;
       return tool.call(z.object(tool.input).parse(args) as never, api, env);
@@ -243,7 +243,7 @@ describe("tool catalog", () => {
       calls.push({ method, path, body });
       return {};
     }) as Parameters<typeof edit.call>[1];
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
     const call = (args: Record<string, unknown>) => edit.call(z.object(edit.input).parse(args), api, env);
     await call({ documentId: "d1", note: "A new row.", append: "| Blog | 1 |", replace: null });
     await call({ documentId: "d1", note: "Home has 4 links.", replace: { find: "| Home | 3 |", with: "| Home | 4 |" } });
@@ -261,7 +261,7 @@ describe("tool catalog", () => {
       calls.push({ method, path, body });
       return {};
     }) as Parameters<typeof tool.call>[1];
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
     const call = (args: Record<string, unknown>) => tool.call(z.object(tool.input).parse(args), api, env);
     await call({ reason: "The boss asked.", replace: { find: "every claim", with: "each number" }, append: null, body: null });
     await call({ reason: "The boss asked.", append: "Lead with the number." });
@@ -275,7 +275,7 @@ describe("tool catalog", () => {
     ]);
     expect(() => z.object(tool.input).parse({ append: "x" })).toThrow();
     expect(toolsFor({ claims: [] }).some((t) => t.name === "change_charter")).toBe(true);
-    expect(describeToolCall("mcp__hindsight_os__hos_change_charter")).toMatchObject({ known: true, label: "Changed a charter" });
+    expect(describeToolCall("mcp__flywheel__flywheel_change_charter")).toMatchObject({ known: true, label: "Changed a charter" });
     for (const name of ["upsert_document", "edit_document"]) expect(CATALOG.find((t) => t.name === name)!.description, name).toContain("To change your charter, use change_charter.");
   });
 
@@ -286,7 +286,7 @@ describe("tool catalog", () => {
     expect(edit.sideEffect).toBe(upsert.sideEffect);
     expect(edit.stub).toBe(upsert.stub);
     for (const claims of [[], ["discovery:tasks:read"]]) expect(toolsFor({ claims }).some((t) => t.name === "edit_document"), claims.join()).toBe(toolsFor({ claims }).some((t) => t.name === "upsert_document"));
-    expect(describeToolCall("mcp__hindsight_os__hos_edit_document")).toMatchObject({ known: true, label: "Changed 1 part of a document" });
+    expect(describeToolCall("mcp__flywheel__flywheel_edit_document")).toMatchObject({ known: true, label: "Changed 1 part of a document" });
     expect(edit.description).toContain("To write the plan, use write_plan.");
   });
 
@@ -297,7 +297,7 @@ describe("tool catalog", () => {
       calls.push(`${method} ${path}`);
       return {};
     }) as Parameters<typeof get.call>[1];
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
     const call = (args: Record<string, unknown>) => get.call(z.object(get.input).parse(args), api, env);
     await call({ documentId: "d1" });
     await call({ documentId: "d1", outline: false, section: null });
@@ -329,7 +329,7 @@ describe("tool catalog", () => {
       calls.push({ method, path });
       return { items: [] };
     }) as Parameters<typeof list.call>[1];
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
     await list.call(z.object(list.input).parse({}), api, env);
     expect(calls).toEqual([{ method: "GET", path: "/api/v1/agents/me/deliverable-types" }]);
     expect(list.sideEffect).toBe("read");
@@ -342,7 +342,7 @@ describe("tool catalog", () => {
       calls.push({ method, path, body });
       return {};
     }) as never;
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
     const fn = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
     const write = CATALOG.find((t) => t.name === "write_plan")!;
     expect(write.description).toContain("Only the team lead may do this.");
@@ -386,7 +386,7 @@ describe("tool catalog", () => {
     expect(cancel.claims).toEqual([]);
     expect(cancel.sideEffect).toBe("write");
     expect(cancel.description).toContain("The rules decide whether the boss approves first.");
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof cancel.call>[2];
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof cancel.call>[2];
     await cancel.call({ taskId: "t2", reason: "A duplicate of t3." }, api, env);
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/tasks/t2/cancel", body: { reason: "A duplicate of t3." } }]);
   });
@@ -400,7 +400,7 @@ describe("tool catalog", () => {
     }) as Parameters<typeof change.call>[1];
     expect(change.sideEffect).toBe("write");
     expect(change.description).toContain("The rules decide whether the boss approves first.");
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof change.call>[2];
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof change.call>[2];
     await change.call({ businessFunctionId: "f1", tests: true, reason: "Compare two openings." }, api, env);
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/testing", body: { businessFunctionId: "f1", tests: true, reason: "Compare two openings." } }]);
   });
@@ -415,7 +415,7 @@ describe("tool catalog", () => {
     expect(change.sideEffect).toBe("write");
     expect(change.description).toContain("The rules decide whether the boss approves first.");
     expect(change.description).not.toContain("Only the team lead");
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof change.call>[2];
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof change.call>[2];
     await change.call({ businessFunctionId: "f1", planAheadDays: 21, reason: "The review needs three weeks." }, api, env);
     expect(calls).toEqual([{ method: "PATCH", path: "/api/v1/agents/me/pacing", body: { businessFunctionId: "f1", planAheadDays: 21, reason: "The review needs three weeks." } }]);
   });
@@ -438,7 +438,7 @@ describe("tool catalog", () => {
     for (const words of ["one short sentence", "with no labels", "opens the body to read why"]) expect(propose.description).not.toContain(words);
     expect(describeToolCall("read_north_star").known).toBe(true);
     expect(describeToolCall("propose_north_star_change").known).toBe(true);
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof read.call>[2];
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof read.call>[2];
     await read.call({ businessFunctionId: "f1" }, api, env);
     const body = { businessFunctionId: "f1", statement: "More readers each week", body: "For people who buy.", measureKeys: ["readers", "replies"], reason: "Readers say more than views." };
     await propose.call(body, api, env);
@@ -463,7 +463,7 @@ describe("tool catalog", () => {
     expect(decide.description).toContain("The rules decide whether the boss approves first.");
     for (const tool of [propose, decide]) expect(tool.description).not.toContain("Only the team lead");
     for (const name of ["list_hypotheses", "propose_hypothesis", "decide_hypothesis"]) expect(describeToolCall(name).known).toBe(true);
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof list.call>[2];
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof list.call>[2];
     await list.call({ businessFunctionId: "f1" }, api, env);
     await list.call({ businessFunctionId: "f1", status: "testing" }, api, env);
     const body = { businessFunctionId: "f1", title: "A short title", statement: "What the team believes, and why it believes it.", measureKey: "readers", expected: { direction: "up" as const, size: "a tenth more", showsBy: "2026-12-15" }, scope: "piece" as const };
@@ -492,7 +492,7 @@ describe("tool catalog", () => {
       expect(write.description).not.toContain("Only the team lead");
     }
     for (const name of ["list_goals", "set_goal", "change_goal", "decide_goal"]) expect(describeToolCall(name).known).toBe(true);
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof list.call>[2];
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof list.call>[2];
     await list.call({ businessFunctionId: "f1", status: "active" }, api, env);
     const body = { businessFunctionId: "f1", hypothesisId: "h1", measureKey: "readers", target: 200, startOn: "2026-11-01", endOn: "2026-12-01", approach: "What the team does.", reason: "Why." };
     await set.call(body, api, env);
@@ -518,7 +518,7 @@ describe("tool catalog", () => {
     expect(read.claims).toEqual([]);
     expect(read.description).toBe("Read why your team needs a plan now. It lists goals with no work on the schedule. It lists result checks that finished since your last plan. It lists goals that ended with work in backlog. An empty list means nothing to plan.");
     expect(describeToolCall("read_plan_needs").known).toBe(true);
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof read.call>[2];
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof read.call>[2];
     await read.call({ businessFunctionId: "f1" }, api, env);
     expect(calls).toEqual([{ method: "GET", path: "/api/v1/agents/me/plan-needs?businessFunctionId=f1", body: undefined }]);
   });
@@ -533,7 +533,7 @@ describe("tool catalog", () => {
     expect(hold.sideEffect).toBe("write");
     expect(hold.description).not.toContain("Only the team lead");
     expect(describeToolCall("hold_plan").known).toBe(true);
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof hold.call>[2];
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof hold.call>[2];
     await hold.call({ goalId: "g1", reason: "Two results come in first." }, api, env);
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/goals/g1/hold-plan", body: { reason: "Two results come in first." } }]);
     expect(z.object(hold.input).safeParse({ goalId: "g1", reason: "" }).success).toBe(false);
@@ -546,7 +546,7 @@ describe("tool catalog", () => {
       calls.push({ method, path, body });
       return {};
     }) as Parameters<ReturnType<typeof tool>["call"]>[1];
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<ReturnType<typeof tool>["call"]>[2];
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<ReturnType<typeof tool>["call"]>[2];
     for (const name of ["write_skill", "update_routine", "write_plan", "hire_agent"]) expect(tool(name).description).toContain("hypothesisId, goalId or experimentId");
     await tool("update_routine").call({ routineId: "r9", instructions: "Read the test.", reason: "The test needs it.", experimentId: "e1" }, api, env);
     await tool("write_plan").call({ businessFunctionId: "f1", body: "# Plan", reason: "It held.", hypothesisId: "h1" }, api, env);
@@ -561,7 +561,7 @@ describe("tool catalog", () => {
       calls.push({ method, path, body });
       return {};
     }) as Parameters<typeof start.call>[1];
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof start.call>[2];
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof start.call>[2];
     for (const tool of [start, decide]) {
       expect(tool.sideEffect).toBe("write");
       expect(tool.description).not.toContain("Only the team lead");
@@ -590,7 +590,7 @@ describe("tool catalog", () => {
       expect(write.description).not.toContain("Only the team lead");
       expect(describeToolCall(write.name).known).toBe(true);
     }
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof put.call>[2];
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof put.call>[2];
     const items = [{ title: "Piece one", assignee: { kind: "agent", id: "a2" }, deliverableType: "article", fields: { "search-term": "agent memory" }, startsAt: "2026-11-21T09:00:00Z", goalId: "g1" }];
     expect((z.object(put.input).parse({ businessFunctionId: "f1", items }) as { items: unknown[] }).items[0]).toMatchObject({ fields: { "search-term": "agent memory" } });
     expect(put.description).toContain("Give fields when the item has a deliverable type: the values of the fields of the type.");
@@ -613,7 +613,7 @@ describe("tool catalog", () => {
     }) as Parameters<typeof retire.call>[1];
     expect(retire.sideEffect).toBe("write");
     expect(retire.description).toContain("The rules decide whether the boss approves first.");
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof retire.call>[2];
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof retire.call>[2];
     await retire.call({ agentId: "a2", reason: "The plan no longer needs a writer." }, api, env);
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/agents/a2/retire", body: { reason: "The plan no longer needs a writer." } }]);
   });
@@ -625,7 +625,7 @@ describe("tool catalog", () => {
       calls.push({ method, path, body });
       return {};
     }) as Parameters<(typeof tools)[number]["call"]>[1];
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<(typeof tools)[number]["call"]>[2];
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<(typeof tools)[number]["call"]>[2];
     for (const tool of tools) {
       expect(tool.sideEffect).toBe("write");
       expect(tool.description).toContain("The rules decide whether the boss approves first.");
@@ -656,7 +656,7 @@ describe("tool catalog", () => {
       calls.push({ method, path, body });
       return {};
     }) as never;
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
     await tool.call(z.object(tool.input).parse({ businessFunctionId: fn, kind: "crm", slotKey: null, why: "No deal data.", cost: "12 leads have no stage." }), api, env);
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/connection-suggestions", body: { businessFunctionId: fn, kind: "crm", why: "No deal data.", cost: "12 leads have no stage." } }]);
   });
@@ -681,7 +681,7 @@ describe("tool catalog", () => {
       calls.push({ method, path, body });
       return {};
     }) as Parameters<typeof propose.call>[1];
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
     await propose.call(shape.parse({ text: "Send nothing before 09:00.", reason: "The boss said so.", effect: "hold", act: "send_out_deliverable", businessFunctionId: "f1" }), api, env);
     // An allow rule names its tool. A null connection or tool name widens the rule.
     const tool = { applicationKey: "composio", connectionId: null, toolName: "run_code" };
@@ -707,7 +707,7 @@ describe("tool catalog", () => {
       calls.push({ method, path, body });
       return { agent: { id: "new", status: "pending_approval" }, approval: { id: "ap", status: "pending" } };
     }) as Parameters<typeof hire.call>[1];
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
     const parsed = z.object(hire.input).parse({ role: "engineer", rationale: "Ship the thing." });
     await hire.call(parsed, api, env);
     // The hire goes through the governance door, which opens the approval; the task of the run is the one it is for.
@@ -741,7 +741,7 @@ describe("tool catalog", () => {
       calls.push({ method, path, body });
       return {};
     }) as Parameters<typeof create.call>[1];
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
     await create.call(input.parse({ name: "Pitch the ten brands", startDate: "2026-10-24", targetDate: "2026-11-21" }), api, env);
     expect(calls).toEqual([
       {
@@ -762,7 +762,7 @@ describe("tool catalog", () => {
   });
 
   it("asking and suggesting both go to the interactions door on the bound task, and a suggestion needs no key to invent", async () => {
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
     const calls: { method: string; path: string; body: unknown }[] = [];
     const api = (async (method: string, path: string, body?: unknown) => {
       calls.push({ method, path, body });
@@ -828,7 +828,7 @@ describe("tool catalog", () => {
       calls.push({ method, path, body });
       return { id: "ar1", status: "pending" };
     }) as Parameters<typeof ask.call>[1];
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
     await ask.call(z.object(ask.input).parse({ draft, account: "YouTube Studio", purpose: "The analyst reads watch hours from Studio" }), api, env);
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/access-requests", body: { draft, account: "YouTube Studio", purpose: "The analyst reads watch hours from Studio", origins: [] } }]);
     calls.length = 0;
@@ -857,7 +857,7 @@ describe("tool catalog", () => {
       calls.push({ method, path, body });
       return { id: "pr1", status: "pending" };
     }) as Parameters<typeof ask.call>[1];
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
     await ask.call(z.object(ask.input).parse({ key: "FIGMA_TOKEN", name: "Figma token", justification: "The mock-up needs the file." }), api, env);
     expect(calls).toEqual([
       { method: "POST", path: "/api/v1/agents/me/secret-proposals", body: { kind: "secret", key: "FIGMA_TOKEN", name: "Figma token", justification: "The mock-up needs the file.", taskId: "t1" } },
@@ -875,7 +875,7 @@ describe("tool catalog", () => {
       calls.push({ method, path, body });
       return { id: "ap", status: "pending" };
     }) as Parameters<typeof ask.call>[1];
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
     await ask.call(z.object(ask.input).parse({ draft, title: "Spend $200 on ads" }), api, env);
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/approvals", body: { draft, title: "Spend $200 on ads", rationale: "", taskIds: ["t1"] } }]);
   });
@@ -891,7 +891,7 @@ describe("tool catalog", () => {
 
   /** Task 2.1: an agent shows the boss files on a request and on each choice of a question. */
   it("request_approval and ask_user_questions take files the agent handed over, and say that each one is handed over first", async () => {
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
     const calls: { method: string; path: string; body: unknown }[] = [];
     const api = (async (method: string, path: string, body?: unknown) => {
       calls.push({ method, path, body });
@@ -921,7 +921,7 @@ describe("tool catalog", () => {
 
   /** Part 3, Task 3.5: a request can be the checkpoint of a getting-started step. */
   it("request_approval and ask_user_questions take the key of the step whose checkpoint the request is", async () => {
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
     const calls: { body: unknown }[] = [];
     const api = (async (_method: string, _path: string, body?: unknown) => {
       calls.push({ body });
@@ -949,7 +949,7 @@ describe("tool catalog", () => {
  * Spec 2026-11-03: a deliverable is a work product. A task is one step of it, and the work product carries the stage.
  */
 describe("work products and their tasks", () => {
-  const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+  const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
   const record = (answer: (path: string) => unknown = () => ({})) => {
     const calls: { method: string; path: string; body: unknown }[] = [];
     const api = (async (method: string, path: string, body?: unknown) => {
@@ -1110,7 +1110,7 @@ describe("work products and their tasks", () => {
     expect(block.description).toContain("Set needsPerson to true only when the work cannot go on until the boss answers.");
     expect(block.description).toContain("Any other block wakes the lead of the task's business function, who clears it.");
     const { calls, api } = record();
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
     await block.call(z.object(block.input).parse({ draft, reason: "Which plan do we compare against?", needsPerson: true }), api, env);
     await block.call(z.object(block.input).parse({ reason: "The docs site is down." }), api, env);
     expect(calls.map((c) => c.body)).toEqual([
@@ -1164,7 +1164,7 @@ describe("work products and their tasks", () => {
  */
 
 describe("record_reading", () => {
-  const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+  const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
   const reading = CATALOG.find((t) => t.name === "record_reading")!;
   const record = () => {
     const calls: { method: string; path: string; body: unknown }[] = [];
@@ -1202,7 +1202,7 @@ describe("record_reading", () => {
 
 /** Part 3, Task 3.3: done on a deliverable may be held. The tool hands the model the server's sentence. */
 describe("update_task", () => {
-  const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+  const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
   const update = CATALOG.find((t) => t.name === "update_task")!;
   const failing = (fail: unknown) => (async () => {
     throw fail;
@@ -1234,7 +1234,7 @@ describe("update_task", () => {
 
 /** Task 4.6: an agent reads the medians per value of one choice to compare two values of it. */
 describe("read_progress", () => {
-  const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+  const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
   const progress = CATALOG.find((t) => t.name === "read_progress")!;
   const read = async (input: Record<string, unknown>) => {
     const calls: { method: string; path: string; body: unknown }[] = [];
@@ -1264,7 +1264,7 @@ describe("read_progress", () => {
 
 /** Part 6, Task 6.2: the lead of a team shapes its work. Each tool names the function and gives a reason. */
 describe("the tools a team's lead shapes its work with", () => {
-  const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+  const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
   const tool = (name: string) => CATALOG.find((t) => t.name === name)!;
   const callOf = async (name: string, input: Record<string, unknown>) => {
     const calls: { method: string; path: string; body: unknown }[] = [];
@@ -1409,7 +1409,7 @@ describe("the tools a team's lead shapes its work with", () => {
 /** Part 8: the transcript showed "Used move task" for a call it should name. Every tool reads as a sentence. */
 describe("tool labels", () => {
   it("gives every tool of the catalog a sentence in the transcript", () => {
-    const unnamed = CATALOG.map((t) => t.name).filter((name) => !describeToolCall(`mcp__hindsight_os__hos_${name}`).known);
+    const unnamed = CATALOG.map((t) => t.name).filter((name) => !describeToolCall(`mcp__flywheel__flywheel_${name}`).known);
     expect(unnamed).toEqual([]);
   });
 });
@@ -1419,7 +1419,7 @@ describe("tool labels", () => {
  * could not file the work. On the task tools, null means the field is not set.
  */
 describe("the task tools take null for a field that is not set", () => {
-  const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+  const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
   const tool = (name: string) => CATALOG.find((t) => t.name === name)!;
   const record = () => {
     const calls: { method: string; path: string; body: unknown }[] = [];
@@ -1537,7 +1537,7 @@ describe("the test tools", () => {
 
 /** Part C1: the agent changes its team's skills. */
 describe("the skill tools", () => {
-  const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+  const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
   const tool = (name: string) => CATALOG.find((t) => t.name === name)!;
   const callOf = async (name: string, input: Record<string, unknown>) => {
     const calls: { method: string; path: string; body: unknown }[] = [];
@@ -1579,7 +1579,7 @@ describe("edit_skill", () => {
       calls.push({ method, path, body });
       return {};
     }) as Parameters<ReturnType<typeof tool>["call"]>[1];
-    await tool(name).call(args as never, api, { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" });
+    await tool(name).call(args as never, api, { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" });
     return calls;
   };
 
@@ -1593,13 +1593,13 @@ describe("edit_skill", () => {
     expect(z.object(edit.input).safeParse({ ...change, slug: "a-skill", reason: "" }).success).toBe(false);
     expect(z.object(edit.input).safeParse({ ...change, slug: "a-skill", mode: "insert" }).success).toBe(false);
     expect(edit.description).toContain("A find that matches 0 places, or 2 or more, is refused");
-    expect(describeToolCall("mcp__hindsight_os__hos_edit_skill")).toMatchObject({ known: true, label: "Changed 1 part of a skill" });
+    expect(describeToolCall("mcp__flywheel__flywheel_edit_skill")).toMatchObject({ known: true, label: "Changed 1 part of a skill" });
   });
 });
 
 /** The skill of a task. */
 describe("use_skill", () => {
-  const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+  const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
   const tool = (name: string) => CATALOG.find((t) => t.name === name)!;
   const record = () => {
     const calls: { method: string; path: string; body: unknown }[] = [];
@@ -1636,7 +1636,7 @@ describe("use_skill", () => {
 
 /** The setup of a team: its stages, its rules and the notes of the person. */
 describe("the tools of the team setup", () => {
-  const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+  const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
   const tool = (name: string) => CATALOG.find((t) => t.name === name)!;
   const callOf = async (name: string, input: Record<string, unknown>) => {
     const calls: { method: string; path: string; body: unknown }[] = [];

@@ -33,7 +33,7 @@ const aRequest = (over: Partial<Parameters<ReturnType<typeof createSshBackend>["
 describe("the ssh backend", () => {
   it("runs the command through ssh with batch mode and a connect timeout", async () => {
     const s = spy();
-    const backend = createSshBackend({ config: { host: "build.internal", user: "hos", port: 2222 }, credentials: {}, spawn: s.spawn });
+    const backend = createSshBackend({ config: { host: "build.internal", user: "flywheel", port: 2222 }, credentials: {}, spawn: s.spawn });
     await backend.exec(aRequest({ command: "node", args: ["-v"], env: { A: "1" } }));
     const call = s.calls[0]!;
     expect(call.command).toBe("ssh");
@@ -46,7 +46,7 @@ describe("the ssh backend", () => {
       "ConnectTimeout=10",
       "-p",
       "2222",
-      "hos@build.internal",
+      "flywheel@build.internal",
       "--",
       `cd '/w' && exec env A='1' 'node' '-v'`,
     ]);
@@ -94,8 +94,8 @@ describe("the ssh backend", () => {
 
   it("merges the environment's own variables over the run's", async () => {
     const s = spy();
-    await createSshBackend({ config: { host: "h", user: "u" }, credentials: {}, envVars: { PATH: "/opt/bin" }, spawn: s.spawn }).exec(aRequest({ env: { HOS_RUN_ID: "r1" } }));
-    expect(s.calls[0]!.args.at(-1)).toBe(`cd '/w' && exec env HOS_RUN_ID='r1' PATH='/opt/bin' 'true'`);
+    await createSshBackend({ config: { host: "h", user: "u" }, credentials: {}, envVars: { PATH: "/opt/bin" }, spawn: s.spawn }).exec(aRequest({ env: { FLYWHEEL_RUN_ID: "r1" } }));
+    expect(s.calls[0]!.args.at(-1)).toBe(`cd '/w' && exec env FLYWHEEL_RUN_ID='r1' PATH='/opt/bin' 'true'`);
   });
 
   it("enforces the caller's ceiling itself, which is what a remote backend is for", async () => {

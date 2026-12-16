@@ -1,4 +1,4 @@
-import { toolDisplayName, type ToolPolicyType, type ToolRateWindowKind, type ToolRiskLevel, type ToolSelector } from "@hindsight-os/shared";
+import { toolDisplayName, type ToolPolicyType, type ToolRateWindowKind, type ToolRiskLevel, type ToolSelector } from "@hindsightai/shared";
 
 /**
  * The placeholders a rule's sentence needs. `risk` and `window` are returned as the stored value, not as English:

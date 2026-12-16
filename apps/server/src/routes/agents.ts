@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { Agent, AgentApiKeyCreate, AgentApiKeyIssued, AgentApiKeyList, AgentHire, AgentHired, AgentList, AgentPatch, EnvironmentTest, OrgChart, RunList, RunListQuery, WakeupCreate, WakeupList, WakeupResult } from "@hindsight-os/shared";
+import { Agent, AgentApiKeyCreate, AgentApiKeyIssued, AgentApiKeyList, AgentHire, AgentHired, AgentList, AgentPatch, EnvironmentTest, OrgChart, RunList, RunListQuery, WakeupCreate, WakeupList, WakeupResult } from "@hindsightai/shared";
 import { requireUser, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { ForbiddenError, ValidationError } from "../errors";

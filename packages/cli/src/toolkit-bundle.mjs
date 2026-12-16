@@ -6,7 +6,7 @@ const SKIP = new Set(["node_modules", "build", "out", "__pycache__"]);
 
 /**
  * Copies packages/media-toolkit into the CLI's dist for the npm package. npm's packer drops symbolic links, so each
- * link is left out and listed in SYMLINKS.json, and `hindsight-os media install` makes it again. COMMIT holds the
+ * link is left out and listed in SYMLINKS.json, and `flywheel media install` makes it again. COMMIT holds the
  * commit the toolkit came from. Answers the number of links.
  *
  * @param {string} source

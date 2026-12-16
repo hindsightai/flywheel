@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
-import { announcements, newId, routineTriggers, tasks, taskInboxArchives } from "@hindsight-os/db";
+import { announcements, newId, routineTriggers, tasks, taskInboxArchives } from "@hindsightai/db";
 import { asAgent, createCompany, createTask, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

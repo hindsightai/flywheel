@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, ChevronRight, Puzzle } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { cn, SubNav, type SubNavItem } from "@hindsight-os/ui";
+import { cn, SubNav, type SubNavItem } from "@hindsightai/ui";
 import { Link, usePathname, useRouter } from "@/i18n/navigation";
 import { useRunsRelease } from "@/lib/api/instance";
 import { useTeams } from "@/lib/api/teams";

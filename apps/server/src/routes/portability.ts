@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { CompanyExport, CompanyExportList, ExportPreview, ExportRequest, FidelityReport, ImportJob, ImportJobList, ImportPreview, ImportRequest, ImportResult } from "@hindsight-os/shared";
+import { CompanyExport, CompanyExportList, ExportPreview, ExportRequest, FidelityReport, ImportJob, ImportJobList, ImportPreview, ImportRequest, ImportResult } from "@hindsightai/shared";
 import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { PortabilityService } from "../services/portability";

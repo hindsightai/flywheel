@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { aggregatorAccounts } from "@hindsight-os/db";
+import { aggregatorAccounts } from "@hindsightai/db";
 import type { McpConnector, McpToolDescriptor } from "../../src/mcp/client";
 import { asAgent, aProfile, createCompany, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";

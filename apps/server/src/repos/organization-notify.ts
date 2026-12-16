@@ -1,8 +1,8 @@
 import { sql } from "drizzle-orm";
-import type { Executor } from "@hindsight-os/db";
+import type { Executor } from "@hindsightai/db";
 
 /** The Postgres channel that carries the organization's live events from the writers to the stream. */
-export const ORGANIZATION_EVENTS_CHANNEL = "hos_organization_events";
+export const ORGANIZATION_EVENTS_CHANNEL = "flywheel_organization_events";
 
 /**
  * Which row changed. The listener reads the row and writes the event.

@@ -2,8 +2,8 @@
 
 import { Equal, Minus, Pencil, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { SkillPartChange } from "@hindsight-os/shared";
-import { Badge, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Skeleton } from "@hindsight-os/ui";
+import type { SkillPartChange } from "@hindsightai/shared";
+import { Badge, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Skeleton } from "@hindsightai/ui";
 import { useCompany } from "@/components/company-context";
 import { ErrorState } from "@/components/error-state";
 import { Markdown } from "@/components/markdown";

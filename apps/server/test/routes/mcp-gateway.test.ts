@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { toolMcpGatewayTokens } from "@hindsight-os/db";
+import { toolMcpGatewayTokens } from "@hindsightai/db";
 import { hashGatewayToken } from "../../src/auth/gateway-tokens";
 import { createToolGatewaysService } from "../../src/services/tool-gateways";
 import { aGateway, aGrantedCatalog, aPolicy, bind, rpc, rpcResult } from "../support/fixtures";
@@ -177,10 +177,10 @@ describe("a gateway token is a credential", () => {
     const lines: string[] = [];
     const record = (...args: unknown[]) => void lines.push(JSON.stringify(args));
     const recording: Logger = { debug: record, info: record, warn: record, error: record };
-    const service = createToolGatewaysService({ db: ctx.db, log: recording, publicUrl: "http://hos.test", toolInvocations: ctx.services.toolInvocations });
+    const service = createToolGatewaysService({ db: ctx.db, log: recording, publicUrl: "http://flywheel.test", toolInvocations: ctx.services.toolInvocations });
 
     const issued = await service.issueToken(company.id, gateway.id, { name: "desktop" });
-    expect(issued.token).toMatch(/^hos_gw_[0-9a-f]{48}$/);
+    expect(issued.token).toMatch(/^flywheel_gw_[0-9a-f]{48}$/);
     expect(lines.length).toBeGreaterThan(0);
     expect(lines.join("\n")).not.toContain(issued.token);
     expect(lines.join("\n")).toContain(issued.keyPrefix);
@@ -236,7 +236,7 @@ describe("a gateway that should not open does not open", () => {
     const other = await aGateway(ctx, company.id, otherAgent.id, { name: "Someone else" });
 
     const none = await ctx.request("POST", gw.path, { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
-    const bogus = await rpc(ctx, { ...gw, headers: { authorization: "Bearer hos_gw_deadbeef" } }, "tools/list");
+    const bogus = await rpc(ctx, { ...gw, headers: { authorization: "Bearer flywheel_gw_deadbeef" } }, "tools/list");
     const wrongDoor = await rpc(ctx, { ...gw, headers: other.headers }, "tools/list");
 
     for (const res of [none, bogus, wrongDoor]) {
@@ -272,7 +272,7 @@ describe("the protocol door", () => {
     const res = await rpc(ctx, gw, "initialize", { protocolVersion: "2025-06-18", clientInfo: { name: "Claude Desktop", version: "1.2.3" } });
     expect(res.status).toBe(200);
     const sessionId = res.headers.get("mcp-session-id");
-    expect(sessionId).toMatch(/^hos_gs_[0-9a-f]{48}$/);
+    expect(sessionId).toMatch(/^flywheel_gs_[0-9a-f]{48}$/);
     expect(await rpcResult(res)).toMatchObject({ protocolVersion: "2025-06-18", capabilities: { tools: {} } });
 
     const sessions = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/tool-gateways/${gw.gateway.id}/sessions`)).json()) as {
@@ -312,7 +312,7 @@ describe("the protocol door", () => {
     const { company, agent } = await aGrantedCatalog(ctx, ["search_pages"], { include: "search_pages", withRun: false });
     const gw = await aGateway(ctx, company.id, agent.id);
     const listed = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/tool-gateways`)).json()) as { items: Array<{ url: string; agentName: string; tokenCount: number }> };
-    expect(listed.items[0]).toMatchObject({ url: `http://hos.test${gw.path}`, agentName: agent.name, tokenCount: 1 });
+    expect(listed.items[0]).toMatchObject({ url: `http://flywheel.test${gw.path}`, agentName: agent.name, tokenCount: 1 });
   });
 
   it("refuses a second gateway of the same name, and an agent that is not in this company", async () => {

@@ -1,5 +1,5 @@
-import { newId, type Database, type Executor } from "@hindsight-os/db";
-import type { Actor, AgentHarness, BlockedReason, BlockedReasonCode, WakeReason, WakeupRequest } from "@hindsight-os/shared";
+import { newId, type Database, type Executor } from "@hindsightai/db";
+import type { Actor, AgentHarness, BlockedReason, BlockedReasonCode, WakeReason, WakeupRequest } from "@hindsightai/shared";
 import type { Logger } from "../log";
 import { findAgent, type AgentRow } from "../repos/agents";
 import { insertActivity } from "../repos/task-activity";

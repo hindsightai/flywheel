@@ -1,4 +1,4 @@
-import { businessFunctions, newId, tasks, workProductLookbacks } from "@hindsight-os/db";
+import { businessFunctions, newId, tasks, workProductLookbacks } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { dispatchPendingLookbacks } from "../../src/services/work-product-lookbacks";
 import { setUpArticleStages } from "../support/article-stages";
@@ -92,7 +92,7 @@ it("accepts only the bound lead, captured stages and evidence for this case, and
   });
 });
 
-it("links a precedent to the exact HOS report revision when the next lead asks about it", async () => {
+it("links a precedent to the exact Flywheel report revision when the next lead asks about it", async () => {
   const { agent, receipt, reports } = await review();
   await reports.complete(agent, {
     disposition: "finding",

@@ -1,4 +1,4 @@
-import { newId, type Database } from "@hindsight-os/db";
+import { newId, type Database } from "@hindsightai/db";
 import {
   decideToolAccess,
   matchesSelector,
@@ -17,7 +17,7 @@ import {
   type ToolRateWindowKind,
   type ToolRiskLevel,
   type ToolSelector,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findCompanyById } from "../repos/companies";

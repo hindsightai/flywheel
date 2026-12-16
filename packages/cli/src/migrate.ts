@@ -1,5 +1,5 @@
 import postgres from "postgres";
-import { createDatabase, migrate, seed } from "@hindsight-os/db";
+import { createDatabase, migrate, seed } from "@hindsightai/db";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 export function bundledMigrationsDir(): string | undefined {
   const here = dirname(fileURLToPath(import.meta.url));
   const candidate = join(here, "migrations");
-  return process.env.HOS_MIGRATIONS_DIR ?? (here.endsWith("dist") ? candidate : undefined);
+  return process.env.FLYWHEEL_MIGRATIONS_DIR ?? (here.endsWith("dist") ? candidate : undefined);
 }
 
 export async function migrateAndSeed(url: string): Promise<{ operatorCreated: boolean; operatorId: string }> {

@@ -1,4 +1,4 @@
-import { newId, runs, tasks, supervisorActions, taskBlockers } from "@hindsight-os/db";
+import { newId, runs, tasks, supervisorActions, taskBlockers } from "@hindsightai/db";
 import { listOpenBlockersByCause } from "../../src/repos/task-blockers";
 import { desc, eq, sql } from "drizzle-orm";
 import { createCompany, createTask, createTeam, finishRun, hireAgent, startRun, wakesFor } from "../support/fixtures";
@@ -226,10 +226,10 @@ describe("the job", () => {
     const run = await startRun(ctx, companyId, agentId, taskId);
     await ctx.runtime.budgets.hold(ctx.db, run.id, { companyId, agentId, projectId: null });
     await ctx.runtime.runs.finish(run.id, { status: "cancelled", exitCode: null, signal: null, usage: null, costCents: null, summary: null, outcome: null, effects: null, failureCode: "cancelled", failureMessage: null, result: {} });
-    await ctx.db.execute(`update hindsight_os.budget_reservations set state = 'held' where run_id = '${run.id}'`);
+    await ctx.db.execute(`update flywheel.budget_reservations set state = 'held' where run_id = '${run.id}'`);
     await ctx.runtime.supervisor.sweep(new Date());
     expect(((await (await ctx.request("GET", `/api/v1/companies/${companyId}/budgets`)).json()).policies as { heldCents: number }[])[0]!.heldCents).toBe(0);
-    const rows = (await ctx.db.execute("select params from hindsight_os.supervisor_actions")) as unknown as { params: Record<string, unknown> }[];
+    const rows = (await ctx.db.execute("select params from flywheel.supervisor_actions")) as unknown as { params: Record<string, unknown> }[];
     for (const row of rows) expect(Object.values(row.params).some((v) => typeof v === "string" && String(v).includes(" is "))).toBe(false);
   });
 });
@@ -249,8 +249,8 @@ describe("the job pages the lead of a team", () => {
     const parked = async (title: string, assignee: string) => {
       const task = (await createTask(ctx, companyId, { title, assignee: { kind: "agent", id: assignee } })) as { id: string; identifier: string };
       await ctx.runtime.blockers.block(null, { companyId, taskId: task.id, cause: "awaiting_reply", params: { agent: "x" } });
-      await ctx.db.execute(sql`update hindsight_os.task_blockers set since = ${new Date(now.getTime() - 31 * 60_000).toISOString()}::timestamptz where task_id = ${task.id} and resolved_at is null`);
-      await ctx.db.execute(sql`update hindsight_os.task_activity set created_at = ${new Date(now.getTime() - 45 * 60_000).toISOString()}::timestamptz where task_id = ${task.id}`);
+      await ctx.db.execute(sql`update flywheel.task_blockers set since = ${new Date(now.getTime() - 31 * 60_000).toISOString()}::timestamptz where task_id = ${task.id} and resolved_at is null`);
+      await ctx.db.execute(sql`update flywheel.task_activity set created_at = ${new Date(now.getTime() - 45 * 60_000).toISOString()}::timestamptz where task_id = ${task.id}`);
       return task;
     };
     const draft = await parked("Draft", writer);
@@ -272,8 +272,8 @@ describe("the job pages the lead of a team", () => {
   // A stop that is 31 minutes old, with no activity of a person since.
   const aged = async (companyId: string, taskId: string, now: Date) => {
     await ctx.runtime.blockers.block(null, { companyId, taskId, cause: "awaiting_reply", params: { agent: "x" } });
-    await ctx.db.execute(sql`update hindsight_os.task_blockers set since = ${new Date(now.getTime() - 31 * 60_000).toISOString()}::timestamptz where task_id = ${taskId} and resolved_at is null`);
-    await ctx.db.execute(sql`update hindsight_os.task_activity set created_at = ${new Date(now.getTime() - 45 * 60_000).toISOString()}::timestamptz where task_id = ${taskId}`);
+    await ctx.db.execute(sql`update flywheel.task_blockers set since = ${new Date(now.getTime() - 31 * 60_000).toISOString()}::timestamptz where task_id = ${taskId} and resolved_at is null`);
+    await ctx.db.execute(sql`update flywheel.task_activity set created_at = ${new Date(now.getTime() - 45 * 60_000).toISOString()}::timestamptz where task_id = ${taskId}`);
   };
 
   it("pages only the active stall alongside legacy blockers and silent runs on terminal tasks", async () => {
@@ -287,9 +287,9 @@ describe("the job pages the lead of a team", () => {
     for (const status of ["done", "cancelled"] as const) {
       const task = await park(status);
       const run = await startRun(ctx, companyId, writer, task.id);
-      await ctx.db.execute(sql`update hindsight_os.runs set status = 'running', last_output_at = now() - interval '20 minutes' where id = ${run.id}`);
+      await ctx.db.execute(sql`update flywheel.runs set status = 'running', last_output_at = now() - interval '20 minutes' where id = ${run.id}`);
       // Reproduce terminal records written before blocker cleanup existed.
-      await ctx.db.execute(sql`update hindsight_os.tasks set status = ${status} where id = ${task.id}`);
+      await ctx.db.execute(sql`update flywheel.tasks set status = ${status} where id = ${task.id}`);
     }
     const active = await park("Active");
     await ctx.runtime.supervisor.sweep(now);
@@ -305,8 +305,8 @@ describe("the job pages the lead of a team", () => {
       const run = await startRun(ctx, companyId, writer, task.id);
       await ctx.runtime.runs.finish(run.id, { status: "completed", exitCode: 0, signal: null, usage: null, costCents: null, summary: null, outcome: "no_progress", effects: null, failureCode: null, failureMessage: null, result: {} });
     }
-    await ctx.db.execute(sql`update hindsight_os.tasks set blocked_reason_code = null, blocked_reason_params = null, blocked_since = null where id = ${task.id}`);
-    await ctx.db.execute(sql`update hindsight_os.task_blockers set resolved_at = now(), resolved_by = 'superseded' where task_id = ${task.id} and resolved_at is null`);
+    await ctx.db.execute(sql`update flywheel.tasks set blocked_reason_code = null, blocked_reason_params = null, blocked_since = null where id = ${task.id}`);
+    await ctx.db.execute(sql`update flywheel.task_blockers set resolved_at = now(), resolved_by = 'superseded' where task_id = ${task.id} and resolved_at is null`);
     await ctx.runtime.supervisor.sweep(new Date());
     const pages = await page(companyId, lead.id);
     expect(pages).toHaveLength(1);
@@ -340,7 +340,7 @@ describe("the job pages the lead of a team", () => {
   it("pages a lead about an agent in error, and lists the agent once in an hour", async () => {
     const { companyId, lead, writer } = await teamOfTwo("fault");
     const now = new Date();
-    await ctx.db.execute(sql`update hindsight_os.agents set last_error = 'The harness did not start.', updated_at = ${new Date(now.getTime() - 31 * 60_000).toISOString()}::timestamptz where id = ${writer}`);
+    await ctx.db.execute(sql`update flywheel.agents set last_error = 'The harness did not start.', updated_at = ${new Date(now.getTime() - 31 * 60_000).toISOString()}::timestamptz where id = ${writer}`);
     await ctx.runtime.supervisor.sweep(now);
     const listed = async () => (await page(companyId, lead.id)).map((w) => (w.payload as { agents: Array<{ agent: string; cause: string }> }).agents);
     expect(await listed()).toEqual([[{ agent: "Writer", cause: "agent_error" }]]);
@@ -366,8 +366,8 @@ describe("the job pages the lead of a team", () => {
   const waitingOnThePerson = async (companyId: string, assigneeId: string, cause: "approval_pending" | "question_pending", now: Date) => {
     const task = (await createTask(ctx, companyId, { title: "Waits", assignee: { kind: "agent", id: assigneeId } })) as { id: string };
     await ctx.runtime.blockers.block(null, { companyId, taskId: task.id, cause, params: { agent: "Writer" } });
-    await ctx.db.execute(sql`update hindsight_os.task_blockers set since = ${new Date(now.getTime() - 31 * 60_000).toISOString()}::timestamptz where task_id = ${task.id} and resolved_at is null`);
-    await ctx.db.execute(sql`update hindsight_os.task_activity set created_at = ${new Date(now.getTime() - 45 * 60_000).toISOString()}::timestamptz where task_id = ${task.id}`);
+    await ctx.db.execute(sql`update flywheel.task_blockers set since = ${new Date(now.getTime() - 31 * 60_000).toISOString()}::timestamptz where task_id = ${task.id} and resolved_at is null`);
+    await ctx.db.execute(sql`update flywheel.task_activity set created_at = ${new Date(now.getTime() - 45 * 60_000).toISOString()}::timestamptz where task_id = ${task.id}`);
     return task;
   };
   it("never pages a lead about a request only the person can answer", async () => {

@@ -35,7 +35,7 @@ export interface HydrationResult {
  * The platform package ships PostgreSQL's shared libraries under versioned names only
  * (`libzstd.1.5.7.dylib`) plus a `native/pg-symlinks.json` manifest, and its `postinstall`
  * recreates the unversioned names (`libzstd.1.dylib`) that `initdb` and `postgres` load through
- * `@loader_path/../lib`. npm runs that script, so `npx @vectorize-io/hindsight-os` is fine; pnpm and installers
+ * `@loader_path/../lib`. npm runs that script, so `npx @hindsightai/flywheel` is fine; pnpm and installers
  * that skip lifecycle scripts leave the binaries unable to start with a bare dyld error. Doing the
  * same work here, idempotently, keeps the install one command whatever the package manager does.
  */
@@ -94,7 +94,7 @@ export interface ClusterOptions {
 }
 
 /**
- * The control plane's own Postgres: embedded-postgres (zonky binaries) at `~/.hindsight-os/<instance>/postgres`.
+ * The control plane's own Postgres: embedded-postgres (zonky binaries) at `~/.flywheel/<instance>/postgres`.
  * No pgvector here on purpose: Hindsight keeps its own pg0 store (see the plan's Decisions).
  */
 export class EmbeddedCluster {
@@ -105,8 +105,8 @@ export class EmbeddedCluster {
     this.pg = new EmbeddedPostgres({
       databaseDir: options.dataDir,
       port: options.port,
-      user: "hos",
-      password: "hos",
+      user: "flywheel",
+      password: "flywheel",
       authMethod: "password",
       persistent: true,
       // A fixed encoding and locale make the cluster portable between machines and identical to docker/compose.yaml.
@@ -117,10 +117,10 @@ export class EmbeddedCluster {
   }
 
   url(database: string): string {
-    return `postgresql://hos:hos@127.0.0.1:${this.options.port}/${database}`;
+    return `postgresql://flywheel:flywheel@127.0.0.1:${this.options.port}/${database}`;
   }
 
-  /** initdb when the directory has no cluster yet, then start, then make sure hindsight_os exists. */
+  /** initdb when the directory has no cluster yet, then start, then make sure flywheel exists. */
   async start(): Promise<{ initialised: boolean }> {
     const hydration = hydratePostgresBinaries();
     if (hydration.created > 0) this.options.log(`[postgres] restored ${hydration.created} library symlinks the installer skipped`);
@@ -134,8 +134,8 @@ export class EmbeddedCluster {
     const client = this.pg.getPgClient();
     await client.connect();
     try {
-      const { rows } = await client.query("select 1 from pg_database where datname = 'hindsight_os'");
-      if (rows.length === 0) await this.pg.createDatabase("hindsight_os");
+      const { rows } = await client.query("select 1 from pg_database where datname = 'flywheel'");
+      if (rows.length === 0) await this.pg.createDatabase("flywheel");
     } finally {
       await client.end();
     }

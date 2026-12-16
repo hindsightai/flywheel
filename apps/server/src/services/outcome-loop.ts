@@ -1,7 +1,7 @@
 import { functionDefinition } from "../repos/function-definition";
 import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, max, notInArray, or } from "drizzle-orm";
-import { businessFunctions, deliverableTypes, facts, goals, measures, northStarDays, routineRuns, routines, runs, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
-import { betterOf, pacingOf, type Goal, type GoalStatus, type PacingSettings, type PlanNeeds, type TaskStatus } from "@hindsight-os/shared";
+import { businessFunctions, deliverableTypes, facts, goals, measures, northStarDays, routineRuns, routines, runs, tasks, workProducts, type Database, type Executor } from "@hindsightai/db";
+import { betterOf, pacingOf, type Goal, type GoalStatus, type PacingSettings, type PlanNeeds, type TaskStatus } from "@hindsightai/shared";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction, findFunctionForUpdate, type BusinessFunctionRow } from "../repos/business-functions";

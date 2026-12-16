@@ -3,8 +3,8 @@
 import { useContext, useState, type KeyboardEvent } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import type { TaskDetail } from "@hindsight-os/shared";
-import { Button, Input } from "@hindsight-os/ui";
+import type { TaskDetail } from "@hindsightai/shared";
+import { Button, Input } from "@hindsightai/ui";
 import { useApiErrorMessage } from "@/lib/api/errors";
 import { fetchTaskByIdentifier } from "@/lib/api/tasks";
 import { CompanyContext } from "@/components/company-context";

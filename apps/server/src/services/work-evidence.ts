@@ -17,8 +17,8 @@ import {
   type Database,
   type Executor,
   type Tx,
-} from "@hindsight-os/db";
-import { type DeliveryScope, EvidenceDefinition, validEvidenceValue, verifiesAfterHandoff, type RecordWorkEvidence } from "@hindsight-os/shared";
+} from "@hindsightai/db";
+import { type DeliveryScope, EvidenceDefinition, validEvidenceValue, verifiesAfterHandoff, type RecordWorkEvidence } from "@hindsightai/shared";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { isDeepStrictEqual } from "node:util";
 import type { AgentPrincipal } from "../auth/current-actor";

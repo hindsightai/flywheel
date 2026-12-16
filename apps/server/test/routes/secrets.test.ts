@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { companySecrets } from "@hindsight-os/db";
+import { companySecrets } from "@hindsightai/db";
 import { asAgent, createCompany, hireAgent, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -66,7 +66,7 @@ describe("an instance with no secrets key", () => {
  */
 describe("a stored sign-in tells the supervisor there is something new to pick up", () => {
   it("touches the instance's signal file with the key, and never the value", async () => {
-    const instanceDir = mkdtempSync(join(tmpdir(), "hos-instance-"));
+    const instanceDir = mkdtempSync(join(tmpdir(), "flywheel-instance-"));
     const signalled = await createTestContext({ instanceDir });
     try {
       const company = (await createCompany(signalled, { name: "Signal", slug: "signal" })).id;

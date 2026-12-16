@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { WorkProductFact } from "@hindsight-os/shared";
+import type { WorkProductFact } from "@hindsightai/shared";
 
 /** From this many hours on, the mark counts days. */
 const DAYS_FROM_HOURS = 48;

@@ -1,4 +1,4 @@
-import { ACCESS_COOKIE, ACCESS_COOKIE_MAX_AGE, ACCESS_PARAM, accessCookieValue, carriesAccess, sameString } from "@hindsight-os/shared";
+import { ACCESS_COOKIE, ACCESS_COOKIE_MAX_AGE, ACCESS_PARAM, accessCookieValue, carriesAccess, sameString } from "@hindsightai/shared";
 import messages from "@/messages/en.json";
 import { THEME_INIT_SCRIPT } from "./theme-init-script";
 
@@ -70,7 +70,7 @@ input{flex:1;min-width:0;align-self:stretch;padding:0 12px;border:0;background:t
 </style></head>
 <body>
 <script>${THEME_INIT_SCRIPT}</script>
-<img class="mark" src="/hindsight-wordmark.svg" alt="Hindsight" width="171" height="32">
+<img class="mark" src="/flywheel-wordmark.svg" alt="Flywheel" width="144" height="32">
 <main>
 <h1>${t.heading}</h1>
 <p class="lead">${t.body}</p>

@@ -25,7 +25,7 @@ describe("InstancePluginsPage", () => {
     renderWithProviders(<InstancePluginsPage />);
     const card = await screen.findByTestId(`plugin-${pluginKey}`);
     expect(within(card).getByText("Hello dashboard")).toBeInTheDocument();
-    expect(within(card).getByText("hindsight.hello-dashboard · 1.0.0")).toBeInTheDocument();
+    expect(within(card).getByText("flywheel.hello-dashboard · 1.0.0")).toBeInTheDocument();
     expect(within(card).getByTestId("plugin-status")).toHaveTextContent("On");
     const capabilities = within(card).getByTestId("plugin-capabilities");
     for (const capability of ["state:read-write", "config:read", "stream:emit", "activity:write"]) expect(within(capabilities).getByText(capability)).toBeInTheDocument();

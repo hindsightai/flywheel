@@ -1,8 +1,8 @@
 import { eq } from "drizzle-orm";
-import { taskBlockers } from "@hindsight-os/db";
+import { taskBlockers } from "@hindsightai/db";
 import { wakeSection } from "../../src/runtime/prompt/wake";
 import type { PromptInput } from "../../src/runtime/prompt/types";
-import type { RunEffects } from "@hindsight-os/shared";
+import type { RunEffects } from "@hindsightai/shared";
 import { boundAgent, finishRun, createCompany, createTask, createTeam, hireAgent, startRun, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

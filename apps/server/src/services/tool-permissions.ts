@@ -1,5 +1,5 @@
 import { and, asc, eq, sql } from "drizzle-orm";
-import { connectorScopes, connectorScopeTeams, newId, toolApplications, toolCatalogEntries, toolConnections, toolInvocations, type Database, type Executor } from "@hindsight-os/db";
+import { connectorScopes, connectorScopeTeams, newId, toolApplications, toolCatalogEntries, toolConnections, toolInvocations, type Database, type Executor } from "@hindsightai/db";
 import {
   EVERY_OTHER_TOOL,
   defaultToolPermission,
@@ -19,7 +19,7 @@ import {
   type ToolPolicyInput,
   type ToolRiskLevel,
   type ToolSelector,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import { NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction } from "../repos/business-functions";
@@ -390,7 +390,7 @@ export function createToolPermissionService(deps: { db: Database; log: Logger; h
       }
       items.push({ connectionId: connection.id, name: connection.name, applicationKey: connection.applicationKey, enabled: connection.enabled, tools });
     }
-    return { businessFunctionId, webTools: webToolSettings(fn?.id ?? null, webRows), items, hindsightOs: null };
+    return { businessFunctionId, webTools: webToolSettings(fn?.id ?? null, webRows), items, flywheel: null };
   }
 
   /**

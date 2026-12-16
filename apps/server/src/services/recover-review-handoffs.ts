@@ -1,5 +1,5 @@
 import { reserveReviewRecovery } from "./review-handoff-recovery-budget";
-import { agents, agentWakeupRequests, requestReviewObligations, requestThreadAttempts, requestThreadMessages, requestThreads, tasks, workProducts, type Database } from "@hindsight-os/db";
+import { agents, agentWakeupRequests, requestReviewObligations, requestThreadAttempts, requestThreadMessages, requestThreads, tasks, workProducts, type Database } from "@hindsightai/db";
 import { and, desc, eq, gt, inArray, isNotNull, isNull, notExists, or, sql } from "drizzle-orm";
 import type { WakeService } from "./wakes";
 

@@ -1,6 +1,6 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { TaskInteraction } from "@hindsight-os/shared";
+import type { TaskInteraction } from "@hindsightai/shared";
 import { api, company, interaction, me } from "@test/fixtures";
 import { mockFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";

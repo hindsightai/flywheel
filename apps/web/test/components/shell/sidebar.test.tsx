@@ -136,7 +136,7 @@ describe("Sidebar, the top-level menu", () => {
   });
 
   it("shows the last team the person was inside on a page outside a team", async () => {
-    window.localStorage.setItem("hos-last-team:acme", "support");
+    window.localStorage.setItem("flywheel-last-team:acme", "support");
     renderSidebar("/c/acme/overview", { teams: twoTeams });
     expect(await screen.findByRole("button", { name: changeTeam("Support") })).toBeInTheDocument();
   });
@@ -144,11 +144,11 @@ describe("Sidebar, the top-level menu", () => {
   it("remembers the team the page is inside", async () => {
     renderSidebar("/c/acme/teams/support", { teams: twoTeams });
     await screen.findByRole("button", { name: changeTeam("Support") });
-    expect(window.localStorage.getItem("hos-last-team:acme")).toBe("support");
+    expect(window.localStorage.getItem("flywheel-last-team:acme")).toBe("support");
   });
 
   it("shows the first team when the remembered team is gone", async () => {
-    window.localStorage.setItem("hos-last-team:acme", "deleted-team");
+    window.localStorage.setItem("flywheel-last-team:acme", "deleted-team");
     renderSidebar("/c/acme/overview", { teams: twoTeams });
     expect(await screen.findByRole("button", { name: changeTeam("Video Production") })).toBeInTheDocument();
   });
@@ -202,7 +202,7 @@ describe("Sidebar, the top-level menu", () => {
   });
 
   it("keeps a number on Inbox and a status dot on the team in the icon rail", async () => {
-    window.localStorage.setItem("hos-sidebar", "collapsed");
+    window.localStorage.setItem("flywheel-sidebar", "collapsed");
     renderSidebar("/c/acme/overview");
     const row = within(nav()).getByRole("link", { name: /Inbox/ });
     await waitFor(() => expect(row).toHaveAccessibleName("Inbox, 2 unread or action-required messages"));
@@ -224,7 +224,7 @@ describe("Sidebar, the top-level menu", () => {
   });
 
   it("is the icon rail when collapsed: the switcher, the organization rows, the team's rows, and no agents", async () => {
-    window.localStorage.setItem("hos-sidebar", "collapsed");
+    window.localStorage.setItem("flywheel-sidebar", "collapsed");
     renderSidebar("/c/acme/overview");
     expect(await screen.findByRole("button", { name: changeTeam("Video Production") })).toHaveAttribute("title", "Video Production. No agent works now.");
     await within(nav()).findByRole("link", { name: "Example channel" });
@@ -318,14 +318,14 @@ describe("Sidebar, what needs the person", () => {
   });
 
   it("shows the task's own team on a task page, and marks its Work row", async () => {
-    window.localStorage.setItem("hos-last-team:acme", "support");
+    window.localStorage.setItem("flywheel-last-team:acme", "support");
     renderSidebar("/c/acme/tasks/MEDA-387", { teams: [otherTeam, team()], tasks: [deliverable()] });
     expect(await screen.findByRole("button", { name: changeTeam("Video Production") })).toBeInTheDocument();
     expect(within(nav()).getByRole("link", { name: /^Work in progress/ })).toHaveAttribute("aria-current", "location");
   });
 
   it("marks the row the person came from on a task page", async () => {
-    window.sessionStorage.setItem("hos-rail-origin:acme", "/c/acme/teams/video-production/board");
+    window.sessionStorage.setItem("flywheel-rail-origin:acme", "/c/acme/teams/video-production/board");
     renderSidebar("/c/acme/review/MEDA-387", { tasks: [deliverable()] });
     const board = await within(nav()).findByRole("link", { name: /^Tasks/ });
     await waitFor(() => expect(board).toHaveAttribute("aria-current", "location"));
@@ -333,7 +333,7 @@ describe("Sidebar, what needs the person", () => {
   });
 
   it("marks Inbox when the person opened the task from it", async () => {
-    window.sessionStorage.setItem("hos-rail-origin:acme", "/c/acme/inbox");
+    window.sessionStorage.setItem("flywheel-rail-origin:acme", "/c/acme/inbox");
     renderSidebar("/c/acme/tasks/MEDA-387", { tasks: [deliverable()] });
     await waitFor(() => expect(within(nav()).getByRole("link", { name: /Inbox/ })).toHaveAttribute("aria-current", "location"));
   });
@@ -341,7 +341,7 @@ describe("Sidebar, what needs the person", () => {
   it("remembers the rail row of the page as the origin", async () => {
     renderSidebar("/c/acme/teams/video-production/board");
     await within(nav()).findByRole("link", { name: /^Tasks/ });
-    expect(window.sessionStorage.getItem("hos-rail-origin:acme")).toBe("/c/acme/teams/video-production/board");
+    expect(window.sessionStorage.getItem("flywheel-rail-origin:acme")).toBe("/c/acme/teams/video-production/board");
   });
 });
 
@@ -389,7 +389,7 @@ describe("Sidebar, the rows under a team", () => {
 
   /** Spec 2026-11-03: a work product's page sits under no team path. Its function names the team the rail shows. */
   it("shows the team of the work product on its page", async () => {
-    window.localStorage.setItem("hos-last-team:acme", "other-team");
+    window.localStorage.setItem("flywheel-last-team:acme", "other-team");
     renderSidebar(`/c/acme/work/${workProductIds.first}`, { teams: [team({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f99", slug: "other-team", name: "Other team", agentIds: [] }), team()], workProductDetails: [workProductDetail()] });
     expect(await screen.findByRole("button", { name: changeTeam("Video Production") })).toBeInTheDocument();
     expect(within(nav()).getByRole("link", { name: /^Work in progress/ })).toHaveAttribute("href", "/c/acme/teams/video-production/work");
@@ -504,7 +504,7 @@ describe("Sidebar, the rows under a team", () => {
   });
 
   it("is the icon rail inside a team too: the row of the page is marked", async () => {
-    window.localStorage.setItem("hos-sidebar", "collapsed");
+    window.localStorage.setItem("flywheel-sidebar", "collapsed");
     renderSidebar("/c/acme/teams/video-production/settings");
     expect(await within(nav()).findByRole("link", { name: "Team settings" })).toHaveAttribute("aria-current", "page");
     expect(within(nav()).getByRole("link", { name: "Team settings" }).className).toContain("bg-accent");

@@ -1,7 +1,7 @@
 import { withEntry } from "../support/held-start";
 import { eq } from "drizzle-orm";
-import { agents, goals, hypotheses, newId, rules, taskInteractions, tasks } from "@hindsight-os/db";
-import { findSolution } from "@hindsight-os/shared";
+import { agents, goals, hypotheses, newId, rules, taskInteractions, tasks } from "@hindsightai/db";
+import { findSolution } from "@hindsightai/shared";
 import { asAgent, boundAgent, createBusinessFunction, createCompany, createProject, createTask, createTeam, finishRun, hireAgent, startRun, UNKNOWN_ID, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { leadOfInstall, openThePlan } from "../support/open-the-plan";
@@ -53,7 +53,7 @@ describe("an agent hiring an agent", () => {
     expect(body.agent).toMatchObject({ status: "active", name: "Intern", hiredByAgentId: ceo.id });
     expect(body.request).toBeNull();
     expect(body).not.toHaveProperty("agent.apiKey");
-    expect(JSON.stringify(body)).not.toContain("hos_");
+    expect(JSON.stringify(body)).not.toContain("flywheel_");
     expect((await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, c.id))).filter((row) => row.kind === "approve")).toEqual([]);
   });
 
@@ -88,7 +88,7 @@ describe("an agent hiring an agent", () => {
     expect(request.id).toBe(body.request.id);
     expect(task).toMatchObject({ title, status: "todo" });
     // The hiring agent alone knows why it hires. The answer tells it to explain on the request's task.
-    expect(body.message).toContain(`Now post one comment on task ${task.identifier} with hos_add_comment, taskId ${task.id}.`);
+    expect(body.message).toContain(`Now post one comment on task ${task.identifier} with flywheel_add_comment, taskId ${task.id}.`);
     expect(request.payload).toMatchObject({ effect: { kind: "hire_agent", agentId: body.agent.id }, ruleId: rule.id, closesTask: true, subject: { kind: "hire", name: "Intern", role: "engineer" } });
     expect(String(request.payload.detail)).toContain("We need a second pair of hands.");
     expect(String(request.payload.detail)).toContain("The rule says: Ask me before any agent hires.");

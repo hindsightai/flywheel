@@ -1,4 +1,4 @@
-import type { DetectedHarnessList } from "@hindsight-os/shared";
+import type { DetectedHarnessList } from "@hindsightai/shared";
 import type { InstanceConfig } from "../config";
 import type { Exec } from "../exec";
 import type { InstancePaths } from "../home";

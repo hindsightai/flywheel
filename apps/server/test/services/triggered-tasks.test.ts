@@ -1,8 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Executor } from "@hindsight-os/db";
-import { SYSTEM_ACTOR, type Task } from "@hindsight-os/shared";
+import type { Executor } from "@hindsightai/db";
+import { SYSTEM_ACTOR, type Task } from "@hindsightai/shared";
 import { describe, expect, it, vi } from "vitest";
 import { factsDescription, openTriggeredTask, type TriggeredTask } from "../../src/services/triggered-tasks";
 import { expectFactLines } from "../support/fact-lines";

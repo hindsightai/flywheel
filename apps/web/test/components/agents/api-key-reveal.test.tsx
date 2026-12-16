@@ -7,7 +7,7 @@ import { renderWithProviders } from "@test/render";
 import { ApiKeysRow } from "../../../src/components/agents/api-key-reveal";
 
 const keysPath = api(`/companies/${ids.company}/agents/${ids.writer}/api-keys`);
-const token = "hos_ak_wren_1234567890abcdef";
+const token = "flywheel_ak_wren_1234567890abcdef";
 
 describe("ApiKeysRow", () => {
   it("counts the standing keys that are not revoked and reveals a new key once", async () => {

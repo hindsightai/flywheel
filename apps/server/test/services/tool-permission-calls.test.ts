@@ -1,9 +1,9 @@
 import { eq } from "drizzle-orm";
-import { agents, rules, taskInteractions, toolCatalogEntries, toolConnections, toolPermissions, toolPolicies } from "@hindsight-os/db";
+import { agents, rules, taskInteractions, toolCatalogEntries, toolConnections, toolPermissions, toolPolicies } from "@hindsightai/db";
 import { aGateway, aGrantedCatalog, aPolicy, createBusinessFunction, createBusinessFunctionWithNoGuardrails, createTeam, onlyActionRequest, onlyInvocation, rpc, rpcResult } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { LOCAL_BROWSER_URL } from "../../src/services/browsers";
-import { AgentToolAccessInspection, PACING_DEFAULTS } from "@hindsight-os/shared";
+import { AgentToolAccessInspection, PACING_DEFAULTS } from "@hindsightai/shared";
 import { silentLog } from "../support/harness";
 import { recordDecisionWithin } from "../../src/services/rule-holds";
 import { TOOL_IS_OFF } from "../../src/services/tool-action-requests";
@@ -110,8 +110,8 @@ describe("a call reads the permission of its tool", () => {
     expect(groups.find((g) => g.identity === "gmail")?.actions).toEqual([expect.objectContaining({ toolName: "GMAIL_SEND_EMAIL", permission: "off" })]);
   });
 
-  it("runs browser_end of Hindsight Browser with no request, though its stored label is destructive and the guardrails exist", async () => {
-    const { company, connection, call } = await aTeam(["browser_end"], { applicationKey: "hindsight_browser", guardrails: true });
+  it("runs browser_end of Flywheel Browser with no request, though its stored label is destructive and the guardrails exist", async () => {
+    const { company, connection, call } = await aTeam(["browser_end"], { applicationKey: "flywheel_browser", guardrails: true });
     await ctx.db.update(toolConnections).set({ config: { url: LOCAL_BROWSER_URL } }).where(eq(toolConnections.id, connection.id));
     await ctx.db.update(toolCatalogEntries).set({ riskLevel: "destructive" }).where(eq(toolCatalogEntries.connectionId, connection.id));
     // The test machine has no Chromium, so the call fails upstream. It was let through: that is what this test reads.
@@ -121,13 +121,13 @@ describe("a call reads the permission of its tool", () => {
   });
 
   it("titles a held call of a built-in tool with its phrase", async () => {
-    const { company, connection, set, call } = await aTeam(["browser_end"], { applicationKey: "hindsight_browser" });
-    await ctx.db.update(toolConnections).set({ name: "Hindsight Browser", config: { url: LOCAL_BROWSER_URL } }).where(eq(toolConnections.id, connection.id));
+    const { company, connection, set, call } = await aTeam(["browser_end"], { applicationKey: "flywheel_browser" });
+    await ctx.db.update(toolConnections).set({ name: "Flywheel Browser", config: { url: LOCAL_BROWSER_URL } }).where(eq(toolConnections.id, connection.id));
     await set("browser_end", "ask");
     expect(await (await call("browser_end", { sessionId: "s1" })).json()).toMatchObject({ status: "awaiting_approval" });
     const [held] = await heldRequests(company.id);
-    expect(held!.title).toMatch(/ wants to close a browser window in Hindsight Browser$/u);
-    expect(held!.payload).toMatchObject({ subject: { label: "Hindsight Browser: close a browser window" } });
+    expect(held!.title).toMatch(/ wants to close a browser window in Flywheel Browser$/u);
+    expect(held!.payload).toMatchObject({ subject: { label: "Flywheel Browser: close a browser window" } });
   });
 
   it("makes one approval request for a tool set to Ask me first, and the payload names the setting", async () => {

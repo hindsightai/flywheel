@@ -4,7 +4,7 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } fr
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { readPackage, indexPackageRoots } from "../src/package-reader";
-import { Solution, findSolution } from "@hindsight-os/shared";
+import { Solution, findSolution } from "@hindsightai/shared";
 
 const temporary: string[] = [];
 function temp() {

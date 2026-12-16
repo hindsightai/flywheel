@@ -3,7 +3,7 @@
 import { BookOpen, Coins, Cpu, FileText, GraduationCap, KeyRound, LayoutDashboard, ListChecks, Play, ShieldCheck, Wrench } from "lucide-react";
 import { useEffect } from "react";
 import { useTranslations } from "next-intl";
-import { SubNav } from "@hindsight-os/ui";
+import { SubNav } from "@hindsightai/ui";
 import { Link, useRouter } from "@/i18n/navigation";
 import { agentsHref, teamHref } from "@/components/nav-items";
 import { useAgent, useAgentRuns, useAgents } from "@/lib/api/agents";

@@ -3,8 +3,8 @@
 import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { AGENT_ROLE_NAMES, pickDefaultManager, type Agent, type AgentHireInput, type AgentRole, type Team } from "@hindsight-os/shared";
-import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Label } from "@hindsight-os/ui";
+import { AGENT_ROLE_NAMES, pickDefaultManager, type Agent, type AgentHireInput, type AgentRole, type Team } from "@hindsightai/shared";
+import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Label } from "@hindsightai/ui";
 import { useHireAgent } from "@/lib/api/agents";
 import { usePatchTeam } from "@/lib/api/teams";
 import { fieldErrors } from "@/lib/api/client";

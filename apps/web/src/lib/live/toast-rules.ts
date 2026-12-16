@@ -1,4 +1,4 @@
-import type { EventAgent, EventTask, OrganizationEvent, OrganizationEventOf, RunProduced } from "@hindsight-os/shared";
+import type { EventAgent, EventTask, OrganizationEvent, OrganizationEventOf, RunProduced } from "@hindsightai/shared";
 
 /**
  * What a toast says about one event, before the words. Null when the event gets no toast.

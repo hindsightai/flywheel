@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { RequiredResearchSource, ReviewScope, RequestMessageDraft, AgentInbox, AgentMe, Artifact, AttachedCount, AttachedDocumentIds, DOCUMENT_MAX_CHARS, DocumentDetail, DocumentEdited, DocumentKey, DocumentOwnerKind, Id, PLAN_DOCUMENT, Slug, Task, TaskAttachment, TaskAttachmentList, TaskCheckout, TaskDetail, TaskPriority, TaskWritten, WakeupResult, AgentDeliverableRead, DeliverableWritePreconditions, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
-import type { Database } from "@hindsight-os/db";
+import { RequiredResearchSource, ReviewScope, RequestMessageDraft, AgentInbox, AgentMe, Artifact, AttachedCount, AttachedDocumentIds, DOCUMENT_MAX_CHARS, DocumentDetail, DocumentEdited, DocumentKey, DocumentOwnerKind, Id, PLAN_DOCUMENT, Slug, Task, TaskAttachment, TaskAttachmentList, TaskCheckout, TaskDetail, TaskPriority, TaskWritten, WakeupResult, AgentDeliverableRead, DeliverableWritePreconditions, WorkProductDetail, WorkProductList } from "@hindsightai/shared";
+import type { Database } from "@hindsightai/db";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { ForbiddenError, ValidationError } from "../errors";

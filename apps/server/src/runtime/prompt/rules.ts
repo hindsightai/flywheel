@@ -1,4 +1,4 @@
-import { SERVER_HELD_ACTS } from "@hindsight-os/shared";
+import { SERVER_HELD_ACTS } from "@hindsightai/shared";
 import type { PromptInput, PromptRule } from "./types";
 
 /**

@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { Agent } from "@hindsight-os/shared";
-import { RelativeTime, RunStatusGlyph, SectionLabel } from "@hindsight-os/ui";
+import type { Agent } from "@hindsightai/shared";
+import { RelativeTime, RunStatusGlyph, SectionLabel } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useLiveRuns } from "@/lib/api/runs";
 import { formatTime } from "@/lib/format";

@@ -1,6 +1,6 @@
-import type { FunctionProgress } from "@hindsight-os/shared";
+import type { FunctionProgress } from "@hindsightai/shared";
 import { and, eq } from "drizzle-orm";
-import { deliverableTypes, facts, newId, workProducts } from "@hindsight-os/db";
+import { deliverableTypes, facts, newId, workProducts } from "@hindsightai/db";
 import { asAgent, createCompany } from "../support/fixtures";
 import { syntheticOpportunity, syntheticPayments, videoObservations } from "../support/metric-observations";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -18,7 +18,7 @@ beforeAll(async () => {
     accountId: "masked", balanceLedgerForCurrency: { USD: "ledger-a" }, qualificationCriterion, read: async () => currentRow ? [currentRow] : [],
   }) : null });
   // The replay uses short-lived observations. Pin their database receipt time as well as the application clock.
-  await ctx.sql`alter table hindsight_os.facts alter column created_at set default timestamptz '2026-12-06 11:00:00+00'`;
+  await ctx.sql`alter table flywheel.facts alter column created_at set default timestamptz '2026-12-06 11:00:00+00'`;
 }, 120000);
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -27,7 +27,7 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 beforeEach(async () => { connected = true; qualificationCriterion = "Sales accepted"; currentRow = null; await ctx.reset(); org = (await createCompany(ctx)).id; });
 afterAll(async () => {
-  await ctx.sql`alter table hindsight_os.facts alter column created_at set default now()`;
+  await ctx.sql`alter table flywheel.facts alter column created_at set default now()`;
   await ctx.close();
 });
 async function install(key: string) {

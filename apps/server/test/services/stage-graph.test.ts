@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { workProducts } from "@hindsight-os/db";
+import { workProducts } from "@hindsightai/db";
 import { FIRST_TASK } from "../support/fixtures";
 import type { TestContext } from "../support/harness";
 import { waitingToGoOut } from "../../src/repos/work-product-reads";

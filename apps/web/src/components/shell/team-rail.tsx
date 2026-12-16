@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect } from "react";
-import type { Agent } from "@hindsight-os/shared";
+import type { Agent } from "@hindsightai/shared";
 import { Plus, Settings, Workflow } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { Badge, cn } from "@hindsight-os/ui";
+import { Badge, cn } from "@hindsightai/ui";
 import { Link, usePathname } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { rememberLastTeam } from "@/lib/last-team";

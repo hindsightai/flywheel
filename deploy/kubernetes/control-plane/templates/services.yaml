@@ -5,7 +5,7 @@ kind: Service
 metadata:
   name: {{ $.Release.Name }}-{{ $role }}
   labels:
-    {{- include "hos.labels" $ | nindent 4 }}
+    {{- include "flywheel.labels" $ | nindent 4 }}
 spec:
   type: ClusterIP
   selector:

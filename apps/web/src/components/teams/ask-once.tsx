@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { Button, cn } from "@hindsight-os/ui";
+import { Button, cn } from "@hindsightai/ui";
 
 /**
  * One question on the row before an act that changes work: the question, the act, and a button that keeps things

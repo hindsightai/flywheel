@@ -1,6 +1,6 @@
 import { mailRecipient } from "../repos/mail-recipient";
 import { and, eq, isNotNull } from "drizzle-orm";
-import { tasks, taskInteractions, type Database } from "@hindsight-os/db";
+import { tasks, taskInteractions, type Database } from "@hindsightai/db";
 import type { MiddlewareHandler } from "hono";
 import type { AppEnv } from "../env";
 import { NotFoundError } from "../errors";

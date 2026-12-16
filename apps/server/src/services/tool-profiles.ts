@@ -1,6 +1,6 @@
 import { lockCompany } from "../repos/companies";
 import { sql } from "drizzle-orm";
-import { newId, type Database, type Tx, type Executor } from "@hindsight-os/db";
+import { newId, type Database, type Tx, type Executor } from "@hindsightai/db";
 import {
   decideToolAccess,
   type ToolAccessSnapshot,
@@ -15,7 +15,7 @@ import {
   type ToolProfileInput,
   type ToolProfileNewTools,
   type ToolSelector,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";

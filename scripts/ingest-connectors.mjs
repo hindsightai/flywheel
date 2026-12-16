@@ -54,7 +54,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 /** A page of HTML, or nothing. A directory that is down is not a catalogue that emptied. */
 async function page(url) {
-  const res = await fetch(url, { headers: { accept: "text/html", "user-agent": "hindsight-os-connector-ingest" } });
+  const res = await fetch(url, { headers: { accept: "text/html", "user-agent": "flywheel-connector-ingest" } });
   if (!res.ok) throw new Error(`${new URL(url).host} answered ${res.status}`);
   return res.text();
 }
@@ -140,7 +140,7 @@ async function mcpServers() {
   const found = [];
   await Promise.all(
     MCP_CANDIDATES.map(async ([slug, name, serverUrl, categories]) => {
-      const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "hindsight-os-connector-ingest", version: "1" } } });
+      const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "flywheel-connector-ingest", version: "1" } } });
       try {
         const res = await fetch(serverUrl, {
           method: "POST",

@@ -1,6 +1,6 @@
 import { and, asc, eq } from "drizzle-orm";
-import { newId, northStarMeasures, northStars, type Database, type Executor } from "@hindsight-os/db";
-import { pacingOf, type Actor, type NorthStar, type NorthStarRead, type NorthStarSet, type NorthStarValues } from "@hindsight-os/shared";
+import { newId, northStarMeasures, northStars, type Database, type Executor } from "@hindsightai/db";
+import { pacingOf, type Actor, type NorthStar, type NorthStarRead, type NorthStarSet, type NorthStarValues } from "@hindsightai/shared";
 import { retryOnLockConflict } from "../db/errors";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";

@@ -3,8 +3,8 @@
 import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { OrganizationPacing, PACING_DEFAULTS, type Company, type CompanyPatch } from "@hindsight-os/shared";
-import { Button, Card, CardContent, CardHeader, CardTitle, Input, Textarea } from "@hindsight-os/ui";
+import { OrganizationPacing, PACING_DEFAULTS, type Company, type CompanyPatch } from "@hindsightai/shared";
+import { Button, Card, CardContent, CardHeader, CardTitle, Input, Textarea } from "@hindsightai/ui";
 import { fieldErrors } from "@/lib/api/client";
 import { usePatchCompany } from "@/lib/api/companies";
 import { formatCount } from "@/lib/format";

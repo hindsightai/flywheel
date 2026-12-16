@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, not, or, sql } from "drizzle-orm";
-import { agentWakeupRequests, tasks, type Executor } from "@hindsight-os/db";
-import type { WakeupRequest } from "@hindsight-os/shared";
+import { agentWakeupRequests, tasks, type Executor } from "@hindsightai/db";
+import type { WakeupRequest } from "@hindsightai/shared";
 import { toActor } from "../db/actors";
 import { outsideAgentCapacityWait } from "./tasks";
 

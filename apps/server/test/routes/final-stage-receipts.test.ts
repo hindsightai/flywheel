@@ -1,5 +1,5 @@
-import { deliverableTypes, workProductEvidence, workProductActivity, workProducts } from "@hindsight-os/db";
-import { ORDER_TO_CASH } from "@hindsight-os/shared";
+import { deliverableTypes, workProductEvidence, workProductActivity, workProducts } from "@hindsightai/db";
+import { ORDER_TO_CASH } from "@hindsightai/shared";
 import { eq } from "drizzle-orm";
 import { setWorkMemoryPolicyWithin } from "../../src/services/work-product-memory";
 import { disposition, memoryContext } from "../../src/services/work-product-memory-evidence";

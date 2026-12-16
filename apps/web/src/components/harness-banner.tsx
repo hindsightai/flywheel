@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { AnnouncementBanner, Dialog, DialogContent, DialogHeader, DialogTitle } from "@hindsight-os/ui";
+import { AnnouncementBanner, Dialog, DialogContent, DialogHeader, DialogTitle } from "@hindsightai/ui";
 import { RunsOn, type RunsOnChoice } from "@/components/catalog/runs-on";
 import { useCompanyBySlug } from "@/lib/api/companies";
 import { useHarnesses } from "@/lib/api/harnesses";

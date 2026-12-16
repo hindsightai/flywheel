@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { Project } from "@hindsight-os/shared";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@hindsight-os/ui";
+import type { Project } from "@hindsightai/shared";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { formatDate } from "@/lib/format";
 import { ActorChip } from "@/components/actor-chip";

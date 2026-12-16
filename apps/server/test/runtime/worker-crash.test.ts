@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_DATABASE_URL } from "@hindsight-os/db/testing";
+import { DEFAULT_DATABASE_URL } from "@hindsightai/db/testing";
 import { recoverExpiredRun } from "../../src/runtime/distributed";
 import { findRunById } from "../../src/repos/runs";
 import { createCompany, createTask, hireAgent } from "../support/fixtures";
@@ -26,7 +26,7 @@ async function until<T>(check: () => Promise<T> | T): Promise<NonNullable<T>> {
 describe("worker death after delivery", () => {
   it("keeps a single accepted publication, surfaces uncertainty and lets a survivor work", async () => {
     const ctx = await createTestContext({ processRole: "api" }, { runtime: "manual" });
-    const workspace = await mkdtemp(join(tmpdir(), "hos-worker-crash-"));
+    const workspace = await mkdtemp(join(tmpdir(), "flywheel-worker-crash-"));
     const children: ChildProcess[] = [];
     // A publishing target with a stable operation key. It accepts the action but never acknowledges
     // the response. This intercepts the deterministic harness's external write at the HTTP boundary.
@@ -52,9 +52,9 @@ describe("worker death after delivery", () => {
       const agentId = (await hireAgent(ctx, companyId, { name: "Publisher", title: "Publisher", harness: { kind: "fake", config: {} } })).id;
       const task = await createTask(ctx, companyId, { title: "Publish", assignee: { kind: "agent", id: agentId }, status: "todo" });
       await ctx.runtime.tick();
-      const [row] = await ctx.sql<{ id: string }[]>`select id from hindsight_os.runs where task_id = ${task.id}`;
+      const [row] = await ctx.sql<{ id: string }[]>`select id from flywheel.runs where task_id = ${task.id}`;
       const [database] = await ctx.sql<{ name: string }[]>`select current_database() as name`;
-      const databaseUrl = new URL(process.env.HOS_DATABASE_URL ?? DEFAULT_DATABASE_URL);
+      const databaseUrl = new URL(process.env.FLYWHEEL_DATABASE_URL ?? DEFAULT_DATABASE_URL);
       if (!row || !database) throw new Error("Missing admitted run or database");
       const runId = row.id;
       databaseUrl.pathname = "/" + database.name;
@@ -69,10 +69,10 @@ describe("worker death after delivery", () => {
         const child = spawn(process.execPath, ["--import", "tsx", "src/index.ts"], {
           cwd: fileURLToPath(new URL("../../", import.meta.url)),
           stdio: ["ignore", "ignore", "pipe"],
-          env: { PATH: process.env.PATH, HOME: workspace, NODE_ENV: "production", HOS_PROCESS_ROLE: "worker",
-            HOS_DATABASE_URL: databaseUrl.href, HOS_SERVER_PORT: String(port), HOS_AGENT_API_URL: targetUrl,
-            HOS_WORKER_LEASE_MS: "5000", HOS_SHARED_ASSET_DIR: workspace, HOS_INSTANCE_DIR: workspace,
-            HOS_HINDSIGHT_MODE: "fake", HOS_FAKE_ADAPTER: "1", HOS_SECRETS_KEY: "b".repeat(64) },
+          env: { PATH: process.env.PATH, HOME: workspace, NODE_ENV: "production", FLYWHEEL_PROCESS_ROLE: "worker",
+            FLYWHEEL_DATABASE_URL: databaseUrl.href, FLYWHEEL_SERVER_PORT: String(port), FLYWHEEL_AGENT_API_URL: targetUrl,
+            FLYWHEEL_WORKER_LEASE_MS: "5000", FLYWHEEL_SHARED_ASSET_DIR: workspace, FLYWHEEL_INSTANCE_DIR: workspace,
+            FLYWHEEL_HINDSIGHT_MODE: "fake", FLYWHEEL_FAKE_ADAPTER: "1", FLYWHEEL_SECRETS_KEY: "b".repeat(64) },
         });
         children.push(child);
         let errors = "";
@@ -94,7 +94,7 @@ describe("worker death after delivery", () => {
       await until(() => recoverExpiredRun(ctx.db, ctx.runtime));
       expect(await findRunById(ctx.db, runId)).toMatchObject({ status: "failed", result: { requiresReconciliation: true } });
       expect((await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/comments`,
-        { body: "Late worker acknowledgment" }, { authorization: staleAuth, "x-hos-run-id": runId })).status).toBe(401);
+        { body: "Late worker acknowledgment" }, { authorization: staleAuth, "x-flywheel-run-id": runId })).status).toBe(401);
       const other = await ctx.runtime.runs.create(null, { companyId, agentId, taskId: null, wakeId: null, invocationSource: "manual", harness: "fake" });
       await until(async () => (await findRunById(ctx.db, other.id))?.status === "completed");
       expect(accepted.size).toBe(1);

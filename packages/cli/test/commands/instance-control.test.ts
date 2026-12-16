@@ -19,9 +19,9 @@ const clock = { now: () => Date.now(), sleep: async () => {} };
 function fakeService(state: { installed: boolean; active: boolean }): ServiceControl & { calls: string[] } {
   const calls: string[] = [];
   return {
-    name: "hindsight-os-test.service",
+    name: "flywheel-test.service",
     calls,
-    status: async (): Promise<ServiceStatus> => ({ platform: "systemd", name: "hindsight-os-test.service", installed: state.installed, active: state.active, pid: state.active ? 4242 : null, definitionPath: "" }),
+    status: async (): Promise<ServiceStatus> => ({ platform: "systemd", name: "flywheel-test.service", installed: state.installed, active: state.active, pid: state.active ? 4242 : null, definitionPath: "" }),
     start: async () => {
       calls.push("start");
       state.active = true;
@@ -49,7 +49,7 @@ test("start starts the installed service and waits until the server and the web 
   const lines: string[] = [];
   await startService(paths, service, { fetch: healthyFetch, clock, say: (l) => lines.push(l) });
   assert.deepEqual(service.calls, ["start"]);
-  assert.match(lines.join("\n"), /Started hindsight-os-test\.service\. Ready at/);
+  assert.match(lines.join("\n"), /Started flywheel-test\.service\. Ready at/);
 });
 
 test("start names the reason when the service starts and the server does not answer", async () => {
@@ -62,7 +62,7 @@ test("start names the reason when the service starts and the server does not ans
   };
   await assert.rejects(
     startService(paths, service, { fetch, clock: { now: () => now, sleep: async (ms) => void (now += ms) }, say: () => {} }),
-    /hindsight-os-test\.service started, but the server did not answer at .*\/api\/v1\/health/,
+    /flywheel-test\.service started, but the server did not answer at .*\/api\/v1\/health/,
   );
 });
 
@@ -73,7 +73,7 @@ test("start does not start a service that already runs", async () => {
   const lines: string[] = [];
   await startService(paths, service, { fetch: healthyFetch, clock, say: (l) => lines.push(l) });
   assert.deepEqual(service.calls, []);
-  assert.match(lines.join("\n"), /already runs in hindsight-os-test\.service/);
+  assert.match(lines.join("\n"), /already runs in flywheel-test\.service/);
 });
 
 test("stop stops the service, so the service manager does not start it again", async () => {
@@ -82,20 +82,20 @@ test("stop stops the service, so the service manager does not start it again", a
   const lines: string[] = [];
   await runStopAll(paths, { manager: service, say: (l) => lines.push(l) });
   assert.deepEqual(service.calls, ["stop"]);
-  assert.deepEqual(lines, ["Stopped hindsight-os-test.service."]);
+  assert.deepEqual(lines, ["Stopped flywheel-test.service."]);
 });
 
 test("a systemd start clears a unit that failed too often, so the start is not refused", async () => {
   const paths = instancePaths(home, "reset");
-  const exec = fakeExec({ "systemctl --user reset-failed hindsight-os-reset.service": {}, "systemctl --user start hindsight-os-reset.service": {}, "systemctl --user restart hindsight-os-reset.service": {} });
-  const manager = new SystemdManager({ instanceId: "reset", userHome: home, cli: paths.managedCli, hosHome: home, logDir: paths.logs, exec });
+  const exec = fakeExec({ "systemctl --user reset-failed flywheel-reset.service": {}, "systemctl --user start flywheel-reset.service": {}, "systemctl --user restart flywheel-reset.service": {} });
+  const manager = new SystemdManager({ instanceId: "reset", userHome: home, cli: paths.managedCli, flywheelHome: home, logDir: paths.logs, exec });
   await manager.start();
   await manager.restart();
   assert.deepEqual(exec.calls, [
-    "systemctl --user reset-failed hindsight-os-reset.service",
-    "systemctl --user start hindsight-os-reset.service",
-    "systemctl --user reset-failed hindsight-os-reset.service",
-    "systemctl --user restart hindsight-os-reset.service",
+    "systemctl --user reset-failed flywheel-reset.service",
+    "systemctl --user start flywheel-reset.service",
+    "systemctl --user reset-failed flywheel-reset.service",
+    "systemctl --user restart flywheel-reset.service",
   ]);
 });
 

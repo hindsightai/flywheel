@@ -1,7 +1,7 @@
-import type { MemberRole, MailReceipt } from "@hindsight-os/shared";
+import type { MemberRole, MailReceipt } from "@hindsightai/shared";
 import type { createMailboxConversations, createMailboxService } from "../services/mailbox";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { ConversationList, Inbox, InboxView, Mailbox, MailReceipts } from "@hindsight-os/shared";
+import { ConversationList, Inbox, InboxView, Mailbox, MailReceipts } from "@hindsightai/shared";
 import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { AttentionService } from "../services/attention";

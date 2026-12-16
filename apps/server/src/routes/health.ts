@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import type { ProbeResult } from "@hindsight-os/shared";
-import { describeError, HealthResponse, RuntimeHealth } from "@hindsight-os/shared";
+import type { ProbeResult } from "@hindsightai/shared";
+import { describeError, HealthResponse, RuntimeHealth } from "@hindsightai/shared";
 import { CompanyIdParam } from "./params";
 import type { Config } from "../config";
 import type { AppEnv } from "../env";

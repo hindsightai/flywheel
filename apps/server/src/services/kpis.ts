@@ -1,5 +1,5 @@
-import { newId, type Database, type Executor } from "@hindsight-os/db";
-import type { Kpi, KpiDefine, KpiEvaluation, KpiReading, KpiTargetSet, MeasureUnit, ProgressQuery } from "@hindsight-os/shared";
+import { newId, type Database, type Executor } from "@hindsightai/db";
+import type { Kpi, KpiDefine, KpiEvaluation, KpiReading, KpiTargetSet, MeasureUnit, ProgressQuery } from "@hindsightai/shared";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";

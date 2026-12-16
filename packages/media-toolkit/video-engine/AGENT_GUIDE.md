@@ -29,11 +29,11 @@ anywhere else: `tests/test_one_engine.py` fails on a comparison with `'short'`, 
 4. Run `python3 engine/voice.py <project> --check` and fix every "likely" misreading with `SPOKEN` (for example
    `{'Resume': 'rezoom'}`). It shows the text the voice will read, numbers written out, without synthesizing anything.
 5. Build with voice only when the draft is right. The channel's voice reads it, the same for the channel's Shorts and
-   long form: `narration` in the team's `channel.json` (README, Channel). The engine is the local voice (`hos-say`, at
+   long form: `narration` in the team's `channel.json` (README, Channel). The engine is the local voice (`flywheel-say`, at
    no cost) unless `GEMINI_API_KEY` is set, which makes it Gemini; `NARRATION` overrides the voice for one video when
    its brief names another. When Gemini cannot narrate after its retries, the local voice reads the whole narration
    and the build facts say so (`narration_fallback`). Do not stop to ask how to narrate: the engine always has a voice
-   while `hos-say` is installed. Check `narrated_by` and `narration_engine` in `build/short-facts.txt` and say which
+   while `flywheel-say` is installed. Check `narrated_by` and `narration_engine` in `build/short-facts.txt` and say which
    engine and voice read it. Takes are cached by text, so a reworded line re-reads only its take. The boss still has
    to listen to the voice and the music; you cannot. Cue times come from the local recognizer (about 0.1 s). When a
    `heavy` command is on PATH, renders wait for its `cpu-heavy` slot; `heavy status` shows the queue. A long-form

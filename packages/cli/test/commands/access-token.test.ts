@@ -28,6 +28,6 @@ test("the token is written to the instance .env, and removing it keeps the other
 });
 
 test("the link opens the public address with the token", () => {
-  const config = { ...defaultConfig("default"), publicUrl: "https://hos.example.com" };
-  assert.equal(accessLink(config, "abc"), "https://hos.example.com/?token=abc");
+  const config = { ...defaultConfig("default"), publicUrl: "https://flywheel.example.com" };
+  assert.equal(accessLink(config, "abc"), "https://flywheel.example.com/?token=abc");
 });

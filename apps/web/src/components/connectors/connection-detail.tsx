@@ -2,7 +2,7 @@
 
 import { companyReturnPath } from "@/lib/company-return-path";
 
-import { AggregatorProvider, type ToolConnection } from "@hindsight-os/shared";
+import { AggregatorProvider, type ToolConnection } from "@hindsightai/shared";
 import { useSearchParams } from "next/navigation";
 import { useAccessRequests } from "@/lib/api/access-requests";
 import { useInstalledAccounts } from "@/lib/api/connectors";
@@ -13,7 +13,7 @@ import { accountState, installedHref } from "./installed-accounts";
 import { RefreshCw } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { Badge, Button, Label, Switch } from "@hindsight-os/ui";
+import { Badge, Button, Label, Switch } from "@hindsightai/ui";
 import { useToolScopes } from "@/lib/api/tool-access";
 import { useTeams } from "@/lib/api/teams";
 import { useAgents } from "@/lib/api/agents";

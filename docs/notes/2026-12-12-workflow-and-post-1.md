@@ -36,7 +36,7 @@ There are competing instructions in the catalog definition itself. The output sl
 | --- | --- |
 | Dec 10 23:54:49 | The run on 887 moved the article to its final stage with a note saying owner approval was pending. It created 888, “Hand the launch post to Chris once Chris says yes.” The scheduler started the assigned run. |
 | 23:54:59 | The run on 887 marked 887 done. |
-| 23:55:06 | The **887 run** called `hos_update_task(status=done)` on **888**. Its resolution still described what would happen once Chris said yes. The product recorded `sent_out` at 06.509 and 888 recorded completion at 06.552. |
+| 23:55:06 | The **887 run** called `flywheel_update_task(status=done)` on **888**. Its resolution still described what would happen once Chris said yes. The product recorded `sent_out` at 06.509 and 888 recorded completion at 06.552. |
 | 23:55:12–20 | The run assigned to 888 also updated 887 and 888 to done. The earlier terminal event already existed. |
 | 23:55:57 | The first owner approval was created on 888. Its body equaled revision 13, with no pinned revision or executable effect. |
 

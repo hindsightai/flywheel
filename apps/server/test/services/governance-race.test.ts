@@ -1,4 +1,4 @@
-import type { BlockedReasonCode, TaskInteraction } from "@hindsight-os/shared";
+import type { BlockedReasonCode, TaskInteraction } from "@hindsightai/shared";
 import { asAgent, createCompany, createTask, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { GOVERNANCE_CODES } from "../../src/services/governance-blockers";

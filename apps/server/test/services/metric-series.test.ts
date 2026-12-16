@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
-import { agents, businessFunctions, deliverableTypes, facts, newId, workProducts } from "@hindsight-os/db";
-import type { FunctionProgress } from "@hindsight-os/shared";
+import { agents, businessFunctions, deliverableTypes, facts, newId, workProducts } from "@hindsightai/db";
+import type { FunctionProgress } from "@hindsightai/shared";
 import { asAgent, createCompany, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { videoObservations } from "../support/metric-observations";
@@ -139,7 +139,7 @@ it("keeps the video's closing observations after its publication is backdated, w
 }, 30000);
 
 it("weights each percentage by its own sample size and leaves an incomplete day unknown", async () => {
-  const { KpiDefine, MeasureDefine } = await import("@hindsight-os/shared");
+  const { KpiDefine, MeasureDefine } = await import("@hindsightai/shared");
   const { createBusinessFunction, createTeam } = await import("../support/fixtures");
   const companyId = (await createCompany(ctx, { name: "Weights", slug: "weights" })).id;
   const team = await createTeam(ctx, companyId);
@@ -194,7 +194,7 @@ it("weights each percentage by its own sample size and leaves an incomplete day 
 
 it("moves a corrected source interval off its original day only after the revision arrived, and scopes identical keys to each tenant", async () => {
   const { createTeam, createBusinessFunction } = await import("../support/fixtures");
-  const { KpiDefine, MeasureDefine } = await import("@hindsight-os/shared");
+  const { KpiDefine, MeasureDefine } = await import("@hindsightai/shared");
   const { namedSeries } = await import("../../src/services/measure-value");
   const setup = async (slug: string, amount: number) => {
     const { id: companyId } = await createCompany(ctx, { name: slug, slug });
@@ -259,7 +259,7 @@ it("moves a corrected source interval off its original day only after the revisi
 
 it("keeps both occurrences of the repeated hour and the last minute of the 25-hour source day", async () => {
   const { createBusinessFunction, createTeam } = await import("../support/fixtures");
-  const { KpiDefine, MeasureDefine } = await import("@hindsight-os/shared");
+  const { KpiDefine, MeasureDefine } = await import("@hindsightai/shared");
   const companyId = (await createCompany(ctx, { name: "Clock", slug: "clock" })).id;
   const team = await createTeam(ctx, companyId);
   const fn = await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Read clock", slug: "read-clock" });

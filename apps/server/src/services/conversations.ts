@@ -1,6 +1,6 @@
 import { and, desc, eq, isNotNull } from "drizzle-orm";
-import { agents, tasks, type Database, type Executor } from "@hindsight-os/db";
-import type { Task, User } from "@hindsight-os/shared";
+import { agents, tasks, type Database, type Executor } from "@hindsightai/db";
+import type { Task, User } from "@hindsightai/shared";
 import { ConflictError, NotFoundError } from "../errors";
 import { findCompanyById } from "../repos/companies";
 import { toTask } from "../repos/tasks";

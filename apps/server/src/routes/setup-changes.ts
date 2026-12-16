@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { SetupChangeList } from "@hindsight-os/shared";
+import { SetupChangeList } from "@hindsightai/shared";
 import type { AppEnv } from "../env";
 import type { SetupChangeService } from "../services/setup-changes";
 import { errorResponse } from "./responses";

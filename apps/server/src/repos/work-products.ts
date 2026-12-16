@@ -1,6 +1,6 @@
 import { and, asc, eq, notInArray, sql } from "drizzle-orm";
-import { newId, pipelineStages, pipelineTransitions, tasks, workProductActivity, workProducts, type Executor } from "@hindsight-os/db";
-import type { Actor, TaskStatus } from "@hindsight-os/shared";
+import { newId, pipelineStages, pipelineTransitions, tasks, workProductActivity, workProducts, type Executor } from "@hindsightai/db";
+import type { Actor, TaskStatus } from "@hindsightai/shared";
 import { notifyOrganization } from "./organization-notify";
 
 export type WorkProductRow = typeof workProducts.$inferSelect;

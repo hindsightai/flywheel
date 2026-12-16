@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { BrowserIdentity } from "@hindsight-os/shared";
-import { Badge, Button, Checkbox, Input, Label } from "@hindsight-os/ui";
+import type { BrowserIdentity } from "@hindsightai/shared";
+import { Badge, Button, Checkbox, Input, Label } from "@hindsightai/ui";
 import { useRouter } from "@/i18n/navigation";
 import { useBrowserIdentities, useCheckBrowserIdentity, useCreateBrowserIdentity, useDeleteBrowserIdentity, useSignInBrowserIdentity } from "@/lib/api/browser-identities";
 import { useCompany } from "@/components/company-context";

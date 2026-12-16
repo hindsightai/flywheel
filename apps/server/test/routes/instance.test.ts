@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { instanceSettings } from "@hindsight-os/db";
+import { instanceSettings } from "@hindsightai/db";
 import { afterAll, describe, expect, it } from "vitest";
 import { loadConfig, type Config } from "../../src/config";
 import { asAgent, createCompany, hireAgent } from "../support/fixtures";
@@ -21,8 +21,8 @@ describe("GET /api/v1/instance", () => {
     expect((await res.json()).version).toBe("0.3.0");
   });
 
-  it("names the version development when the CLI did not set HOS_VERSION", async () => {
-    const config = loadConfig({ HOS_DATABASE_URL: "postgresql://hos:hos@localhost:5440/hindsight_os" });
+  it("names the version development when the CLI did not set FLYWHEEL_VERSION", async () => {
+    const config = loadConfig({ FLYWHEEL_DATABASE_URL: "postgresql://flywheel:flywheel@localhost:5440/flywheel" });
     expect(config.version).toBe("development");
     const ctx = await createTestContext({ version: config.version }, { runtime: "manual" });
     contexts.push(ctx);
@@ -31,7 +31,7 @@ describe("GET /api/v1/instance", () => {
 });
 
 describe("the update state", () => {
-  const dir = mkdtempSync(join(tmpdir(), "hos-release-"));
+  const dir = mkdtempSync(join(tmpdir(), "flywheel-release-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   function releaseFile(name: string, body: unknown): string {
@@ -39,7 +39,7 @@ describe("the update state", () => {
     writeFileSync(path, typeof body === "string" ? body : JSON.stringify(body));
     return path;
   }
-  const notesFile = releaseFile("package.json", { name: "@vectorize-io/hindsight-os", version: "0.3.0", releaseNotes: ["Agents retry a failed run once."] });
+  const notesFile = releaseFile("package.json", { name: "@hindsightai/flywheel", version: "0.3.0", releaseNotes: ["Agents retry a failed run once."] });
   const check = { checkedAt: "2026-11-12T10:00:00.000Z", channel: "latest", current: "0.2.1", latest: "0.3.0", notes: ["One change."] };
 
   async function context(overrides: Partial<Config>) {

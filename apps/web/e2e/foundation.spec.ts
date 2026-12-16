@@ -1,18 +1,18 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { deriveTaskKey, slugify } from "@hindsight-os/shared";
+import { deriveTaskKey, slugify } from "@hindsightai/shared";
 
 // Roadmap P0, as one test: create company (over the API) → settings: description, slug and task key
 // behind Advanced → hire a CEO from the role alone and an engineer by name whose manager defaults to the CEO → org chart →
 // the engineer's page (role badge, seeded charter, no copy about runs) → project and task (project picked behind More,
 // task starts in Todo) → comment → documents. Memory provisioning
 // is asserted through the API only; the UI never shows it (spec §13).
-const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
+const apiUrl = `http://localhost:${process.env.FLYWHEEL_E2E_SERVER_PORT ?? "4810"}`;
 const stamp = Date.now().toString(36);
 const name = `E2E ${stamp}`;
 // The form derives the slug from the name the same way, so the test and the app agree on the company's URL.
 const company = { name, slug: slugify(name), description: "Playwright's company.", newDescription: "Ship one great video a week." };
 /** The prefix of every team bank of the company. The UI never shows it. */
-const bankId = `hos-${company.slug}`;
+const bankId = `flywheel-${company.slug}`;
 
 interface AgentJson {
   id: string;

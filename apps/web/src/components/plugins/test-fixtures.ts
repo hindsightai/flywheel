@@ -1,8 +1,8 @@
-import type { Plugin, PluginDashboard, PluginJobRun, PluginLogLine } from "@hindsight-os/shared";
+import type { Plugin, PluginDashboard, PluginJobRun, PluginLogLine } from "@hindsightai/shared";
 import { ids } from "@test/fixtures";
 
 export const pluginId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8f01";
-export const pluginKey = "hindsight.hello-dashboard";
+export const pluginKey = "flywheel.hello-dashboard";
 
 export const plugin = (overrides: Partial<Plugin> = {}): Plugin => ({
   id: pluginId,
@@ -10,7 +10,7 @@ export const plugin = (overrides: Partial<Plugin> = {}): Plugin => ({
   version: "1.0.0",
   displayName: "Hello dashboard",
   description: "A page, a scheduled job, a data source and per-company state.",
-  author: "Hindsight",
+  author: "Flywheel",
   categories: ["example"],
   capabilities: ["state:read-write", "config:read", "stream:emit", "activity:write"],
   status: "enabled",
@@ -22,9 +22,9 @@ export const plugin = (overrides: Partial<Plugin> = {}): Plugin => ({
     { key: "shout", label: "Shout it", kind: "boolean", description: "", required: false, options: [], default: false, perCompany: false },
   ],
   jobs: [{ key: "tick", displayName: "Tick", description: "Counts up once an hour.", scope: "company", scheduled: true, describes: "Every hour", nextDueAt: "2026-10-22T10:00:00.000Z", lastRunAt: "2026-10-22T09:00:00.000Z" }],
-  webhooks: [{ key: "inbound", displayName: "Inbound", description: "Anything posted here is recorded.", url: "/api/v1/plugin-webhooks/hindsight.hello-dashboard/inbound" }],
+  webhooks: [{ key: "inbound", displayName: "Inbound", description: "Anything posted here is recorded.", url: "/api/v1/plugin-webhooks/flywheel.hello-dashboard/inbound" }],
   tools: [{ key: "recent", displayName: "Recent webhooks", description: "The last few.", riskLevel: "read" }],
-  ui: [{ kind: "page", key: "home", displayName: "Hello", entry: "index.html", entityTypes: [], nav: "company", order: 10, url: "/_plugins/hindsight.hello-dashboard/ui/index.html" }],
+  ui: [{ kind: "page", key: "home", displayName: "Hello", entry: "index.html", entityTypes: [], nav: "company", order: 10, url: "/_plugins/flywheel.hello-dashboard/ui/index.html" }],
   enabledForCompany: true,
   enabledCompanyIds: [ids.company],
   workerRunning: true,

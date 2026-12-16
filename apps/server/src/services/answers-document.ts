@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { documents, type Executor } from "@hindsight-os/db";
-import { ANSWERS_DOCUMENT } from "@hindsight-os/shared";
+import { documents, type Executor } from "@hindsightai/db";
+import { ANSWERS_DOCUMENT } from "@hindsightai/shared";
 import type { RequestActor } from "../auth/current-actor";
 import type { Logger } from "../log";
 import { findFunction } from "../repos/business-functions";

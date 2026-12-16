@@ -1,4 +1,4 @@
-import type { DocumentReviewSubmit } from "@hindsight-os/shared";
+import type { DocumentReviewSubmit } from "@hindsightai/shared";
 
 export type InlineReviewSubmission = Omit<DocumentReviewSubmit, "revisionId" | "attemptId">;
 type SubmittedComment = DocumentReviewSubmit["comments"][number];

@@ -40,7 +40,7 @@ export function agentAbilities(harness: AgentHarness | null, web: WebToolAccess)
   if (!harness) return { runsCommands: false, readsWeb: false, fetchesFiles: false };
   const config = asRecord(harness.config);
   if (harness.kind === "claude_local") {
-    // The run is given `mcp__hindsight_os` and each web tool that is Allow for the agent's team. With `codeAccess`
+    // The run is given `mcp__flywheel` and each web tool that is Allow for the agent's team. With `codeAccess`
     // on, it also gets `Bash` and the file tools, so it has a shell and can fetch a file. Without it there is no
     // Bash in that list, so there is no shell, whatever the permission mode says.
     const readsWeb = web.web_search || web.web_fetch;

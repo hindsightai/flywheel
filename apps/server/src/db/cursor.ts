@@ -1,4 +1,4 @@
-import { Id } from "@hindsight-os/shared";
+import { Id } from "@hindsightai/shared";
 import { ValidationError } from "../errors";
 
 /**

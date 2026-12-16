@@ -1,6 +1,6 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Button } from "@hindsight-os/ui";
+import { Button } from "@hindsightai/ui";
 import { renderWithProviders } from "@test/render";
 import { PageHeader } from "../../../src/components/shell/page-header";
 import { ShellProvider, useShell } from "../../../src/components/shell/shell-context";
@@ -43,7 +43,7 @@ describe("PageHeader", () => {
     );
     await user.click(screen.getByRole("button", { name: "Collapse sidebar" }));
     expect(screen.getByTestId("collapsed")).toHaveTextContent("true");
-    expect(window.localStorage.getItem("hos-sidebar")).toBe("collapsed");
+    expect(window.localStorage.getItem("flywheel-sidebar")).toBe("collapsed");
     expect(screen.getByRole("button", { name: "Expand sidebar" })).toHaveAttribute("aria-expanded", "false");
   });
 });

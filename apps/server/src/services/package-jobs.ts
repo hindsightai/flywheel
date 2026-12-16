@@ -17,12 +17,12 @@ import {
   tasks,
   toolConnections,
   type Database,
-} from "@hindsight-os/db";
+} from "@hindsightai/db";
 import { openArchivedArtifact } from "./package-vendored-artifacts";
-import type { openShippedArtifact } from "@hindsight-os/skills-catalog";
+import type { openShippedArtifact } from "@hindsightai/skills-catalog";
 import { z } from "zod";
 import { capturePackageInputs } from "./package-inputs";
-import { componentDependencies, stableStringify } from "@hindsight-os/shared";
+import { componentDependencies, stableStringify } from "@hindsightai/shared";
 import { authorizedBinding, packageOperation } from "./package-run";
 import { provisionIntent, submitPaidOperation, type ProvisionTarget } from "./package-provisioning";
 import type { SecretsService } from "./secrets";

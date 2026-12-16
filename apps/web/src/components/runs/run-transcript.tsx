@@ -2,8 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
-import { bareToolName, describeToolCall, toolDisplayName, type BlockedReason, type Run, type RunEvent } from "@hindsight-os/shared";
-import { Button } from "@hindsight-os/ui";
+import { bareToolName, describeToolCall, toolDisplayName, type BlockedReason, type Run, type RunEvent } from "@hindsightai/shared";
+import { Button } from "@hindsightai/ui";
 import { isLiveStatus, useRunEvents } from "@/lib/api/runs";
 import { formatCount, formatMoney } from "@/lib/format";
 import { useRunStream } from "@/lib/run-stream";

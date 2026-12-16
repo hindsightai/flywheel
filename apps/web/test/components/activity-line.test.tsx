@@ -1,5 +1,5 @@
 import { screen } from "@testing-library/react";
-import { TaskActivityKind, type TaskActivity } from "@hindsight-os/shared";
+import { TaskActivityKind, type TaskActivity } from "@hindsightai/shared";
 import messages from "@/messages/en.json";
 import { api, ids, interaction, me, writer } from "@test/fixtures";
 import { mockFetch } from "@test/mock-fetch";

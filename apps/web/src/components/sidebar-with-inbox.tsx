@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { useTranslations } from "next-intl";
-import { Sheet, SheetContent, SheetTitle } from "@hindsight-os/ui";
+import { Sheet, SheetContent, SheetTitle } from "@hindsightai/ui";
 import { usePathname } from "@/i18n/navigation";
 import { useShell } from "@/components/shell/shell-context";
 import { useCompanyBySlug } from "@/lib/api/companies";

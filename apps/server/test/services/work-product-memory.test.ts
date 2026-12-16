@@ -7,10 +7,10 @@ import {
   workProducts,
   tasks,
   newId,
-} from "@hindsight-os/db";
+} from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { setUpArticleStages } from "../support/article-stages";
-import type { SubmitWorkMemory } from "@hindsight-os/shared";
+import type { SubmitWorkMemory } from "@hindsightai/shared";
 import { setCurrentRevision, setDocumentSourceTrust, deleteDocument } from "../../src/repos/documents";
 import {
   getWorkMemoryPolicy,
@@ -367,7 +367,7 @@ it("records a named approved release through the user receipt route with a dated
 
 it("delivers a sourced account and updates the same document when the first result arrives", async () => {
   const sample = (await import("../../eval/similar-work/finished-article.json")).default;
-  const { MeasureDefine } = await import("@hindsight-os/shared");
+  const { MeasureDefine } = await import("@hindsightai/shared");
   const stages = await t.stagesFor(t.articleTypeId, "guides", [{ key: "draft" }, { key: "handover", isTerminal: true }], [["draft", "handover"]]);
   await t.ctx.db.transaction(tx => setWorkMemoryPolicyWithin(tx, t.companyId, t.articleTypeId, {
     mode: "all", terminals: [{ stageId: stages.get("handover")!, outcome: "published", evidence: "approved_summary" }],
@@ -407,7 +407,7 @@ it("delivers a sourced account and updates the same document when the first resu
 });
 
 it("a scoped historical repair fills a missing review once; inventory has no side effects", async () => {
-  const { workProductLookbacks } = await import("@hindsight-os/db");
+  const { workProductLookbacks } = await import("@hindsightai/db");
   const { repairWorkMemory, workMemoryInventory } = await import("../../src/services/work-memory-inventory");
   await t.articleStages();
   const { workProduct } = await t.anArticle();
@@ -424,11 +424,11 @@ it("a scoped historical repair fills a missing review once; inventory has no sid
   expect((await caseRow(workProduct.id)).summary?.observedOutcome).toContain("An existing guide already answers");
 });
 
-it.skipIf(process.env.HOS_RUN_RECALL_CONTRACT !== "1")("finds the generated finished-work account in an isolated Hindsight bank", async () => {
-  const { createRealHindsight } = await import("@hindsight-os/hindsight-client");
+it.skipIf(process.env.FLYWHEEL_RUN_RECALL_CONTRACT !== "1")("finds the generated finished-work account in an isolated Hindsight bank", async () => {
+  const { createRealHindsight } = await import("@hindsightai/hindsight-client");
   const sample = (await import("../../eval/similar-work/finished-article.json")).default;
-  const hs = createRealHindsight({ baseUrl: process.env.HOS_HINDSIGHT_URL!, apiKey: process.env.HOS_HINDSIGHT_API_KEY });
-  const bankId = "hos-contract-finished-work-" + newId();
+  const hs = createRealHindsight({ baseUrl: process.env.FLYWHEEL_HINDSIGHT_URL!, apiKey: process.env.FLYWHEEL_HINDSIGHT_API_KEY });
+  const bankId = "flywheel-contract-finished-work-" + newId();
   await t.stagesFor(t.articleTypeId, "reports", [{ key: "draft" }, { key: "handed-over", isTerminal: true }], [["draft", "handed-over"]]);
   const { workProduct } = await t.anArticle(sample.title, null);
   await caseDoc(workProduct.id, "deliverable", sample.brief + "\n\n" + sample.output);

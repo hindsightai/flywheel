@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type {
-  documents} from "@hindsight-os/db";
+  documents} from "@hindsightai/db";
 import {
   agents,
   businessFunctions,
@@ -18,7 +18,7 @@ import {
   workProductLookbacks,
   workProducts,
   type Executor,
-} from "@hindsight-os/db";
+} from "@hindsightai/db";
 import { ForbiddenError } from "../errors";
 import type { AgentPrincipal } from "../auth/current-actor";
 import { functionIdOfTask, leadOfFunction } from "../repos/function-of-task";

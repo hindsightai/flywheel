@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { CatalogReviewFile, AgentSkillEdit, AgentSkillWrite, AgentSkillWriteResult, Slug, TeamSkillFileRead, TeamSkillList, TeamSkillRead, TeamSkillReadQuery } from "@hindsight-os/shared";
+import { CatalogReviewFile, AgentSkillEdit, AgentSkillWrite, AgentSkillWriteResult, Slug, TeamSkillFileRead, TeamSkillList, TeamSkillRead, TeamSkillReadQuery } from "@hindsightai/shared";
 import { requireAgentPrincipal, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { SkillService } from "../services/skills";

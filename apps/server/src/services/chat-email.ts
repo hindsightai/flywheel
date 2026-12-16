@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { and, asc, desc, eq, ne } from "drizzle-orm";
-import { chatConversations, chatEndpoints, chatMessageLinks, newId, type Database, type Executor } from "@hindsight-os/db";
-import type { ChatDeliveryOutcomeCode, ChatEmailInstall, ChatEndpoint, CompanySecretBindingCreate, TaskComment } from "@hindsight-os/shared";
+import { chatConversations, chatEndpoints, chatMessageLinks, newId, type Database, type Executor } from "@hindsightai/db";
+import type { ChatDeliveryOutcomeCode, ChatEmailInstall, ChatEndpoint, CompanySecretBindingCreate, TaskComment } from "@hindsightai/shared";
 import { ConflictError, NotFoundError, UnauthorizedError, ValidationError } from "../errors";
 import { findAgent } from "../repos/agents";
 import { findCompanyById } from "../repos/companies";

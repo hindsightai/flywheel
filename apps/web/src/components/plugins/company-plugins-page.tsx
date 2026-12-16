@@ -3,8 +3,8 @@
 import { Puzzle } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { Plugin } from "@hindsight-os/shared";
-import { Button, Card, CardContent, Switch } from "@hindsight-os/ui";
+import type { Plugin } from "@hindsightai/shared";
+import { Button, Card, CardContent, Switch } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";

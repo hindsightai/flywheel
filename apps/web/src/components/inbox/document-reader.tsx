@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Expand } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { Button, Dialog, DialogContent, DialogTitle, DialogTrigger } from "@hindsight-os/ui";
+import { Button, Dialog, DialogContent, DialogTitle, DialogTrigger } from "@hindsightai/ui";
 import { Markdown } from "@/components/markdown";
 import { LineDiffView } from "@/components/documents/line-diff-view";
 

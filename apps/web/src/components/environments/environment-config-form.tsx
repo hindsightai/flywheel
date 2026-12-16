@@ -2,8 +2,8 @@
 
 import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
-import type { EnvironmentConfig, EnvironmentConfigField, EnvironmentConfigValue } from "@hindsight-os/shared";
-import { Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch, Textarea } from "@hindsight-os/ui";
+import type { EnvironmentConfig, EnvironmentConfigField, EnvironmentConfigValue } from "@hindsightai/shared";
+import { Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch, Textarea } from "@hindsightai/ui";
 import { Field, fieldControlProps } from "@/components/field";
 
 /**

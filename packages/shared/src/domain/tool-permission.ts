@@ -12,7 +12,7 @@ export type ToolPermission = (typeof TOOL_PERMISSIONS)[number];
 
 /**
  * Who decided the setting of a call. `person` is a row that a person set, or an allow policy that names the agent.
- * `migration` is a row that Hindsight OS wrote from an old rule when it moved the rules to permissions. `default` is
+ * `migration` is a row that Flywheel wrote from an old rule when it moved the rules to permissions. `default` is
  * the tool's default, with no row.
  */
 export const PERMISSION_SOURCES = ["person", "migration", "default"] as const;

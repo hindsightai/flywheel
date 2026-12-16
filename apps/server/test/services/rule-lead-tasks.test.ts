@@ -1,6 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
-import { agentWakeupRequests, rules, tasks, teams } from "@hindsight-os/db";
-import { TaskCreate, type Task } from "@hindsight-os/shared";
+import { agentWakeupRequests, rules, tasks, teams } from "@hindsightai/db";
+import { TaskCreate, type Task } from "@hindsightai/shared";
 import { createBusinessFunction, createCompany, createTeam, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { expectFactLines } from "../support/fact-lines";

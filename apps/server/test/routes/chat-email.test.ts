@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { chatConversations, chatDeliveries, chatEndpoints, chatExternalPrincipals, chatIdentityLinks, chatMessageLinks, taskComments, tasks as tasksTable } from "@hindsight-os/db";
-import type { ChatEndpoint } from "@hindsight-os/shared";
+import { chatConversations, chatDeliveries, chatEndpoints, chatExternalPrincipals, chatIdentityLinks, chatMessageLinks, taskComments, tasks as tasksTable } from "@hindsightai/db";
+import type { ChatEndpoint } from "@hindsightai/shared";
 import { createCompany, hireAgent } from "../support/fixtures";
 import { FAKE_AGENTMAIL_WEBHOOK_SECRET } from "../support/fake-agentmail";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -111,7 +111,7 @@ describe("connecting a mailbox", () => {
   it("registers the webhook against this endpoint's own address", async () => {
     const { endpoint } = await aChannel();
     expect(ctx.fakeAgentMail.webhooks).toHaveLength(1);
-    expect(ctx.fakeAgentMail.webhooks[0]?.url).toBe(`http://hos.test/api/v1/chat/email/events/${endpoint.publicId}`);
+    expect(ctx.fakeAgentMail.webhooks[0]?.url).toBe(`http://flywheel.test/api/v1/chat/email/events/${endpoint.publicId}`);
     // The key is proved before anything is created with it, and it travels as a complete header value.
     expect(ctx.fakeAgentMail.inspections[0]?.authorization).toBe(`Bearer ${API_KEY}`);
   });

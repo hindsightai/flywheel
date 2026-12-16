@@ -1,4 +1,4 @@
-import { LOCAL_BROWSER_IDENTITY, MeasureDefine, type ToolConnection } from "@hindsight-os/shared";
+import { LOCAL_BROWSER_IDENTITY, MeasureDefine, type ToolConnection } from "@hindsightai/shared";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { BrowserLauncher } from "../../src/services/browser-launcher";
 import { createLocalBrowserHost } from "../../src/services/browser-local";
@@ -83,7 +83,7 @@ let key: Record<string, string>;
 
 beforeAll(async () => {
   const host = createLocalBrowserHost({ log: createLogger("error"), launcher: chromium.launcher, connect: chromium.connect });
-  ctx = await createTestContext({ publicUrl: "https://hos.test" }, { databaseSuffix: "factsbrowser", browserLocal: host });
+  ctx = await createTestContext({ publicUrl: "https://flywheel.test" }, { databaseSuffix: "factsbrowser", browserLocal: host });
 }, 120_000);
 afterAll(async () => {
   await ctx.close();
@@ -104,7 +104,7 @@ beforeEach(async () => {
   const res = await ctx.request("POST", `/api/v1/companies/${companyId}/connectors/${LOCAL_BROWSER_IDENTITY}/connect`, { method: "open" });
   if (res.status !== 200) throw new Error(`connect: ${res.status} ${await res.text()}`);
   const connection = ((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tool-connections`)).json()).items as ToolConnection[]).find(
-    (row) => row.applicationKey === "hindsight_browser",
+    (row) => row.applicationKey === "flywheel_browser",
   )!;
   const agent = (await hireAgent(ctx, companyId, { role: "general", name: "Publisher" })) as { id: string; apiKey: { token: string } };
   await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agent.id}/trust`, { extraClaims: ["tools:read", "tools:use"] });
@@ -118,7 +118,7 @@ beforeEach(async () => {
 
 /** The agent opens the company's browser at a page. */
 const openAt = async (url: string) => {
-  const res = (await (await ctx.request("POST", `/api/v1/agents/me/tools/hindsight_browser__browser_start/call`, { arguments: { url } }, key)).json()) as {
+  const res = (await (await ctx.request("POST", `/api/v1/agents/me/tools/flywheel_browser__browser_start/call`, { arguments: { url } }, key)).json()) as {
     status: string;
     message?: string;
   };

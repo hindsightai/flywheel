@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { SetupPrompt } from "@hindsight-os/shared";
+import { SetupPrompt } from "@hindsightai/shared";
 import type { Config } from "../config";
 import type { AppEnv } from "../env";
 import { setupHtml, setupMarkdown } from "../services/setup-page";

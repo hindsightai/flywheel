@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { toolInvocations } from "@hindsight-os/db";
+import { toolInvocations } from "@hindsightai/db";
 import { aCatalog, aPolicy } from "../support/fixtures";
 import { ALLOW_NEEDS_AN_AGENT, ONE_TOOL_IS_A_PERMISSION } from "../../src/services/tool-policies";
 import { setPermission } from "../../src/services/tool-permissions";

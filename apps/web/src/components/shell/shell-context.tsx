@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 
-const STORAGE_KEY = "hos-sidebar";
+const STORAGE_KEY = "flywheel-sidebar";
 
 interface ShellState {
   /** The open inbox filter. Empty means all teams, null means the inbox is closed. */

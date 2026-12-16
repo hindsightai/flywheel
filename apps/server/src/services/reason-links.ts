@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { experiments, goals, hypotheses, type Executor } from "@hindsight-os/db";
-import type { ReasonLink } from "@hindsight-os/shared";
+import { experiments, goals, hypotheses, type Executor } from "@hindsightai/db";
+import type { ReasonLink } from "@hindsightai/shared";
 import { ValidationError } from "../errors";
 
 /** The reason columns of a change row (PRD 4.11). */

@@ -8,11 +8,11 @@ import { createAccessRequestReconciler } from "./access-request-reconciliation";
 import { reserveReviewRecovery } from "./review-handoff-recovery-budget";
 import { recoverReviewHandoffs } from "./recover-review-handoffs";
 import { isDeepStrictEqual } from "node:util";
-import { runs, agentWakeupRequests, requestThreadAttempts, requestThreadCommands, requestThreads, type Database, type Tx } from "@hindsight-os/db";
+import { runs, agentWakeupRequests, requestThreadAttempts, requestThreadCommands, requestThreads, type Database, type Tx } from "@hindsightai/db";
 import {
   can, InteractionAccept, InteractionReject, InteractionRespond, InteractionVerdicts,
   type ApprovePayload, type Actor, type RequestThreadAct, type RequestThreadMutationResult, type RequestThreadReply,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import { and, asc, eq, lte } from "drizzle-orm";
 import { retryOnLockConflict } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";

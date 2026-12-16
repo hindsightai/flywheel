@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { SOLUTIONS } from "@hindsight-os/shared";
+import { SOLUTIONS } from "@hindsightai/shared";
 import { entryStories } from "@/components/catalog/entry-stories";
 
 it("ships a workflow and photograph for every catalog entry", () => {

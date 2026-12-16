@@ -1,5 +1,5 @@
 import { and, eq, type SQL } from "drizzle-orm";
-import { legacyLookbackDocuments as legacy, workProductMemoryBanks as bindings, type Executor } from "@hindsight-os/db";
+import { legacyLookbackDocuments as legacy, workProductMemoryBanks as bindings, type Executor } from "@hindsightai/db";
 
 interface ReportScope {
   companyId: string; workProductId: string; teamId: string; businessFunctionId: string; reportRevisionId: string;

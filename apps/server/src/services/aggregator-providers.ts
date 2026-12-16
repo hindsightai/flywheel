@@ -1,4 +1,4 @@
-import type { AggregatorMessageCode, AggregatorProvider } from "@hindsight-os/shared";
+import type { AggregatorMessageCode, AggregatorProvider } from "@hindsightai/shared";
 import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { McpConnector, McpSession } from "../mcp/client";
 

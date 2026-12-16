@@ -123,7 +123,7 @@ if __name__ == "__main__":
     anthropic={"x-api-key":os.environ["ANTHROPIC_API_KEY"],"anthropic-version":"2023-06-01"}
     model_id=next(m["id"] for m in request("GET","https://api.anthropic.com/v1/models",headers=anthropic)["data"] if "opus" in m["id"])
     cloud={"Authorization":"Bearer "+os.environ["HINDSIGHT_API_KEY"]}
-    bank="hos-feedback-capture-pilot-"+uuid.uuid4().hex[:12]
+    bank="flywheel-feedback-capture-pilot-"+uuid.uuid4().hex[:12]
     url="https://api.hindsight.ai/v1/default/banks/"+bank
     request("PUT",url,headers=cloud,json={"name":"Feedback decisions implementation replay"})
     docs=capture["retained"]

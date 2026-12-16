@@ -1,4 +1,4 @@
-import { newId, runs, taskBlockers, tasks } from "@hindsight-os/db";
+import { newId, runs, taskBlockers, tasks } from "@hindsightai/db";
 import { and, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
 import { retryOnLockConflict } from "../db/errors";
 import { listActiveForTask } from "../repos/runs";

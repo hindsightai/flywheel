@@ -4,8 +4,8 @@ import { useState, type FormEvent } from "react";
 import { Pencil } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { TaskDetail } from "@hindsight-os/shared";
-import { Button, IconButton, Input } from "@hindsight-os/ui";
+import type { TaskDetail } from "@hindsightai/shared";
+import { Button, IconButton, Input } from "@hindsightai/ui";
 import { usePatchTask } from "@/lib/api/tasks";
 
 /**

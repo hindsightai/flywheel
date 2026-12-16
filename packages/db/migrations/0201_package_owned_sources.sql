@@ -1,1 +1,1 @@
-ALTER TABLE "hindsight_os"."package_installations" ADD COLUMN "sources" jsonb;
+ALTER TABLE "flywheel"."package_installations" ADD COLUMN "sources" jsonb;

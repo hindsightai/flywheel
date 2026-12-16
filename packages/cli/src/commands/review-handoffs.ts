@@ -1,7 +1,7 @@
 import type { Command } from "commander";
 import postgres from "postgres";
-import { createDatabase, type Database } from "@hindsight-os/db";
-import { Id } from "@hindsight-os/shared";
+import { createDatabase, type Database } from "@hindsightai/db";
+import { Id } from "@hindsightai/shared";
 import { retryBlockedReviewHandoff } from "../../../../apps/server/src/services/review-handoff-recovery-budget";
 import { repairDiscretionaryReview } from "../../../../apps/server/src/services/repair-discretionary-review";
 import { databaseUrl, readConfig } from "../config";

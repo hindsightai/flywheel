@@ -1,7 +1,7 @@
 import { legacyDeclarationSources, reconcilePackageDeclarations } from "./package-declarations";
 import type { SolutionServiceDeps } from "./solutions";
 import { authorizedBinding } from "./package-run";
-import { packageCatalogSkill, shippedPackage } from "@hindsight-os/skills-catalog";
+import { packageCatalogSkill, shippedPackage } from "@hindsightai/skills-catalog";
 import type { SkillService } from "./skills";
 import type { RoutineService } from "./routines";
 import { nextDueAt } from "./routine-schedule";
@@ -35,7 +35,7 @@ import {
   type Database,
   type Executor,
   type Tx,
-} from "@hindsight-os/db";
+} from "@hindsightai/db";
 import {
   RoutineCreate,
   RoutineSchedule,
@@ -46,7 +46,7 @@ import {
   type PackageRelease,
   type PackageSelection,
   type Solution,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import { lockCompany } from "../repos/companies";

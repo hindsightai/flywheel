@@ -1,8 +1,8 @@
 import { functionDefinition } from "../repos/function-definition";
 import { and, desc, eq, gte, isNotNull, notInArray, sql } from "drizzle-orm";
 import { browserScopeOfFunction } from "../repos/browser-scope";
-import { taskInteractions, tasks, type Database, type Executor } from "@hindsight-os/db";
-import { connectionWorkTitle, findKind, type ConnectionSuggestion, type Improvement, type SolutionConnection, type TaskCreateArgs } from "@hindsight-os/shared";
+import { taskInteractions, tasks, type Database, type Executor } from "@hindsightai/db";
+import { connectionWorkTitle, findKind, type ConnectionSuggestion, type Improvement, type SolutionConnection, type TaskCreateArgs } from "@hindsightai/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";

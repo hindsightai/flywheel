@@ -1,7 +1,7 @@
 import { settleAgentReviewHandoff } from "../services/settle-agent-review-handoff";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { and, desc, eq, gt, sql } from "drizzle-orm";
-import { accessRequests, requestThreadAttempts, requestThreadMessages, requestThreads, toolActionRequests, toolInvocations, type Database, type Executor } from "@hindsight-os/db";
+import { accessRequests, requestThreadAttempts, requestThreadMessages, requestThreads, toolActionRequests, toolInvocations, type Database, type Executor } from "@hindsightai/db";
 import {
   AgentHireByAgent,
   AgentRequestMessage,
@@ -15,7 +15,7 @@ import {
   InteractionAsk,
   TaskInteraction,
   requestOfAsk,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import { requireAgentPrincipal, type PrincipalResolver } from "../auth/current-actor";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { checkpointRefusalWithin, recordCheckpointWithin } from "../services/getting-started";

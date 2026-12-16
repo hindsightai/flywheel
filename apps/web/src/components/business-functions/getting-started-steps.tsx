@@ -2,8 +2,8 @@
 
 import { Check } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { BusinessFunction, FunctionGettingStartedStep } from "@hindsight-os/shared";
-import { cn } from "@hindsight-os/ui";
+import type { BusinessFunction, FunctionGettingStartedStep } from "@hindsightai/shared";
+import { cn } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 
 /**

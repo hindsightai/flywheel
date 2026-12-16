@@ -3,8 +3,8 @@
 import { UserX } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useQuery } from "@tanstack/react-query";
-import { UserProfile } from "@hindsight-os/shared";
-import { Avatar, Card, CardContent } from "@hindsight-os/ui";
+import { UserProfile } from "@hindsightai/shared";
+import { Avatar, Card, CardContent } from "@hindsightai/ui";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { apiFetch } from "@/lib/api/client";

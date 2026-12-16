@@ -1,5 +1,5 @@
-import { assets, requestThreadAttachments, documentRevisions, documents, requestThreadAttempts, requestThreadMessages, requestThreads, taskInteractions, tasks, type Executor, type workProductLookbacks } from "@hindsight-os/db";
-import { ApprovalSubject, type LookbackThread } from "@hindsight-os/shared";
+import { assets, requestThreadAttachments, documentRevisions, documents, requestThreadAttempts, requestThreadMessages, requestThreads, taskInteractions, tasks, type Executor, type workProductLookbacks } from "@hindsightai/db";
+import { ApprovalSubject, type LookbackThread } from "@hindsightai/shared";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { NotFoundError } from "../errors";
 import { mailRecipient } from "../repos/mail-recipient";

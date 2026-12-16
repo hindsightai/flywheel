@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
-import { assets, type packageRunRevisions, taskAttachments, tasks, workProducts, type Executor } from "@hindsight-os/db";
+import { assets, type packageRunRevisions, taskAttachments, tasks, workProducts, type Executor } from "@hindsightai/db";
 import type { packageOperation } from "./package-run";
 
 type Job = NonNullable<Awaited<ReturnType<typeof packageOperation>>["job"]>;

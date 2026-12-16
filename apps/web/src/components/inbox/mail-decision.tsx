@@ -9,8 +9,8 @@ import {
   type InboxDecision,
   type MailboxRow,
   type AccessRequest,
-} from "@hindsight-os/shared";
-import { Button, Dialog, DialogContent, DialogTitle, Input } from "@hindsight-os/ui";
+} from "@hindsightai/shared";
+import { Button, Dialog, DialogContent, DialogTitle, Input } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useCompany } from "@/components/company-context";
 import { InteractionCard } from "@/components/tasks/interaction-card";

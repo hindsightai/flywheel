@@ -1,4 +1,4 @@
-import type { WorkProductDetail, WorkProductListItem, WorkProductStage, WorkProductTask } from "@hindsight-os/shared";
+import type { WorkProductDetail, WorkProductListItem, WorkProductStage, WorkProductTask } from "@hindsightai/shared";
 import { pipeline, stageIds } from "@/components/pipelines/test-fixtures";
 import { functionIds, typeIds } from "@/components/teams/test-fixtures";
 import { ids } from "@test/fixtures";

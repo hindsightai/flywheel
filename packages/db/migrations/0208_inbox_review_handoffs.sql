@@ -1,1 +1,1 @@
-ALTER TABLE "hindsight_os"."request_threads" ADD COLUMN "handoff" jsonb;
+ALTER TABLE "flywheel"."request_threads" ADD COLUMN "handoff" jsonb;

@@ -1,15 +1,15 @@
 import { health } from "../src/health";
 import { createRealHindsight } from "../src/real";
 
-// Spec §11: one contract test hits a live Hindsight when HOS_HINDSIGHT_URL is set, and is skipped otherwise.
-const url = process.env.HOS_HINDSIGHT_URL;
+// Spec §11: one contract test hits a live Hindsight when FLYWHEEL_HINDSIGHT_URL is set, and is skipped otherwise.
+const url = process.env.FLYWHEEL_HINDSIGHT_URL;
 const probe = url ? await health(url, { timeoutMs: 2000 }) : null;
-if (!url) console.log("real.test.ts: HOS_HINDSIGHT_URL is not set; the live contract test is skipped");
+if (!url) console.log("real.test.ts: FLYWHEEL_HINDSIGHT_URL is not set; the live contract test is skipped");
 else if (probe && !probe.ok) console.log(`real.test.ts: Hindsight at ${url} is not reachable (${probe.error}); the live contract test is skipped`);
 
 describe.skipIf(!url || !probe?.ok)(`createRealHindsight against ${url ?? ""} (contract)`, () => {
-  const bankId = `hos-contract-${Date.now().toString(36)}-${process.pid}`;
-  const hs = createRealHindsight({ baseUrl: url ?? "", apiKey: process.env.HOS_HINDSIGHT_API_KEY });
+  const bankId = `flywheel-contract-${Date.now().toString(36)}-${process.pid}`;
+  const hs = createRealHindsight({ baseUrl: url ?? "", apiKey: process.env.FLYWHEEL_HINDSIGHT_API_KEY });
   const disposition = { skepticism: 4, literalism: 2, empathy: 5 };
 
   afterAll(async () => {

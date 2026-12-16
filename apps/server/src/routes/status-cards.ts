@@ -9,7 +9,7 @@ import {
   SummarySlot,
   SummarySlotRevisionList,
   WriteSummarySlot,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { StatusCardService } from "../services/status-cards";

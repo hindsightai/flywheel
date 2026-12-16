@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { WorkProductListItem } from "@hindsight-os/shared";
+import type { WorkProductListItem } from "@hindsightai/shared";
 import { queryKeys } from "@/lib/api/keys";
 import { useRouter } from "@/i18n/navigation";
 import { pipeline, pipelineId, stage, stageIds } from "@/components/pipelines/test-fixtures";

@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { TaskPriority, TaskStatus } from "@hindsight-os/shared";
-import { Badge, type BadgeProps } from "@hindsight-os/ui";
+import type { TaskPriority, TaskStatus } from "@hindsightai/shared";
+import { Badge, type BadgeProps } from "@hindsightai/ui";
 
 /** Spec §5 statuses on the Badge tone system; in_progress carries the live dot. */
 const STATUS_VARIANT: Record<TaskStatus, BadgeProps["variant"]> = {

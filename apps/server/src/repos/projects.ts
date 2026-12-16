@@ -1,6 +1,6 @@
 import { and, asc, count, eq, notInArray, sql } from "drizzle-orm";
-import { projects, tasks, type Executor } from "@hindsight-os/db";
-import type { ActorKind, Project, ProjectScheduleKind, ProjectStatus } from "@hindsight-os/shared";
+import { projects, tasks, type Executor } from "@hindsightai/db";
+import type { ActorKind, Project, ProjectScheduleKind, ProjectStatus } from "@hindsightai/shared";
 import { toActor } from "../db/actors";
 
 export type ProjectRow = typeof projects.$inferSelect;

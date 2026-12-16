@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 // once esbuild has collapsed every module into dist/index.js. Each command reads the version from here rather than
 // counting directories of its own.
 const require = createRequire(import.meta.url);
-const manifest = require("../package.json") as { name: string; version: string; hindsightOs?: unknown; memoryDependencyPins: Record<string, string[]> };
+const manifest = require("../package.json") as { name: string; version: string; flywheel?: unknown; memoryDependencyPins: Record<string, string[]> };
 
 // Only apply compatibility pins tested with the selected memory service.
 export function memoryDependencyPins(packageSpec: string): string[] {
@@ -25,15 +25,15 @@ export interface MemoryRelease {
   memoryImage: string;
 }
 
-/** The `hindsightOs` field of a package.json, or null when it is missing or not whole. */
+/** The `flywheel` field of a package.json, or null when it is missing or not whole. */
 export function memoryReleaseOf(packageJson: unknown): MemoryRelease | null {
-  const field = (packageJson as { hindsightOs?: Partial<Record<keyof MemoryRelease, unknown>> } | null)?.hindsightOs;
+  const field = (packageJson as { flywheel?: Partial<Record<keyof MemoryRelease, unknown>> } | null)?.flywheel;
   if (typeof field?.memoryPackage !== "string" || typeof field.memoryImage !== "string" || !field.memoryPackage || !field.memoryImage) return null;
   return { memoryPackage: field.memoryPackage, memoryImage: field.memoryImage };
 }
 
 const ownMemory = memoryReleaseOf(manifest);
-if (!ownMemory) throw new Error("package.json has no hindsightOs.memoryPackage and hindsightOs.memoryImage");
+if (!ownMemory) throw new Error("package.json has no flywheel.memoryPackage and flywheel.memoryImage");
 
 /** The memory service of this release. `defaultConfig` writes it, and `update` moves it to the next release's. */
 export const MEMORY: MemoryRelease = ownMemory;

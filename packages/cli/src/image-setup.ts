@@ -44,7 +44,7 @@ export async function setUpImages(deps: ImageSetupDeps): Promise<boolean> {
   }
   const choice = await deps.choose();
   if (choice === "none") {
-    deps.say(`Agents make no images. To set this up later, run hindsight-os onboard again, or add ${GEMINI_KEY} to an organization's secrets.`);
+    deps.say(`Agents make no images. To set this up later, run flywheel onboard again, or add ${GEMINI_KEY} to an organization's secrets.`);
     return false;
   }
   if (choice === "codex") {

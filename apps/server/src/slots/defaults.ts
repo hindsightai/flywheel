@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { HttpSlot, IdentitySlot, MemorySlot, Slots, TenancySlot, UsageSlot, User } from "@hindsight-os/shared";
+import type { HttpSlot, IdentitySlot, MemorySlot, Slots, TenancySlot, UsageSlot, User } from "@hindsightai/shared";
 
 export interface DefaultSlotOptions {
   hindsightUrl: string;

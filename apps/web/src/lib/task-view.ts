@@ -1,4 +1,4 @@
-import type { Task, TaskStatus } from "@hindsight-os/shared";
+import type { Task, TaskStatus } from "@hindsightai/shared";
 
 export type TasksView = "list" | "board" | "tree";
 export type TasksGroup = "none" | "day" | "status" | "assignee" | "project";
@@ -9,7 +9,7 @@ export type TasksQuickView = "all" | "active" | "backlog" | "done" | "recent";
 export const TASKS_QUICK_VIEWS: readonly TasksQuickView[] = ["all", "active", "backlog", "done", "recent"];
 
 /** Spec §8: the list/board/tree choice is remembered per viewer. Read after mount, like the sidebar's collapsed state. */
-export const TASKS_VIEW_KEY = "hos-tasks-view";
+export const TASKS_VIEW_KEY = "flywheel-tasks-view";
 
 export function readTasksView(): TasksView {
   try {
@@ -77,7 +77,7 @@ export const BOARD_PAGE = 10;
  * open and folds the rest; `all` folds only columns with nothing in them. Remembered per viewer like the view.
  */
 export type BoardLanes = "all" | "warm";
-export const BOARD_LANES_KEY = "hos-tasks-board-lanes";
+export const BOARD_LANES_KEY = "flywheel-tasks-board-lanes";
 export const WARM_STATUSES: readonly TaskStatus[] = ["in_review", "blocked"];
 
 export function readBoardLanes(): BoardLanes {

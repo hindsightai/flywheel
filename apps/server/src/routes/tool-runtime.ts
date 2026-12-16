@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { ToolRuntimeSlot, ToolRuntimeSlotList, ToolStdioTemplate, ToolStdioTemplateCreate, ToolStdioTemplateList, ToolStdioTemplatePatch } from "@hindsight-os/shared";
+import { ToolRuntimeSlot, ToolRuntimeSlotList, ToolStdioTemplate, ToolStdioTemplateCreate, ToolStdioTemplateList, ToolStdioTemplatePatch } from "@hindsightai/shared";
 import type { AppEnv } from "../env";
 import type { ToolRuntimeService } from "../services/tool-runtime";
 import { CompanyIdParam, CompanyScopedIdParam } from "./params";

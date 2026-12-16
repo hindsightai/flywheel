@@ -2,7 +2,7 @@
 
 import { Moon, Sun } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { IconButton } from "@hindsight-os/ui";
+import { IconButton } from "@hindsightai/ui";
 import { useTheme } from "@/lib/theme-context";
 
 export function ThemeToggle() {

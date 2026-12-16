@@ -1,5 +1,5 @@
-import { newId, type Executor } from "@hindsight-os/db";
-import { matchesRequiredAccount, type AccessNeed } from "@hindsight-os/shared";
+import { newId, type Executor } from "@hindsightai/db";
+import { matchesRequiredAccount, type AccessNeed } from "@hindsightai/shared";
 import { canonicalArgumentsHash } from "../crypto/tool-hashes";
 import { ConflictError, DomainError } from "../errors";
 import { boundedResponse, guardedHttpDestination, verifyCredentialHeader } from "../mcp/destination";
@@ -33,7 +33,7 @@ export async function readAgentVaultResource(tx: Executor, deps: VaultResourceAc
   const startedAt = new Date();
   let response: Response;
   try {
-    const target = guardedHttpDestination(declaration.url, process.env.HOS_VAULT_READ_INTERNAL_ORIGINS);
+    const target = guardedHttpDestination(declaration.url, process.env.FLYWHEEL_VAULT_READ_INTERNAL_ORIGINS);
     const headers = new Headers({ Accept: "application/json" });
     const name = declaration.auth === "bearer" ? "Authorization" : declaration.headerName!;
     verifyCredentialHeader(name);

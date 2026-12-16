@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { eq } from "drizzle-orm";
-import { deliverableTypes, newId, tasks, type Executor } from "@hindsight-os/db";
-import { OrganizationEvent, type OrganizationEventType, type Task } from "@hindsight-os/shared";
+import { deliverableTypes, newId, tasks, type Executor } from "@hindsightai/db";
+import { OrganizationEvent, type OrganizationEventType, type Task } from "@hindsightai/shared";
 import type { AppEnv } from "../../src/env";
 import { insertActivity } from "../../src/repos/task-activity";
 import { createBusinessFunction, createCompany, createTask, createTeam, finishRun, hireAgent, startRun, firstTaskOf } from "../support/fixtures";

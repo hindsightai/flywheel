@@ -1,4 +1,4 @@
-import { ApiError } from "@hindsight-os/shared";
+import { ApiError } from "@hindsightai/shared";
 
 /** Reusable OpenAPI response for the single error shape; every route documents its failures with this. */
 export const errorResponse = (description: string) => ({

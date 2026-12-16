@@ -1,3 +1,3 @@
-ALTER TABLE "hindsight_os"."inbox_feedback_receipts" ADD COLUMN "answer" text;--> statement-breakpoint
-CREATE INDEX "task_comments_mail_questions" ON "hindsight_os"."task_comments" USING btree ("created_at","task_id") WHERE "hindsight_os"."task_comments"."mail_kind" = 'question';--> statement-breakpoint
-CREATE INDEX "task_comments_mail_replies" ON "hindsight_os"."task_comments" USING btree ("reply_to","mail_kind") WHERE "hindsight_os"."task_comments"."reply_to" IS NOT NULL;
+ALTER TABLE "flywheel"."inbox_feedback_receipts" ADD COLUMN "answer" text;--> statement-breakpoint
+CREATE INDEX "task_comments_mail_questions" ON "flywheel"."task_comments" USING btree ("created_at","task_id") WHERE "flywheel"."task_comments"."mail_kind" = 'question';--> statement-breakpoint
+CREATE INDEX "task_comments_mail_replies" ON "flywheel"."task_comments" USING btree ("reply_to","mail_kind") WHERE "flywheel"."task_comments"."reply_to" IS NOT NULL;

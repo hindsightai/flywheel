@@ -9,7 +9,7 @@ const active = "/etc/apparmor.d/bwrap-userns-restrict";
 const disabled = "/etc/apparmor.d/disable/bwrap-userns-restrict";
 
 export async function probeCodexSandbox(exec: Exec, binary = "codex"): Promise<ExecResult> {
-  const cwd = realpathSync(mkdtempSync(join(tmpdir(), "hos-codex-probe-")));
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), "flywheel-codex-probe-")));
   try {
     const result = await exec(binary, codexSandboxProbeArgs("workspace-write", true), {
       cwd, timeoutMs: 15_000, env: { PATH: process.env.PATH, HOME: process.env.HOME, CODEX_HOME: cwd },
@@ -61,7 +61,7 @@ export async function ensureCodexSandbox(exec: Exec, say: (line: string) => void
   if (initial.code === 0 || initial.code === 127) return;
   say(sandboxFailure(initial));
   if (!/bwrap: setting up uid map: Permission denied/.test(initial.stderr) || !(options.ubuntuHost ?? matchesUbuntuHost)()) {
-    say("Check the Codex sandbox prerequisites for this host, then run hindsight-os doctor harnesses.");
+    say("Check the Codex sandbox prerequisites for this host, then run flywheel doctor harnesses.");
     return;
   }
 
@@ -78,7 +78,7 @@ export async function ensureCodexSandbox(exec: Exec, say: (line: string) => void
   const installed = await admin("/usr/bin/apt-get", ["install", "-y", "--no-install-recommends", "bubblewrap", "apparmor-profiles"]);
   if (installed.code !== 0) {
     say("Run sudo apt-get install --no-install-recommends bubblewrap apparmor-profiles.");
-    say(`If ${active} is absent, run sudo ln -sT ${shipped} ${active}. Load the distribution profile with sudo apparmor_parser -r ${active}, then run hindsight-os doctor harnesses.`);
+    say(`If ${active} is absent, run sudo ln -sT ${shipped} ${active}. Load the distribution profile with sudo apparmor_parser -r ${active}, then run flywheel doctor harnesses.`);
     return;
   }
   if (!(options.protectedHelper ?? systemHelperIsProtected)()) {
@@ -92,7 +92,7 @@ export async function ensureCodexSandbox(exec: Exec, say: (line: string) => void
     return;
   }
   if ((await admin("/usr/sbin/apparmor_parser", ["-r", shipped])).code !== 0) {
-    say(`Load the Ubuntu profile with sudo apparmor_parser -r ${active}, then run hindsight-os doctor harnesses.`);
+    say(`Load the Ubuntu profile with sudo apparmor_parser -r ${active}, then run flywheel doctor harnesses.`);
     return;
   }
   const checked = await probeCodexSandbox(exec);

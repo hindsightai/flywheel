@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { exportWorkMemoryPreset, importWorkMemoryPreset, type BusinessFunction, type WorkMemoryPolicy, type WorkMemorySettings } from "@hindsight-os/shared";
-import { Button } from "@hindsight-os/ui";
+import { exportWorkMemoryPreset, importWorkMemoryPreset, type BusinessFunction, type WorkMemoryPolicy, type WorkMemorySettings } from "@hindsightai/shared";
+import { Button } from "@hindsightai/ui";
 
 type Props = {
   type: BusinessFunction["deliverableTypes"][number];

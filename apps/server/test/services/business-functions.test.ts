@@ -1,4 +1,4 @@
-import type { CommitmentSlotRecord } from "@hindsight-os/shared";
+import type { CommitmentSlotRecord } from "@hindsightai/shared";
 import { createBusinessFunction, createCompany, createTeam, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { validateCommitment } from "../../src/services/business-functions";
@@ -75,8 +75,8 @@ describe("the record of a clock slot", () => {
 });
 
 it("keeps a newly added field when an older writer patches only its notes", async () => {
-  const { DeliverableFields } = await import("@hindsight-os/shared");
-  const { deliverableTypes, workProducts, newId } = await import("@hindsight-os/db");
+  const { DeliverableFields } = await import("@hindsightai/shared");
+  const { deliverableTypes, workProducts, newId } = await import("@hindsightai/db");
   const { changeWorkDefinition } = await import("../../src/services/work-definitions");
   const typeId = newId(), id = newId();
   const fields = DeliverableFields.parse([{ name:"notes" }]);
@@ -93,8 +93,8 @@ it("keeps a newly added field when an older writer patches only its notes", asyn
 });
 
 it("keeps incompatible items on their historical version until explicitly migrated, and rejects old writers after migration",async()=>{
-  const { DeliverableFields }=await import("@hindsight-os/shared");
-  const { deliverableTypes,workProducts,newId }=await import("@hindsight-os/db");
+  const { DeliverableFields }=await import("@hindsightai/shared");
+  const { deliverableTypes,workProducts,newId }=await import("@hindsightai/db");
   const { changeWorkDefinition }=await import("../../src/services/work-definitions");
   const typeId=newId(),id=newId(),closed=newId(),actor={kind:"user" as const,id:ctx.operator.id};
   const before=DeliverableFields.parse([{name:"priority",kind:"text",meaning:"A label"}]);

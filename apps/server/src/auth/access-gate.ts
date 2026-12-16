@@ -1,5 +1,5 @@
 import type { IncomingMessage } from "node:http";
-import { ACCESS_HEADER, carriesAccess } from "@hindsight-os/shared";
+import { ACCESS_HEADER, carriesAccess } from "@hindsightai/shared";
 import type { MiddlewareHandler } from "hono";
 import type { AppEnv } from "../env";
 import { publicMcpPaths } from "../services/public-mcp";
@@ -39,7 +39,7 @@ export function isDirectLocalCall(incoming: IncomingMessage | undefined, forward
 }
 
 /**
- * With HOS_ACCESS_TOKEN set, a request gets in only with the token: the cookie the web app set, or the header. A
+ * With FLYWHEEL_ACCESS_TOKEN set, a request gets in only with the token: the cookie the web app set, or the header. A
  * bearer on `/api/v1` goes on to the agent key check, which refuses a key it does not know with 401.
  */
 export function accessGate(token: string | undefined): MiddlewareHandler<AppEnv> {
@@ -50,6 +50,6 @@ export function accessGate(token: string | undefined): MiddlewareHandler<AppEnv>
     if (isDirectLocalCall((c.env as { incoming?: IncomingMessage } | undefined)?.incoming, c.req.header("x-forwarded-for"))) return next();
     if (path.startsWith("/api/v1/") && parseBearer(c.req.header("authorization")) !== null) return next();
     if (await carriesAccess(token, { cookie: c.req.header("cookie"), header: c.req.header(ACCESS_HEADER) })) return next();
-    return c.json({ error: { code: "access_token_required", message: "Open the link with the access token. Ask the person who runs this Hindsight OS for it.", requestId: c.get("requestId") } }, 401);
+    return c.json({ error: { code: "access_token_required", message: "Open the link with the access token. Ask the person who runs this Flywheel for it.", requestId: c.get("requestId") } }, 401);
   };
 }

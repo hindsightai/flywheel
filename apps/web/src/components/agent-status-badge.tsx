@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { blockedKind, type AgentRuntimeState, type AgentStatus } from "@hindsight-os/shared";
-import { Badge, type BadgeProps } from "@hindsight-os/ui";
+import { blockedKind, type AgentRuntimeState, type AgentStatus } from "@hindsightai/shared";
+import { Badge, type BadgeProps } from "@hindsightai/ui";
 
 const VARIANT: Record<AgentStatus, BadgeProps["variant"]> = { active: "success", paused: "warning", retired: "outline", pending_approval: "info" };
 

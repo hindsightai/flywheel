@@ -4,7 +4,7 @@ kind: Service
 metadata:
   name: {{ .Release.Name }}-browser
   labels:
-    {{- include "hos.labels" . | nindent 4 }}
+    {{- include "flywheel.labels" . | nindent 4 }}
 spec:
   clusterIP: None
   selector:
@@ -18,7 +18,7 @@ kind: StatefulSet
 metadata:
   name: {{ .Release.Name }}-browser
   labels:
-    {{- include "hos.labels" . | nindent 4 }}
+    {{- include "flywheel.labels" . | nindent 4 }}
 spec:
   serviceName: {{ .Release.Name }}-browser
   replicas: 1
@@ -29,7 +29,7 @@ spec:
   template:
     metadata:
       labels:
-        {{- include "hos.labels" . | nindent 8 }}
+        {{- include "flywheel.labels" . | nindent 8 }}
         app.kubernetes.io/component: browser
     spec:
       automountServiceAccountToken: false
@@ -60,10 +60,10 @@ spec:
           image: {{ .Values.browser.image | quote }}
           imagePullPolicy: {{ .Values.pullPolicy }}
           env:
-            - name: HOS_RELAY_TOKEN
+            - name: FLYWHEEL_RELAY_TOKEN
               valueFrom:
-                secretKeyRef: {name: {{ .Values.secretName }}, key: HOS_BROWSER_RELAY_TOKEN}
-            - {name: HOS_BROWSER_DATA_DIR, value: /data}
+                secretKeyRef: {name: {{ .Values.secretName }}, key: FLYWHEEL_BROWSER_RELAY_TOKEN}
+            - {name: FLYWHEEL_BROWSER_DATA_DIR, value: /data}
           ports:
             - {name: relay, containerPort: 9222}
           readinessProbe:

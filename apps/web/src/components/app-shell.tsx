@@ -1,4 +1,4 @@
-import { cn } from "@hindsight-os/ui";
+import { cn } from "@hindsightai/ui";
 import { AnnouncementsBanner } from "@/components/announcements-banner";
 import { AppHeader } from "@/components/app-header";
 import { CommandPalette } from "@/components/command-palette";

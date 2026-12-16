@@ -1,4 +1,4 @@
-import type { Company, Project } from "@hindsight-os/shared";
+import type { Company, Project } from "@hindsightai/shared";
 import { asAgent, createCompany, hireAgent, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -153,7 +153,7 @@ describe("an agent opens a project for a bounded piece of work", () => {
   it("is the agent's own door: an operator session and an unknown key are both refused", async () => {
     const { company } = await anAgentWithAKey();
     expect((await ctx.request("POST", "/api/v1/agents/me/projects", bounded({ name: "Subscribers" }))).status).toBe(401);
-    expect((await open("hos_not_a_key", bounded({ name: "Subscribers" }))).status).toBe(401);
+    expect((await open("flywheel_not_a_key", bounded({ name: "Subscribers" }))).status).toBe(401);
     expect(await listProjects(company.id)).toEqual([]);
   });
 });

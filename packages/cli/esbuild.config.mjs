@@ -1,7 +1,7 @@
 // Three bundles: the CLI (dist/index.js), the API server (dist/server.js), and the agents' stdio MCP server
-// (dist/agent-mcp.js, from packages/agent-mcp; the adapters spawn it through HOS_AGENT_MCP_BIN). The Next.js
-// standalone build and the SQL migrations are copied next to them so `npx @vectorize-io/hindsight-os` needs nothing from the
-// workspace. Run after `pnpm --filter @hindsight-os/web build` (Task 2 wires both into `pnpm build`).
+// (dist/agent-mcp.js, from packages/agent-mcp; the adapters spawn it through FLYWHEEL_AGENT_MCP_BIN). The Next.js
+// standalone build and the SQL migrations are copied next to them so `npx @hindsightai/flywheel` needs nothing from the
+// workspace. Run after `pnpm --filter @hindsightai/web build` (Task 2 wires both into `pnpm build`).
 import { spawnSync } from "node:child_process";
 import { build } from "esbuild";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
@@ -39,16 +39,16 @@ cpSync(join(root, "packages/db/migrations"), join(dist, "migrations"), { recursi
 cpSync(join(root, "packages/skills-catalog/skills"), join(dist, "skills"), { recursive: true });
 cpSync(join(root, "packages/skills-catalog/solutions"), join(dist, "solutions"), { recursive: true });
 cpSync(join(root, "packages/skills-catalog/entries"), join(dist, "entries"), { recursive: true });
-// `hindsight-os browser start` passes this profile to `docker run`. Chromium's sandbox needs it.
+// `flywheel browser start` passes this profile to `docker run`. Chromium's sandbox needs it.
 cpSync(join(root, "docker/browser/seccomp.json"), join(dist, "seccomp.json"));
-// `hindsight-os media install` copies the media toolkit into each instance. The package lists its links in
+// `flywheel media install` copies the media toolkit into each instance. The package lists its links in
 // SYMLINKS.json, because npm's packer drops links, and names the commit it came from in COMMIT.
 const toolkitCommit = spawnSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" });
 const toolkitLinks = bundleToolkit(join(root, "packages/media-toolkit"), join(dist, "media-toolkit"), toolkitCommit.status === 0 ? toolkitCommit.stdout.trim() : null);
 console.log(`dist/media-toolkit: the media toolkit, with ${toolkitLinks} links listed in SYMLINKS.json`);
 // The same override apps/web/next.config.ts reads, so a build into an alternate dist directory is still bundled;
 // the standalone server looks for its static assets under that same directory name.
-const nextDistName = process.env.HOS_NEXT_DIST_DIR ?? ".next";
+const nextDistName = process.env.FLYWHEEL_NEXT_DIST_DIR ?? ".next";
 const nextDist = join(root, "apps/web", nextDistName);
 const standalone = join(nextDist, "standalone");
 if (existsSync(standalone)) {
@@ -72,5 +72,5 @@ if (existsSync(standalone)) {
     }
   }
 } else {
-  console.warn(`${standalone} is missing: run \`pnpm --filter @hindsight-os/web build\` first. The CLI bundle will refuse to start the web app.`);
+  console.warn(`${standalone} is missing: run \`pnpm --filter @hindsightai/web build\` first. The CLI bundle will refuse to start the web app.`);
 }

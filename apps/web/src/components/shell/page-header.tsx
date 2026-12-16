@@ -2,7 +2,7 @@
 
 import { ChevronRight, Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { cn, IconButton } from "@hindsight-os/ui";
+import { cn, IconButton } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useShell } from "@/components/shell/shell-context";
 

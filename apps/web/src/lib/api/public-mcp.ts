@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { PublicMcpGrantList, PublicMcpSubscription, PublicMcpSubscriptionList } from "@hindsight-os/shared";
+import { PublicMcpGrantList, PublicMcpSubscription, PublicMcpSubscriptionList } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 

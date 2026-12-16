@@ -8,7 +8,7 @@ import {
   type DashboardAvailable,
   type FunctionProgress,
   type ProgressMeasure,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import { company, ids, me, overview, profile } from "../test/support/fixtures";
 import {
   businessFunction,

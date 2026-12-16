@@ -28,12 +28,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { randomUUID } from "node:crypto";
-import type { Database } from "@hindsight-os/db";
-import { toolConnections as toolConnectionsTable } from "@hindsight-os/db";
-import type { HindsightBanks } from "@hindsight-os/hindsight-client";
-import { TaskCreate, TaskListQuery, type AgentHarness } from "@hindsight-os/shared";
+import type { Database } from "@hindsightai/db";
+import { toolConnections as toolConnectionsTable } from "@hindsightai/db";
+import type { HindsightBanks } from "@hindsightai/hindsight-client";
+import { TaskCreate, TaskListQuery, type AgentHarness } from "@hindsightai/shared";
 import type postgres from "postgres";
-import { EXAMPLE_PLUGINS } from "@hindsight-os/plugin-examples";
+import { EXAMPLE_PLUGINS } from "@hindsightai/plugin-examples";
 import { createPluginService, type PluginService } from "./plugins/service";
 import { pluginUiRoutes } from "./plugins/ui";
 import { pluginRoutes } from "./routes/plugins";
@@ -61,7 +61,7 @@ import { agentActionAuditor } from "./auth/agent-audit";
 import { companyCapabilityGuard, registeredCompanyRoutes } from "./auth/capabilities";
 import { companyGuard, createActorResolver, createPrincipalResolver, fenceAgentWrites } from "./auth/current-actor";
 import { localOperator, type CurrentUserResolver } from "./auth/current-user";
-import type { SlotProvides, Slots } from "@hindsight-os/shared";
+import type { SlotProvides, Slots } from "@hindsightai/shared";
 import { createOrganizationBanks } from "./slots/banks";
 import { defaultSlots } from "./slots/defaults";
 import type { Config } from "./config";
@@ -196,7 +196,7 @@ import { createApprovalEffects, type RequestEffectsSeam } from "./services/appro
 import { createKeptRoutines, keptRoutineOf, type KeptRoutineHook } from "./services/kept-routines";
 import { createRoutineService, type RoutineService } from "./services/routines";
 import { createGitRunner, createSkillGit, type SkillGit } from "./services/skill-git";
-import { allSolutionSkills, shippedSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
+import { allSolutionSkills, shippedSkills, type CatalogSkill } from "@hindsightai/skills-catalog";
 import { createSkillService, type SkillService } from "./services/skills";
 import { createStatusCardService } from "./services/status-cards";
 import { createAuditService } from "./services/audit";
@@ -362,7 +362,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     db: deps.db,
     log: deps.log,
     databaseUrl: config.databaseUrl,
-    dataDir: config.instanceDir ?? join(tmpdir(), "hindsight-os"),
+    dataDir: config.instanceDir ?? join(tmpdir(), "flywheel"),
     version: config.version,
     releaseFile: config.releaseFile,
     releaseNotesFile: config.releaseNotesFile,
@@ -387,7 +387,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   });
   // Browsers part 2: the host that drives a self-hosted browser, and this machine's own launcher for it. Built
   // before the environment service because the `Local` environment answers with that launcher (D2).
-  const browserLocal = deps.browserLocal === undefined ? selfHostedBrowserHost(config, deps.log, config.instanceDir ?? join(tmpdir(), "hindsight-os")) : deps.browserLocal;
+  const browserLocal = deps.browserLocal === undefined ? selfHostedBrowserHost(config, deps.log, config.instanceDir ?? join(tmpdir(), "flywheel")) : deps.browserLocal;
   // Where work runs. Built before the company service, which creates every company's `Local` row inside the
   // create transaction: no field to fill, no name to invent, and no behaviour change for a company that never
   // opens the page.
@@ -554,11 +554,11 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   governance.register((tx, companyId, taskId) => budgets.provider(tx, companyId, taskId));
   // Both depend on nothing but the database and the configured directory, and the agent API needs them to take
   // a handover, so they are built here rather than further down.
-  const attachments = createAttachmentService({ db: deps.db, sharedAssetDir: config.sharedAssetDir, dataDir: config.instanceDir ?? join(tmpdir(), "hindsight-os") });
+  const attachments = createAttachmentService({ db: deps.db, sharedAssetDir: config.sharedAssetDir, dataDir: config.instanceDir ?? join(tmpdir(), "flywheel") });
   const artifacts = createArtifactService({ db: deps.db });
   const agentApi = createAgentApiService({ holds: holdsRef, db: deps.db, log: deps.log, tasks, runs, wakes, blockers, documents, trust, attachments, artifacts, config, requests: interactions, workProducts, moves: stageMoves, reviews });
   // The connector seam is chosen exactly once, here: everything downstream takes whatever this hands it. The
-  // stub is the Playwright flow's, and `config.stubMcp` is only ever true when HOS_STUB_MCP=1 says so.
+  // stub is the Playwright flow's, and `config.stubMcp` is only ever true when FLYWHEEL_STUB_MCP=1 says so.
   const connector = deps.mcp ?? (config.stubMcp ? stubConnector : defaultConnector);
   // Built before the connections service, which opens every local session through it: a connection whose
   // transport is `local_stdio` is a child process, pooled per connection, and the credentials it needs reach it
@@ -816,7 +816,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
    * Built before the solution service, which installs the skills a solution's SKILLS lines declare. Part C: built
    * before the effects too, because a yes to a held skill change writes it.
    */
-  const skillGit = deps.skillGit ?? createSkillGit({ git: createGitRunner(), rootDir: join(config.instanceDir ?? join(tmpdir(), "hindsight-os"), "skill-sources") });
+  const skillGit = deps.skillGit ?? createSkillGit({ git: createGitRunner(), rootDir: join(config.instanceDir ?? join(tmpdir(), "flywheel"), "skill-sources") });
   const skillsService = createSkillService({
     tenancy: slots.TENANCY,
     db: deps.db,
@@ -1031,7 +1031,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
 export type Services = ReturnType<typeof createServices>;
 
 /**
- * Where this instance's own browsers run: through the relay at HOS_BROWSER_RELAY_URL when one is configured (D1:
+ * Where this instance's own browsers run: through the relay at FLYWHEEL_BROWSER_RELAY_URL when one is configured (D1:
  * the control plane then needs no Chromium), else the Chromium found on this machine, else nowhere for the
  * `Local` environment — and the connection says so. The host itself always exists, because a browser in an ssh
  * or sandbox environment is driven from here whatever this machine has (D2). The relay's token reaches the
@@ -1043,7 +1043,7 @@ function selfHostedBrowserHost(config: Config, log: Logger, dataDir: string): Lo
     return createLocalBrowserHost({ log, launcher: createRelayLauncher({ url: config.browserRelayUrl, token: config.browserRelayToken ?? "" }), connect: connectCdp });
   }
   if ((config.processRole ?? "all") !== "all") {
-    log.info("Distributed browser sessions require HOS_BROWSER_RELAY_URL or a remote browser environment");
+    log.info("Distributed browser sessions require FLYWHEEL_BROWSER_RELAY_URL or a remote browser environment");
     return createLocalBrowserHost({ log, connect: connectCdp });
   }
   const chromium = findChromium(process.env, dataDir);
@@ -1227,7 +1227,7 @@ export function createApp({ config, deps, services = createServices({ config, de
 
   app.doc("/openapi.json", {
     openapi: "3.1.0",
-    info: { title: "Hindsight-OS API", version: "0.0.0" },
+    info: { title: "Flywheel API", version: "0.0.0" },
   });
 
   /**

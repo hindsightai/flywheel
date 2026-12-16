@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { businessFunctions, functionPathSteps, hypotheses, newId, pipelineStages, skills, skillVersions, taskInteractions, tasks, teams } from "@hindsight-os/db";
+import { businessFunctions, functionPathSteps, hypotheses, newId, pipelineStages, skills, skillVersions, taskInteractions, tasks, teams } from "@hindsightai/db";
 import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, skillAsAnAgentReadsIt, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

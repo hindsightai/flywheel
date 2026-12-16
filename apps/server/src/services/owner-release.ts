@@ -1,7 +1,7 @@
 import { assertDirectionRelease } from "../repos/direction-accounts";
-import { artifacts, type Executor } from "@hindsight-os/db";
+import { artifacts, type Executor } from "@hindsightai/db";
 import { and, eq } from "drizzle-orm";
-import { WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsight-os/shared";
+import { WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsightai/shared";
 import { assertNoPendingAmendment, productBaselines } from "../repos/owner-decision-baselines";
 import { findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
 import { assertProtectedSelection } from "./owner-review-view";

@@ -75,7 +75,7 @@ describe("costs", () => {
     const run = await startRun(ctx, company.id, agent.id, null);
     await ctx.runtime.runs.appendEvent(run.id, "usage", { provider: "anthropic", model: "claude-opus-5", inputTokens: 10, outputTokens: 2 });
     await ctx.runtime.runs.appendEvent(run.id, "usage", { provider: "anthropic", model: "claude-opus-5", inputTokens: 20, outputTokens: 4 });
-    const receipts = await ctx.db.execute<{ sequence: number; complete: boolean }>("select sequence, complete from hindsight_os.run_usage_receipts order by sequence");
+    const receipts = await ctx.db.execute<{ sequence: number; complete: boolean }>("select sequence, complete from flywheel.run_usage_receipts order by sequence");
     expect(receipts.map((r) => r.sequence)).toEqual([1, 2]);
   });
 

@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
-import { runLogs, runs, type Executor } from "@hindsight-os/db";
+import { runLogs, runs, type Executor } from "@hindsightai/db";
 
 export type RunLogRow = typeof runLogs.$inferSelect;
 export const MAX_LOG_CHUNK_BYTES = 64 * 1024;

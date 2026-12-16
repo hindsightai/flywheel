@@ -1,5 +1,5 @@
-import { accessRequests, runs, tasks, taskNamespaces, agents, toolApplications, toolConnections, toolCallEvents, toolCatalogEntries, toolInvocations, type Executor } from "@hindsight-os/db";
-import type { RequiredResearchSource } from "@hindsight-os/shared";
+import { accessRequests, runs, tasks, taskNamespaces, agents, toolApplications, toolConnections, toolCallEvents, toolCatalogEntries, toolInvocations, type Executor } from "@hindsightai/db";
+import type { RequiredResearchSource } from "@hindsightai/shared";
 import { and, eq, gt, inArray, ne, sql } from "drizzle-orm";
 import { mailRecipient } from "../repos/mail-recipient";
 import { findRequestThreadBySource } from "../repos/request-threads";

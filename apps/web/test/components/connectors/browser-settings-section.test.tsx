@@ -15,7 +15,7 @@ describe("a hosted-browser connection's settings", () => {
     expect(isBrowserConnection({ config: { url: "https://api.browser-use.com/api/v4" } })).toBe(true);
     expect(isBrowserConnection({ config: { url: "https://mcp.example.com" } })).toBe(false);
     expect(isBrowserConnection({ config: {} })).toBe(false);
-    expect(browserProviderOf({ config: { url: "hindsight://browser" } })).toBe("self_hosted");
+    expect(browserProviderOf({ config: { url: "flywheel://browser" } })).toBe("self_hosted");
     expect(browserProviderOf({ config: { url: "https://api.browser-use.com/api/v4" } })).toBe("browser_use_cloud");
   });
 

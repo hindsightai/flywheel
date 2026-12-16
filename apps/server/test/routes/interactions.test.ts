@@ -1,7 +1,7 @@
 import { publishSystemRequest } from "../../src/services/request-thread-notices";
 import { eq } from "drizzle-orm";
-import { agents, artifacts, newId, rules, taskInteractions } from "@hindsight-os/db";
-import { WATCH_COMPETITORS, ASK_AT_MOST_TWO, ASK_PROMPT_MAX, ASK_SHORT_PROMPT, ASK_WITH_OPTIONS, QuestionsPayload } from "@hindsight-os/shared";
+import { agents, artifacts, newId, rules, taskInteractions } from "@hindsightai/db";
+import { WATCH_COMPETITORS, ASK_AT_MOST_TWO, ASK_PROMPT_MAX, ASK_SHORT_PROMPT, ASK_WITH_OPTIONS, QuestionsPayload } from "@hindsightai/shared";
 import { asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, finishRun, hireAgent, startRun, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

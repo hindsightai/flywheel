@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { businessFunctions, experiments, measures, newId, routineRevisions, routineSkills, skills as skillsTable, routineRuns, routineTriggers, routines as routinesTable, tasks as tasksTable } from "@hindsight-os/db";
-import { MeasureDefine, type Routine, type RoutineCreate, type RoutineRun, type RoutineTrigger } from "@hindsight-os/shared";
+import { businessFunctions, experiments, measures, newId, routineRevisions, routineSkills, skills as skillsTable, routineRuns, routineTriggers, routines as routinesTable, tasks as tasksTable } from "@hindsightai/db";
+import { MeasureDefine, type Routine, type RoutineCreate, type RoutineRun, type RoutineTrigger } from "@hindsightai/shared";
 import { RUN_ID_HEADER } from "../../src/auth/current-actor";
 import { ValidationError } from "../../src/errors";
 import { nextDueAt } from "../../src/services/routine-schedule";
@@ -535,14 +535,14 @@ describe("the clock", () => {
     const invalid = await ctx.request("PATCH", base() + path, { instructions: "Different", schedule: { kind: "cron", expression: "99 * * * *", timeZone: "UTC" } });
     expect(invalid.status).toBe(400);
     expect(await json("GET", path)).toMatchObject({ instructions: routine.instructions, triggers: routine.triggers, revisionCount: 1 });
-    await ctx.sql`ALTER TABLE hindsight_os.routine_revisions ADD CONSTRAINT test_reject_receipt CHECK (summary IS DISTINCT FROM 'reject receipt')`;
+    await ctx.sql`ALTER TABLE flywheel.routine_revisions ADD CONSTRAINT test_reject_receipt CHECK (summary IS DISTINCT FROM 'reject receipt')`;
     try {
       const rejected = await ctx.request("PATCH", base() + path, { instructions: "Different", schedule: schedule(30).schedule, summary: "reject receipt" });
       expect(rejected.status).toBe(500);
       expect(await json("GET", path)).toMatchObject({ instructions: routine.instructions, triggers: routine.triggers, revisionCount: 1 });
       expect(await json("GET", `${path}/revisions`)).toEqual(revisions);
     } finally {
-      await ctx.sql`ALTER TABLE hindsight_os.routine_revisions DROP CONSTRAINT test_reject_receipt`;
+      await ctx.sql`ALTER TABLE flywheel.routine_revisions DROP CONSTRAINT test_reject_receipt`;
     }
   });
 
@@ -623,7 +623,7 @@ describe("the public trigger", () => {
 
   it("hands the secret over once, with the address to post to", async () => {
     const { routine, trigger, secret } = await withPublic();
-    expect(secret).toMatch(/^hos_rt_[0-9a-f]{64}$/);
+    expect(secret).toMatch(/^flywheel_rt_[0-9a-f]{64}$/);
     expect(trigger.publicId).not.toBeNull();
     expect(trigger.publicUrl).toContain(`/api/v1/routine-triggers/public/${trigger.publicId}/fire`);
     // And never again: a read of the routine has the address and no secret anywhere in it.
@@ -650,7 +650,7 @@ describe("the public trigger", () => {
    */
   it("takes the secret in a header and refuses it in the URL", async () => {
     const { trigger, secret } = await withPublic();
-    expect((await fire(trigger.publicId as string, { headers: { "x-hos-routine-secret": secret } })).status).toBe(202);
+    expect((await fire(trigger.publicId as string, { headers: { "x-flywheel-routine-secret": secret } })).status).toBe(202);
     expect((await ctx.app.request(`/api/v1/routine-triggers/public/${trigger.publicId}/fire?secret=${secret}`, { method: "POST" })).status).toBe(401);
   });
 
@@ -662,7 +662,7 @@ describe("the public trigger", () => {
    */
   it("answers a wrong secret, an unknown address and a disabled trigger exactly the same", async () => {
     const { routine, trigger, secret } = await withPublic();
-    const wrong = await fire(trigger.publicId as string, { headers: { authorization: "Bearer hos_rt_0000" } });
+    const wrong = await fire(trigger.publicId as string, { headers: { authorization: "Bearer flywheel_rt_0000" } });
     const unknown = await fire("nosuchaddress", { headers: { authorization: `Bearer ${secret}` } });
     await ctx.request("PATCH", `${base()}/routines/${routine.id}/triggers/${trigger.id}`, { enabled: false });
     const off = await fire(trigger.publicId as string, { headers: { authorization: `Bearer ${secret}` } });

@@ -25,7 +25,7 @@ import {
 } from "../memory-model";
 import { accessProblem, askMemory, embeddedModelNote, planManagedHindsight, type MemoryChoice, type SavedMemory } from "./onboard";
 
-const API_KEY = "HOS_HINDSIGHT_API_KEY";
+const API_KEY = "FLYWHEEL_HINDSIGHT_API_KEY";
 const MEMORY_KINDS = ["embedded", "cloud", "external"] as const;
 
 export interface ConfigureOptions {
@@ -150,7 +150,7 @@ export async function runConfigure(options: ConfigureOptions, deps: ConfigureDep
   };
 
   const config = readConfig(paths);
-  if (!config) return fail(`There is no ${paths.config}. Run ${pc.cyan("hindsight-os onboard")} first.`);
+  if (!config) return fail(`There is no ${paths.config}. Run ${pc.cyan("flywheel onboard")} first.`);
 
   const savedKey = readEnvFile(paths.envFile)[API_KEY];
   const savedModelKey = readEnvFile(paths.envFile)[MEMORY_MODEL_KEY];
@@ -219,24 +219,24 @@ export async function runConfigure(options: ConfigureOptions, deps: ConfigureDep
     say(`Removed ${API_KEY} from ${paths.envFile}. The new memory service does not use it.`);
   }
   // The instance .env wins over config.json, so an old address there would hide this change.
-  if (removeEnvValue(paths.envFile, "HOS_HINDSIGHT_URL")) say(`Removed HOS_HINDSIGHT_URL from ${paths.envFile}. config.json now names the memory service.`);
-  if (options.env.HOS_HINDSIGHT_URL) say(pc.yellow(`HOS_HINDSIGHT_URL is set in this shell. It wins over config.json when Hindsight OS starts from this shell. Unset it.`));
+  if (removeEnvValue(paths.envFile, "FLYWHEEL_HINDSIGHT_URL")) say(`Removed FLYWHEEL_HINDSIGHT_URL from ${paths.envFile}. config.json now names the memory service.`);
+  if (options.env.FLYWHEEL_HINDSIGHT_URL) say(pc.yellow(`FLYWHEEL_HINDSIGHT_URL is set in this shell. It wins over config.json when Flywheel starts from this shell. Unset it.`));
   if (modelNote) say(modelNote);
-  if (!sameService && current.mode !== "fake") say("The memory that the old memory service keeps stays there. Hindsight OS does not copy it to the new one.");
+  if (!sameService && current.mode !== "fake") say("The memory that the old memory service keeps stays there. Flywheel does not copy it to the new one.");
 
   const running = (deps.running ?? (() => readPid(paths) !== null))();
   if (!running) {
-    say(`The change takes effect when Hindsight OS starts. Run ${pc.cyan("hindsight-os start")}.`);
+    say(`The change takes effect when Flywheel starts. Run ${pc.cyan("flywheel start")}.`);
     return { changed: true };
   }
   const serviceInstalled = deps.serviceInstalled ?? (async () => {
-    const manager = await detectServiceManager({ instanceId: paths.instanceId, userHome: options.env.HOME ?? "", cli: paths.managedCli, hosHome: paths.home, logDir: paths.logs, exec });
+    const manager = await detectServiceManager({ instanceId: paths.instanceId, userHome: options.env.HOME ?? "", cli: paths.managedCli, flywheelHome: paths.home, logDir: paths.logs, exec });
     return manager !== null && (await manager.status()).installed;
   });
   say(
     (await serviceInstalled())
-      ? `Hindsight OS still uses the old memory service until it restarts. Run ${pc.cyan("hindsight-os service restart")}.`
-      : `Hindsight OS still uses the old memory service until it restarts. Run ${pc.cyan("hindsight-os stop")}, then ${pc.cyan("hindsight-os start")}.`,
+      ? `Flywheel still uses the old memory service until it restarts. Run ${pc.cyan("flywheel service restart")}.`
+      : `Flywheel still uses the old memory service until it restarts. Run ${pc.cyan("flywheel stop")}, then ${pc.cyan("flywheel start")}.`,
   );
   return { changed: true };
 }

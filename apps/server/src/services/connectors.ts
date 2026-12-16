@@ -1,8 +1,8 @@
-import mcp from "@hindsight-os/shared/connectors/mcp.json" with { type: "json" };
-import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
+import mcp from "@hindsightai/shared/connectors/mcp.json" with { type: "json" };
+import catalogue from "@hindsightai/shared/connectors/catalogue.json" with { type: "json" };
 import { and, eq } from "drizzle-orm";
-import { toolConnections, type Database } from "@hindsight-os/db";
-import { connectorIdentity, type ConnectorCategory, type ConnectorDefinition, type ConnectorPage, type ConnectorSource } from "@hindsight-os/shared";
+import { toolConnections, type Database } from "@hindsightai/db";
+import { connectorIdentity, type ConnectorCategory, type ConnectorDefinition, type ConnectorPage, type ConnectorSource } from "@hindsightai/shared";
 import type { ConnectorAppsService } from "./connector-apps";
 
 /**

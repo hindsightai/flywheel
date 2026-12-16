@@ -1,6 +1,6 @@
 import { and, eq, isNull } from "drizzle-orm";
-import { businessFunctions, functionPathSteps, newId, routineRuns, routineTriggers, tasks } from "@hindsight-os/db";
-import { RoutineCreate, type RoutineRun } from "@hindsight-os/shared";
+import { businessFunctions, functionPathSteps, newId, routineRuns, routineTriggers, tasks } from "@hindsightai/db";
+import { RoutineCreate, type RoutineRun } from "@hindsightai/shared";
 import { createCompany } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

@@ -1,4 +1,4 @@
-import { AGENT_ROLE_CHARTERS } from "@hindsight-os/shared";
+import { AGENT_ROLE_CHARTERS } from "@hindsightai/shared";
 import { boundAgent, createCompany, createTask, finishRun, hireAgent, startRun, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

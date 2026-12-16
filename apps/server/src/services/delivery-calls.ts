@@ -1,11 +1,11 @@
-import type { DeliveryScope, EvidenceDefinition } from "@hindsight-os/shared";
+import type { DeliveryScope, EvidenceDefinition } from "@hindsightai/shared";
 import { z } from "zod";
 import { isDeepStrictEqual } from "node:util";
 import { deliveryScopeForProduct } from "./delivery-scope";
 import { captureLookbackWithin } from "./work-product-lookbacks";
 import { recordDeliveryEvidence } from "./work-evidence";
 import { createHash } from "node:crypto";
-import { artifacts, assets, browserSessions, evidenceTypeVersions, pipelineStages, tasks, type Executor, documentRevisions, toolInvocations, workProducts, type Tx } from "@hindsight-os/db";
+import { artifacts, assets, browserSessions, evidenceTypeVersions, pipelineStages, tasks, type Executor, documentRevisions, toolInvocations, workProducts, type Tx } from "@hindsightai/db";
 import { and, eq, isNull, isNotNull, notInArray, sql } from "drizzle-orm";
 import { ConflictError } from "../errors";
 import { currentCompletionEvidence, policyFor } from "../repos/completion-evidence";

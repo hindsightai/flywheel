@@ -1,4 +1,4 @@
-import { findKind } from "@hindsight-os/shared";
+import { findKind } from "@hindsightai/shared";
 import { oneLine } from "./safe-text";
 import type { PromptInput } from "./types";
 

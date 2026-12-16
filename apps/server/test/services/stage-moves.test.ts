@@ -1,6 +1,6 @@
 import { and, desc, eq } from "drizzle-orm";
-import { agentWakeupRequests, agents as agentsTable, businessFunctions, deliverableTypes, facts, functionMilestones, goals, hypotheses, measures, newId, pipelineStages, resultCheckMeasures, runs, skills as skillsTable, tasks as tasksTable, workProducts } from "@hindsight-os/db";
-import { MeasureDefine, TaskPatch } from "@hindsight-os/shared";
+import { agentWakeupRequests, agents as agentsTable, businessFunctions, deliverableTypes, facts, functionMilestones, goals, hypotheses, measures, newId, pipelineStages, resultCheckMeasures, runs, skills as skillsTable, tasks as tasksTable, workProducts } from "@hindsightai/db";
+import { MeasureDefine, TaskPatch } from "@hindsightai/shared";
 import { FIRST_TASK, hireAgent } from "../support/fixtures";
 import { expectFactLines } from "../support/fact-lines";
 import type { TestContext } from "../support/harness";
@@ -641,7 +641,7 @@ describe("the result check", () => {
   }
 
   it("schedules publication reads from the confirmed publication and dates the first milestone by observation", async () => {
-    const { manualPublicationEvidence } = await import("@hindsight-os/shared");
+    const { manualPublicationEvidence } = await import("@hindsightai/shared");
     const { installEvidencePolicy } = await import("../../src/services/work-evidence");
     const stages = await stagesFor(articleTypeId, "bulletin", [{ key: "prepare" }, { key: "transfer", isTerminal: true }], [["prepare", "transfer"]]);
     await ctx.db.update(deliverableTypes).set({ resultAfterHours: 72 }).where(eq(deliverableTypes.id, articleTypeId));

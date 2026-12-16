@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { AccessConnectBinding, ConnectWay, PendingConnect, ToolWays } from "@hindsight-os/shared";
+import type { AccessConnectBinding, ConnectWay, PendingConnect, ToolWays } from "@hindsightai/shared";
 import { useRouter } from "@/i18n/navigation";
 import { useCreatePendingConnect } from "@/lib/api/connector-ways";
 import { useConnectConnector } from "@/lib/api/connectors";

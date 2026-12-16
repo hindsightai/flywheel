@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { ToolApplication, ToolApplicationCreate, ToolApplicationList } from "@hindsight-os/shared";
+import { ToolApplication, ToolApplicationCreate, ToolApplicationList } from "@hindsightai/shared";
 import type { AppEnv } from "../env";
 import type { ToolConnectionsService } from "../services/tool-connections";
 import { CompanyIdParam, CompanyScopedIdParam } from "./params";

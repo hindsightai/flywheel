@@ -2,7 +2,7 @@
 
 import { Puzzle } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { Button } from "@hindsight-os/ui";
+import { Button } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";

@@ -19,15 +19,15 @@ describe("a plugin's schema name", () => {
 describe("the SQL a plugin may run", () => {
   const own = "plugin_acme_hello_abcdef12";
   it("takes ordinary statements against its own tables", () => {
-    for (const ok of ["select * from things where id = $1", "insert into things (id, name) values ($1, $2)", `select t.id from ${own}.things t`, "select things.id from things", "create table things (id text primary key, name text)", "select 'hindsight_os.tasks' as literal"]) {
+    for (const ok of ["select * from things where id = $1", "insert into things (id, name) values ($1, $2)", `select t.id from ${own}.things t`, "select things.id from things", "create table things (id text primary key, name text)", "select 'flywheel.tasks' as literal"]) {
       expect(() => checkPluginSql(ok, own), ok).not.toThrow();
     }
   });
 
   it("refuses a name in the core schema, the public schema, the catalog, or another plugin's schema", () => {
     for (const [bad, named] of [
-      ["select * from hindsight_os.tasks", "hindsight_os.tasks"],
-      ['select * from "hindsight_os"."users"', "hindsight_os"],
+      ["select * from flywheel.tasks", "flywheel.tasks"],
+      ['select * from "flywheel"."users"', "flywheel"],
       ["select * from public.companies", "public.companies"],
       ["select usename from pg_catalog.pg_shadow", "pg_catalog.pg_shadow"],
       ["select * from information_schema.tables", "information_schema.tables"],
@@ -39,7 +39,7 @@ describe("the SQL a plugin may run", () => {
 
   it("refuses the ways out of a pinned search_path", () => {
     for (const [bad, what] of [
-      ["set search_path to hindsight_os; select 1", "search_path"],
+      ["set search_path to flywheel; select 1", "search_path"],
       ["select set_config('search_path', 'public', true)", "search_path"],
       ["set role postgres", "SET ROLE"],
       ["create function f() returns int language sql security definer as $$ select 1 $$", "SECURITY DEFINER"],
@@ -47,7 +47,7 @@ describe("the SQL a plugin may run", () => {
       ["select pg_read_file('/etc/passwd')", "a file-reading function"],
       ["create extension pgcrypto", "CREATE SCHEMA/DATABASE/ROLE/EXTENSION"],
       ["select * from dblink('host=evil', 'select 1')", "a foreign connection"],
-      ["drop schema hindsight_os cascade", "DROP SCHEMA/DATABASE/ROLE/EXTENSION"],
+      ["drop schema flywheel cascade", "DROP SCHEMA/DATABASE/ROLE/EXTENSION"],
       ["create function f() returns int language plpython3u as $$ return 1 $$", "untrusted language"],
     ] as const) {
       expect(() => checkPluginSql(bad, own), bad).toThrow(new RegExp(what.replace(/[/]/g, "\\/")));
@@ -55,7 +55,7 @@ describe("the SQL a plugin may run", () => {
   });
 
   it("does not let a comment hide a reference", () => {
-    expect(() => checkPluginSql("select 1 /* hidden */ from hindsight_os.tasks", own)).toThrow(/hindsight_os/);
+    expect(() => checkPluginSql("select 1 /* hidden */ from flywheel.tasks", own)).toThrow(/flywheel/);
   });
 });
 
@@ -79,14 +79,14 @@ describe("a plugin database", () => {
     // An unqualified `companies` resolves in the plugin's schema, where there is no such table.
     await expect(handle.query("select * from companies")).rejects.toThrow(/does not exist/);
     // A qualified one is refused before it runs.
-    await expect(handle.query("select * from hindsight_os.companies")).rejects.toThrow(/only reach its own schema/);
+    await expect(handle.query("select * from flywheel.companies")).rejects.toThrow(/only reach its own schema/);
     // The pin did not leak: the next statement on the pool sees the ordinary search path.
-    const [row] = await ctx.sql.unsafe("select count(*)::int as n from hindsight_os.companies");
+    const [row] = await ctx.sql.unsafe("select count(*)::int as n from flywheel.companies");
     expect(typeof row?.n).toBe("number");
     await handle.dropSchema();
   });
 
   it("refuses a schema name that is not a plugin's", () => {
-    expect(() => createPluginDatabase(ctx.sql, "hindsight_os")).toThrow(/Not a plugin schema name/);
+    expect(() => createPluginDatabase(ctx.sql, "flywheel")).toThrow(/Not a plugin schema name/);
   });
 });

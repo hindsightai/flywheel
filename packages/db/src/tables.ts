@@ -1,5 +1,5 @@
 /**
- * Every table in `hindsight_os`, by name, exactly.
+ * Every table in `flywheel`, by name, exactly.
  *
  * `migrate.test.ts` asserts the migrated schema equals this list, so a table nobody listed fails the suite.
  * P6b W14 reads it too: `portability-map.test.ts` asserts every table here is classified as exported, derived,

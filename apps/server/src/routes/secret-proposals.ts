@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { CompanySecretProposal, CompanySecretProposalApprove, CompanySecretProposalList, SecretProposalStatus } from "@hindsight-os/shared";
+import { CompanySecretProposal, CompanySecretProposalApprove, CompanySecretProposalList, SecretProposalStatus } from "@hindsightai/shared";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { SecretProposalService } from "../services/secret-proposals";

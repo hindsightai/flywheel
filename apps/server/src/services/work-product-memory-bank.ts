@@ -1,4 +1,4 @@
-import { workProductMemoryBanks as banks, type Executor } from "@hindsight-os/db";
+import { workProductMemoryBanks as banks, type Executor } from "@hindsightai/db";
 import { and, eq } from "drizzle-orm";
 import type { OrganizationBank } from "../slots/banks";
 

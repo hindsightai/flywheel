@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
-import { agentWakeupRequests, toolConnections, runs, type Database } from "@hindsight-os/db";
-import { AccessOperationId, type ClassifyAccessRequest } from "@hindsight-os/shared";
+import { agentWakeupRequests, toolConnections, runs, type Database } from "@hindsightai/db";
+import { AccessOperationId, type ClassifyAccessRequest } from "@hindsightai/shared";
 import { and, eq } from "drizzle-orm";
 import { ConflictError, NotFoundError } from "../errors";
 import { lockCompany } from "../repos/companies";

@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Exec, ExecResult } from "../src/exec";
 
-/** A throwaway HOS_HOME for one test. Call `cleanup()` in `after`. */
+/** A throwaway FLYWHEEL_HOME for one test. Call `cleanup()` in `after`. */
 export function tempHome(): { home: string; cleanup(): void } {
-  const home = mkdtempSync(join(tmpdir(), "hos-home-"));
+  const home = mkdtempSync(join(tmpdir(), "flywheel-home-"));
   return { home, cleanup: () => rmSync(home, { recursive: true, force: true }) };
 }
 

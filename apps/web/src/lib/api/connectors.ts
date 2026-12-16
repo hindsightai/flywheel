@@ -9,7 +9,7 @@ import {
   type ConnectorSource,
   type ConnectorConnectRequest,
   type ConnectorRoute,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
 

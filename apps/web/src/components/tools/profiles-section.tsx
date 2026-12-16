@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { ToolProfile } from "@hindsight-os/shared";
-import { Badge } from "@hindsight-os/ui";
+import type { ToolProfile } from "@hindsightai/shared";
+import { Badge } from "@hindsightai/ui";
 import { ErrorState } from "@/components/error-state";
 import { TableSkeleton } from "@/components/page-skeleton";
 import { useToolProfiles } from "@/lib/api/tool-access";

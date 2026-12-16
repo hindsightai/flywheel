@@ -1,8 +1,8 @@
-import type { ConversationList } from "@hindsight-os/shared";
+import type { ConversationList } from "@hindsightai/shared";
 import type { createRequestThreadReads, RequestThreadActor } from "../repos/request-threads";
 import type { createMailThreads } from "./mail-threads";
-import { can, isOptionalInteraction, type Capability, type MemberRole } from "@hindsight-os/shared";
-import { accessRequests, runs, tasks, type Database } from "@hindsight-os/db";
+import { can, isOptionalInteraction, type Capability, type MemberRole } from "@hindsightai/shared";
+import { accessRequests, runs, tasks, type Database } from "@hindsightai/db";
 import { and, eq, sql } from "drizzle-orm";
 import { mailVisibleTo } from "../repos/mail-recipient";
 import { listTeams } from "../repos/teams";
@@ -10,7 +10,7 @@ import { listAgents } from "../repos/agents";
 import { listFunctions } from "../repos/business-functions";
 import type { InboxService } from "./inbox";
 import type { WaitingService } from "./waiting";
-import type { Inbox, InboxDecision, Mailbox, MailboxRow, WaitingQueue } from "@hindsight-os/shared";
+import type { Inbox, InboxDecision, Mailbox, MailboxRow, WaitingQueue } from "@hindsightai/shared";
 
 function decisionKey(decision: InboxDecision): string {
   switch (decision.kind) {

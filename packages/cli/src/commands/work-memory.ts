@@ -1,7 +1,7 @@
 import type { Command } from "commander";
 import postgres from "postgres";
-import { createDatabase } from "@hindsight-os/db";
-import { Id } from "@hindsight-os/shared";
+import { createDatabase } from "@hindsightai/db";
+import { Id } from "@hindsightai/shared";
 import { repairWorkMemory, workMemoryInventory } from "../../../../apps/server/src/services/work-memory-inventory";
 import { databaseUrl, readConfig } from "../config";
 import { currentPaths } from "../home";

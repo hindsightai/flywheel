@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { Goal, GoalChange, GoalCreate, GoalDecide, GoalHoldPlan, GoalList, GoalSetResult, GoalStatus, HeldActResult, Hypothesis, HypothesisCreate, HypothesisDecide, HypothesisList, HypothesisStatus, NorthStar, NorthStarChange, NorthStarRead, NorthStarSet, PlanNeeds, ScheduleChange, ScheduleCreate, ScheduleResult, TeamTest, TeamTestCreate, TeamTestDecide } from "@hindsight-os/shared";
+import { Goal, GoalChange, GoalCreate, GoalDecide, GoalHoldPlan, GoalList, GoalSetResult, GoalStatus, HeldActResult, Hypothesis, HypothesisCreate, HypothesisDecide, HypothesisList, HypothesisStatus, NorthStar, NorthStarChange, NorthStarRead, NorthStarSet, PlanNeeds, ScheduleChange, ScheduleCreate, ScheduleResult, TeamTest, TeamTestCreate, TeamTestDecide } from "@hindsightai/shared";
 import { requireAgentPrincipal, requireRun, requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { GoalService } from "../services/goals";

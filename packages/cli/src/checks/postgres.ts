@@ -12,7 +12,7 @@ export const postgresCheck: Check = async (ctx, state) => {
   if (config.database.mode === "external") {
     const where = describeDatabase(config.database.url);
     if (await ctx.pgReady(url)) return [{ name: "Database", status: "pass", message: `Answering at ${where}` }];
-    return [{ name: "Database", status: "fail", message: `Nothing answers at ${where}`, fix: "Start that database, or set HOS_DATABASE_URL to one that is running" }];
+    return [{ name: "Database", status: "fail", message: `Nothing answers at ${where}`, fix: "Start that database, or set FLYWHEEL_DATABASE_URL to one that is running" }];
   }
   if (await ctx.pgReady(url)) return [{ name: "Database", status: "pass", message: `Answering on :${config.database.port}` }];
   if (!existsSync(join(ctx.paths.postgres, "PG_VERSION"))) {

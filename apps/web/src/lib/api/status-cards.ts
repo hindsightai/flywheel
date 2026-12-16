@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { StatusCard, StatusCardList, StatusCardRefresh, type StatusCardCreate } from "@hindsight-os/shared";
+import { StatusCard, StatusCardList, StatusCardRefresh, type StatusCardCreate } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";

@@ -7,37 +7,37 @@ const params = Promise.resolve({ locale: "en" });
 
 describe("HomePage", () => {
   it("redirects to the remembered organization when it still exists", async () => {
-    globalThis.__hosTestCookies = { "hos-last-company": "acme" };
+    globalThis.__hosTestCookies = { "flywheel-last-company": "acme" };
     mockFetch([{ path: api("/companies"), body: { items: [company({ slug: "other" }), company()] } }]);
     await HomePage({ params });
     expect(redirect).toHaveBeenCalledWith({ href: "/c/acme", locale: "en" });
   });
 
   it("forwards the instance access cookie to the API when web and API run separately", async () => {
-    globalThis.__hosTestCookies = { hos_access: "session-hash", unrelated: "private" };
+    globalThis.__hosTestCookies = { flywheel_access: "session-hash", unrelated: "private" };
     mockFetch([{ path: api("/companies"), body: { items: [company()] } }]);
     await HomePage({ params });
     expect(fetch).toHaveBeenCalledWith(api("/companies"), expect.objectContaining({
-      headers: { cookie: "hos_access=session-hash" },
+      headers: { cookie: "flywheel_access=session-hash" },
     }));
   });
 
   it("opens the first organization when the cookie names a deleted one", async () => {
-    globalThis.__hosTestCookies = { "hos-last-company": "gone" };
+    globalThis.__hosTestCookies = { "flywheel-last-company": "gone" };
     mockFetch([{ path: api("/companies"), body: { items: [company()] } }]);
     await HomePage({ params });
     expect(redirect).toHaveBeenCalledWith({ href: "/c/acme", locale: "en" });
   });
 
   it("keeps the remembered organization when the API is unreachable", async () => {
-    globalThis.__hosTestCookies = { "hos-last-company": "acme" };
+    globalThis.__hosTestCookies = { "flywheel-last-company": "acme" };
     failingFetch();
     await HomePage({ params });
     expect(redirect).toHaveBeenCalledWith({ href: "/c/acme", locale: "en" });
   });
 
   it("falls back to the first organization when the cookie is missing or malformed", async () => {
-    globalThis.__hosTestCookies = { "hos-last-company": "Not A Slug" };
+    globalThis.__hosTestCookies = { "flywheel-last-company": "Not A Slug" };
     mockFetch([{ path: api("/companies"), body: { items: [company()] } }]);
     await HomePage({ params });
     expect(redirect).toHaveBeenCalledWith({ href: "/c/acme", locale: "en" });

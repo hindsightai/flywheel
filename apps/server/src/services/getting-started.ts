@@ -1,7 +1,7 @@
 import { functionDefinition } from "../repos/function-definition";
 import { and, desc, eq, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
-import { agents, agentWakeupRequests, businessFunctions, documentRevisions, documents, functionPathSteps, newId, northStars, runs, taskInteractions, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
-import { ANSWERS_DOCUMENT, PLAN_DOCUMENT, SYSTEM_ACTOR, findSolution, type Actor, type Solution, type SolutionGettingStartedStep, type Task } from "@hindsight-os/shared";
+import { agents, agentWakeupRequests, businessFunctions, documentRevisions, documents, functionPathSteps, newId, northStars, runs, taskInteractions, tasks, workProducts, type Database, type Executor } from "@hindsightai/db";
+import { ANSWERS_DOCUMENT, PLAN_DOCUMENT, SYSTEM_ACTOR, findSolution, type Actor, type Solution, type SolutionGettingStartedStep, type Task } from "@hindsightai/shared";
 import type { Logger } from "../log";
 import { ConflictError } from "../errors";
 import { findFunction, findFunctionForUpdate, type BusinessFunctionRow } from "../repos/business-functions";

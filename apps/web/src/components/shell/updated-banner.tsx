@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { AnnouncementBanner, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@hindsight-os/ui";
+import { AnnouncementBanner, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@hindsightai/ui";
 import { useAcknowledgeVersion, useInstanceInfo } from "@/lib/api/instance";
 
 /**

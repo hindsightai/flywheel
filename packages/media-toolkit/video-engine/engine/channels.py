@@ -36,7 +36,7 @@ DEFAULT = 'default'
 FILE_NAME = 'channel.json'
 EXAMPLES = Path(__file__).resolve().parent.parent / 'examples' / 'channels.json'
 ENGINES = ('local', 'gemini')
-LOCAL_VOICE = 'af_heart'  # a Kokoro voice (hos-say --list-voices)
+LOCAL_VOICE = 'af_heart'  # a Kokoro voice (flywheel-say --list-voices)
 GEMINI_VOICE = 'Achird'
 GEMINI_STYLE = ('Calm, clear narrator explaining a topic to a curious listener: warm and conversational, at an '
                 'unhurried, natural pace, with a short pause between sentences, at a steady, even volume throughout.')
@@ -50,7 +50,7 @@ class Channel:
     aliases: tuple[str, ...]
     voice: str  # the Gemini voice
     style: str  # the Gemini delivery, read as speech metadata (never aloud)
-    local_voice: str  # the Kokoro voice of the local engine (hos-say)
+    local_voice: str  # the Kokoro voice of the local engine (flywheel-say)
     local_speed: float
     engine: str | None  # the narration engine the channel names, or None for the default
     moods: frozenset[str]  # the music moods that fit; empty means the mood guard does not check

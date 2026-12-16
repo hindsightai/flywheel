@@ -24,16 +24,16 @@ test("hydratePostgresBinaries leaves the platform package's unversioned library 
   assert.equal(second.missing, 0, "every symlink in the manifest exists after hydration");
 });
 
-test("initialises a cluster on first start, creates hindsight_os, and is idempotent on the second start", async () => {
+test("initialises a cluster on first start, creates flywheel, and is idempotent on the second start", async () => {
   const paths = instancePaths(home, "default");
   const port = await findFreePort(54400);
   const cluster = new EmbeddedCluster({ dataDir: paths.postgres, port, log: () => {} });
   const first = await cluster.start();
   assert.equal(first.initialised, true);
   assert.ok(existsSync(join(paths.postgres, "PG_VERSION")));
-  const sql = postgres(cluster.url("hindsight_os"), { max: 1 });
+  const sql = postgres(cluster.url("flywheel"), { max: 1 });
   const [row] = await sql`select current_database() as db`;
-  assert.equal(row?.db, "hindsight_os");
+  assert.equal(row?.db, "flywheel");
   await sql.end();
   await cluster.stop();
   const second = await cluster.start();
@@ -47,7 +47,7 @@ test("initialises a cluster on first start, creates hindsight_os, and is idempot
  * process loads the hook, takes the signals, and needs 300 ms to stop. It must write its file before it exits.
  */
 for (const signal of ["SIGTERM", "SIGHUP"] as const) test(`a process that takes the shutdown signals finishes its own stop on ${signal} before the exit hook of embedded-postgres can exit`, async () => {
-  const dir = mkdtempSync(join(tmpdir(), "hos-signals-"));
+  const dir = mkdtempSync(join(tmpdir(), "flywheel-signals-"));
   const done = join(dir, "stopped");
   const script = join(dir, "child.mts");
   writeFileSync(

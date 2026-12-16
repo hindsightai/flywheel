@@ -3,8 +3,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { RequestThreadMutationResult, type RequestThreadMessage } from "@hindsight-os/shared";
-import { Button, Textarea } from "@hindsight-os/ui";
+import { RequestThreadMutationResult, type RequestThreadMessage } from "@hindsightai/shared";
+import { Button, Textarea } from "@hindsightai/ui";
 import type { ReviewEditorActions } from "@/components/review/inline-document-review";
 import { apiFetch, isApiError } from "@/lib/api/client";
 

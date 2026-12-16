@@ -1,4 +1,4 @@
-import { ACT_KINDS, TASK_STATUSES } from "@hindsight-os/shared";
+import { ACT_KINDS, TASK_STATUSES } from "@hindsightai/shared";
 import messages from "@/messages/en.json";
 
 type Words = Record<string, string>;

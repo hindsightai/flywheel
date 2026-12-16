@@ -1,8 +1,8 @@
 import { functionDefinition } from "../repos/function-definition";
 import { workMemoryInventory } from "./work-memory-inventory";
 import { and, eq } from "drizzle-orm";
-import { businessFunctions, type Database, type Executor } from "@hindsight-os/db";
-import { type WorkMemoryPolicy, type WorkMemorySettings } from "@hindsight-os/shared";
+import { businessFunctions, type Database, type Executor } from "@hindsightai/db";
+import { type WorkMemoryPolicy, type WorkMemorySettings } from "@hindsightai/shared";
 import { findCompanyById } from "../repos/companies";
 import type { TeamBanks } from "./team-banks";
 import { ConflictError, NotFoundError } from "../errors";

@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { publicMcpClients, publicMcpGrants, publicMcpRequests, publicMcpTokens } from "@hindsight-os/db";
+import { publicMcpClients, publicMcpGrants, publicMcpRequests, publicMcpTokens } from "@hindsightai/db";
 import { createCompany, createTask, hireAgent } from "../support/fixtures";
-import type { TenancySlot } from "@hindsight-os/shared";
+import type { TenancySlot } from "@hindsightai/shared";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -26,7 +26,7 @@ const withoutRoleIn = (companyId: string) => {
 
 const REDIRECT = "https://assistant.test/oauth/callback";
 /** A real PKCE verifier: 64 characters of the unreserved set, which is inside RFC 7636's 43..128. */
-const VERIFIER = "hos-test-verifier.0123456789_abcdefghijklmnopqrstuvwxyz~ABCDEFGHI";
+const VERIFIER = "flywheel-test-verifier.0123456789_abcdefghijklmnopqrstuvwxyz~ABCDEFGHI";
 const challengeFor = (verifier: string) => createHash("sha256").update(verifier).digest("base64url");
 
 /** A form POST, which is what OAuth's token and revocation endpoints and our own consent page all use. */
@@ -108,28 +108,28 @@ const ALL = ["directory:read", "tasks:read", "tasks:write", "documents:read", "d
 describe("discovery", () => {
   it("publishes the two documents an MCP client needs, advertising S256 and no client secrets", async () => {
     const resource = await (await ctx.app.request("/.well-known/oauth-protected-resource")).json();
-    expect(resource).toMatchObject({ resource: "http://hos.test/mcp/public", authorization_servers: ["http://hos.test"], bearer_methods_supported: ["header"] });
+    expect(resource).toMatchObject({ resource: "http://flywheel.test/mcp/public", authorization_servers: ["http://flywheel.test"], bearer_methods_supported: ["header"] });
     // The same document at the path a client builds by appending the resource's own path.
     expect(await (await ctx.app.request("/.well-known/oauth-protected-resource/mcp/public")).json()).toEqual(resource);
 
     const as = await (await ctx.app.request("/.well-known/oauth-authorization-server")).json();
     expect(as).toMatchObject({
-      issuer: "http://hos.test",
-      authorization_endpoint: "http://hos.test/mcp/public/oauth/authorize",
-      token_endpoint: "http://hos.test/mcp/public/oauth/token",
-      registration_endpoint: "http://hos.test/mcp/public/oauth/register",
+      issuer: "http://flywheel.test",
+      authorization_endpoint: "http://flywheel.test/mcp/public/oauth/authorize",
+      token_endpoint: "http://flywheel.test/mcp/public/oauth/token",
+      registration_endpoint: "http://flywheel.test/mcp/public/oauth/register",
       // The advertised half of the mandatory rule: there is no `plain` here and no path that would accept one.
       code_challenge_methods_supported: ["S256"],
       token_endpoint_auth_methods_supported: ["none"],
       grant_types_supported: ["authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:device_code"],
-      device_authorization_endpoint: "http://hos.test/mcp/public/oauth/device",
+      device_authorization_endpoint: "http://flywheel.test/mcp/public/oauth/device",
     });
   });
 
   it("answers an unauthenticated knock with 401 and the metadata URL, so a client can discover how to sign in", async () => {
     const res = await rpc(null, "tools/list");
     expect(res.status).toBe(401);
-    expect(res.headers.get("www-authenticate")).toBe('Bearer resource_metadata="http://hos.test/.well-known/oauth-protected-resource"');
+    expect(res.headers.get("www-authenticate")).toBe('Bearer resource_metadata="http://flywheel.test/.well-known/oauth-protected-resource"');
   });
 
   it("bounds the one endpoint an outsider reaches with no credential: a client that never came back is reclaimed", async () => {
@@ -249,7 +249,7 @@ describe("consent is explicit, and recorded as what the person was shown", () =>
     const company = await aCompany();
     const clientId = await registerClient();
     const { requestId } = fromPage(await (await ctx.app.request(authorizeUrl(clientId, "tasks:read"))).text());
-    const forged = await form("/mcp/public/oauth/consent", { requestId, nonce: "hos_mcpn_deadbeef", decision: "approve", companyId: company.id, "scopes[]": ["tasks:read"] });
+    const forged = await form("/mcp/public/oauth/consent", { requestId, nonce: "flywheel_mcpn_deadbeef", decision: "approve", companyId: company.id, "scopes[]": ["tasks:read"] });
     expect(forged.status).toBe(403);
     expect(await ctx.db.select().from(publicMcpGrants)).toHaveLength(0);
   });
@@ -537,7 +537,7 @@ describe("tokens", () => {
     const connection = await connect(company.id, ["tasks:read"]);
     const sentence = async (token: string) => ((await (await rpc(token, "tools/list")).json()) as { error: { message: string } }).error.message;
 
-    const unknown = await sentence("hos_mcpat_0000000000000000000000000000000000000000000000000000000000000000");
+    const unknown = await sentence("flywheel_mcpat_0000000000000000000000000000000000000000000000000000000000000000");
     await ctx.request("DELETE", `/api/v1/companies/${company.id}/public-mcp/connections/${connection.grantId}`);
     const revoked = await sentence(connection.accessToken);
     expect(revoked).toBe(unknown);

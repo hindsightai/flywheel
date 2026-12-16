@@ -38,25 +38,25 @@ importers:
 
   apps/server:
     dependencies:
-      '@hindsight-os/agent-mcp':
+      '@hindsightai/agent-mcp':
         specifier: workspace:*
         version: link:../../packages/agent-mcp
-      '@hindsight-os/db':
+      '@hindsightai/db':
         specifier: workspace:*
         version: link:../../packages/db
-      '@hindsight-os/hindsight-client':
+      '@hindsightai/hindsight-client':
         specifier: workspace:*
         version: link:../../packages/hindsight-client
-      '@hindsight-os/plugin-examples':
+      '@hindsightai/plugin-examples':
         specifier: workspace:*
         version: link:../../packages/plugin-examples
-      '@hindsight-os/plugin-sdk':
+      '@hindsightai/plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
-      '@hindsight-os/shared':
+      '@hindsightai/shared':
         specifier: workspace:*
         version: link:../../packages/shared
-      '@hindsight-os/skills-catalog':
+      '@hindsightai/skills-catalog':
         specifier: workspace:*
         version: link:../../packages/skills-catalog
       '@hono/node-server':
@@ -114,10 +114,10 @@ importers:
 
   apps/web:
     dependencies:
-      '@hindsight-os/shared':
+      '@hindsightai/shared':
         specifier: workspace:*
         version: link:../../packages/shared
-      '@hindsight-os/ui':
+      '@hindsightai/ui':
         specifier: workspace:*
         version: link:../../packages/ui
       '@react-three/drei':
@@ -208,7 +208,7 @@ importers:
 
   packages/agent-mcp:
     dependencies:
-      '@hindsight-os/shared':
+      '@hindsightai/shared':
         specifier: workspace:*
         version: link:../shared
       '@modelcontextprotocol/sdk':
@@ -246,19 +246,19 @@ importers:
       '@clack/prompts':
         specifier: 1.8.1
         version: 1.8.1
-      '@hindsight-os/agent-mcp':
+      '@hindsightai/agent-mcp':
         specifier: workspace:*
         version: link:../agent-mcp
-      '@hindsight-os/db':
+      '@hindsightai/db':
         specifier: workspace:*
         version: link:../db
-      '@hindsight-os/hindsight-client':
+      '@hindsightai/hindsight-client':
         specifier: workspace:*
         version: link:../hindsight-client
-      '@hindsight-os/server':
+      '@hindsightai/server':
         specifier: workspace:*
         version: link:../../apps/server
-      '@hindsight-os/shared':
+      '@hindsightai/shared':
         specifier: workspace:*
         version: link:../shared
       '@puppeteer/browsers':
@@ -295,7 +295,7 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
 
-  packages/create-hindsight-plugin:
+  packages/create-flywheel-plugin:
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
@@ -306,7 +306,7 @@ importers:
 
   packages/db:
     dependencies:
-      '@hindsight-os/shared':
+      '@hindsightai/shared':
         specifier: workspace:*
         version: link:../shared
       drizzle-orm:
@@ -334,7 +334,7 @@ importers:
 
   packages/hindsight-client:
     dependencies:
-      '@hindsight-os/shared':
+      '@hindsightai/shared':
         specifier: workspace:*
         version: link:../shared
       '@vectorize-io/hindsight-client':
@@ -350,7 +350,7 @@ importers:
 
   packages/plugin-examples:
     dependencies:
-      '@hindsight-os/plugin-sdk':
+      '@hindsightai/plugin-sdk':
         specifier: workspace:*
         version: link:../plugin-sdk
     devDependencies:
@@ -383,7 +383,7 @@ importers:
 
   packages/skills-catalog:
     dependencies:
-      '@hindsight-os/shared':
+      '@hindsightai/shared':
         specifier: workspace:*
         version: link:../shared
       yaml:

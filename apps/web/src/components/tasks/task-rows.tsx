@@ -3,8 +3,8 @@
 import { Fragment, useMemo } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { Task, TaskStatus } from "@hindsight-os/shared";
-import { cn, RelativeTime, TaskStatusGlyph } from "@hindsight-os/ui";
+import type { Task, TaskStatus } from "@hindsightai/shared";
+import { cn, RelativeTime, TaskStatusGlyph } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { renderBlockedSentence } from "@/lib/blocked-reason";
 import { dayBucket, type TasksGroup } from "@/lib/task-view";

@@ -31,15 +31,15 @@ after(cleanup);
 test("update says what is available and installs nothing when asked only to check", async () => {
   const paths = instancePaths(home, "update");
   const lines: string[] = [];
-  const exec = fakeExec({ "npm view @vectorize-io/hindsight-os@latest version": { stdout: "9.9.9\n" } });
+  const exec = fakeExec({ "npm view @hindsightai/flywheel@latest version": { stdout: "9.9.9\n" } });
   const result = await runUpdate({ instance: "update", check: true }, { paths, exec, say: (l) => lines.push(l) });
   assert.deepEqual(result, { installed: null, latest: "9.9.9", current: VERSION });
-  assert.ok(lines.some((l) => l.includes("9.9.9") && l.includes("hindsight-os update")));
+  assert.ok(lines.some((l) => l.includes("9.9.9") && l.includes("flywheel update")));
   assert.ok(!exec.calls.some((c) => c.startsWith("npm pack")), "nothing was downloaded");
 });
 
-const VIEW_LATEST = "npm view @vectorize-io/hindsight-os@latest version";
-const VIEW_NEXT = "npm view @vectorize-io/hindsight-os@next version";
+const VIEW_LATEST = "npm view @hindsightai/flywheel@latest version";
+const VIEW_NEXT = "npm view @hindsightai/flywheel@next version";
 const NO_NEXT = { code: 1, stderr: "npm error code E404\nnpm error 404 No match found for version next\n" };
 
 /** What `update --check` prints and returns for these answers of npm. */
@@ -53,9 +53,9 @@ async function checkOnly(instance: string, table: Parameters<typeof fakeExec>[0]
 }
 
 test("update gives npm's own error when the check fails, and does not say the machine is offline", async () => {
-  const { lines, result } = await checkOnly("check-failed", { [VIEW_LATEST]: { code: 1, stderr: "npm error code E500\nnpm error 500 Internal Server Error - GET https://npm.pkg.github.com/x\n" } });
+  const { lines, result } = await checkOnly("check-failed", { [VIEW_LATEST]: { code: 1, stderr: "npm error code E500\nnpm error 500 Internal Server Error - GET https://registry.npmjs.org/x\n" } });
   assert.deepEqual(result, { installed: null, latest: null, current: VERSION, exitCode: 1 });
-  assert.deepEqual(lines, ["The check for a new version on the latest channel failed.", "npm said: 500 Internal Server Error - GET https://npm.pkg.github.com/x"]);
+  assert.deepEqual(lines, ["The check for a new version on the latest channel failed.", "npm said: 500 Internal Server Error - GET https://registry.npmjs.org/x"]);
 });
 
 test("update says npm did not answer when the check runs out of time", async () => {
@@ -79,7 +79,7 @@ test("update names the other channel and the command when its own channel has no
   assert.deepEqual(result, { installed: null, latest: null, current: VERSION, exitCode: 1 });
   assert.deepEqual(lines, [
     "There is no version on the latest channel yet. The next channel has 0.1.1-next.137.",
-    "To install it, run hindsight-os update --channel next. Later updates then come from the next channel too.",
+    "To install it, run flywheel update --channel next. Later updates then come from the next channel too.",
   ]);
   assert.deepEqual(calls, [VIEW_LATEST, VIEW_NEXT], "each channel is asked once and nothing is downloaded");
   assert.equal(readConfig(paths)?.release?.channel, undefined, "the channel stays as it was");
@@ -87,14 +87,14 @@ test("update names the other channel and the command when its own channel has no
   const other = await checkOnly("empty-next", { [VIEW_NEXT]: NO_NEXT, [VIEW_LATEST]: { stdout: "0.2.0\n" } }, "next");
   assert.deepEqual(other.lines, [
     "There is no version on the next channel yet. The latest channel has 0.2.0.",
-    "To install it, run hindsight-os update --channel latest. Later updates then come from the latest channel too.",
+    "To install it, run flywheel update --channel latest. Later updates then come from the latest channel too.",
   ]);
 });
 
 test("update says no version is published when neither channel has one", async () => {
   const { lines, result } = await checkOnly("empty-both", { [VIEW_LATEST]: { stdout: "" }, [VIEW_NEXT]: NO_NEXT });
   assert.equal(result.exitCode, 1);
-  assert.deepEqual(lines, ["No version of Hindsight OS is published yet. The latest channel and the next channel are both empty."]);
+  assert.deepEqual(lines, ["No version of Flywheel is published yet. The latest channel and the next channel are both empty."]);
 });
 
 test("update says what it knows when its channel has no version and the check of the other channel fails", async () => {
@@ -102,17 +102,14 @@ test("update says what it knows when its channel has no version and the check of
   assert.deepEqual(lines, ["There is no version on the latest channel yet.", "The check for a new version on the next channel failed.", "npm did not answer in 30 seconds."]);
 });
 
-test("update names the ~/.npmrc line and the token when npm cannot find the scoped package", async () => {
+test("update names the public registry when npm cannot find the scoped package", async () => {
   const lines: string[] = [];
-  const exec = fakeExec({ "npm view @vectorize-io/hindsight-os@latest version": { code: 1, stderr: "npm error code E404\nnpm error 404 Not Found\n" } });
+  const exec = fakeExec({ "npm view @hindsightai/flywheel@latest version": { code: 1, stderr: "npm error code E404\nnpm error 404 Not Found\n" } });
   const result = await runUpdate({ instance: "update", check: true }, { paths: instancePaths(home, "update"), exec, say: (l) => lines.push(l) });
   assert.equal(result.latest, null);
   const text = lines.join("\n");
-  assert.match(text, /@vectorize-io\/hindsight-os/);
-  assert.match(text, /~\/\.npmrc/);
-  assert.match(text, /@vectorize-io:registry=https:\/\/npm\.pkg\.github\.com/);
-  assert.match(text, /read:packages/);
-  assert.match(text, /deploy\/gce\/README\.md/);
+  assert.ok(text.includes("npm view @hindsightai/flywheel dist-tags --registry=https://registry.npmjs.org"));
+  assert.doesNotMatch(text, /token|read:packages/i);
   assert.doesNotMatch(text, /online/);
 });
 
@@ -133,15 +130,15 @@ test("update with no flag and no saved channel follows the next channel when the
 test("update --channel next reads the next dist-tag and records the channel in config.json", async () => {
   const paths = instancePaths(home, "channel");
   writeConfig(paths, defaultConfig("channel"));
-  const exec = fakeExec({ "npm view @vectorize-io/hindsight-os@next version": { stdout: "0.2.0-next.1\n" } });
+  const exec = fakeExec({ "npm view @hindsightai/flywheel@next version": { stdout: "0.2.0-next.1\n" } });
   const result = await runUpdate({ instance: "channel", check: true, channel: "next" }, { paths, exec, say: () => {} });
   assert.equal(result.latest, "0.2.0-next.1");
-  assert.deepEqual(exec.calls, ["npm view @vectorize-io/hindsight-os@next version"]);
+  assert.deepEqual(exec.calls, ["npm view @hindsightai/flywheel@next version"]);
   assert.equal(JSON.parse(readFileSync(paths.config, "utf8")).release.channel, "next");
 
-  const later = fakeExec({ "npm view @vectorize-io/hindsight-os@next version": { stdout: "0.2.0-next.2\n" } });
+  const later = fakeExec({ "npm view @hindsightai/flywheel@next version": { stdout: "0.2.0-next.2\n" } });
   await runUpdate({ instance: "channel", check: true }, { paths, exec: later, say: () => {} });
-  assert.deepEqual(later.calls, ["npm view @vectorize-io/hindsight-os@next version"], "a later update with no flag uses the recorded channel");
+  assert.deepEqual(later.calls, ["npm view @hindsightai/flywheel@next version"], "a later update with no flag uses the recorded channel");
 });
 
 test("update --channel next keeps the channel in config.json through the install, so the next plain update asks the same channel", async () => {
@@ -184,16 +181,16 @@ test("update never goes backwards, and names rollback for an older version", asy
   const paths = instancePaths(home, "older");
   writeConfig(paths, defaultConfig("older"));
   const same: string[] = [];
-  const equal = await runUpdate({ instance: "older", check: false }, { paths, exec: fakeExec({ "npm view @vectorize-io/hindsight-os@latest version": { stdout: `${VERSION}\n` } }), say: (l) => same.push(l) });
+  const equal = await runUpdate({ instance: "older", check: false }, { paths, exec: fakeExec({ "npm view @hindsightai/flywheel@latest version": { stdout: `${VERSION}\n` } }), say: (l) => same.push(l) });
   assert.equal(equal.installed, null);
-  assert.deepEqual(same, [`Hindsight OS ${VERSION} is the newest version on the latest channel.`]);
+  assert.deepEqual(same, [`Flywheel ${VERSION} is the newest version on the latest channel.`]);
 
   const lower: string[] = [];
-  const exec = fakeExec({ "npm view @vectorize-io/hindsight-os@latest version": { stdout: "0.0.9\n" } });
+  const exec = fakeExec({ "npm view @hindsightai/flywheel@latest version": { stdout: "0.0.9\n" } });
   const older = await runUpdate({ instance: "older", check: false }, { paths, exec, say: (l) => lower.push(l) });
   assert.equal(older.installed, null);
   assert.ok(lower.join("\n").includes(`${VERSION} is the newest`));
-  assert.match(lower.join("\n"), /hindsight-os rollback/);
+  assert.match(lower.join("\n"), /flywheel rollback/);
   assert.ok(!exec.calls.some((c) => c.startsWith("npm pack")), "nothing was downloaded");
 });
 
@@ -205,7 +202,7 @@ test("uninstall removes the service and the program, and keeps the instance unle
   writeFileSync(paths.managedCli, "#!/bin/sh\n");
   mkdirSync(join(paths.home, "lib", "0.1.0"), { recursive: true });
   // Both managers are scripted so the assertion below holds wherever the suite runs.
-  const exec = fakeExec({ "launchctl bootout gui/501/io.hindsight.os.gone": {}, "launchctl disable gui/501/io.hindsight.os.gone": {}, "systemctl --user show-environment": {}, "systemctl --user disable --now hindsight-os-gone.service": {}, "systemctl --user daemon-reload": {} });
+  const exec = fakeExec({ "launchctl bootout gui/501/io.hindsightai.flywheel.gone": {}, "launchctl disable gui/501/io.hindsightai.flywheel.gone": {}, "systemctl --user show-environment": {}, "systemctl --user disable --now flywheel-gone.service": {}, "systemctl --user daemon-reload": {} });
   const lines: string[] = [];
   await runUninstall({ instance: "gone", purge: false }, { paths, userHome: home, exec, say: (l) => lines.push(l), stop: async () => undefined });
   assert.ok(
@@ -284,13 +281,13 @@ test("the web app counts as started when it redirects, and not when nothing list
  */
 function upgradeHarness(id: string, o: { service?: "running" | "stopped" | "none"; healthyStarts?: boolean[]; runs?: number[]; database?: "embedded" | "external"; supervisorRunning?: boolean; download?: "fails"; memory?: { memoryPackage: string; memoryImage: string }; browser?: "ok" | "pull fails" | "run fails"; hindsight?: Partial<ReturnType<typeof defaultConfig>["hindsight"]>; reportsVersion?: string; startThrowsOn?: string; stopThrows?: boolean; contractSince?: string } = {}) {
   const userHome = join(home, `upgrade-${id}`);
-  const paths = instancePaths(join(userHome, ".hindsight-os"), id);
+  const paths = instancePaths(join(userHome, ".flywheel"), id);
   const base = defaultConfig(id);
-  const withDb = o.database === "external" ? { ...base, database: { mode: "external" as const, url: "postgresql://db.example.com/hos" } } : base;
-  const withBrowser = o.browser ? { ...withDb, browser: { image: "ghcr.io/vectorize-io/hindsight-browser:0.2.1-full" } } : withDb;
+  const withDb = o.database === "external" ? { ...base, database: { mode: "external" as const, url: "postgresql://db.example.com/flywheel" } } : base;
+  const withBrowser = o.browser ? { ...withDb, browser: { image: "ghcr.io/vectorize-io/flywheel-browser:0.2.1-full" } } : withDb;
   const config = { ...withBrowser, hindsight: { ...withBrowser.hindsight, ...o.hindsight } };
   writeConfig(paths, config);
-  if (o.browser) writeFileSync(paths.envFile, `HOS_BROWSER_RELAY_URL=http://127.0.0.1:9222\nHOS_BROWSER_RELAY_TOKEN=${"a".repeat(64)}\n`);
+  if (o.browser) writeFileSync(paths.envFile, `FLYWHEEL_BROWSER_RELAY_URL=http://127.0.0.1:9222\nFLYWHEEL_BROWSER_RELAY_TOKEN=${"a".repeat(64)}\n`);
   mkdirSync(paths.postgres, { recursive: true, mode: 0o700 });
   writeFileSync(join(paths.postgres, "PG_VERSION"), "18\n");
   const memory = join(userHome, ".pg0", "instances", config.hindsight.pg0Instance, "data");
@@ -305,21 +302,21 @@ function upgradeHarness(id: string, o: { service?: "running" | "stopped" | "none
   const events: string[] = [];
   const shimVersion = () => readFileSync(paths.managedCli, "utf8").match(/lib\/([^/]+)\/dist/)?.[1];
   const registry = fakeExec({
-    "npm view @vectorize-io/hindsight-os@latest version": { stdout: "0.3.0\n" },
-    "npm view @vectorize-io/hindsight-os@0.3.0 releaseNotes --json": { stdout: JSON.stringify(["Agents keep their notes between runs."]) },
+    "npm view @hindsightai/flywheel@latest version": { stdout: "0.3.0\n" },
+    "npm view @hindsightai/flywheel@0.3.0 releaseNotes --json": { stdout: JSON.stringify(["Agents keep their notes between runs."]) },
   });
   const exec: Exec = async (file, args, options) => {
     const key = [file, ...args].join(" ");
-    if (key === "npm pack @vectorize-io/hindsight-os@0.3.0 --json") {
+    if (key === "npm pack @hindsightai/flywheel@0.3.0 --json") {
       events.push("download");
       if (o.download === "fails") return { code: 1, stdout: "", stderr: "npm error 404 Not Found" };
-      writeFileSync(join(options!.cwd!, "hindsight-os-0.3.0.tgz"), "");
-      return { code: 0, stdout: JSON.stringify([{ filename: "hindsight-os-0.3.0.tgz" }]), stderr: "" };
+      writeFileSync(join(options!.cwd!, "flywheel-0.3.0.tgz"), "");
+      return { code: 0, stdout: JSON.stringify([{ filename: "flywheel-0.3.0.tgz" }]), stderr: "" };
     }
     if (file === "tar") {
       mkdirSync(join(options!.cwd!, "package", "dist"), { recursive: true });
       writeFileSync(join(options!.cwd!, "package", "dist", "index.js"), "");
-      writeFileSync(join(options!.cwd!, "package", "package.json"), JSON.stringify({ name: "@vectorize-io/hindsight-os", version: "0.3.0", ...(o.memory || o.contractSince ? { hindsightOs: { ...o.memory, ...(o.contractSince ? { contractSince: o.contractSince } : {}) } } : {}) }));
+      writeFileSync(join(options!.cwd!, "package", "package.json"), JSON.stringify({ name: "@hindsightai/flywheel", version: "0.3.0", ...(o.memory || o.contractSince ? { flywheel: { ...o.memory, ...(o.contractSince ? { contractSince: o.contractSince } : {}) } } : {}) }));
       return { code: 0, stdout: "", stderr: "" };
     }
     if (file === "docker" && args[0] === "pull") {
@@ -367,8 +364,8 @@ function upgradeHarness(id: string, o: { service?: "running" | "stopped" | "none
   const service = o.service ?? "running";
   let active = service === "running";
   const manager = {
-    name: `hindsight-os-${id}.service`,
-    status: async () => ({ platform: "systemd" as const, name: `hindsight-os-${id}.service`, installed: service !== "none", active, pid: null, definitionPath: "/p" }),
+    name: `flywheel-${id}.service`,
+    status: async () => ({ platform: "systemd" as const, name: `flywheel-${id}.service`, installed: service !== "none", active, pid: null, definitionPath: "/p" }),
     stop: async () => {
       events.push(`stop (shim ${shimVersion()})`);
       if (o.stopThrows) throw new Error("Could not stop the unit: Job for the unit failed");
@@ -419,7 +416,7 @@ test("update prints the version and the release notes before the download, and a
   const h = upgradeHarness("ask");
   const refused = await runUpdate({ check: false }, { ...h.deps, confirm: async () => false });
   assert.equal(refused.installed, null);
-  assert.deepEqual(h.lines.slice(0, 3), ["Hindsight OS 0.3.0 is available. You have 0.2.1.", "What changes:", "  Agents keep their notes between runs."]);
+  assert.deepEqual(h.lines.slice(0, 3), ["Flywheel 0.3.0 is available. You have 0.2.1.", "What changes:", "  Agents keep their notes between runs."]);
   assert.ok(!h.events.includes("download"), "a no downloads nothing");
 
   await runUpdate({ check: false }, h.deps);
@@ -438,10 +435,10 @@ test("update downloads and installs before the drain, drains before the stop, an
     "Downloading 0.3.0",
     "Waiting for 2 agent runs to finish. New work waits until the update is done.",
     "Waiting for 1 agent run to finish. New work waits until the update is done.",
-    "Stopping Hindsight OS",
+    "Stopping Flywheel",
     `Backing up your data to ${listBackups(h.paths)[0]!.dir}`,
     "Starting 0.3.0",
-    "Hindsight OS 0.3.0 is running. Your agents start work again now.",
+    "Flywheel 0.3.0 is running. Your agents start work again now.",
   ]);
   assert.equal(readManifest(h.paths)?.previous, "0.2.1");
 });
@@ -462,7 +459,7 @@ test("with no service, update activates the version, prints the start command, a
   assert.ok(!h.events.includes("drain"));
   const text = h.lines.join("\n");
   assert.match(text, /No backup was taken/);
-  assert.match(text, /hindsight-os start/);
+  assert.match(text, /flywheel start/);
 });
 
 test("--no-wait skips the wait, and says that running work stops", async () => {
@@ -498,7 +495,7 @@ test("a failed health check restores the backup, points the shim back, starts th
   assert.deepEqual(h.lines.slice(-3), [
     "0.3.0 did not start: the server cannot reach its database: relation does not exist",
     "Restoring your data from the backup, and starting 0.2.1",
-    `Hindsight OS 0.2.1 is running again. Nothing was lost. The log is at ${join(h.paths.logs, "server.log")}.`,
+    `Flywheel 0.2.1 is running again. Nothing was lost. The log is at ${join(h.paths.logs, "server.log")}.`,
   ]);
 });
 
@@ -598,17 +595,17 @@ test("update pulls the new browser image before the drain, and replaces the cont
   const h = upgradeHarness("browser", { browser: "ok" });
   const result = await runUpdate({ check: false, yes: true }, h.deps);
   assert.equal(result.installed, "0.3.0");
-  const image = "ghcr.io/vectorize-io/hindsight-browser:0.3.0-full";
+  const image = "ghcr.io/vectorize-io/flywheel-browser:0.3.0-full";
   assert.deepEqual(h.events, ["download", "npm install", `pull ${image}`, "drain", "stop (shim 0.2.1)", "copy (shim 0.2.1)", "copy (shim 0.2.1)", "start (shim 0.3.0)", `browser ${image}`, "end drain"]);
   assert.deepEqual(readConfig(h.paths)?.browser, { image });
   const backup = JSON.parse(readFileSync(join(listBackups(h.paths)[0]!.dir, "config.json"), "utf8"));
-  assert.equal(backup.browser.image, "ghcr.io/vectorize-io/hindsight-browser:0.2.1-full");
+  assert.equal(backup.browser.image, "ghcr.io/vectorize-io/flywheel-browser:0.2.1-full");
 });
 
 test("a failed browser pull stops nothing and names docker login ghcr.io", async () => {
   const h = upgradeHarness("browser-denied", { browser: "pull fails" });
   await assert.rejects(runUpdate({ check: false, yes: true }, h.deps), /docker login ghcr\.io/);
-  assert.deepEqual(h.events, ["download", "npm install", "pull ghcr.io/vectorize-io/hindsight-browser:0.3.0-full"]);
+  assert.deepEqual(h.events, ["download", "npm install", "pull ghcr.io/vectorize-io/flywheel-browser:0.3.0-full"]);
   assert.equal(h.shimVersion(), "0.2.1");
 });
 
@@ -624,15 +621,15 @@ test("a failed update leaves the old browser in place", async () => {
   const result = await runUpdate({ check: false, yes: true }, h.deps);
   assert.equal(result.restored, true);
   assert.ok(!h.events.some((e) => e.startsWith("browser")));
-  assert.equal(readConfig(h.paths)?.browser?.image, "ghcr.io/vectorize-io/hindsight-browser:0.2.1-full");
+  assert.equal(readConfig(h.paths)?.browser?.image, "ghcr.io/vectorize-io/flywheel-browser:0.2.1-full");
 });
 
 test("when the new browser does not start, the old one starts again and the update keeps the new version", async () => {
   const h = upgradeHarness("browser-run-fails", { browser: "run fails" });
   const result = await runUpdate({ check: false, yes: true }, h.deps);
   assert.equal(result.installed, "0.3.0");
-  const old = "ghcr.io/vectorize-io/hindsight-browser:0.2.1-full";
-  assert.deepEqual(h.events.filter((e) => e.startsWith("browser")), ["browser ghcr.io/vectorize-io/hindsight-browser:0.3.0-full", `browser ${old}`]);
+  const old = "ghcr.io/vectorize-io/flywheel-browser:0.2.1-full";
+  assert.deepEqual(h.events.filter((e) => e.startsWith("browser")), ["browser ghcr.io/vectorize-io/flywheel-browser:0.3.0-full", `browser ${old}`]);
   assert.equal(readConfig(h.paths)?.browser?.image, old);
   assert.ok(h.lines.some((l) => l.includes("port is taken") && l.includes(old)));
 });
@@ -676,19 +673,19 @@ test("a release value with no exact version is named whole in the message", () =
   assert.deepEqual(moveMemoryService(config, from, { ...from, memoryPackage: "hindsight-api==1.3.0" }).lines, ["The memory service moves from hindsight-api>=1.0 to 1.3.0."]);
 });
 
-test("with no service and Hindsight OS in a terminal, update leaves the browser alone and names browser start", async () => {
+test("with no service and Flywheel in a terminal, update leaves the browser alone and names browser start", async () => {
   const h = upgradeHarness("no-service-browser-running", { service: "none", supervisorRunning: true, browser: "ok" });
   const result = await runUpdate({ check: false, yes: true }, h.deps);
   assert.equal(result.installed, "0.3.0");
   assert.ok(!h.events.some((e) => e.startsWith("browser")), "no container is replaced");
-  assert.equal(readConfig(h.paths)?.browser?.image, "ghcr.io/vectorize-io/hindsight-browser:0.2.1-full");
-  assert.ok(h.lines.includes("After the restart, run `hindsight-os browser start` to move the browser to 0.3.0."));
+  assert.equal(readConfig(h.paths)?.browser?.image, "ghcr.io/vectorize-io/flywheel-browser:0.2.1-full");
+  assert.ok(h.lines.includes("After the restart, run `flywheel browser start` to move the browser to 0.3.0."));
 });
 
 test("with no service and nothing running, update moves the browser after the shim swap", async () => {
   const h = upgradeHarness("no-service-browser", { service: "none", browser: "ok" });
   await runUpdate({ check: false, yes: true }, h.deps);
-  const image = "ghcr.io/vectorize-io/hindsight-browser:0.3.0-full";
+  const image = "ghcr.io/vectorize-io/flywheel-browser:0.3.0-full";
   assert.deepEqual(h.events.filter((e) => e.startsWith("browser")), [`browser ${image}`]);
   assert.equal(readConfig(h.paths)?.browser?.image, image);
 });
@@ -706,26 +703,26 @@ function tarballExec(h: ReturnType<typeof upgradeHarness>, manifest: Record<stri
 
 test("update --from-tarball reads the version and the notes from the file, and asks npm nothing", async () => {
   const h = upgradeHarness("from-tarball");
-  const file = join(h.userHome, "hindsight-os-0.3.0.tgz");
+  const file = join(h.userHome, "flywheel-0.3.0.tgz");
   writeFileSync(file, "");
-  const t = tarballExec(h, { name: "@vectorize-io/hindsight-os", version: "0.3.0", releaseNotes: ["Runs keep their logs."] });
+  const t = tarballExec(h, { name: "@hindsightai/flywheel", version: "0.3.0", releaseNotes: ["Runs keep their logs."] });
   const result = await runUpdate({ check: false, yes: true, fromTarball: file }, { ...h.deps, exec: t.exec });
   assert.equal(result.installed, "0.3.0");
   assert.deepEqual(t.calls.filter((c) => c.startsWith("npm")), [], "no registry call");
   assert.ok(t.calls.includes(`tar -xzf ${file}`));
-  assert.deepEqual(h.lines.slice(0, 4), ["Hindsight OS 0.3.0 is available. You have 0.2.1.", "What changes:", "  Runs keep their logs.", `Unpacking ${file}`]);
+  assert.deepEqual(h.lines.slice(0, 4), ["Flywheel 0.3.0 is available. You have 0.2.1.", "What changes:", "  Runs keep their logs.", `Unpacking ${file}`]);
   assert.equal(h.shimVersion(), "0.3.0");
   assert.equal(readManifest(h.paths)?.previous, "0.2.1");
 });
 
 test("update --from-tarball changes nothing for a tarball that is not newer, a missing file, or a file with no version", async () => {
   const h = upgradeHarness("from-tarball-older");
-  const file = join(h.userHome, "hindsight-os-0.2.1.tgz");
+  const file = join(h.userHome, "flywheel-0.2.1.tgz");
   writeFileSync(file, "");
   const same = tarballExec(h, { version: "0.2.1" });
   const result = await runUpdate({ check: false, yes: true, fromTarball: file }, { ...h.deps, exec: same.exec });
   assert.equal(result.installed, null);
-  assert.deepEqual(h.lines, [`${file} holds 0.2.1. Hindsight OS 0.2.1 is the same or newer, so nothing changed.`]);
+  assert.deepEqual(h.lines, [`${file} holds 0.2.1. Flywheel 0.2.1 is the same or newer, so nothing changed.`]);
   assert.equal(h.shimVersion(), "0.2.1");
 
   await assert.rejects(runUpdate({ check: false, yes: true, fromTarball: join(h.userHome, "absent.tgz") }, h.deps), /There is no file at .*absent\.tgz/);
@@ -750,10 +747,10 @@ test("with a restart command, update and rollback use it in place of a service m
 test("when the service says the new version's process is gone, update restores at once with that reason", async () => {
   const h = upgradeHarness("gone", { healthyStarts: [false, true] });
   const manager = await managerFor(h.paths, h.deps, h.deps.exec);
-  const exited = async () => (h.shimVersion() === "0.3.0" ? "Hindsight OS stopped after the start" : null);
+  const exited = async () => (h.shimVersion() === "0.3.0" ? "Flywheel stopped after the start" : null);
   const result = await runUpdate({ check: false, yes: true }, { ...h.deps, manager: { ...manager!, exited } });
   assert.equal(result.restored, true);
-  assert.ok(h.lines.includes("0.3.0 did not start: Hindsight OS stopped after the start"));
+  assert.ok(h.lines.includes("0.3.0 did not start: Flywheel stopped after the start"));
   assert.equal(h.shimVersion(), "0.2.1");
 });
 
@@ -765,8 +762,8 @@ test("when the old browser cannot start again either, config.json still names th
   };
   const result = await runUpdate({ check: false, yes: true }, { ...h.deps, seccompProfile });
   assert.equal(result.installed, "0.3.0");
-  assert.equal(readConfig(h.paths)?.browser?.image, "ghcr.io/vectorize-io/hindsight-browser:0.2.1-full");
-  assert.ok(h.lines.some((l) => l.includes("seccomp profile is missing") && l.includes("hindsight-os browser start")));
+  assert.equal(readConfig(h.paths)?.browser?.image, "ghcr.io/vectorize-io/flywheel-browser:0.2.1-full");
+  assert.ok(h.lines.some((l) => l.includes("seccomp profile is missing") && l.includes("flywheel browser start")));
   assert.equal(h.events.at(-1), "end drain");
 });
 
@@ -800,7 +797,7 @@ test("rollback drains, stops, restores, activates the previous version, starts, 
   assert.equal(readManifest(h.paths)?.previous, undefined, "a second rollback does not go forward");
   // Two copies are the backup of 0.3.0's data. Two are the restore of 0.2.1's data.
   assert.deepEqual(h.events, ["drain", "stop (shim 0.3.0)", "copy (shim 0.3.0)", "copy (shim 0.3.0)", "copy (shim 0.3.0)", "copy (shim 0.3.0)", "start (shim 0.2.1)", "end drain"]);
-  assert.equal(h.lines.at(-1), "Hindsight OS 0.2.1 is running. Your agents start work again now.");
+  assert.equal(h.lines.at(-1), "Flywheel 0.2.1 is running. Your agents start work again now.");
 
   const again: string[] = [];
   const second = await runRollback({ yes: true }, { ...h.deps, say: (l) => again.push(l) });
@@ -811,7 +808,7 @@ test("rollback drains, stops, restores, activates the previous version, starts, 
 test("rollback starts the browser of the previous version again", async () => {
   const h = await updatedHarness("rollback-browser", { browser: "ok" });
   await runRollback({ yes: true }, h.deps);
-  const old = "ghcr.io/vectorize-io/hindsight-browser:0.2.1-full";
+  const old = "ghcr.io/vectorize-io/flywheel-browser:0.2.1-full";
   assert.deepEqual(h.events.filter((e) => !e.startsWith("copy")), ["drain", "stop (shim 0.3.0)", "start (shim 0.2.1)", `browser ${old}`, "end drain"]);
   assert.equal(readConfig(h.paths)?.browser?.image, old);
 });
@@ -820,8 +817,8 @@ test("rollback with no service starts the browser of the previous version again"
   const h = await updatedHarness("rollback-no-service-browser", { service: "none", browser: "ok" });
   const result = await runRollback({ yes: true }, h.deps);
   assert.equal(result.rolledBack, true);
-  assert.deepEqual(h.events.filter((e) => e.startsWith("browser")), ["browser ghcr.io/vectorize-io/hindsight-browser:0.2.1-full"]);
-  assert.equal(readConfig(h.paths)?.browser?.image, "ghcr.io/vectorize-io/hindsight-browser:0.2.1-full");
+  assert.deepEqual(h.events.filter((e) => e.startsWith("browser")), ["browser ghcr.io/vectorize-io/flywheel-browser:0.2.1-full"]);
+  assert.equal(readConfig(h.paths)?.browser?.image, "ghcr.io/vectorize-io/flywheel-browser:0.2.1-full");
 });
 
 test("rollback with no service finishes when the browser cannot start", async () => {
@@ -832,16 +829,16 @@ test("rollback with no service finishes when the browser cannot start", async ()
   const result = await runRollback({ yes: true }, { ...h.deps, seccompProfile });
   assert.equal(result.rolledBack, true);
   assert.equal(h.shimVersion(), "0.2.1");
-  assert.equal(readConfig(h.paths)?.browser?.image, "ghcr.io/vectorize-io/hindsight-browser:0.3.0-full", "config.json names the browser that runs");
+  assert.equal(readConfig(h.paths)?.browser?.image, "ghcr.io/vectorize-io/flywheel-browser:0.3.0-full", "config.json names the browser that runs");
   assert.match(h.lines.at(-1)!, /0\.2\.1 is installed/);
 });
 
 test("rollback to a backup with no browser keeps the browser that runs, and says so", async () => {
   const h = await updatedHarness("rollback-browser-later");
   // The person started the browser after the update.
-  const image = "ghcr.io/vectorize-io/hindsight-browser:0.3.0-full";
+  const image = "ghcr.io/vectorize-io/flywheel-browser:0.3.0-full";
   writeConfig(h.paths, { ...readConfig(h.paths)!, browser: { image } });
-  writeFileSync(h.paths.envFile, `HOS_BROWSER_RELAY_URL=http://127.0.0.1:9222\nHOS_BROWSER_RELAY_TOKEN=${"b".repeat(64)}\n`);
+  writeFileSync(h.paths.envFile, `FLYWHEEL_BROWSER_RELAY_URL=http://127.0.0.1:9222\nFLYWHEEL_BROWSER_RELAY_TOKEN=${"b".repeat(64)}\n`);
   const result = await runRollback({ yes: true }, h.deps);
   assert.equal(result.rolledBack, true);
   assert.deepEqual(readConfig(h.paths)?.browser, { image });
@@ -865,7 +862,7 @@ test("rollback refuses when previous names a newer version, and names update", a
   activateManagedCli(h.paths, "0.2.1", { previous: "0.3.0" });
   const result = await runRollback({ yes: true }, h.deps);
   assert.equal(result.rolledBack, false);
-  assert.match(h.lines.join("\n"), /hindsight-os update/);
+  assert.match(h.lines.join("\n"), /flywheel update/);
   assert.deepEqual(h.events, []);
 });
 
@@ -922,7 +919,7 @@ test("a restore that fails names the backup and the rollback command, and fails 
   const backup = listBackups(h.paths)[0]!;
   const text = h.lines.join("\n");
   assert.ok(text.includes(backup.dir), text);
-  assert.match(text, /Run `hindsight-os rollback` to try the restore again/);
+  assert.match(text, /Run `flywheel rollback` to try the restore again/);
 });
 
 test("a failed rollback brings the current version and its data back", async () => {
@@ -946,7 +943,7 @@ test("with no service and nothing running, update takes a backup and prunes", as
 test("update starts a service that was stopped, and says so", async () => {
   const h = upgradeHarness("was-stopped", { service: "stopped" });
   await runUpdate({ check: false, yes: true }, h.deps);
-  assert.ok(h.lines.includes("Hindsight OS was stopped. The update starts it."));
+  assert.ok(h.lines.includes("Flywheel was stopped. The update starts it."));
   assert.ok(!h.events.includes("drain"));
 });
 
@@ -981,7 +978,7 @@ test("an interrupt after the service stopped names the backup and the rollback c
   assert.deepEqual(h.exits, [130]);
   const text = h.lines.join("\n");
   assert.ok(text.includes(listBackups(h.paths)[0]!.dir), text);
-  assert.match(text, /hindsight-os rollback/);
+  assert.match(text, /flywheel rollback/);
   assert.equal(h.signals.listenerCount("SIGTERM"), 0);
 });
 
@@ -1029,7 +1026,7 @@ test("rollback --keep-data activates the previous version with no restore, and k
   assert.equal(readManifest(h.paths)?.previous, undefined, "a second rollback does not go forward");
   assert.deepEqual(h.events, ["drain", "stop (shim 0.3.0)", "start (shim 0.2.1)", "end drain"], "nothing is copied");
   assert.equal(listBackups(h.paths).length, backups, "no backup is taken or removed");
-  assert.equal(h.lines.at(-1), "Hindsight OS 0.2.1 is running. Your agents start work again now.");
+  assert.equal(h.lines.at(-1), "Flywheel 0.2.1 is running. Your agents start work again now.");
 });
 
 test("rollback --keep-data refuses when the current release contracts the schema, and says why", async () => {
@@ -1122,9 +1119,9 @@ test("rollback --keep-data with an external database needs no --keep-database, a
 
 test("rollback --keep-data moves the browser to the previous release, and keeps the memory service that wrote the data", async () => {
   const h = await updatedHarness("keep-data-browser", { browser: "ok", memory: NEXT_MEMORY });
-  writeFileSync(join(h.paths.home, "lib", "0.2.1", "package.json"), JSON.stringify({ version: "0.2.1", hindsightOs: { memoryPackage: "hindsight-api==1.2.0", memoryImage: "ghcr.io/vectorize-io/hindsight:1.2.0" } }));
+  writeFileSync(join(h.paths.home, "lib", "0.2.1", "package.json"), JSON.stringify({ version: "0.2.1", flywheel: { memoryPackage: "hindsight-api==1.2.0", memoryImage: "ghcr.io/vectorize-io/hindsight:1.2.0" } }));
   await runRollback({ yes: true, keepData: true }, h.deps);
-  const old = "ghcr.io/vectorize-io/hindsight-browser:0.2.1-full";
+  const old = "ghcr.io/vectorize-io/flywheel-browser:0.2.1-full";
   assert.deepEqual(h.events, ["drain", "stop (shim 0.3.0)", "start (shim 0.2.1)", `browser ${old}`, "end drain"]);
   const config = readConfig(h.paths)!;
   assert.equal(config.browser?.image, old);
@@ -1141,9 +1138,9 @@ test("rollback --keep-data with no service activates the previous version and ta
   assert.equal(h.shimVersion(), "0.2.1");
   assert.equal(listBackups(h.paths).length, backups);
   assert.equal(readFileSync(join(h.paths.postgres, "PG_VERSION"), "utf8"), "19\n");
-  assert.deepEqual(h.events.filter((e) => e.startsWith("browser")), ["browser ghcr.io/vectorize-io/hindsight-browser:0.2.1-full"]);
+  assert.deepEqual(h.events.filter((e) => e.startsWith("browser")), ["browser ghcr.io/vectorize-io/flywheel-browser:0.2.1-full"]);
   // CI forces color, so the comparison leaves out the color codes.
-  assert.equal(stripVTControlCharacters(h.lines.at(-1) ?? ""), "Hindsight OS 0.2.1 is installed, and your data stays as it is now. To run it: hindsight-os start.");
+  assert.equal(stripVTControlCharacters(h.lines.at(-1) ?? ""), "Flywheel 0.2.1 is installed, and your data stays as it is now. To run it: flywheel start.");
 });
 
 test("when the previous version fails after rollback --keep-data, the current version starts again on the same data", async () => {
@@ -1153,7 +1150,7 @@ test("when the previous version fails after rollback --keep-data, the current ve
   assert.equal(result.exitCode, 1);
   assert.equal(h.shimVersion(), "0.3.0");
   assert.deepEqual(h.events, ["drain", "stop (shim 0.3.0)", "start (shim 0.2.1)", "stop (shim 0.2.1)", "start (shim 0.3.0)", "end drain"]);
-  assert.equal(readConfig(h.paths)?.browser?.image, "ghcr.io/vectorize-io/hindsight-browser:0.3.0-full", "config.json names the browser that runs");
+  assert.equal(readConfig(h.paths)?.browser?.image, "ghcr.io/vectorize-io/flywheel-browser:0.3.0-full", "config.json names the browser that runs");
   assert.equal(readFileSync(join(h.paths.postgres, "PG_VERSION"), "utf8"), "19\n");
   assert.ok(!h.events.some((e) => e.startsWith("copy")));
   assert.equal(readManifest(h.paths)?.previous, "0.2.1", "a later rollback can try again");
@@ -1173,7 +1170,7 @@ test("a contractSince that is not a version makes --keep-data refuse, and the ro
   const refused = await runRollback({ yes: true, keepData: true }, h.deps);
   assert.equal(refused.rolledBack, false);
   assert.equal(refused.exitCode, 1);
-  assert.match(h.lines[0]!, /cannot tell whether 0\.2\.1 can use the database of 0\.3\.0, because hindsightOs.contractSince in .*package\.json is not a version/);
+  assert.match(h.lines[0]!, /cannot tell whether 0\.2\.1 can use the database of 0\.3\.0, because flywheel.contractSince in .*package\.json is not a version/);
   const restored = await runRollback({ yes: true }, h.deps);
   assert.equal(restored.rolledBack, true);
   assert.equal(readFileSync(join(h.paths.postgres, "PG_VERSION"), "utf8"), "18\n");
@@ -1213,8 +1210,8 @@ test("an interrupt after a rollback moved the version names service start and up
   await new Promise((r) => setImmediate(r));
   assert.deepEqual(h.exits, [130]);
   const text = h.lines.join("\n");
-  assert.doesNotMatch(text, /hindsight-os rollback/);
-  assert.match(text, /0\.2\.1 is in place\. To start it, run `hindsight-os service start`\. To return to 0\.3\.0, run `hindsight-os update`\./);
+  assert.doesNotMatch(text, /flywheel rollback/);
+  assert.match(text, /0\.2\.1 is in place\. To start it, run `flywheel service start`\. To return to 0\.3\.0, run `flywheel update`\./);
 });
 
 test("update fails the command when npm cannot be reached, and when there is no terminal and no --yes", async () => {

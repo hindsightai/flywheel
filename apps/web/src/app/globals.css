@@ -6,7 +6,7 @@
 /* Tailwind must scan the design system package for class names. */
 @source "../../../../packages/ui/src";
 
-@import "@hindsight-os/ui/tokens.css";
+@import "@hindsightai/ui/tokens.css";
 
 /*
  * Connector tiles. The component sets four custom properties and no colours of its own, so these two rules are

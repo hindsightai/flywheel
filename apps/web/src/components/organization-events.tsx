@@ -5,7 +5,7 @@ import { hashKey, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { usePathname } from "next/navigation";
 import { toast } from "sonner";
-import { type ConversationList, OrganizationEvent, ORGANIZATION_EVENT_TYPES, ORGANIZATION_EVENT_VERSION } from "@hindsight-os/shared";
+import { type ConversationList, OrganizationEvent, ORGANIZATION_EVENT_TYPES, ORGANIZATION_EVENT_VERSION } from "@hindsightai/shared";
 import { useRouter } from "@/i18n/navigation";
 import { queryKeys } from "@/lib/api/keys";
 import { heldTitle } from "@/lib/held-request";

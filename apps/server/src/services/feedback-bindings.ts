@@ -1,4 +1,4 @@
-import { feedbackDecisions, newId, type Executor } from "@hindsight-os/db";
+import { feedbackDecisions, newId, type Executor } from "@hindsightai/db";
 import type { ReadNote } from "./person-notes";
 
 export async function bindFeedback(db: Executor, note: ReadNote, taskId: string) {

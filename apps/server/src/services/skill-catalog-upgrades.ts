@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, notInArray, or, sql } from "drizzle-orm";
-import { agents, businessFunctions, skillCatalogReviews, skillFiles, skillVersions, skills, tasks, teams, type Executor, type SkillCatalogBase } from "@hindsight-os/db";
-import { can, type Actor } from "@hindsight-os/shared";
-import type { CatalogSkill } from "@hindsight-os/skills-catalog";
+import { agents, businessFunctions, skillCatalogReviews, skillFiles, skillVersions, skills, tasks, teams, type Executor, type SkillCatalogBase } from "@hindsightai/db";
+import { can, type Actor } from "@hindsightai/shared";
+import type { CatalogSkill } from "@hindsightai/skills-catalog";
 import { ConflictError, ValidationError } from "../errors";
 import { findCompanyById } from "../repos/companies";
 import { findOpenSkillWrite } from "../repos/interactions";

@@ -13,7 +13,7 @@ import { missingLibraries } from "./browser-install";
 import { readConfig } from "./config";
 import { realExec, type Exec } from "./exec";
 import { currentPaths, type InstancePaths } from "./home";
-import { HOS_SAY, HOS_SAY_PY, HOS_TRANSCRIBE, HOS_TRANSCRIBE_PY } from "./media-scripts";
+import { FLYWHEEL_SAY, FLYWHEEL_SAY_PY, FLYWHEEL_TRANSCRIBE, FLYWHEEL_TRANSCRIBE_PY } from "./media-scripts";
 import { ensureUv } from "./uv";
 
 /**
@@ -25,12 +25,12 @@ import { ensureUv } from "./uv";
  * - One Python venv, under the instance, with the packages of the engine, qc and the free voice.
  * - Playwright and its Chromium, under the instance, for the scenes the engine draws.
  * - The faster-whisper `small.en` model, the Kokoro voice and the GeneralUser GS SoundFont, each checked by SHA-256.
- * - `hos-say` (the free voice) and `hos-transcribe` (word times), on the PATH of every run.
+ * - `flywheel-say` (the free voice) and `flywheel-transcribe` (word times), on the PATH of every run.
  *
  * The server puts all of it in the environment of a run with `mediaEnv`.
  */
 
-export const MEDIA_INSTALL_COMMAND = "hindsight-os media install";
+export const MEDIA_INSTALL_COMMAND = "flywheel media install";
 export const PLAYWRIGHT_VERSION = "1.62.1";
 export const PYTHON_VERSION = "3.12";
 export const PYTHON_PACKAGES = ["numpy>=2.1", "scipy>=1.14", "pillow==12.3.0", "svgelements==1.9.6", "faster-whisper==1.2.1", "kokoro-onnx==0.6.1", "yt-dlp"] as const;
@@ -319,8 +319,8 @@ export async function findMedia(paths: InstancePaths, o: MediaProbe): Promise<Me
     const copied = existsSync(join(media.tools, "COMMIT")) ? readFileSync(join(media.tools, "COMMIT"), "utf8").trim() : null;
     items.push({ key: "toolkit", label: `the media toolkit${commit ? ` at ${commit.slice(0, 12)}` : ""}`, present: copied !== null && (commit === null || copied === commit), fix: MEDIA_INSTALL_COMMAND });
   }
-  const commands = ["hos-say", "hos-transcribe"].every((c) => existsSync(join(media.bin, c)));
-  items.push({ key: "commands", label: "hos-say and hos-transcribe", present: commands, fix: MEDIA_INSTALL_COMMAND });
+  const commands = ["flywheel-say", "flywheel-transcribe"].every((c) => existsSync(join(media.bin, c)));
+  items.push({ key: "commands", label: "flywheel-say and flywheel-transcribe", present: commands, fix: MEDIA_INSTALL_COMMAND });
   return items;
 }
 
@@ -394,7 +394,7 @@ async function installSystemParts(parts: SystemPart[], o: { exec: Exec; say: (li
   const fix = packageCommand(manager, parts, o.root);
   const names = parts.map((p) => p.label).join(", ");
   if (!manager) {
-    say(pc.yellow(`This machine has no ${o.platform === "darwin" ? "Homebrew" : "apt-get, dnf or yum"}, so Hindsight OS cannot install ${names}. Install them yourself. On Debian or Ubuntu, run: ${pc.cyan(fix)}`));
+    say(pc.yellow(`This machine has no ${o.platform === "darwin" ? "Homebrew" : "apt-get, dnf or yum"}, so Flywheel cannot install ${names}. Install them yourself. On Debian or Ubuntu, run: ${pc.cyan(fix)}`));
     return;
   }
   const prefix = manager === "brew" ? [] : await rootPrefix(o, names);
@@ -432,13 +432,13 @@ function link(target: string, path: string): void {
   symlinkSync(target, path);
 }
 
-/** Writes `hos-say`, `hos-transcribe` and the links in the media bin. */
+/** Writes `flywheel-say`, `flywheel-transcribe` and the links in the media bin. */
 function writeCommands(media: MediaPaths, uv: string | null): void {
   mkdirSync(media.bin, { recursive: true });
   mkdirSync(media.lib, { recursive: true });
-  writeFileSync(join(media.lib, "hos_say.py"), HOS_SAY_PY);
-  writeFileSync(join(media.lib, "hos_transcribe.py"), HOS_TRANSCRIBE_PY);
-  for (const [name, body] of [["hos-say", HOS_SAY], ["hos-transcribe", HOS_TRANSCRIBE]] as const) {
+  writeFileSync(join(media.lib, "flywheel_say.py"), FLYWHEEL_SAY_PY);
+  writeFileSync(join(media.lib, "flywheel_transcribe.py"), FLYWHEEL_TRANSCRIBE_PY);
+  for (const [name, body] of [["flywheel-say", FLYWHEEL_SAY], ["flywheel-transcribe", FLYWHEEL_TRANSCRIBE]] as const) {
     writeFileSync(join(media.bin, name), body);
     chmodSync(join(media.bin, name), 0o755);
   }
@@ -446,7 +446,7 @@ function writeCommands(media: MediaPaths, uv: string | null): void {
   // A link to the venv's python would not find the venv, so these are scripts.
   for (const name of ["python3", "python"]) {
     rmSync(join(media.bin, name), { force: true });
-    writeFileSync(join(media.bin, name), ["#!/bin/sh", "# Made by hindsight-os media install.", 'media="$(cd "$(dirname "$0")/.." && pwd)"', 'exec "$media/venv/bin/python" "$@"', ""].join("\n"));
+    writeFileSync(join(media.bin, name), ["#!/bin/sh", "# Made by flywheel media install.", 'media="$(cd "$(dirname "$0")/.." && pwd)"', 'exec "$media/venv/bin/python" "$@"', ""].join("\n"));
     chmodSync(join(media.bin, name), 0o755);
   }
   const ytDlp = join(media.venv, "bin", "yt-dlp");
@@ -504,10 +504,10 @@ async function ensureStaticFfmpeg(media: MediaPaths, o: MediaProbe & { say: (lin
 
 /** Reads a short line with the free voice, to prove it runs. */
 async function voiceSpeaks(media: MediaPaths, exec: Exec, say: (line: string) => void): Promise<boolean> {
-  const dir = mkdtempSync(join(tmpdir(), "hos-say-"));
+  const dir = mkdtempSync(join(tmpdir(), "flywheel-say-"));
   try {
     const out = join(dir, "check.wav");
-    const ok = await step(exec, say, "read a line with the Kokoro voice", join(media.bin, "hos-say"), ["--text", "The voice on this machine works.", "--out", out]);
+    const ok = await step(exec, say, "read a line with the Kokoro voice", join(media.bin, "flywheel-say"), ["--text", "The voice on this machine works.", "--out", out]);
     return ok && existsSync(out) && statSync(out).size > 44;
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -515,7 +515,7 @@ async function voiceSpeaks(media: MediaPaths, exec: Exec, say: (line: string) =>
 }
 
 /**
- * Makes sure agents have the media tools. Used by `onboard`, by `update`, and by `hindsight-os media install`.
+ * Makes sure agents have the media tools. Used by `onboard`, by `update`, and by `flywheel media install`.
  * It never throws.
  */
 export async function ensureMedia(paths: InstancePaths, deps: EnsureMediaDeps = {}): Promise<EnsureMediaResult> {
@@ -563,11 +563,11 @@ export async function ensureMedia(paths: InstancePaths, deps: EnsureMediaDeps = 
     if (missing.has("playwright")) {
       mkdirSync(media.node, { recursive: true });
       const manifest = join(media.node, "package.json");
-      if (!existsSync(manifest)) writeFileSync(manifest, `${JSON.stringify({ name: "hindsight-os-media", private: true }, null, 2)}\n`);
+      if (!existsSync(manifest)) writeFileSync(manifest, `${JSON.stringify({ name: "flywheel-media", private: true }, null, 2)}\n`);
       say(`Installing Playwright ${PLAYWRIGHT_VERSION}.`);
       if (deps.packageEnvironment) {
         copyFileSync(deps.packageEnvironment.node, join(media.node, "package-lock.json"));
-        writeFileSync(manifest, JSON.stringify({ name: "hindsight-os-media", private: true, dependencies: { playwright: PLAYWRIGHT_VERSION } }));
+        writeFileSync(manifest, JSON.stringify({ name: "flywheel-media", private: true, dependencies: { playwright: PLAYWRIGHT_VERSION } }));
         await step(exec, say, "install locked browser tools", "npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: media.node });
       } else await step(exec, say, "install Playwright", "npm", ["install", "--no-audit", "--no-fund", "--ignore-scripts", `playwright@${PLAYWRIGHT_VERSION}`], { cwd: media.node });
     }
@@ -619,7 +619,7 @@ export async function ensureMedia(paths: InstancePaths, deps: EnsureMediaDeps = 
     const still = after.filter((item) => !item.present);
     if (!still.some((item) => ["python", "voice", "commands"].includes(item.key)) && (await voiceSpeaks(media, exec, say))) say("The Kokoro voice reads text on this machine, at no cost.");
     if (still.length === 0) {
-      say(`Agents have the media tools. They use them from the next start of Hindsight OS.`);
+      say(`Agents have the media tools. They use them from the next start of Flywheel.`);
       return { outcome: "installed", missing: [] };
     }
     for (const item of still) say(pc.yellow(`Missing: ${item.label}. Run: ${pc.cyan(item.fix)}`));
@@ -630,7 +630,7 @@ export async function ensureMedia(paths: InstancePaths, deps: EnsureMediaDeps = 
   }
 }
 
-/** `hindsight-os media install`. It exits 1 when a part is still missing. */
+/** `flywheel media install`. It exits 1 when a part is still missing. */
 export function registerMediaCommand(program: Command): void {
   const media = program.command("media").description("The tools agents use to make videos: ffmpeg, fonts, Python packages, Chromium, models and a free voice");
   media.command("check").option("--root <directory>").option("--toolkit <directory>").description("Probe the instance media environment").action(async (options: {root?: string; toolkit?: string}) => {
@@ -649,9 +649,9 @@ export function registerMediaCommand(program: Command): void {
     .description("Install the media tools that are missing")
     .action(async () => {
       const paths = currentPaths(program.opts<{ instance?: string }>().instance);
-      if (!readConfig(paths)) throw new Error(`There is no ${paths.config}. Run \`hindsight-os onboard\` first.`);
+      if (!readConfig(paths)) throw new Error(`There is no ${paths.config}. Run \`flywheel onboard\` first.`);
       const result = await ensureMedia(paths, { interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY) });
-      if (result.outcome === "installed") console.log(`Run ${pc.cyan("hindsight-os service restart")} so a running server gives them to agents.`);
+      if (result.outcome === "installed") console.log(`Run ${pc.cyan("flywheel service restart")} so a running server gives them to agents.`);
       if (result.outcome === "incomplete") process.exitCode = 1;
     });
 }

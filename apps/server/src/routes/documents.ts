@@ -14,7 +14,7 @@ import {
   DocumentRevisionList,
   DocumentSectionQuery,
   DocumentSections,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import { requireUser, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { ValidationError } from "../errors";

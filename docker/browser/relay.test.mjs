@@ -106,7 +106,7 @@ function fakeChild() {
 
 async function setup(options = {}) {
   const devtools = await fakeDevTools();
-  const dataDir = mkdtempSync(join(tmpdir(), "hos-relay-"));
+  const dataDir = mkdtempSync(join(tmpdir(), "flywheel-relay-"));
   const spawned = [];
   /** What the fake xdotool and ffmpeg were asked, by binary; the fake Chromium is `spawned`. */
   const tools = [];

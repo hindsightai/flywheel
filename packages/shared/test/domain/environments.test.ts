@@ -26,7 +26,7 @@ describe("environment drivers", () => {
 
   it("names the two providers P4a ships plus the fake, exactly as the harness kinds do", () => {
     // `fake` is a key like any other — the create schema, the check constraint, the capabilities response and the
-    // lease response all narrow to this list, and the fake appears in every one of them under HOS_FAKE_ADAPTER=1.
+    // lease response all narrow to this list, and the fake appears in every one of them under FLYWHEEL_FAKE_ADAPTER=1.
     // `DetectedHarnessKind` does the same for harnesses and `harnesses.test.ts:30` asserts it.
     expect(SANDBOX_PROVIDER_KEYS).toEqual(["kubernetes", "modal", "fake"]);
   });

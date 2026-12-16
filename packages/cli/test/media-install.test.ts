@@ -46,8 +46,8 @@ function installed(paths: InstancePaths): void {
   touch(join(media.browsers, "chromium_headless_shell-1200", "chrome-headless-shell-linux64", "chrome-headless-shell"));
   const downloads = mediaDownloads(media);
   for (const file of [...downloads.asr, ...downloads.voice, ...downloads.soundfont]) touch(file.path);
-  touch(join(media.bin, "hos-say"));
-  touch(join(media.bin, "hos-transcribe"));
+  touch(join(media.bin, "flywheel-say"));
+  touch(join(media.bin, "flywheel-transcribe"));
 }
 
 /** Answers each process by the start of its command line. Anything else is a missing program. */
@@ -96,13 +96,13 @@ test("findMedia gives one line for each missing part, with the command that inst
       ["ffmpeg", "sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg"],
       ["rsvg-convert", "sudo apt-get update && sudo apt-get install -y --no-install-recommends librsvg2-bin"],
       ["fonts", "sudo apt-get update && sudo apt-get install -y --no-install-recommends fontconfig fonts-inter fonts-liberation fonts-dejavu-core fonts-noto-core fonts-noto-color-emoji"],
-      ["python", "hindsight-os media install"],
-      ["playwright", "hindsight-os media install"],
-      ["chromium", "hindsight-os media install"],
-      ["asr", "hindsight-os media install"],
-      ["voice", "hindsight-os media install"],
-      ["soundfont", "hindsight-os media install"],
-      ["commands", "hindsight-os media install"],
+      ["python", "flywheel media install"],
+      ["playwright", "flywheel media install"],
+      ["chromium", "flywheel media install"],
+      ["asr", "flywheel media install"],
+      ["voice", "flywheel media install"],
+      ["soundfont", "flywheel media install"],
+      ["commands", "flywheel media install"],
     ],
   );
   assert.ok(items.find((i) => i.key === "git")!.present);
@@ -143,13 +143,13 @@ test("as root on Debian, it installs the packages with apt-get, makes the venv w
   );
   assert.ok(downloads.every((d) => /^[0-9a-f]{64}$/.test(d.sha256)));
   // The commands agents run are written even before the venv works.
-  assert.match(readFileSync(join(media.bin, "hos-say"), "utf8"), /exec "\$media\/venv\/bin\/python" -I "\$media\/lib\/hos_say\.py"/);
-  assert.ok(existsSync(join(media.lib, "hos_transcribe.py")));
+  assert.match(readFileSync(join(media.bin, "flywheel-say"), "utf8"), /exec "\$media\/venv\/bin\/python" -I "\$media\/lib\/flywheel_say\.py"/);
+  assert.ok(existsSync(join(media.lib, "flywheel_transcribe.py")));
   assert.equal(readlinkSync(join(media.bin, "uv")), "/opt/uv");
   const text = out.join("\n");
   assert.match(text, /Installing ps and xz, ffmpeg and ffprobe, rsvg-convert, git, the fonts with apt-get\./);
   assert.match(text, /Downloading a static ffmpeg 7\./);
-  assert.match(text, /Missing: Playwright 1\.62\.1\. Run: hindsight-os media install/);
+  assert.match(text, /Missing: Playwright 1\.62\.1\. Run: flywheel media install/);
 });
 
 test("not root and no passwordless sudo: it prints the apt-get command, runs no package manager, and still installs what needs no root", async () => {
@@ -165,7 +165,7 @@ test("not root and no passwordless sudo: it prints the apt-get command, runs no 
   const text = out.join("\n");
   assert.ok(
     text.includes(
-      "Installing ps and xz, ffmpeg and ffprobe, rsvg-convert, the fonts needs root, and sudo asks for a password that only a person can type. Run this command, then hindsight-os media install: sudo apt-get update && sudo apt-get install -y --no-install-recommends procps xz-utils ffmpeg librsvg2-bin fontconfig fonts-inter fonts-liberation fonts-dejavu-core fonts-noto-core fonts-noto-color-emoji",
+      "Installing ps and xz, ffmpeg and ffprobe, rsvg-convert, the fonts needs root, and sudo asks for a password that only a person can type. Run this command, then flywheel media install: sudo apt-get update && sudo apt-get install -y --no-install-recommends procps xz-utils ffmpeg librsvg2-bin fontconfig fonts-inter fonts-liberation fonts-dejavu-core fonts-noto-core fonts-noto-color-emoji",
     ),
     text,
   );
@@ -226,7 +226,7 @@ test("an ffmpeg older than 7 is reported, and the install puts a static ffmpeg 7
   const path = programs("old-ffmpeg", ["ffmpeg", "ffprobe"]);
   const { exec, calls } = scripted({ "apt-get --version": {}, [`${join(path, "ffmpeg")} -version`]: { stdout: "ffmpeg version 5.1.9-0+deb12u1 Copyright" }, "sudo -n true": { code: 1 }, tar: {} });
   const items = await findMedia(paths, { toolkit: null, exec, env: { PATH: path }, platform: "linux", root: false });
-  assert.deepEqual(items.find((i) => i.key === "ffmpeg"), { key: "ffmpeg", label: "ffmpeg 7 or later (this machine has ffmpeg 5)", present: false, fix: "hindsight-os media install" });
+  assert.deepEqual(items.find((i) => i.key === "ffmpeg"), { key: "ffmpeg", label: "ffmpeg 7 or later (this machine has ffmpeg 5)", present: false, fix: "flywheel media install" });
 
   const downloads: MediaDownload[] = [];
   const { out, say } = lines();

@@ -1,5 +1,5 @@
-import { requestThreadAttempts, requestThreadCommands, requestThreadMessages, requestThreads, type Database } from "@hindsight-os/db";
-import { ApprovePayload } from "@hindsight-os/shared";
+import { requestThreadAttempts, requestThreadCommands, requestThreadMessages, requestThreads, type Database } from "@hindsightai/db";
+import { ApprovePayload } from "@hindsightai/shared";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { retryOnLockConflict } from "../db/errors";
 import { recordReviewHandoff } from "../repos/request-reviews";

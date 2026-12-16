@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { Plugin } from "@hindsight-os/shared";
-import { Badge } from "@hindsight-os/ui";
+import type { Plugin } from "@hindsightai/shared";
+import { Badge } from "@hindsightai/ui";
 
 /** Where a plugin stands, in one word; `error` also says the worker is down. */
 export function PluginStatusBadge({ plugin }: { plugin: Pick<Plugin, "status" | "workerRunning"> }) {

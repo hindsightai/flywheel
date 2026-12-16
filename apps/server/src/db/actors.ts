@@ -1,4 +1,4 @@
-import type { Actor, ActorKind } from "@hindsight-os/shared";
+import type { Actor, ActorKind } from "@hindsightai/shared";
 
 /** The two actor columns → an API actor. The DB check guarantees both or neither. */
 export function toActor(kind: ActorKind | null, id: string | null): Actor | null {

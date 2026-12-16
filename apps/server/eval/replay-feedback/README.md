@@ -46,18 +46,18 @@ The repeat rate on the team page (Task K1) uses the distiller's own judgment of 
 ## How to run it
 
 The runner needs:
-- the Postgres of the server tests (`HOS_DATABASE_URL`, default `postgresql://hos:hos@localhost:5440/hindsight_os`).
-  It uses its own database, `hindsight_os_test_replay_eval`, and drops it at each start.
-- a Hindsight with an LLM at `HOS_HINDSIGHT_URL`. Never point it at the production Hindsight.
+- the Postgres of the server tests (`FLYWHEEL_DATABASE_URL`, default `postgresql://flywheel:flywheel@localhost:5440/flywheel`).
+  It uses its own database, `flywheel_test_replay_eval`, and drops it at each start.
+- a Hindsight with an LLM at `FLYWHEEL_HINDSIGHT_URL`. Never point it at the production Hindsight.
 
 One way to run Hindsight on this machine:
 
 ```sh
 uv venv --python 3.12 /tmp/hs-venv
 VIRTUAL_ENV=/tmp/hs-venv uv pip install hindsight-api-slim==1.2.1
-PGPASSWORD=hos psql -h 127.0.0.1 -p 5440 -U hos -d postgres -c "create database hindsight_replay"
-PGPASSWORD=hos psql -h 127.0.0.1 -p 5440 -U hos -d hindsight_replay -c "create extension if not exists vector"
-HINDSIGHT_API_DATABASE_URL=postgresql://hos:hos@127.0.0.1:5440/hindsight_replay \
+PGPASSWORD=flywheel psql -h 127.0.0.1 -p 5440 -U flywheel -d postgres -c "create database hindsight_replay"
+PGPASSWORD=flywheel psql -h 127.0.0.1 -p 5440 -U flywheel -d hindsight_replay -c "create extension if not exists vector"
+HINDSIGHT_API_DATABASE_URL=postgresql://flywheel:flywheel@127.0.0.1:5440/hindsight_replay \
 HINDSIGHT_API_LLM_PROVIDER=gemini HINDSIGHT_API_LLM_MODEL=gemini-3.5-flash-lite HINDSIGHT_API_LLM_API_KEY="$GEMINI_API_KEY" \
 HINDSIGHT_API_EMBEDDINGS_PROVIDER=google HINDSIGHT_API_EMBEDDINGS_GEMINI_API_KEY="$GEMINI_API_KEY" \
 HINDSIGHT_API_RERANKER_PROVIDER=rrf HINDSIGHT_API_PORT=8890 HINDSIGHT_API_HOST=127.0.0.1 \
@@ -72,11 +72,11 @@ Use `gemini-3.5-flash-lite`. Two other models failed on 2026-11-22:
 Then:
 
 ```sh
-HOS_HINDSIGHT_URL=http://127.0.0.1:8890 pnpm --filter @hindsight-os/server eval:replay
-HOS_HINDSIGHT_URL=http://127.0.0.1:8890 pnpm --filter @hindsight-os/server eval:replay --only support-desk
+FLYWHEEL_HINDSIGHT_URL=http://127.0.0.1:8890 pnpm --filter @hindsightai/server eval:replay
+FLYWHEEL_HINDSIGHT_URL=http://127.0.0.1:8890 pnpm --filter @hindsightai/server eval:replay --only support-desk
 ```
 
-The runner reads the LLM calls from the `/metrics` page of Hindsight and prints them for each fixture. Hindsight OS
+The runner reads the LLM calls from the `/metrics` page of Hindsight and prints them for each fixture. Flywheel
 calls no LLM itself. The distill and the sweep are reflects on Hindsight.
 
 ## The fixtures

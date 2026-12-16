@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { EnvironmentConfigField } from "@hindsight-os/shared";
+import type { EnvironmentConfigField } from "@hindsightai/shared";
 import { environmentCapabilities } from "@test/fixtures";
 import { selectOption } from "@test/helpers";
 import { EnvironmentConfigForm } from "../../../src/components/environments/environment-config-form";

@@ -1,18 +1,18 @@
 /**
- * The small commands that `hindsight-os media install` writes into `<instance>/media`. Each shell wrapper in `bin`
- * runs its Python script in `lib` with the media venv, so an agent runs `hos-say` and `hos-transcribe` like any
+ * The small commands that `flywheel media install` writes into `<instance>/media`. Each shell wrapper in `bin`
+ * runs its Python script in `lib` with the media venv, so an agent runs `flywheel-say` and `flywheel-transcribe` like any
  * other command.
  */
 
 /** Reads text aloud with the Kokoro voice on this machine. It costs nothing per use and needs no account. */
-export const HOS_SAY_PY = `"""Read text aloud with the Kokoro voice on this machine, and write a WAV file.
+export const FLYWHEEL_SAY_PY = `"""Read text aloud with the Kokoro voice on this machine, and write a WAV file.
 
-    hos-say --out line.wav --text "Text to read."
-    hos-say --out narration.wav --text-file script.txt --voice af_heart --speed 1.0 --lang en-us
-    hos-say --list-voices
+    flywheel-say --out line.wav --text "Text to read."
+    flywheel-say --out narration.wav --text-file script.txt --voice af_heart --speed 1.0 --lang en-us
+    flywheel-say --list-voices
 
 The voice runs on this computer. It costs nothing per use and needs no account.
-Made by hindsight-os media install.
+Made by flywheel media install.
 """
 
 import argparse
@@ -24,7 +24,7 @@ from kokoro_onnx import Kokoro
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(prog="hos-say", description="Read text aloud with the Kokoro voice on this machine.")
+    parser = argparse.ArgumentParser(prog="flywheel-say", description="Read text aloud with the Kokoro voice on this machine.")
     parser.add_argument("--model", required=True, help=argparse.SUPPRESS)
     parser.add_argument("--voices-file", required=True, help=argparse.SUPPRESS)
     parser.add_argument("--text", help="the text to read")
@@ -53,7 +53,7 @@ def main() -> int:
     if not text:
         parser.error("there is no text to read")
     if args.voice not in kokoro.get_voices():
-        parser.error(f"there is no voice {args.voice!r}; run hos-say --list-voices")
+        parser.error(f"there is no voice {args.voice!r}; run flywheel-say --list-voices")
 
     samples, rate = kokoro.create(text, voice=args.voice, speed=args.speed, lang=args.lang)
     pcm = (np.clip(samples, -1.0, 1.0) * 32767).astype("<i2")
@@ -71,12 +71,12 @@ if __name__ == "__main__":
 `;
 
 /** Gives the time of each spoken word in an audio or video file, for captions. */
-export const HOS_TRANSCRIBE_PY = `"""Write the time of each spoken word in an audio or video file, as JSON.
+export const FLYWHEEL_TRANSCRIBE_PY = `"""Write the time of each spoken word in an audio or video file, as JSON.
 
-    hos-transcribe --audio narration.wav --out words.json
+    flywheel-transcribe --audio narration.wav --out words.json
 
 It runs faster-whisper small.en on the CPU, on this computer. ffmpeg decodes the file.
-Made by hindsight-os media install.
+Made by flywheel media install.
 """
 
 import argparse
@@ -89,7 +89,7 @@ from faster_whisper import WhisperModel
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(prog="hos-transcribe", description="Write the time of each spoken word in a file.")
+    parser = argparse.ArgumentParser(prog="flywheel-transcribe", description="Write the time of each spoken word in a file.")
     parser.add_argument("--model", required=True, help=argparse.SUPPRESS)
     parser.add_argument("--audio", required=True, help="the audio or video file")
     parser.add_argument("--out", required=True, help="the JSON file to write")
@@ -120,12 +120,12 @@ if __name__ == "__main__":
 export function wrapper(script: string, args: string): string {
   return [
     "#!/bin/sh",
-    "# Made by hindsight-os media install.",
+    "# Made by flywheel media install.",
     'media="$(cd "$(dirname "$0")/.." && pwd)"',
     `exec "$media/venv/bin/python" -I "$media/lib/${script}" ${args} "$@"`,
     "",
   ].join("\n");
 }
 
-export const HOS_SAY = wrapper("hos_say.py", '--model "$media/models/kokoro/kokoro-v1.0.onnx" --voices-file "$media/models/kokoro/voices-v1.0.bin"');
-export const HOS_TRANSCRIBE = wrapper("hos_transcribe.py", '--model "$media/models/faster-whisper-small.en"');
+export const FLYWHEEL_SAY = wrapper("flywheel_say.py", '--model "$media/models/kokoro/kokoro-v1.0.onnx" --voices-file "$media/models/kokoro/voices-v1.0.bin"');
+export const FLYWHEEL_TRANSCRIBE = wrapper("flywheel_transcribe.py", '--model "$media/models/faster-whisper-small.en"');

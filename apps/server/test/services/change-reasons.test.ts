@@ -1,6 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
-import { rules, tasks, teams } from "@hindsight-os/db";
-import { TaskCreate, type Task, type WakeReason } from "@hindsight-os/shared";
+import { rules, tasks, teams } from "@hindsightai/db";
+import { TaskCreate, type Task, type WakeReason } from "@hindsightai/shared";
 import { reasonInWords, reasonTaskOf } from "../../src/services/change-reasons";
 import { factOf, factsDescription } from "../../src/services/triggered-tasks";
 import { createBusinessFunction, createCompany, createTask, createTeam, hireAgent } from "../support/fixtures";

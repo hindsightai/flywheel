@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import { toolPolicies, type Executor } from "@hindsight-os/db";
-import type { ToolPolicyInput, ToolPolicyType, ToolSelector } from "@hindsight-os/shared";
+import { toolPolicies, type Executor } from "@hindsightai/db";
+import type { ToolPolicyInput, ToolPolicyType, ToolSelector } from "@hindsightai/shared";
 
 export type ToolPolicyRow = typeof toolPolicies.$inferSelect;
 export type NewToolPolicyRow = typeof toolPolicies.$inferInsert;

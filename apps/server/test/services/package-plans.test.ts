@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fileURLToPath } from "node:url";
-import { readPackageSync } from "@hindsight-os/skills-catalog";
-import { PackageComponent } from "@hindsight-os/shared";
+import { readPackageSync } from "@hindsightai/skills-catalog";
+import { PackageComponent } from "@hindsightai/shared";
 import { planPackage, resolveTarget } from "../../src/services/package-plans";
 
 describe("target requirements", () => {

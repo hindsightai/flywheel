@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
-import { Button, cn } from "@hindsight-os/ui";
+import { Button, cn } from "@hindsightai/ui";
 import { Link, usePathname } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { useMe } from "@/lib/api/me";

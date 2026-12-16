@@ -12,7 +12,7 @@
  * a database test discovers it by failing to set itself up, and reports a setup error rather than the cause.
  * Nothing in this file touches a database, so it fails with the file name and the label.
  *
- * The second check keeps each schema usable by the version before it, so `hindsight-os rollback --keep-data` can run
+ * The second check keeps each schema usable by the version before it, so `flywheel rollback --keep-data` can run
  * the previous version on the new schema. A file may add a table, a nullable column, a column with a default, or an
  * index that is not unique. A table the file creates may also get a constraint or a unique index, because the previous
  * version never writes it. A known gap: a foreign key from the new table with `ON DELETE no action` can stop the
@@ -201,7 +201,7 @@ function reasonsOf(code, onNewTable) {
  * preceding Drizzle snapshot. These two indexes are used by plain INSERT, never
  * as ON CONFLICT inference targets (which would require the original predicate).
  */
-const PLAIN_INSERT_INDEXES = new Set(["hindsight_os.facts.facts_work_product_measure_read_at_unique", "hindsight_os.facts.facts_task_measure_read_at_unique"]);
+const PLAIN_INSERT_INDEXES = new Set(["flywheel.facts.facts_work_product_measure_read_at_unique", "flywheel.facts.facts_task_measure_read_at_unique"]);
 const uniqueIndex = /^CREATE UNIQUE INDEX "(\w+)" ON "(\w+)"\."(\w+)" USING btree \(("\w+"(?:,"\w+")*)\) WHERE (.+)$/;
 const freshColumn = /^ALTER TABLE ("\w+"\."\w+") ADD COLUMN ("\w+") (text|uuid|integer)(?: DEFAULT (\d+) NOT NULL)?$/;
 

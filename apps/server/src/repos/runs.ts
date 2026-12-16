@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, gte, inArray, lt, lte, sql, type SQL } from "drizzle-orm";
-import { agentActionAudit, agentWakeupRequests, agents, documentRevisions, documents, runs, taskActivity, tasks, type Executor } from "@hindsight-os/db";
-import type { Run, RunMarks, RunStatus, RuntimeFault } from "@hindsight-os/shared";
+import { agentActionAudit, agentWakeupRequests, agents, documentRevisions, documents, runs, taskActivity, tasks, type Executor } from "@hindsightai/db";
+import type { Run, RunMarks, RunStatus, RuntimeFault } from "@hindsightai/shared";
 import type { AgentRow } from "./agents";
 import type { TaskRow } from "./tasks";
 

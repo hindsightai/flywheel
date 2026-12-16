@@ -1,4 +1,4 @@
-import { accessRequests, agentWakeupRequests, chatEndpoints, chatExternalPrincipals, chatIdentityLinks, newId, requestThreadAttempts, slackInboxDeliveries, slackInboxMirrors, slackInboxPreferences, taskComments, users } from "@hindsight-os/db";
+import { accessRequests, agentWakeupRequests, chatEndpoints, chatExternalPrincipals, chatIdentityLinks, newId, requestThreadAttempts, slackInboxDeliveries, slackInboxMirrors, slackInboxPreferences, taskComments, users } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { appendRequestMessage, createRequestThread } from "../../src/repos/request-threads";
 import { createSlackInboxWorker } from "../../src/services/slack-inbox-worker";

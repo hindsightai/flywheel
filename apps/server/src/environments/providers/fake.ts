@@ -1,4 +1,4 @@
-import type { EnvironmentConfigField, SandboxProviderCapabilities } from "@hindsight-os/shared";
+import type { EnvironmentConfigField, SandboxProviderCapabilities } from "@hindsightai/shared";
 import type { BrowserEndpoint, BrowserLaunchOptions } from "../../services/browser-launcher";
 import type { LeasePolicy, ProviderContext, ProviderExecRequest, ProviderExecResult, ProviderLease, ProviderLeaseRef, ProviderProbe, SandboxProviderModule } from "../contract";
 

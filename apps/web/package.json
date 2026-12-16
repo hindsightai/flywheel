@@ -1,19 +1,19 @@
 {
-  "name": "@hindsight-os/web",
+  "name": "@hindsightai/web",
   "version": "0.0.0",
   "private": true,
   "scripts": {
-    "dev": "next dev -H localhost -p ${HOS_WEB_PORT:-${PORT:-3200}}",
+    "dev": "next dev -H localhost -p ${FLYWHEEL_WEB_PORT:-${PORT:-3200}}",
     "build": "next build",
-    "start": "next start -H localhost -p ${HOS_WEB_PORT:-${PORT:-3200}}",
+    "start": "next start -H localhost -p ${FLYWHEEL_WEB_PORT:-${PORT:-3200}}",
     "typecheck": "tsc --noEmit",
     "test": "jest",
     "e2e": "playwright test",
-    "e2e:web": "next build && next start -H localhost -p ${HOS_WEB_PORT:-3210}"
+    "e2e:web": "next build && next start -H localhost -p ${FLYWHEEL_WEB_PORT:-3210}"
   },
   "dependencies": {
-    "@hindsight-os/shared": "workspace:*",
-    "@hindsight-os/ui": "workspace:*",
+    "@hindsightai/shared": "workspace:*",
+    "@hindsightai/ui": "workspace:*",
     "@react-three/drei": "10.7.9",
     "@react-three/fiber": "9.8.2",
     "@tailwindcss/postcss": "^4.1.17",

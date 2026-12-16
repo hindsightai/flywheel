@@ -13,7 +13,7 @@ import {
   packageInstallations,
   packageInstallationRevisions,
   packageProvisioningIntents,
-} from "@hindsight-os/db";
+} from "@hindsightai/db";
 import { createReadStream } from "node:fs";
 import { createAttachmentService } from "../../src/services/attachments";
 import { archiveVendoredArtifacts } from "../../src/services/package-vendored-artifacts";
@@ -23,8 +23,8 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import { componentsForStage, compilePackage } from "@hindsight-os/shared";
-import { readPackage } from "@hindsight-os/skills-catalog";
+import { componentsForStage, compilePackage } from "@hindsightai/shared";
+import { readPackage } from "@hindsightai/skills-catalog";
 import { fileURLToPath } from "node:url";
 import { createTestContext, type TestContext } from "../support/harness";
 import {

@@ -10,7 +10,7 @@ const fakeCodex = fileURLToPath(new URL("./__fixtures__/fake-codex.mjs", import.
 const crashedFixture = fileURLToPath(new URL("./__fixtures__/crashed.jsonl", import.meta.url));
 
 describe("codex_local execute", () => {
-  it("runs `exec --json` with the prompt on stdin, passes the MCP overrides and HOS env, announces the thread, and reports usage", async () => {
+  it("runs `exec --json` with the prompt on stdin, passes the MCP overrides and Flywheel env, announces the thread, and reports usage", async () => {
     const record = join(mkdtempSync(join(tmpdir(), "fake-codex-")), "record.json");
     const ctx = makeContext({ prompt: "Write the hook", systemPrompt: "You are Wren.", config: { command: fakeCodex }, env: { FAKE_CODEX_RECORD: record } });
     const r = await createCodexLocalAdapter().execute(ctx);
@@ -19,11 +19,11 @@ describe("codex_local execute", () => {
     expect(seen.argv.slice(0, 3)).toEqual(["exec", "--json", "--skip-git-repo-check"]);
     expect(seen.argv.at(-1)).toBe("-");
     // The run's variables are forwarded by name from the child env; their values (the per-run key) never reach argv.
-    expect(seen.argv).toContain(`mcp_servers.hindsight_os.env_vars=[${Object.keys(ctx.env).map((k) => JSON.stringify(k)).join(",")}]`);
-    expect(seen.argv.join(" ")).not.toContain(ctx.env.HOS_API_KEY);
+    expect(seen.argv).toContain(`mcp_servers.flywheel.env_vars=[${Object.keys(ctx.env).map((k) => JSON.stringify(k)).join(",")}]`);
+    expect(seen.argv.join(" ")).not.toContain(ctx.env.FLYWHEEL_API_KEY);
     expect(seen.stdin).toBe("You are Wren.\n\nWrite the hook");
-    expect(seen.env.HOS_RUN_ID).toBe(ctx.runId);
-    expect(seen.env.HOS_API_KEY).toBe(ctx.env.HOS_API_KEY);
+    expect(seen.env.FLYWHEEL_RUN_ID).toBe(ctx.runId);
+    expect(seen.env.FLYWHEEL_API_KEY).toBe(ctx.env.FLYWHEEL_API_KEY);
     expect(ctx.sessions).toEqual([{ sessionId: "01a153c1-ec55-7c11-a90e-fb0eda657b1c", model: null }]);
     expect(ctx.events.map((e) => e.kind)).toEqual(["system", "tool_use", "tool_result", "tool_use", "tool_result", "assistant", "usage"]);
   });

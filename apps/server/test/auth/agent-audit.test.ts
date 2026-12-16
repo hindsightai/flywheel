@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Database } from "@hindsight-os/db";
+import type { Database } from "@hindsightai/db";
 import { silentLog } from "../support/harness";
 import { agentActionAuditor, shapeOf } from "../../src/auth/agent-audit";
 
 /** The two things the resolver reads off a context, and a response to inspect afterwards. */
 function context(method: string, path: string, status = 201) {
   return {
-    req: { method, path, header: (name: string) => (name.toLowerCase() === "authorization" ? "Bearer hos_ak_test" : undefined) },
+    req: { method, path, header: (name: string) => (name.toLowerCase() === "authorization" ? "Bearer flywheel_ak_test" : undefined) },
     res: new Response(JSON.stringify({ ok: true }), { status, headers: { "content-type": "application/json" } }),
     set: () => {},
     get: () => undefined,
@@ -53,7 +53,7 @@ describe("the agent action auditor", () => {
     const captured: Record<string, unknown>[] = [];
     const db = { insert: () => ({ values: async (row: Record<string, unknown>) => void captured.push(row) }) } as unknown as Database;
     const forbidden = {
-      req: { method: "POST", path: "/api/v1/agents/me/tasks", header: (name: string) => (name.toLowerCase() === "authorization" ? "Bearer hos_ak_test" : undefined) },
+      req: { method: "POST", path: "/api/v1/agents/me/tasks", header: (name: string) => (name.toLowerCase() === "authorization" ? "Bearer flywheel_ak_test" : undefined) },
       res: new Response(JSON.stringify({ error: { code: "missing_claim", details: { claim: "tasks:write" } } }), { status: 403, headers: { "content-type": "application/json" } }),
       set: () => {},
       get: () => undefined,
@@ -68,7 +68,7 @@ describe("the agent action auditor", () => {
     const captured: Record<string, unknown>[] = [];
     const db = { insert: () => ({ values: async (row: Record<string, unknown>) => void captured.push(row) }) } as unknown as Database;
     const opaque = {
-      req: { method: "POST", path: "/api/v1/agents/me/tasks", header: (name: string) => (name.toLowerCase() === "authorization" ? "Bearer hos_ak_test" : undefined) },
+      req: { method: "POST", path: "/api/v1/agents/me/tasks", header: (name: string) => (name.toLowerCase() === "authorization" ? "Bearer flywheel_ak_test" : undefined) },
       res: new Response("not json", { status: 502 }),
       set: () => {},
       get: () => undefined,

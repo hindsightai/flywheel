@@ -1,7 +1,7 @@
 ---
 name: designing-and-animating-a-video
 description: "Open this when your task is the Build stage of a video: you design, animate, add sound to, review or sign off a video that code draws. Read here the formats, the steps from brief to handoff, the steps of the stage, and the reference files on looks, motion and sound."
-version: 16
+version: 17
 tags: [solution, youtube, build]
 ---
 
@@ -33,7 +33,7 @@ The Editor builds the video in the Build stage. The Reviewer reviews each draft 
 
 ## The engine
 
-The video engine is on this machine. `$VIDEO_ENGINE` names its folder. Its commands and the media tools (`qc`, `imagegen`, `pixel-art`, `clip`, `export`, `ad-breaks`, `hos-say`) are on your PATH.
+The video engine is on this machine. `$VIDEO_ENGINE` names its folder. Its commands and the media tools (`qc`, `imagegen`, `pixel-art`, `clip`, `export`, `ad-breaks`, `flywheel-say`) are on your PATH.
 
 - `$VIDEO_ENGINE/README.md` lists the commands, the project format and the canvas kit.
 - `$VIDEO_ENGINE/AGENT_GUIDE.md` covers how to use the engine and its known faults.

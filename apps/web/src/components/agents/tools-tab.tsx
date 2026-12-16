@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { can, type AccessRequest, type AgentToolAccessInspection, type ConnectorAppAccount } from "@hindsight-os/shared";
-import { Badge, Switch, cn } from "@hindsight-os/ui";
+import { can, type AccessRequest, type AgentToolAccessInspection, type ConnectorAppAccount } from "@hindsightai/shared";
+import { Badge, Switch, cn } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useInstalledAccounts } from "@/lib/api/connectors";
 import { useAccessRequests } from "@/lib/api/access-requests";

@@ -1,1 +1,1 @@
-ALTER TABLE "hindsight_os"."business_functions" ADD COLUMN "plan_name" text;
+ALTER TABLE "flywheel"."business_functions" ADD COLUMN "plan_name" text;

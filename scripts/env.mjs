@@ -15,18 +15,18 @@ export function loadDotEnv(file = ".env", env = process.env) {
   return env;
 }
 
-/** Defaults for every HOS_* variable the scripts need. HOS_DATABASE_URL follows HOS_PG_PORT and HOS_API_URL follows HOS_SERVER_PORT unless set explicitly. */
+/** Defaults for every FLYWHEEL_* variable the scripts need. FLYWHEEL_DATABASE_URL follows FLYWHEEL_PG_PORT and FLYWHEEL_API_URL follows FLYWHEEL_SERVER_PORT unless set explicitly. */
 export function withDefaults(env = process.env) {
-  const pgPort = env.HOS_PG_PORT ?? "5440";
-  const serverPort = env.HOS_SERVER_PORT ?? "4800";
+  const pgPort = env.FLYWHEEL_PG_PORT ?? "5440";
+  const serverPort = env.FLYWHEEL_SERVER_PORT ?? "4800";
   return {
-    HOS_SERVER_PORT: serverPort,
-    HOS_WEB_PORT: "3200",
-    HOS_PG_PORT: pgPort,
-    HOS_DATABASE_URL: `postgresql://hos:hos@localhost:${pgPort}/hindsight_os`,
-    HOS_HINDSIGHT_URL: "http://localhost:8888",
+    FLYWHEEL_SERVER_PORT: serverPort,
+    FLYWHEEL_WEB_PORT: "3200",
+    FLYWHEEL_PG_PORT: pgPort,
+    FLYWHEEL_DATABASE_URL: `postgresql://flywheel:flywheel@localhost:${pgPort}/flywheel`,
+    FLYWHEEL_HINDSIGHT_URL: "http://localhost:8888",
     // The web app's next.config.ts rewrites /api/* here (same-origin for the browser, no CORS).
-    HOS_API_URL: `http://localhost:${serverPort}`,
+    FLYWHEEL_API_URL: `http://localhost:${serverPort}`,
     ...env,
   };
 }

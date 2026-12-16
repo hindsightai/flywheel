@@ -1,4 +1,4 @@
-import { builtInOf, shippedSkills } from "@hindsight-os/skills-catalog";
+import { builtInOf, shippedSkills } from "@hindsightai/skills-catalog";
 import { createCompany, createTask, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

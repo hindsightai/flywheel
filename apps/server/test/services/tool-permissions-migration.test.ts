@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
-import { agents, MIGRATIONS_DIR, newId, toolPermissions, toolPolicies } from "@hindsight-os/db";
+import { agents, MIGRATIONS_DIR, newId, toolPermissions, toolPolicies } from "@hindsightai/db";
 import { aConnection, aGrantedCatalog, createBusinessFunctionWithNoGuardrails, createTeam } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { effectivePermission, setPermission } from "../../src/services/tool-permissions";

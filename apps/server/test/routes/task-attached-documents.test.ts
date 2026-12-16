@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
-import { documents, taskAttachedDocuments } from "@hindsight-os/db";
-import type { SourceTrust } from "@hindsight-os/shared";
+import { documents, taskAttachedDocuments } from "@hindsightai/db";
+import type { SourceTrust } from "@hindsightai/shared";
 import { boundAgent, createCompany, createTask, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

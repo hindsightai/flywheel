@@ -1,6 +1,6 @@
 import { z } from "zod";
-import type { Executor } from "@hindsight-os/db";
-import type { ConnectorMetricDeclaration, Fact, FactRecord } from "@hindsight-os/shared";
+import type { Executor } from "@hindsightai/db";
+import type { ConnectorMetricDeclaration, Fact, FactRecord } from "@hindsightai/shared";
 import { ValidationError } from "../errors";
 
 const id = z.string().trim().min(1).max(120);

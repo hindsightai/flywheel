@@ -1,4 +1,4 @@
-import { PUBLISH_LONG_FORM_CONTENT } from "@hindsight-os/shared";
+import { PUBLISH_LONG_FORM_CONTENT } from "@hindsightai/shared";
 import { stageVisits } from "../../src/services/stage-visits";
 
 const at = new Date("2026-12-10T21:00:00Z");

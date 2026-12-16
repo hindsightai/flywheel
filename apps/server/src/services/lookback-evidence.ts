@@ -29,7 +29,7 @@ import {
   type workProductLookbacks,
   workProducts,
   type Executor,
-} from "@hindsight-os/db";
+} from "@hindsightai/db";
 import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { mailRecipient } from "../repos/mail-recipient";

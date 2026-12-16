@@ -1,16 +1,16 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { PACING_DEFAULTS, slugify, type WaitingQueue } from "@hindsight-os/shared";
+import { PACING_DEFAULTS, slugify, type WaitingQueue } from "@hindsightai/shared";
 import { openNeedsAction } from "./inbox";
 import { endEveryRun, liveRunOf } from "./live-run";
 
 // Part E4: a person removes stops as trust grows. The person approves the same kind of act with no change, as many times as the setting says.
 // Then the rule offers to ask less. The person takes the offer, and the next act of that kind does not ask.
-// The first flow is a held tool call on the in-process stub (`HOS_STUB_MCP=1`). Every tool of a connection is Allow
+// The first flow is a held tool call on the in-process stub (`FLYWHEEL_STUB_MCP=1`). Every tool of a connection is Allow
 // by default, so the person sets `run_code` to Ask me first. One yes sets the tool to Allow, so no count comes first.
 // The second flow is a hire by an agent.
-const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
+const apiUrl = `http://localhost:${process.env.FLYWHEEL_E2E_SERVER_PORT ?? "4810"}`;
 const stamp = Date.now().toString(36);
 const name = `E2E trust ${stamp}`;
 const company = { name, slug: slugify(name) };
@@ -28,9 +28,9 @@ const CLEAN_BEFORE_THE_OFFER = PACING_DEFAULTS.cleanApprovalsBeforeOffer;
  */
 const SLEEP_MS = 240_000;
 
-/** With `HOS_E2E_SHOTS` set to a folder, each screen of the flow is saved there at 1280 and 390 pixels wide. */
+/** With `FLYWHEEL_E2E_SHOTS` set to a folder, each screen of the flow is saved there at 1280 and 390 pixels wide. */
 async function shot(page: Page, what: string) {
-  const folder = process.env.HOS_E2E_SHOTS;
+  const folder = process.env.FLYWHEEL_E2E_SHOTS;
   if (!folder) return;
   mkdirSync(folder, { recursive: true });
   for (const width of [1280, 390]) {
@@ -47,7 +47,7 @@ async function shot(page: Page, what: string) {
  * each theme, so no color is caught in its transition.
  */
 async function shotBothThemes(page: Page, what: string, ready = "Approve once") {
-  if (!process.env.HOS_E2E_SHOTS) return;
+  if (!process.env.FLYWHEEL_E2E_SHOTS) return;
   await shot(page, `${what}-light`);
   for (const colorScheme of ["dark", "light"] as const) {
     await page.emulateMedia({ colorScheme });
@@ -72,7 +72,7 @@ async function json<T>(promise: Promise<{ ok(): boolean; status(): number; json(
 /** The agent calls the code runner with its own key and its run. */
 async function runCode(request: APIRequestContext, ctx: { token: string; runId: string }, code: string): Promise<{ status: string }> {
   const res = await request.post(`${apiUrl}/api/v1/agents/me/tools/sandbox__run_code/call`, {
-    headers: { Authorization: `Bearer ${ctx.token}`, "x-hos-run-id": ctx.runId },
+    headers: { Authorization: `Bearer ${ctx.token}`, "x-flywheel-run-id": ctx.runId },
     data: { arguments: { code } },
   });
   if (!res.ok()) throw new Error(`the tool call answered ${res.status()}: ${await res.text()}`);

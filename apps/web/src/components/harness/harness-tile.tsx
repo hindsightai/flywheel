@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { DetectedHarness, DetectedHarnessStatus } from "@hindsight-os/shared";
-import { Badge, cn, type BadgeProps } from "@hindsight-os/ui";
+import type { DetectedHarness, DetectedHarnessStatus } from "@hindsightai/shared";
+import { Badge, cn, type BadgeProps } from "@hindsightai/ui";
 
 const TONE: Record<DetectedHarnessStatus, BadgeProps["variant"]> = { ready: "success", needs_login: "warning", missing: "neutral", unknown: "neutral" };
 

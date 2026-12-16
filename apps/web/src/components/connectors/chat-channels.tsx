@@ -2,8 +2,8 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
-import { CHAT_PROVIDERS, type Agent, type ChatEndpoint, type ChatExternalPrincipal, type ChatProvider } from "@hindsight-os/shared";
-import { Badge, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch } from "@hindsight-os/ui";
+import { CHAT_PROVIDERS, type Agent, type ChatEndpoint, type ChatExternalPrincipal, type ChatProvider } from "@hindsightai/shared";
+import { Badge, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch } from "@hindsightai/ui";
 import { useAgents } from "@/lib/api/agents";
 import { useChatEndpoints, useChatPrincipals, useInstallEmailChannel, useInstallTeams, useInstallTelegram, useLinkChatIdentity, usePatchChatEndpoint, useStartDiscordInstall, useStartSlackInstall } from "@/lib/api/chat-channels";
 import { useErrorToast } from "@/lib/api/errors";

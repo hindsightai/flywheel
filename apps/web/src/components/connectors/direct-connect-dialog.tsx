@@ -3,8 +3,8 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import type { ConnectorConnectResult, ConnectorListItem, ConnectorMethod } from "@hindsight-os/shared";
-import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input } from "@hindsight-os/ui";
+import type { ConnectorConnectResult, ConnectorListItem, ConnectorMethod } from "@hindsightai/shared";
+import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input } from "@hindsightai/ui";
 import { ApiClientError, fieldErrors } from "@/lib/api/client";
 import { useErrorToast } from "@/lib/api/errors";
 import { useConnectConnector } from "@/lib/api/connectors";

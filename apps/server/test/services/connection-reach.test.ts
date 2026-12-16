@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
-import type { AgentConnections } from "@hindsight-os/shared";
-import { agents, browserIdentities, connectorAgentOff, connectorAppSnapshots, connectorScopeTeams, connectorScopes, newId } from "@hindsight-os/db";
+import type { AgentConnections } from "@hindsightai/shared";
+import { agents, browserIdentities, connectorAgentOff, connectorAppSnapshots, connectorScopeTeams, connectorScopes, newId } from "@hindsightai/db";
 import { aGrantedCatalog, aPolicy, createCompany, createTeam, onlyActionRequest, onlyInvocation, type AGrantedCatalogOptions } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { composioCallRisk, composioCallUnreadable, composioSlugsOf, composioToolkitNamesOf, connectorReach, identityOfTool, toolCallLabel, toolNamesAnAllowMustMatch } from "../../src/services/connection-reach";
@@ -159,8 +159,8 @@ describe("the risk and the words of one Composio call", () => {
   it("says what the call does in words", () => {
     expect(toolCallLabel("COMPOSIO_MULTI_EXECUTE_TOOL", listSites, "Composio")).toBe("Google Search Console: list sites");
     expect(toolCallLabel("notion__create_page", {}, "Notion")).toBe("Notion: create page");
-    expect(toolCallLabel("hindsight_browser__browser_end", {}, "Hindsight Browser", true)).toBe("Hindsight Browser: close a browser window");
-    expect(toolCallLabel("browser_end", {}, "Hindsight Browser")).toBe("Hindsight Browser: browser end");
+    expect(toolCallLabel("flywheel_browser__browser_end", {}, "Flywheel Browser", true)).toBe("Flywheel Browser: close a browser window");
+    expect(toolCallLabel("browser_end", {}, "Flywheel Browser")).toBe("Flywheel Browser: browser end");
     expect(toolCallLabel("COMPOSIO_MULTI_EXECUTE_TOOL", {}, "Composio")).toBeNull();
   });
 });

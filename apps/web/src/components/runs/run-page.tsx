@@ -2,8 +2,8 @@
 
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { onBehalfOfRun } from "@hindsight-os/shared";
-import { Button, Card, CardContent } from "@hindsight-os/ui";
+import { onBehalfOfRun } from "@hindsightai/shared";
+import { Button, Card, CardContent } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { agentsHref } from "@/components/nav-items";
 import { useAgent } from "@/lib/api/agents";

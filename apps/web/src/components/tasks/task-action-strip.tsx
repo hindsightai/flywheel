@@ -2,8 +2,8 @@
 
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { isRequestWait, type BlockedReason, type Task } from "@hindsight-os/shared";
-import { Button } from "@hindsight-os/ui";
+import { isRequestWait, type BlockedReason, type Task } from "@hindsightai/shared";
+import { Button } from "@hindsightai/ui";
 import { useClearAgentError, useResumeAgent } from "@/lib/api/agents";
 import { BlockedReasonLine } from "@/components/blocked-reason";
 

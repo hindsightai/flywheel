@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { READ_VERBS, toolDisplayName, type ToolCatalogEntry, type ToolPermissionSetting } from "@hindsight-os/shared";
-import { Badge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@hindsight-os/ui";
+import { READ_VERBS, toolDisplayName, type ToolCatalogEntry, type ToolPermissionSetting } from "@hindsightai/shared";
+import { Badge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useToolPermissions } from "@/lib/api/tool-permissions";
 import { useCompany } from "@/components/company-context";

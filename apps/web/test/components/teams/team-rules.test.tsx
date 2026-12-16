@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { Rule } from "@hindsight-os/shared";
+import type { Rule } from "@hindsightai/shared";
 import { agent, api, company, ids, me, toolCatalogEntry, toolConnection } from "@test/fixtures";
 import { apiError, mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
@@ -171,9 +171,9 @@ describe("TeamRules", () => {
     const retire = rule({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8ae1", text: "Ask me before an agent retires another agent.", act: "retire_agent" });
     const plan = rule({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8ae2", text: "Ask me before the team's plan is accepted.", act: "accept_plan" });
     renderRules([fromEntry, guardrail, fromPerson, outsideWrite, retire, plan]);
-    expect(within(await rowOf("Hold every video for my approval before it goes out.")).getByText("Hindsight OS stops it until you approve")).toBeInTheDocument();
-    expect(within(await rowOf("Ask me before an agent retires another agent.")).getByText("Hindsight OS stops it until you approve")).toBeInTheDocument();
-    expect(within(await rowOf("Ask me before the team's plan is accepted.")).getByText("Hindsight OS stops it until you approve")).toBeInTheDocument();
+    expect(within(await rowOf("Hold every video for my approval before it goes out.")).getByText("Flywheel stops it until you approve")).toBeInTheDocument();
+    expect(within(await rowOf("Ask me before an agent retires another agent.")).getByText("Flywheel stops it until you approve")).toBeInTheDocument();
+    expect(within(await rowOf("Ask me before the team's plan is accepted.")).getByText("Flywheel stops it until you approve")).toBeInTheDocument();
     expect(within(await rowOf("Ask me before any write to the CRM.")).getByText("The agents check this")).toBeInTheDocument();
     expect(within(await rowOf("Never name a competing memory product in a post.")).getByText("The agents check this")).toBeInTheDocument();
   });
@@ -198,7 +198,7 @@ describe("TeamRules", () => {
     it("says that an older allow rule lets no call through, names its tool, and links to the Tools page", async () => {
       renderRules([mergeAllowed, codeAllowed], [businessFunction()], toolRoutes);
       const merge = await rowOf("The Editor may merge the pull request of an approved article.");
-      expect(within(merge).getByText("Hindsight OS no longer reads this rule")).toBeInTheDocument();
+      expect(within(merge).getByText("Flywheel no longer reads this rule")).toBeInTheDocument();
       expect(await within(merge).findByText("Tool: GitHub, merge_pr, on every connection")).toBeInTheDocument();
       expect(within(merge).getByText("This rule lets no call through. The tool's permission decides now.")).toBeInTheDocument();
       expect(within(merge).getByRole("link", { name: "Open Tools" })).toHaveAttribute("href", expect.stringContaining("/settings/tools"));
@@ -210,7 +210,7 @@ describe("TeamRules", () => {
       const proposed = rule({ ...mergeAllowed, id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b25", source: "proposed", status: "proposed", reason: "The person said so.", createdBy: { kind: "agent", id: ids.cmo } });
       renderRules([proposed], [businessFunction()], toolRoutes);
       const row = await rowOf("The Editor may merge the pull request of an approved article.");
-      expect(within(row).getByText("If you accept, Hindsight OS sets this tool to Allow for this team. Calls of it no longer wait for your approval. No rule is kept.")).toBeInTheDocument();
+      expect(within(row).getByText("If you accept, Flywheel sets this tool to Allow for this team. Calls of it no longer wait for your approval. No rule is kept.")).toBeInTheDocument();
     });
 
     it("says that accepting an allow proposal for every team sets the tool to Allow for every team", async () => {
@@ -219,7 +219,7 @@ describe("TeamRules", () => {
       mockFetch(ruleRoutes([proposed], toolRoutes));
       renderWithProviders(<TeamRules functions={[]} scope="organization" />, { company: company() });
       const row = await rowOf("The Editor may merge the pull request of an approved article.");
-      expect(within(row).getByText("If you accept, Hindsight OS sets this tool to Allow for every team. Calls of it no longer wait for your approval. No rule is kept.")).toBeInTheDocument();
+      expect(within(row).getByText("If you accept, Flywheel sets this tool to Allow for every team. Calls of it no longer wait for your approval. No rule is kept.")).toBeInTheDocument();
     });
 
     it("names an allow rule for every tool of an application", async () => {
@@ -239,7 +239,7 @@ describe("TeamRules", () => {
       renderRules([permissionAsHold, fromPerson], [businessFunction()], toolRoutes);
       const row = await rowOf("The team may run code in Composio without asking first when the code only reads data.");
       const warning = within(row).getByTestId("permission-as-hold");
-      expect(warning).toHaveTextContent("This rule reads as a permission, but it is saved as a hold. Hindsight OS asks you before this act.");
+      expect(warning).toHaveTextContent("This rule reads as a permission, but it is saved as a hold. Flywheel asks you before this act.");
       expect(warning).toHaveTextContent("To let the team use a tool without asking, set the tool to Allow on the Tools page.");
       expect(within(warning).getByRole("link", { name: "Open Tools" })).toHaveAttribute("href", expect.stringContaining("/settings/tools"));
       expect(within(row).queryByRole("button", { name: "Change it to allow" })).toBeNull();
@@ -277,7 +277,7 @@ describe("TeamRules", () => {
     fireEvent.change(screen.getByLabelText("The act it holds"), { target: { value: "send_out_deliverable" } });
     fireEvent.change(screen.getByLabelText("The rule"), { target: { value: "Ask me before a video goes out on a Sunday." } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await rowOf("Ask me before a video goes out on a Sunday.")).toHaveTextContent("Hindsight OS stops it until you approve");
+    expect(await rowOf("Ask me before a video goes out on a Sunday.")).toHaveTextContent("Flywheel stops it until you approve");
     expect(calls.find((call) => call.method === "POST" && call.url === rulesUrl)?.body).toEqual({ text: "Ask me before a video goes out on a Sunday.", businessFunctionId: functionIds.shorts, effect: "hold", act: "send_out_deliverable" });
     expect(screen.queryByTestId("add-rule")).toBeNull();
   });
@@ -338,7 +338,7 @@ describe("TeamRules", () => {
       expect(sentence()).toHaveValue("");
       fireEvent.change(screen.getByLabelText("The act it holds"), { target: { value: "send_out_deliverable" } });
       expect(sentence()).toHaveValue("Ask me before a deliverable that goes out.");
-      expect(screen.getByText("Hindsight OS wrote this from your choice. You can change it.")).toBeInTheDocument();
+      expect(screen.getByText("Flywheel wrote this from your choice. You can change it.")).toBeInTheDocument();
       fireEvent.change(screen.getByLabelText("The act it holds"), { target: { value: "retire_agent" } });
       expect(sentence()).toHaveValue("Ask me before a retirement of an agent.");
       // Guidance is the sentence alone, so it starts empty.
@@ -413,12 +413,12 @@ describe("TeamRules", () => {
       const meta = rule({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b32", text: "The team may run Composio tools.", act: null, effect: "allow", tool: { applicationKey: "composio", connectionId: composio.id, toolName: "COMPOSIO_MULTI_EXECUTE_TOOL" } });
       renderRules([meta], [businessFunction()], toolRoutes);
       const row = await rowOf("The team may run Composio tools.");
-      expect(within(row).getByText("This rule names a Composio tool that runs other tools. Hindsight OS matches each run by the tools it runs, so this rule lets no call through. Change it to name each tool.")).toBeInTheDocument();
+      expect(within(row).getByText("This rule names a Composio tool that runs other tools. Flywheel matches each run by the tools it runs, so this rule lets no call through. Change it to name each tool.")).toBeInTheDocument();
     });
   });
 
-  describe("what the agents check and what Hindsight OS stops", () => {
-    it("offers only the acts Hindsight OS stops under Ask me first, and saves Guidance with no act", async () => {
+  describe("what the agents check and what Flywheel stops", () => {
+    it("offers only the acts Flywheel stops under Ask me first, and saves Guidance with no act", async () => {
       const calls = renderRules([fromPerson], [businessFunction()], toolRoutes);
       fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
       await userEvent.click(screen.getByRole("radio", { name: "Ask me first" }));
@@ -723,7 +723,7 @@ describe("TeamRules", () => {
 
   /** The person comes to see the rules. A proposal waits on them, so it leads, apart from the rules in force. */
   it("puts what waits on the person first, then each function's own rules, then its standard guardrails", async () => {
-    const standard = rule({ id: ruleIds.earlier, source: "guardrail", text: "Ask me before you delete or overwrite anything outside Hindsight OS.", act: "delete_outside" });
+    const standard = rule({ id: ruleIds.earlier, source: "guardrail", text: "Ask me before you delete or overwrite anything outside Flywheel.", act: "delete_outside" });
     renderRules([fromPerson, standard, proposal]);
     const waiting = await screen.findByTestId("rules-waiting");
     expect(within(waiting).getByRole("heading", { name: "1 waits on you" })).toBeInTheDocument();
@@ -732,7 +732,7 @@ describe("TeamRules", () => {
     expect(within(fn).queryByText("When two functions want the same slot, my own function keeps it.")).toBeNull();
     const heading = within(fn).getByRole("heading", { name: "1 rule every team starts with" });
     expect((await rowOf("Never name a competing memory product in a post.")).compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(heading.compareDocumentPosition(await rowOf("Ask me before you delete or overwrite anything outside Hindsight OS.")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(heading.compareDocumentPosition(await rowOf("Ask me before you delete or overwrite anything outside Flywheel.")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("declines a proposal through the drop route, after it asks once", async () => {
@@ -747,8 +747,8 @@ describe("TeamRules", () => {
     await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url === ruleUrl(ruleIds.proposal, "/drop"))).toBe(true));
   });
 
-  /** The agents do not check a rule Hindsight OS holds, so the question says what the person loses. */
-  it("asks about the approval when the rule it removes is one Hindsight OS holds, and Keep it changes nothing", async () => {
+  /** The agents do not check a rule Flywheel holds, so the question says what the person loses. */
+  it("asks about the approval when the rule it removes is one Flywheel holds, and Keep it changes nothing", async () => {
     const calls = renderRules([fromEntry]);
     const row = await rowOf("Hold every video for my approval before it goes out.");
     const remove = within(row).getByRole("button", { name: /^Remove the rule/ });
@@ -810,7 +810,7 @@ describe("TeamRules", () => {
   /** Task A5: the offer sets the tool to Allow through its own route. It writes no rule. */
   it("sets the tool of the last approval to Allow from the offer, for the rule's team", async () => {
     const tool = { applicationKey: "github", connectionId: github.id, toolName: "delete_branch" };
-    const hold = rule({ text: "Ask me before you delete or overwrite anything outside Hindsight OS.", act: "delete_outside", source: "guardrail", cleanInARow: 5, offers: [{ kind: "allow_tool", tool, text: "The team may use Delete a branch in GitHub without asking." }, { kind: "stop" }] });
+    const hold = rule({ text: "Ask me before you delete or overwrite anything outside Flywheel.", act: "delete_outside", source: "guardrail", cleanInARow: 5, offers: [{ kind: "allow_tool", tool, text: "The team may use Delete a branch in GitHub without asking." }, { kind: "stop" }] });
     const calls = renderRules([hold], [businessFunction()], [...toolRoutes, { method: "POST", path: ruleUrl(hold.id, "/allow-tool"), status: 200, body: { ...hold, offers: [{ kind: "stop" }] } }]);
     const offer = await screen.findByTestId("rule-offer");
     fireEvent.click(within(offer).getByRole("button", { name: "Allow this tool" }));

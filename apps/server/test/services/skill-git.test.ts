@@ -48,7 +48,7 @@ describe("cloning and refreshing", () => {
    */
   it("hands the remote and the branch to git as separate arguments behind --", async () => {
     const { runner, calls } = fakeGit();
-    const git = createSkillGit({ git: runner, rootDir: mkdtempSync(join(tmpdir(), "hos-skills-")) });
+    const git = createSkillGit({ git: runner, rootDir: mkdtempSync(join(tmpdir(), "flywheel-skills-")) });
     await git.refresh({ sourceId: "src-1", remoteUrl: "https://github.com/acme/skills.git", branch: "main", credential: null });
     const clone = calls.find((call) => call.args[0] === "clone");
     expect(clone?.args).toEqual(["clone", "--depth", "1", "--single-branch", "--branch", "main", "--", "https://github.com/acme/skills.git", expect.stringContaining("src-1")]);
@@ -57,7 +57,7 @@ describe("cloning and refreshing", () => {
 
   it("fetches and resets on a second refresh rather than cloning again", async () => {
     const { runner, calls } = fakeGit();
-    const git = createSkillGit({ git: runner, rootDir: mkdtempSync(join(tmpdir(), "hos-skills-")) });
+    const git = createSkillGit({ git: runner, rootDir: mkdtempSync(join(tmpdir(), "flywheel-skills-")) });
     await git.refresh({ sourceId: "src-1", remoteUrl: "https://github.com/acme/skills.git", branch: "main", credential: null });
     calls.length = 0;
     const { commit } = await git.refresh({ sourceId: "src-1", remoteUrl: "https://github.com/acme/skills.git", branch: "main", credential: null });
@@ -74,7 +74,7 @@ describe("cloning and refreshing", () => {
    */
   it("passes the credential beside the arguments, never inside them", async () => {
     const { runner, calls } = fakeGit();
-    const git = createSkillGit({ git: runner, rootDir: mkdtempSync(join(tmpdir(), "hos-skills-")) });
+    const git = createSkillGit({ git: runner, rootDir: mkdtempSync(join(tmpdir(), "flywheel-skills-")) });
     await git.refresh({ sourceId: "src-1", remoteUrl: "https://github.com/acme/skills.git", branch: "main", credential: "ghp_SECRET" });
     const clone = calls.find((call) => call.args[0] === "clone");
     expect(clone?.credential).toBe("ghp_SECRET");
@@ -83,7 +83,7 @@ describe("cloning and refreshing", () => {
 
   it("lists the remote's branches without cloning", async () => {
     const { runner, calls } = fakeGit();
-    const git = createSkillGit({ git: runner, rootDir: mkdtempSync(join(tmpdir(), "hos-skills-")) });
+    const git = createSkillGit({ git: runner, rootDir: mkdtempSync(join(tmpdir(), "flywheel-skills-")) });
     expect(await git.branches({ remoteUrl: "git@github.com:acme/skills.git", credential: null })).toEqual(["feature/x", "main"]);
     expect(calls.every((call) => call.args[0] !== "clone")).toBe(true);
   });
@@ -97,7 +97,7 @@ describe("the real runner", () => {
    */
   it("keeps the credential out of the arguments and the environment, and removes the helper afterwards", async () => {
     const runner = createGitRunner();
-    const cwd = mkdtempSync(join(tmpdir(), "hos-git-"));
+    const cwd = mkdtempSync(join(tmpdir(), "flywheel-git-"));
     // `git var GIT_ASKPASS`-ish: ask git to run a one-off alias that echoes its environment.
     const { stdout } = await runner.run(["-c", "alias.env=!env", "env"], { cwd, credential: "tok_VERY_SECRET" });
     expect(stdout).toContain("GIT_ASKPASS=");

@@ -1,4 +1,4 @@
-import { utcWindow, type UsageVerdict, type AgentHarness, type BlockedReasonCode, type BlockedReasonParams, type HeartbeatPolicy, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
+import { utcWindow, type UsageVerdict, type AgentHarness, type BlockedReasonCode, type BlockedReasonParams, type HeartbeatPolicy, type TaskStatus, type WakeReason } from "@hindsightai/shared";
 
 export interface AdmissionSnapshot {
   /**

@@ -1,4 +1,4 @@
-import type { DetectedHarness } from "@hindsight-os/shared";
+import type { DetectedHarness } from "@hindsightai/shared";
 import { probeCodexSandbox, sandboxFailure } from "../codex-sandbox";
 import { SIGN_IN } from "./shared";
 import type { Check, CheckResult } from "./types";
@@ -46,7 +46,7 @@ export const harnessesCheck: Check = async (ctx, state) => {
     const sandbox = await probeCodexSandbox(ctx.exec, codex.path);
     results.push(sandbox.code === 0
       ? { name: "Codex sandbox", status: "pass", message: "Ran a command in the workspace sandbox" }
-      : { name: "Codex sandbox", status: "fail", message: sandboxFailure(sandbox), fix: "Run hindsight-os onboard to check sandbox prerequisites for this host." });
+      : { name: "Codex sandbox", status: "fail", message: sandboxFailure(sandbox), fix: "Run flywheel onboard to check sandbox prerequisites for this host." });
   }
   const runnable = machine.filter((h) => h.adapter);
   if (runnable.some((h) => h.status === "ready" || h.status === "unknown")) return results;

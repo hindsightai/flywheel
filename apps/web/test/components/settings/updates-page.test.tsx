@@ -16,9 +16,9 @@ describe("UpdatesPage", () => {
   it("names the running version and says it is the newest, with the time of the check", async () => {
     mockFetch([instanceRoute()]);
     show();
-    expect(await screen.findByText("You run Hindsight OS 0.2.1.")).toBeInTheDocument();
+    expect(await screen.findByText("You run Flywheel 0.2.1.")).toBeInTheDocument();
     expect(screen.getByText("This is the newest version. Checked Nov 12, 2026, 10:00 AM.")).toBeInTheDocument();
-    expect(screen.queryByText("hindsight-os update")).toBeNull();
+    expect(screen.queryByText("flywheel update")).toBeNull();
   });
 
   it("shows a new version, its notes, and the command that installs it", async () => {
@@ -29,23 +29,23 @@ describe("UpdatesPage", () => {
     expect(await screen.findByRole("heading", { name: "0.3.0 is available" })).toBeInTheDocument();
     expect(screen.getByText("Agents retry a failed run once.")).toBeInTheDocument();
     expect(screen.getByText("The Home page loads faster.")).toBeInTheDocument();
-    expect(screen.getByText("hindsight-os update")).toBeInTheDocument();
+    expect(screen.getByText("flywheel update")).toBeInTheDocument();
     expect(screen.getByText("It waits for running work to finish, backs up your data, and starts 0.3.0. If 0.3.0 fails to start, it puts 0.2.1 back.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Copy" }));
-    expect(writeText).toHaveBeenCalledWith("hindsight-os update");
+    expect(writeText).toHaveBeenCalledWith("flywheel update");
   });
 
   it("says when the last check failed", async () => {
     mockFetch([instanceRoute({ releaseCheck: { checkedAt: "2026-11-12T10:00:00.000Z", failedAt: "2026-11-13T10:00:00.000Z", problem: "failed" } })]);
     show();
-    expect(await screen.findByText("The last check for a new version failed on Nov 13, 2026, 10:00 AM. Hindsight OS tries again in 24 hours.")).toBeInTheDocument();
+    expect(await screen.findByText("The last check for a new version failed on Nov 13, 2026, 10:00 AM. Flywheel tries again in 24 hours.")).toBeInTheDocument();
     expect(screen.queryByText(/This is the newest version/)).toBeNull();
   });
 
   it("says when no check has run yet", async () => {
     mockFetch([instanceRoute({ releaseCheck: null })]);
     show();
-    expect(await screen.findByText("Hindsight OS checks for a new version once a day. No check has run yet.")).toBeInTheDocument();
+    expect(await screen.findByText("Flywheel checks for a new version once a day. No check has run yet.")).toBeInTheDocument();
   });
 
   it("says a server that runs from a checkout has no version to update", async () => {
@@ -87,7 +87,7 @@ describe("UpdatesPage", () => {
   it("has no skills section when no skill has an update", async () => {
     const calls = mockFetch([instanceRoute(), skillsRoute([skill()])]);
     show();
-    await screen.findByText("You run Hindsight OS 0.2.1.");
+    await screen.findByText("You run Flywheel 0.2.1.");
     await waitFor(() => expect(calls.some((call) => call.url === `${base}/skills`)).toBe(true));
     expect(screen.queryByRole("region", { name: "Skills" })).toBeNull();
   });
@@ -104,17 +104,17 @@ describe("UpdatesPage", () => {
     expect(await screen.findByText("Could not read the version of this server.")).toBeInTheDocument();
   });
 
-  it("names the token when the registry refused this machine", async () => {
+  it("names the public registry when the registry refused this machine", async () => {
     mockFetch([instanceRoute({ releaseCheck: { checkedAt: null, failedAt: "2026-11-13T10:00:00.000Z", problem: "no-access" } })]);
     show();
-    expect(await screen.findByText("The package registry refused this machine. Add a GitHub token with read:packages to ~/.npmrc on the machine that runs Hindsight OS.")).toBeInTheDocument();
+    expect(await screen.findByText("Flywheel could not read @hindsightai/flywheel from the package registry. Check that this machine can reach registry.npmjs.org.")).toBeInTheDocument();
   });
 
   it("says the release channel has no version, and where to find out which channel has one", async () => {
     mockFetch([instanceRoute({ releaseCheck: { checkedAt: null, failedAt: "2026-11-13T10:00:00.000Z", problem: "no-version" } })]);
     show();
     expect(
-      await screen.findByText("No version is published on your release channel yet. Run hindsight-os update on the machine that runs Hindsight OS. It says which channel has a version."),
+      await screen.findByText("No version is published on your release channel yet. Run flywheel update on the machine that runs Flywheel. It says which channel has a version."),
     ).toBeInTheDocument();
   });
 

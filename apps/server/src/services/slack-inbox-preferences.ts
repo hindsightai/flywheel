@@ -3,8 +3,8 @@ import { and, eq, sql } from "drizzle-orm";
 import {
   chatEndpoints, chatExternalPrincipals, chatIdentityLinks, newId, slackInboxLinkChallenges,
   slackInboxPreferences, type Database, type Executor,
-} from "@hindsight-os/db";
-import type { SlackInboxAlertStatus } from "@hindsight-os/shared";
+} from "@hindsightai/db";
+import type { SlackInboxAlertStatus } from "@hindsightai/shared";
 import { ConflictError, ForbiddenError, ValidationError } from "../errors";
 import type { ChatChannelsService } from "./chat-channels";
 import { SlackApiError } from "./slack";
@@ -74,7 +74,7 @@ export function slackInboxPreferencesService(db: Database, channels: Channels) {
       await send(async () => {
         dmId = await channels.openSlackDm(companyId, e.id, dest.memberId, tx);
         if (!dmId.startsWith("D")) throw new ConflictError("Slack did not return a personal direct message.");
-        await channels.postSlackInboxMessage(companyId, e.id, { channel: dmId, text: "Your Hindsight OS inbox alerts are connected to this Slack DM." }, tx);
+        await channels.postSlackInboxMessage(companyId, e.id, { channel: dmId, text: "Your Flywheel inbox alerts are connected to this Slack DM." }, tx);
       });
       const values = { endpointId: e.id, workspaceId: e.workspaceId, memberId: dest.memberId, dmId, enabled: true,
         generation: same ? current.generation : newId(), enabledAt: same ? current.enabledAt : new Date(), lastError: null };
@@ -106,7 +106,7 @@ export function slackInboxPreferencesService(db: Database, channels: Channels) {
           if (!dmId.startsWith("D")) throw new ConflictError("Slack did not return a personal direct message.");
           const values = { ...dest, workspaceId: e.workspaceId, dmId, tokenHash: hash(code), createdAt: new Date() };
           await tx.insert(challenge).values({ companyId, userId, ...values }).onConflictDoUpdate({ target: [challenge.companyId, challenge.userId], set: values });
-          await channels.postSlackInboxMessage(companyId, e.id, { channel: dmId, text: `Your Hindsight OS account-link code is ${code}. Enter it in your account settings within ten minutes. If you did not request this code, ignore it.` }, tx);
+          await channels.postSlackInboxMessage(companyId, e.id, { channel: dmId, text: `Your Flywheel account-link code is ${code}. Enter it in your account settings within ten minutes. If you did not request this code, ignore it.` }, tx);
         });
       }),
       verify: (code: string) => locked(async (tx) => {

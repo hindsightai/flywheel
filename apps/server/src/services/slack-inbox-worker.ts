@@ -2,8 +2,8 @@ import {
   agents, chatEndpoints, chatExternalPrincipals, chatIdentityLinks, requestThreadAttempts, requestThreadMessages, requestThreads,
   slackInboxDeliveries as deliveries, slackInboxMirrors as mirrors, slackInboxPreferences as preferences, taskComments, tasks, teams,
   type Database, type Executor, type Tx,
-} from "@hindsight-os/db";
-import { can, MemberRole, type TenancySlot } from "@hindsight-os/shared";
+} from "@hindsightai/db";
+import { can, MemberRole, type TenancySlot } from "@hindsightai/shared";
 import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import { isRequestFeedbackOpen } from "../repos/request-feedback";
 import { mailRecipient } from "../repos/mail-recipient";
@@ -70,7 +70,7 @@ async function alert(tx: Tx, actor: RequestThreadActor, mirror: Mirror, messageI
       isNotNull(tasks.conversationAgentId), sql`${mailRecipient} = ${actor.userId}::uuid`,
       sql`${taskComments.mailKind} is distinct from 'internal' and coalesce(${taskComments.sourceTrust}->>'state','') <> 'quarantined'`));
   if (!mail) return null;
-  const author = [mail.team, mail.sender ?? "Hindsight OS"].filter(Boolean).join(" · ");
+  const author = [mail.team, mail.sender ?? "Flywheel"].filter(Boolean).join(" · ");
   return { status: null, text: [safe(author), safe(mail.subject), safe(mail.message.body.slice(0, 10_000)),
     `<${slackInboxUrl(publicUrl, slug, mirror.sourceId)}|Open inbox message>`].join("\n\n") };
 }

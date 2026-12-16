@@ -30,12 +30,12 @@ const secretProbe = esbuild.buildSync({
   write: false,
   platform: "node",
   format: "cjs",
-  define: { "import.meta.url": JSON.stringify("file:///opt/hos/node_modules/@vectorize-io/hindsight-os/dist/index.js") },
+  define: { "import.meta.url": JSON.stringify("file:///opt/flywheel/node_modules/@hindsightai/flywheel/dist/index.js") },
   logLevel: "silent",
 }).outputFiles[0].text;
-const image = process.env.HOS_VERIFY_IMAGE || "hindsight-os:local";
-const previousImage = process.env.HOS_VERIFY_UPGRADE_FROM || image;
-const name = "hos-proof-" + randomUUID();
+const image = process.env.FLYWHEEL_VERIFY_IMAGE || "flywheel:local";
+const previousImage = process.env.FLYWHEEL_VERIFY_UPGRADE_FROM || image;
+const name = "flywheel-proof-" + randomUUID();
 const volume = name + "-data";
 const restored = name + "-restored";
 const real = process.argv.includes("--real-memory");
@@ -55,7 +55,7 @@ function docker(args, input, timeout = 120_000) {
 async function api(path, options = {}) {
   const response = await fetch(base + path, {
     ...options,
-    headers: { "x-hos-access-token": token, ...options.headers },
+    headers: { "x-flywheel-access-token": token, ...options.headers },
   });
   assert.ok(response.ok, `${options.method || "GET"} ${path}: ${response.status} ${response.ok ? "" : await response.text()}`);
   return response;
@@ -73,23 +73,23 @@ async function start(data, tag) {
     "--security-opt",
     "seccomp=" + fileURLToPath(new URL("../docker/browser/seccomp.json", import.meta.url)),
     "-e",
-    "HOS_FAKE_ADAPTER=1",
-    ...(real ? ["-e", "HINDSIGHT_API_RETAIN_EXTRACTION_MODE=chunks"] : ["-e", "HOS_HINDSIGHT_MODE=fake"]),
+    "FLYWHEEL_FAKE_ADAPTER=1",
+    ...(real ? ["-e", "HINDSIGHT_API_RETAIN_EXTRACTION_MODE=chunks"] : ["-e", "FLYWHEEL_HINDSIGHT_MODE=fake"]),
     "-v",
     data + ":/data",
     "-p",
     "127.0.0.1:" + publicPort + ":8080",
     "-e",
-    "HOS_PUBLIC_URL=http://127.0.0.1:" + publicPort,
+    "FLYWHEEL_PUBLIC_URL=http://127.0.0.1:" + publicPort,
     tag,
   ]);
   base = "http://" + docker(["port", name, "8080/tcp"]);
   const began = Date.now();
   while (Date.now() - began < 30 * 60_000) {
     assert.equal(docker(["inspect", "-f", "{{.State.Running}}", name]), "true", "container exited; use --keep to inspect the volume");
-    const health = spawnSync("docker", ["exec", name, "node", "/opt/hos/health.mjs"], { timeout: 10_000 });
+    const health = spawnSync("docker", ["exec", name, "node", "/opt/flywheel/health.mjs"], { timeout: 10_000 });
     if (health.status === 0) {
-      token = new URL(docker(["exec", name, "hindsight-os", "access-token"]).match(/https?:\/\/[^\s]+\?token=[\w-]+/u)[0]).searchParams.get(
+      token = new URL(docker(["exec", name, "flywheel", "access-token"]).match(/https?:\/\/[^\s]+\?token=[\w-]+/u)[0]).searchParams.get(
         "token",
       );
       console.log("API, memory, web, and browser ready in", Math.ceil((Date.now() - began) / 1000), "seconds");
@@ -106,8 +106,8 @@ function stop() {
 // This runs inside the container; the relay token and CDP socket stay on its private loopback.
 async function browserFixture(profileId, mode) {
   const { readFile } = await import("node:fs/promises");
-  const token = await readFile(process.env.HOS_HOME + "/default/relay-token", "utf8");
-  const relay = process.env.HOS_BROWSER_RELAY_URL;
+  const token = await readFile(process.env.FLYWHEEL_HOME + "/default/relay-token", "utf8");
+  const relay = process.env.FLYWHEEL_BROWSER_RELAY_URL;
   const headers = { authorization: "Bearer " + token, "content-type": "application/json" };
   const opened = await fetch(relay + "/sessions", {
     method: "POST",

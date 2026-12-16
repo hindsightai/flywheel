@@ -1,4 +1,4 @@
-import { CompanyList } from "@hindsight-os/shared";
+import { CompanyList } from "@hindsightai/shared";
 import { apiFetch } from "@/lib/api/client";
 
 /**

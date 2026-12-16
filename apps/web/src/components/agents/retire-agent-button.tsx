@@ -3,7 +3,7 @@
 import { UserRoundMinus } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { Agent } from "@hindsight-os/shared";
+import type { Agent } from "@hindsightai/shared";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -16,7 +16,7 @@ import {
   AlertDialogTrigger,
   Button,
   buttonVariants,
-} from "@hindsight-os/ui";
+} from "@hindsightai/ui";
 import { useRetireAgent } from "@/lib/api/agents";
 
 /**

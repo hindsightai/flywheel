@@ -1,6 +1,6 @@
-import { connectionGrants, deliverableTypes, newId, taskInteractions, pipelineStages, rules, toolApplications, toolConnections, workProducts } from "@hindsight-os/db";
+import { connectionGrants, deliverableTypes, newId, taskInteractions, pipelineStages, rules, toolApplications, toolConnections, workProducts } from "@hindsightai/db";
 import { and, eq, isNull, or } from "drizzle-orm";
-import type { Run, RunOutcome, RunUsage, Task, WakeReason, WakeupRequest } from "@hindsight-os/shared";
+import type { Run, RunOutcome, RunUsage, Task, WakeReason, WakeupRequest } from "@hindsightai/shared";
 import { RUN_ID_HEADER } from "../../src/auth/current-actor";
 import type { TestContext } from "./harness";
 
@@ -563,7 +563,7 @@ export async function anEnvironment(ctx: TestContext, companyId: string, over: R
   return (await created(ctx, `/api/v1/companies/${companyId}/environments`, {
     name: "Build box",
     driver: "ssh",
-    config: { host: "build.internal", user: "hos", privateKey: { secretKey: "BUILD_BOX_KEY" } },
+    config: { host: "build.internal", user: "flywheel", privateKey: { secretKey: "BUILD_BOX_KEY" } },
     ...over,
   })) as { id: string; name: string; driver: string; provider: string | null; isDefault: boolean };
 }

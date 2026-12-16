@@ -13,7 +13,7 @@ The catalog migration covers 18 shipped team packages. The [conversion ledger](.
 
 ## Reproduce
 
-- Run `pnpm check` with a disposable PostgreSQL database available at `HOS_DATABASE_URL`.
+- Run `pnpm check` with a disposable PostgreSQL database available at `FLYWHEEL_DATABASE_URL`.
 - Run `pnpm e2e catalog-start.spec.ts team-dashboard-parity.spec.ts` with the fake harness and test database.
 - Build the packed CLI with `pnpm build` and run `node scripts/verify-install.mjs --managed --upgrade` with the verification environment described in that script.
 - Use the [fixed-input video smoke](portable-video.ts) with a packed CLI and disposable legacy media installation. The fixture selects local narration explicitly. [Recorded stream, caption and retrieval measurements](portable-video-receipt.json)

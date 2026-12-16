@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { Button } from "@hindsight-os/ui";
+import { Button } from "@hindsightai/ui";
 import type { RemovalKind } from "@/lib/api/removal";
 import { DeleteDialog } from "@/components/removal/delete-dialog";
 

@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { businessFunctions, facts, goals, hypotheses, newId, rules, taskInteractions } from "@hindsight-os/db";
-import { EVIDENCE_MAX, MeasureDefine, PACING_LABELS, TAKES_A_CHANGE, type GoalList, type GoalSetResult } from "@hindsight-os/shared";
+import { businessFunctions, facts, goals, hypotheses, newId, rules, taskInteractions } from "@hindsightai/db";
+import { EVIDENCE_MAX, MeasureDefine, PACING_LABELS, TAKES_A_CHANGE, type GoalList, type GoalSetResult } from "@hindsightai/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
 import { hasCompoundLine } from "../../src/services/goals";
@@ -429,7 +429,7 @@ it("requires a fixed reporting currency for a new monetary goal and target", asy
     reason: "Compare this month's receipts.",
   };
   await expect(ctx.services.kpis.setTarget(companyId, target, { kind: "user", id: ctx.operator.id })).rejects.toThrow(/currency/i);
-  const { KpiDefine } = await import("@hindsight-os/shared");
+  const { KpiDefine } = await import("@hindsightai/shared");
   const fixed = await ctx.services.kpis.define(
     companyId,
     functionId,

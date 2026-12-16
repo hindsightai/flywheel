@@ -1,5 +1,5 @@
-import { newId, type Database } from "@hindsight-os/db";
-import type { ToolRuntimeSlot, ToolStdioTemplate, ToolStdioTemplateCreate } from "@hindsight-os/shared";
+import { newId, type Database } from "@hindsightai/db";
+import type { ToolRuntimeSlot, ToolStdioTemplate, ToolStdioTemplateCreate } from "@hindsightai/shared";
 import { ConflictError, DomainError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import type { McpConnector, McpSession } from "../mcp/client";

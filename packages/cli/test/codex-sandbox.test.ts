@@ -16,7 +16,7 @@ test("Ubuntu repair installs the distro helper, activates its profile, then veri
     if (file === "codex") {
       assert.deepEqual(args, ["sandbox", "-c", 'sandbox_mode="workspace-write"', "-c", "sandbox_workspace_write.network_access=true", "--", "/bin/pwd"]);
       assert.ok(opts?.cwd);
-      assert.match(opts.cwd, /hos-codex-probe-/);
+      assert.match(opts.cwd, /flywheel-codex-probe-/);
       return ++probed === 1 ? denied : { ...ok, stdout: opts.cwd };
     }
     return file === "/usr/bin/test" ? { ...ok, code: 1 } : ok;

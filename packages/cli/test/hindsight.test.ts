@@ -15,7 +15,7 @@ const quiet = { log: () => {}, say: () => {} };
 test("the image starts its packaged memory service with the managed instance settings", async () => {
   const config = defaultConfig("default");
   const result = await ensureHindsight(
-    { paths, config, env: { HOS_BUNDLED_MEMORY: process.execPath }, ...quiet },
+    { paths, config, env: { FLYWHEEL_BUNDLED_MEMORY: process.execPath }, ...quiet },
     { healthy: async () => false, exec: fakeExec({}), ensureUv: async () => { throw new Error("unexpected uv download"); } },
   );
   assert.equal(result.source, "bundled");
@@ -37,9 +37,9 @@ test("an external Hindsight that answers /health is used and nothing is started"
   assert.deepEqual(result, { url: "http://memory.local:8888", child: null, source: "external" });
 });
 
-test("HOS_HINDSIGHT_URL set and healthy wins even in managed mode", async () => {
+test("FLYWHEEL_HINDSIGHT_URL set and healthy wins even in managed mode", async () => {
   const result = await ensureHindsight(
-    { paths, config: defaultConfig("default"), env: { HOS_HINDSIGHT_URL: "http://localhost:8888" }, ...quiet },
+    { paths, config: defaultConfig("default"), env: { FLYWHEEL_HINDSIGHT_URL: "http://localhost:8888" }, ...quiet },
     { healthy: async (u) => u === "http://localhost:8888", exec: fakeExec({}) },
   );
   assert.equal(result.source, "external");
@@ -58,14 +58,14 @@ test("managed mode builds a uvx child with pg0 and the LLM provider from the con
   assert.equal(result.child.command, "uvx");
   assert.deepEqual(result.child.args, ["--python", "3.12", "--with", "opentelemetry-api==1.45.3", "--from", "hindsight-api==1.2.0", "hindsight-api", "--host", "127.0.0.1", "--port", "8890"]);
   const env = result.child.env!;
-  assert.equal(env.HINDSIGHT_API_DATABASE_URL, "pg0://hindsight-os-default:54331");
+  assert.equal(env.HINDSIGHT_API_DATABASE_URL, "pg0://flywheel-default:54331");
   assert.equal(env.HINDSIGHT_API_LLM_PROVIDER, "claude-code");
   assert.equal(env.HINDSIGHT_API_PORT, "8890");
   assert.equal(env.HOME, undefined, "the user's HOME stays untouched so pg0 and the model cache land where Hindsight documents them");
 });
 
 test("hindsightChildEnv forwards HINDSIGHT_API_* overrides from the instance environment", () => {
-  const env = hindsightChildEnv(defaultConfig("default"), { PATH: "/x", HINDSIGHT_API_LLM_API_KEY: "sk-1", HINDSIGHT_API_LLM_MODEL: "gpt-4.1-mini", HOS_LOG_LEVEL: "debug" });
+  const env = hindsightChildEnv(defaultConfig("default"), { PATH: "/x", HINDSIGHT_API_LLM_API_KEY: "sk-1", HINDSIGHT_API_LLM_MODEL: "gpt-4.1-mini", FLYWHEEL_LOG_LEVEL: "debug" });
   assert.equal(env.HINDSIGHT_API_LLM_API_KEY, "sk-1");
   assert.equal(env.HINDSIGHT_API_LLM_MODEL, "gpt-4.1-mini");
   assert.equal(env.HINDSIGHT_API_LOG_LEVEL, "debug");
@@ -87,7 +87,7 @@ test("docker is the fallback when uv cannot be made available and docker exists"
   assert.equal(result.child?.command, "docker");
   assert.ok(result.child?.args.includes(config.hindsight.image!), "the image of this release, a fixed tag");
   assert.ok(!result.child?.args.some((a) => a.endsWith(":latest")));
-  assert.ok(result.child?.args.includes(`hindsight-os-default-memory`));
+  assert.ok(result.child?.args.includes(`flywheel-default-memory`));
 });
 
 test("the docker runner uses the image in config.json, and the release's image when config.json names none", async () => {
@@ -104,7 +104,7 @@ test("the sibling source checkout is the developer fallback and a missing one is
   const config = defaultConfig("default");
   await assert.rejects(
     ensureHindsight(
-      { paths, config, env: { HOS_HINDSIGHT_SOURCE_DIR: "/nowhere/hindsight-api-slim" }, ...quiet },
+      { paths, config, env: { FLYWHEEL_HINDSIGHT_SOURCE_DIR: "/nowhere/hindsight-api-slim" }, ...quiet },
       {
         healthy: async () => false,
         exec: fakeExec({}),

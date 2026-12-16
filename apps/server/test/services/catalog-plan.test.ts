@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { agents, deliverableTypes, measures, pipelineStages, routines, tasks } from "@hindsight-os/db";
-import { WATCH_COMPETITORS, findSolution, type SolutionInstantiated } from "@hindsight-os/shared";
+import { agents, deliverableTypes, measures, pipelineStages, routines, tasks } from "@hindsightai/db";
+import { WATCH_COMPETITORS, findSolution, type SolutionInstantiated } from "@hindsightai/shared";
 import { createCompany } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { leadOfInstall } from "../support/open-the-plan";

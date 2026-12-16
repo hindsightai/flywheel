@@ -27,7 +27,7 @@ found AS (
     CASE WHEN position(reverse(t.reading_start) in reverse(r."instructions")) > 0
       THEN length(r."instructions") - length(t.reading_start) - position(reverse(t.reading_start) in reverse(r."instructions")) + 2
       ELSE 0 END AS at
-  FROM "hindsight_os"."routines" r CROSS JOIN texts t
+  FROM "flywheel"."routines" r CROSS JOIN texts t
 ),
 -- The block goes when the instruction ends with its 4 fixed lines, and only the lines of the measures and the line
 -- with the function are between its start and those 4 lines.
@@ -50,13 +50,13 @@ next AS (
   FROM no_reading n
 ),
 changed AS (
-  UPDATE "hindsight_os"."routines" r
+  UPDATE "flywheel"."routines" r
   SET "instructions" = next.instructions, "updated_at" = now()
   FROM next
   WHERE r."id" = next."id" AND next.instructions <> next.old
   RETURNING r."id", r."company_id", r."instructions"
 )
-INSERT INTO "hindsight_os"."routine_revisions" ("id", "company_id", "routine_id", "revision_number", "definition", "summary")
+INSERT INTO "flywheel"."routine_revisions" ("id", "company_id", "routine_id", "revision_number", "definition", "summary")
 SELECT gen_random_uuid(), c."company_id", c."id", last."revision_number" + 1, jsonb_set(last."definition", '{instructions}', to_jsonb(c."instructions")), 'The text that setup added from server code is removed. The method is in a skill.'
 FROM changed c
-JOIN LATERAL (SELECT v."revision_number", v."definition" FROM "hindsight_os"."routine_revisions" v WHERE v."routine_id" = c."id" ORDER BY v."revision_number" DESC LIMIT 1) last ON true;
+JOIN LATERAL (SELECT v."revision_number", v."definition" FROM "flywheel"."routine_revisions" v WHERE v."routine_id" = c."id" ORDER BY v."revision_number" DESC LIMIT 1) last ON true;

@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { vi } from "vitest";
-import { agents, taskInteractions, teams } from "@hindsight-os/db";
+import { agents, taskInteractions, teams } from "@hindsightai/db";
 import { createCompany, createTask, createTeam, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { fixOf } from "../../src/runtime/runtime-faults";

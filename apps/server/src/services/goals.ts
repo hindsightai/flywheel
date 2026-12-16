@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
-import { goals, kpis, measures, type Database, type Executor } from "@hindsight-os/db";
-import { EVIDENCE_NOTE_MAX, PACING_LABELS, pacingOf, type Goal, type RequestEffect, type GoalCreate, type GoalRead, type GoalStatus, type GoalWarning } from "@hindsight-os/shared";
+import { goals, kpis, measures, type Database, type Executor } from "@hindsightai/db";
+import { EVIDENCE_NOTE_MAX, PACING_LABELS, pacingOf, type Goal, type RequestEffect, type GoalCreate, type GoalRead, type GoalStatus, type GoalWarning } from "@hindsightai/shared";
 import { requireTargetCurrency } from "./kpis";
 import { findKpiByKey, findMeasure, measuresByKeys } from "../repos/facts";
 import { metricSeries } from "./metric-series";

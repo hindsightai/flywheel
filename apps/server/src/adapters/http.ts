@@ -73,7 +73,7 @@ export function createHttpAdapter(fetchImpl: typeof fetch = fetch): AdapterModul
         const res = await fetchImpl(url, {
           method,
           headers: { ...extra, "content-type": "application/json" },
-          body: JSON.stringify({ runId: ctx.runId, companyId: ctx.companyId, agentId: ctx.agent.id, taskId: ctx.task?.id ?? null, prompt: ctx.prompt, systemPrompt: ctx.systemPrompt, api: { url: ctx.env.HOS_API_URL, key: ctx.env.HOS_API_KEY, runIdHeader: "x-hos-run-id" } }),
+          body: JSON.stringify({ runId: ctx.runId, companyId: ctx.companyId, agentId: ctx.agent.id, taskId: ctx.task?.id ?? null, prompt: ctx.prompt, systemPrompt: ctx.systemPrompt, api: { url: ctx.env.FLYWHEEL_API_URL, key: ctx.env.FLYWHEEL_API_KEY, runIdHeader: "x-flywheel-run-id" } }),
           signal: controller.signal,
         });
         await ctx.onLog("stdout", `HTTP ${method} ${url} → ${res.status}\n`);

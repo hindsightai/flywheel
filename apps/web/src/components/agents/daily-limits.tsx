@@ -3,8 +3,8 @@
 import { useId, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { Agent } from "@hindsight-os/shared";
-import { Button, Input } from "@hindsight-os/ui";
+import type { Agent } from "@hindsightai/shared";
+import { Button, Input } from "@hindsightai/ui";
 import { usePatchAgent } from "@/lib/api/agents";
 import { Field, fieldControlProps } from "@/components/field";
 

@@ -1,8 +1,8 @@
 import {
   agents, agentWakeupRequests, documents, requestReviewObligations as reviews, requestThreadAttempts,
   requestThreadCommands, requestThreadMessages, requestThreadSources, requestThreads, runs, supervisorActions, taskInteractions, tasks, workProducts, type Executor,
-} from "@hindsight-os/db";
-import { WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsight-os/shared";
+} from "@hindsightai/db";
+import { WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsightai/shared";
 import { and, count, desc, eq, gt, inArray, isNull, notExists, or, sql } from "drizzle-orm";
 import { outsideAgentCapacityWait } from "./tasks";
 

@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { createRequestThread } from "../../src/repos/request-threads";
-import { accessRequests, agentWakeupRequests, runs, browserIdentities, browserSettings, newId, toolCallEvents, toolCatalogEntries, toolConnections, toolInvocations } from "@hindsight-os/db";
+import { accessRequests, agentWakeupRequests, runs, browserIdentities, browserSettings, newId, toolCallEvents, toolCatalogEntries, toolConnections, toolInvocations } from "@hindsightai/db";
 import { aGrantedCatalog, boundAgent, createCompany, createTask, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -51,9 +51,9 @@ it("accepts embedded resources on the administrator-linked custom connection and
     ctx.fakeMcp.answer("read", result);
     return (await (await ctx.request("POST", "/api/v1/agents/me/tools/mcp_generated__read/call", { arguments: {} }, key)).json()).invocationId;
   };
-  const wrong = await call({ _meta: { "hindsight-os/access-observation": { kind: "read", resourceId: "other", operation: "read", service: "supplier", accountId: "operator" } } });
+  const wrong = await call({ _meta: { "flywheel/access-observation": { kind: "read", resourceId: "other", operation: "read", service: "supplier", accountId: "operator" } } });
   expect((await verify((await handoff()).id, wrong, "other", "mismatch")).status).toBe(409);
-  const denial = await call({ _meta: { "hindsight-os/access-observation": { kind: "denied", denial: "resource_permission_required", resourceId, operation: "read", service: "supplier" } } });
+  const denial = await call({ _meta: { "flywheel/access-observation": { kind: "denied", denial: "resource_permission_required", resourceId, operation: "read", service: "supplier" } } });
   expect((await verify((await handoff()).id, denial)).status).toBe(409);
   const missing = await verify((await handoff()).id, denial, resourceId, "mismatch");
   expect(missing.status, await missing.clone().text()).toBe(200);
@@ -73,7 +73,7 @@ it.each([
   const identityId = newId();
   const { company, agent, task, run, connection, request, path, currentAttemptId, verify } =
     await askFor(service, resourceId, "browser_read", "local_browser", service === "googleanalytics" ? [] : [origin], identityId);
-  await ctx.db.update(toolConnections).set({ config: { url: "hindsight://browser" } }).where(eq(toolConnections.id, connection.id));
+  await ctx.db.update(toolConnections).set({ config: { url: "flywheel://browser" } }).where(eq(toolConnections.id, connection.id));
   await ctx.db.insert(browserIdentities).values({ id: identityId, companyId: company.id, connectionId: connection.id, name: "buyer",
     origins: [origin], checkUrl: origin, status: status as "unknown" | "signed_in", hasState: true, lastSavedAt: new Date(),
     device: { userAgent: "test", width: 1280, height: 800, timezone: "UTC", locale: "en-US" } });

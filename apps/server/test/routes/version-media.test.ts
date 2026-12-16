@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { MIGRATIONS_DIR, runs, tasks, assets, artifacts, documentRevisions, evidenceTypes, evidenceTypeVersions, finalStagePolicies, workProductMemoryCases, pipelineStages, workProductLookbacks, businessFunctions, deliverableTypes, taskComments, workProductActivity, agentWakeupRequests, newId, requestThreads, requestReviewObligations, requestThreadAttempts, taskInteractions } from "@hindsight-os/db";
+import { MIGRATIONS_DIR, runs, tasks, assets, artifacts, documentRevisions, evidenceTypes, evidenceTypeVersions, finalStagePolicies, workProductMemoryCases, pipelineStages, workProductLookbacks, businessFunctions, deliverableTypes, taskComments, workProductActivity, agentWakeupRequests, newId, requestThreads, requestReviewObligations, requestThreadAttempts, taskInteractions } from "@hindsightai/db";
 import { readFileSync } from "node:fs";
 import { mkdtemp, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,7 +8,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { vi, afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { deliverableBase, aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, finishRun, hireAgent, stagesForType, startRun, wakesFor, writeNextTask } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
-import { DISTRIBUTE_CONTENT_ON_SOCIAL, LOOK_FOR_INVESTMENT_OPPORTUNITIES, PUBLISH_LONG_FORM_CONTENT, RUN_A_YOUTUBE_CHANNEL, type Solution } from "@hindsight-os/shared";
+import { DISTRIBUTE_CONTENT_ON_SOCIAL, LOOK_FOR_INVESTMENT_OPPORTUNITIES, PUBLISH_LONG_FORM_CONTENT, RUN_A_YOUTUBE_CHANNEL, type Solution } from "@hindsightai/shared";
 import { setWorkMemoryPolicyWithin, submitWorkMemoryWithin } from "../../src/services/work-product-memory";
 import { lifecycleTypeKeyOf, typesOf } from "../../src/services/solutions";
 import { installEvidencePolicy } from "../../src/services/work-evidence";
@@ -25,7 +25,7 @@ let ctx: TestContext;
 let companyId: string;
 let instanceDir: string;
 beforeAll(async () => {
-  instanceDir = await mkdtemp(join(tmpdir(), "hos-version-media-"));
+  instanceDir = await mkdtemp(join(tmpdir(), "flywheel-version-media-"));
   ctx = await createTestContext({ instanceDir }, { runtime: "manual" });
 });
 afterAll(async () => {
@@ -747,7 +747,7 @@ describe("the version shown in an inbox publishing review", () => {
       expect(await repairWakes()).toHaveLength(0);
       const answer = await ctx.request("POST", `/api/v1/agents/me/request-threads/${first.id}/messages`, {
         subject: first.subject, body: "The opening uses the lower voice. The ending uses the original recording.", deliveryKey: newId(),
-      }, boundAgent(answerRun.env.HOS_API_KEY!, answerRun.runId));
+      }, boundAgent(answerRun.env.FLYWHEEL_API_KEY!, answerRun.runId));
       expect(answer.status, await answer.clone().text()).toBe(201);
     } finally {
       await ctx.fakeAdapter.releaseAll();
@@ -770,7 +770,7 @@ describe("the version shown in an inbox publishing review", () => {
       expect(repair.prompt).toContain(voiceQuestion);
       expect(repair.prompt).toContain(first.messages[0]!.review!.revisionId);
       expect(repair.prompt).toContain("request_review");
-      const key = boundAgent(repair.env.HOS_API_KEY!, repair.runId);
+      const key = boundAgent(repair.env.FLYWHEEL_API_KEY!, repair.runId);
       const draft = { threadId: first.id, expectedAttemptId: first.currentAttemptId, expectedOwnerMessageId: receipt.messageId, subject: first.subject, body: "Please approve the same cut for publishing.", deliveryKey: newId() };
       const ask = () => ctx.request("POST", `/api/v1/agents/me/tasks/${short.task.id}/request-review`, { summary: draft.body,
         scope: { kind: "product_checkpoint", workProductId: short.workProduct.id, stageId: short.workProduct.stageId },

@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, lt, sql } from "drizzle-orm";
-import { taskInteractions, toolActionRequests, toolCatalogEntries, toolConnections, toolInvocations, type Executor } from "@hindsight-os/db";
-import type { ToolActionRequest, ToolRiskLevel } from "@hindsight-os/shared";
+import { taskInteractions, toolActionRequests, toolCatalogEntries, toolConnections, toolInvocations, type Executor } from "@hindsightai/db";
+import type { ToolActionRequest, ToolRiskLevel } from "@hindsightai/shared";
 
 export type ToolActionRequestRow = typeof toolActionRequests.$inferSelect;
 export type NewToolActionRequestRow = typeof toolActionRequests.$inferInsert;

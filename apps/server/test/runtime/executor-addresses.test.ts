@@ -4,7 +4,7 @@ import { createTestContext, type TestContext } from "../support/harness";
 /** Three addresses: people use the web app, other machines use the public API, and an agent here uses its own. */
 let ctx: TestContext;
 beforeAll(async () => {
-  ctx = await createTestContext({ publicUrl: "https://hos.test", webUrl: "https://web.hos.test", agentApiUrl: "http://127.0.0.1:4800" });
+  ctx = await createTestContext({ publicUrl: "https://flywheel.test", webUrl: "https://web.flywheel.test", agentApiUrl: "http://127.0.0.1:4800" });
 });
 beforeEach(() => ctx.reset());
 afterAll(() => ctx.close());
@@ -20,7 +20,7 @@ describe("the addresses a run is given", () => {
     const agent = await anAgentInEnvironment(ctx, company.id, null);
     await ctx.request("POST", `/api/v1/companies/${company.id}/agents/${agent.id}/wakeup`, { reason: "manual" });
     await drive();
-    expect(ctx.fakeAdapter.calls.at(-1)!.env.HOS_API_URL).toBe("http://127.0.0.1:4800");
+    expect(ctx.fakeAdapter.calls.at(-1)!.env.FLYWHEEL_API_URL).toBe("http://127.0.0.1:4800");
   });
 
   it("an agent in a sandbox reaches the API at the public address", async () => {
@@ -29,7 +29,7 @@ describe("the addresses a run is given", () => {
     const agent = await anAgentInEnvironment(ctx, company.id, env.id);
     await ctx.request("POST", `/api/v1/companies/${company.id}/agents/${agent.id}/wakeup`, { reason: "manual" });
     await drive();
-    expect(ctx.fakeAdapter.calls.at(-1)!.env.HOS_API_URL).toBe("https://hos.test");
+    expect(ctx.fakeAdapter.calls.at(-1)!.env.FLYWHEEL_API_URL).toBe("https://flywheel.test");
   });
 
   it("the task link in the prompt goes to the web app", async () => {
@@ -38,6 +38,6 @@ describe("the addresses a run is given", () => {
     const task = (await createTask(ctx, company.id, { title: "Work" })) as { id: string; identifier: string };
     await ctx.request("PATCH", `/api/v1/companies/${company.id}/tasks/${task.id}`, { assignee: { kind: "agent", id: agent.id } });
     await drive();
-    expect(ctx.fakeAdapter.calls.at(-1)!.prompt).toContain(`Task page: https://web.hos.test/c/${company.slug}/tasks/${task.identifier}`);
+    expect(ctx.fakeAdapter.calls.at(-1)!.prompt).toContain(`Task page: https://web.flywheel.test/c/${company.slug}/tasks/${task.identifier}`);
   });
 });

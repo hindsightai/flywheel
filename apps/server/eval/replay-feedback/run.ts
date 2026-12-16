@@ -4,16 +4,16 @@
  * The runner replays streams of feedback through the learning loop on a real Hindsight. For each note of the person,
  * it runs `distill` and `personRules.apply`, through `personRules.fromNote`. Each fixture prints 3 numbers. The runner exits 1 when a number is under 0.8.
  *
- * It needs `HOS_HINDSIGHT_URL` and the Postgres of the server tests. CI does not run it. See README.md.
+ * It needs `FLYWHEEL_HINDSIGHT_URL` and the Postgres of the server tests. CI does not run it. See README.md.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { and, eq, sql } from "drizzle-orm";
-import { agents, newId, ruleHits, rules, taskComments, teams } from "@hindsight-os/db";
-import { createRealHindsight, health, type HindsightBanks } from "@hindsight-os/hindsight-client";
-import { TaskCreate } from "@hindsight-os/shared";
-import type { CatalogSkill } from "@hindsight-os/skills-catalog";
+import { agents, newId, ruleHits, rules, taskComments, teams } from "@hindsightai/db";
+import { createRealHindsight, health, type HindsightBanks } from "@hindsightai/hindsight-client";
+import { TaskCreate } from "@hindsightai/shared";
+import type { CatalogSkill } from "@hindsightai/skills-catalog";
 import { createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, stagesForType } from "../../test/support/fixtures";
 import { keyOfRule } from "../../src/repos/rules";
 import { createTestContext, type TestContext } from "../../test/support/harness";
@@ -277,9 +277,9 @@ async function main(): Promise<number> {
   const args = process.argv.slice(2);
   const only = args.includes("--only") ? args[args.indexOf("--only") + 1]!.split(",") : null;
   const keepBank = args.includes("--keep-banks");
-  const url = process.env.HOS_HINDSIGHT_URL;
+  const url = process.env.FLYWHEEL_HINDSIGHT_URL;
   if (!url) {
-    console.error("Set HOS_HINDSIGHT_URL to a Hindsight server with an LLM. The eval does not run on the fake.");
+    console.error("Set FLYWHEEL_HINDSIGHT_URL to a Hindsight server with an LLM. The eval does not run on the fake.");
     return 2;
   }
   const probe = await health(url, { timeoutMs: 5000 });
@@ -296,7 +296,7 @@ async function main(): Promise<number> {
   for (const fixture of fixtures) checkFixture(fixture);
 
   const counts = new Map<string, number>();
-  const client = countingClient(createRealHindsight({ baseUrl: url, apiKey: process.env.HOS_HINDSIGHT_API_KEY }), counts);
+  const client = countingClient(createRealHindsight({ baseUrl: url, apiKey: process.env.FLYWHEEL_HINDSIGHT_API_KEY }), counts);
   const ctx = await createTestContext({}, { hindsight: client, runtime: "manual", databaseSuffix: "replay_eval", freshDatabase: true });
   const results: FixtureResult[] = [];
   try {

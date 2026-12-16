@@ -4,8 +4,8 @@ import { useRef } from "react";
 import { Paperclip, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { TaskAttachment } from "@hindsight-os/shared";
-import { Button, IconButton } from "@hindsight-os/ui";
+import type { TaskAttachment } from "@hindsightai/shared";
+import { Button, IconButton } from "@hindsightai/ui";
 import { useAttachFile, useDetachFile, useTaskAttachments } from "@/lib/api/attachments";
 
 /** Bytes to something a person reads: 2048 → "2 KB", 5_242_880 → "5 MB". */

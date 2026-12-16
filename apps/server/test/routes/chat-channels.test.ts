@@ -1,8 +1,8 @@
 import { createHmac } from "node:crypto";
 import { toUser } from "../../src/repos/users";
 import { eq } from "drizzle-orm";
-import { agentWakeupRequests, requestThreadCommands, requestThreadMessages, slackInboxDeliveries, slackInboxMirrors, tasks, agents, chatConversations, chatDeliveries, chatEndpoints, chatExternalPrincipals, chatMessageLinks, decisions, newId, rules, slackInboxPreferences, taskComments, users } from "@hindsight-os/db";
-import type { ChatEndpoint } from "@hindsight-os/shared";
+import { agentWakeupRequests, requestThreadCommands, requestThreadMessages, slackInboxDeliveries, slackInboxMirrors, tasks, agents, chatConversations, chatDeliveries, chatEndpoints, chatExternalPrincipals, chatMessageLinks, decisions, newId, rules, slackInboxPreferences, taskComments, users } from "@hindsightai/db";
+import type { ChatEndpoint } from "@hindsightai/shared";
 import { createRequestThread, getOpenRequestAttempt } from "../../src/repos/request-threads";
 import { createCompany, createTask, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -499,7 +499,7 @@ describe("personal Slack inbox alerts", () => {
 });
 
 it("delivers a custom team's question and applies one signed Slack answer to the original inbox item", async () => {
-  const { newId, requestThreads, requestThreadAttempts, requestThreadMessages, slackInboxMirrors } = await import("@hindsight-os/db");
+  const { newId, requestThreads, requestThreadAttempts, requestThreadMessages, slackInboxMirrors } = await import("@hindsightai/db");
   const { company, agent, endpoint } = await aChannel();
   const base = `/api/v1/companies/${company.id}/chat/inbox-alerts`;
   const enabled = await ctx.request("PUT", base, { endpointId: endpoint.id, memberId: "U_INSTALLER" });

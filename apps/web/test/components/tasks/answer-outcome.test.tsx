@@ -1,5 +1,5 @@
 import { act, screen } from "@testing-library/react";
-import type { AnswerOutcome } from "@hindsight-os/shared";
+import type { AnswerOutcome } from "@hindsightai/shared";
 import { api, company, ids, interaction, liveRunItem, task, taskSummary } from "@test/fixtures";
 import { mockFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";

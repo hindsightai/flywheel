@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { KpiReadingList, MeasureList } from "@hindsight-os/shared";
+import { KpiReadingList, MeasureList } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
 

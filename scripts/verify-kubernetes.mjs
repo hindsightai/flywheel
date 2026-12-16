@@ -39,8 +39,8 @@ async function forward(name, portNumber = 4800) {
 }
 
 try {
-  assert.equal(JSON.parse(kubectl("get", "namespace", namespace, "-o", "json")).metadata.labels["hindsight-os/disposable"], "true",
-    "The namespace must be explicitly labelled hindsight-os/disposable=true");
+  assert.equal(JSON.parse(kubectl("get", "namespace", namespace, "-o", "json")).metadata.labels["flywheel/disposable"], "true",
+    "The namespace must be explicitly labelled flywheel/disposable=true");
   const selector = "app.kubernetes.io/instance=" + release + ",app.kubernetes.io/component=api";
   const pods = () => JSON.parse(kubectl("get", "pods", "-l", selector, "-o", "json")).items.filter(p =>
     !p.metadata.deletionTimestamp && p.status.conditions?.some(c => c.type === "Ready" && c.status === "True"));
@@ -48,10 +48,10 @@ try {
   assert.ok(a && b, "Two Ready API pods are required");
   for (const pod of [a, b]) {
     const container = pod.spec.containers.find(c => c.name === "api");
-    assert.ok(container?.env.some(e => e.name === "HOS_FAKE_ADAPTER" && e.value === "1"), "Use the smokeMode test release");
+    assert.ok(container?.env.some(e => e.name === "FLYWHEEL_FAKE_ADAPTER" && e.value === "1"), "Use the smokeMode test release");
   }
   const gateway = await forward("svc/" + release + "-gateway", 8080);
-  const access = process.env.HOS_ACCESS_TOKEN;
+  const access = process.env.FLYWHEEL_ACCESS_TOKEN;
   assert.ok(access, "Supply the disposable instance access token");
   const companiesPath = "/api/v1/companies";
   assert.equal((await fetch(gateway + companiesPath)).status, 401);
@@ -69,7 +69,7 @@ try {
   const originalReplicaCount = Number(kubectl("get", workers, "-o", "jsonpath={.spec.replicas}"));
   assert.equal(originalReplicaCount, 1, "Install the disposable release with replicas.worker=1");
   const endpoints = await Promise.all([forward("pod/" + a.metadata.name), forward("pod/" + b.metadata.name)]);
-  const browserEnabled = a.spec.containers.find(c => c.name === "api").env.some(e => e.name === "HOS_BROWSER_RELAY_URL");
+  const browserEnabled = a.spec.containers.find(c => c.name === "api").env.some(e => e.name === "FLYWHEEL_BROWSER_RELAY_URL");
   const checkBrowser = browserEnabled ? await prepareBrowserRollout(...endpoints) : undefined;
   await verifyTwoApis(...endpoints, async () => {
     kubectl("delete", "pod", a.metadata.name, "--wait=false");
@@ -80,7 +80,7 @@ try {
   }, async () => {
     kubectl("scale", workers, "--replicas=2");
     await waitForRollout(workers);
-    if (process.env.HOS_VERIFY_MULTINODE === "1") {
+    if (process.env.FLYWHEEL_VERIFY_MULTINODE === "1") {
       const workerPods = JSON.parse(kubectl("get", "pods", "-l",
         "app.kubernetes.io/instance=" + release + ",app.kubernetes.io/component=worker", "-o", "json")).items;
       const nodes = new Set(workerPods.filter(p => !p.metadata.deletionTimestamp).map(p => p.spec.nodeName));

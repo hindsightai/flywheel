@@ -1,7 +1,7 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { RemovalPreview, Team, TeamCreate, TeamList, TeamPatch } from "@hindsight-os/shared";
+import { RemovalPreview, Team, TeamCreate, TeamList, TeamPatch } from "@hindsightai/shared";
 import type { CurrentActorResolver } from "../auth/current-actor";
-import type { Actor } from "@hindsight-os/shared";
+import type { Actor } from "@hindsightai/shared";
 import type { AppEnv } from "../env";
 import { ForbiddenError } from "../errors";
 import type { TeamService } from "../services/company-teams";

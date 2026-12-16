@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { Agent } from "@hindsight-os/shared";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsight-os/ui";
+import type { Agent } from "@hindsightai/shared";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsightai/ui";
 
 /** Radix Select items cannot have an empty value, so "no manager" is this sentinel. */
 const NONE = "none";

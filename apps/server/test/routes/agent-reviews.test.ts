@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { artifacts, businessFunctions, evidenceTypes, evidenceTypeVersions, finalStagePolicies, requestReviewObligations, ruleHits, tasks } from "@hindsight-os/db";
-import { manualPublicationEvidence, type Pipeline, type Task, type WorkProductDetail } from "@hindsight-os/shared";
+import { artifacts, businessFunctions, evidenceTypes, evidenceTypeVersions, finalStagePolicies, requestReviewObligations, ruleHits, tasks } from "@hindsightai/db";
+import { manualPublicationEvidence, type Pipeline, type Task, type WorkProductDetail } from "@hindsightai/shared";
 import { FIRST_TASK, aWrittenTask, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun, writeNextTask } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

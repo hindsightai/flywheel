@@ -27,7 +27,7 @@ Cloud reported 9,420 tokens and 3.57 seconds to retain the three documents toget
 Use a test PostgreSQL instance and the archived VM2 threads, revision summaries and stage-learning replay. The fixture uses the fake Hindsight client only to export what the production delivery code would send. The Python runner creates a separate real Cloud bank and calls Anthropic. It dates reconstructed decisions using the corresponding archived comment, an approximation of adoption time. It selects the latest available Opus, so later executions may use a different model.
 
 ```sh
-FEEDBACK_REPLAY_EXPORT=/tmp/feedback-capture.json pnpm --filter @hindsight-os/server exec vitest run test/routes/agent-feedback-decisions.test.ts
+FEEDBACK_REPLAY_EXPORT=/tmp/feedback-capture.json pnpm --filter @hindsightai/server exec vitest run test/routes/agent-feedback-decisions.test.ts
 python3 apps/server/eval/feedback-decisions/pilot.py /tmp/feedback-capture.json /path/to/vm2-lifecycle-replay /path/to/stage-learning/replay.zip /tmp/feedback-results.json
 ```
 

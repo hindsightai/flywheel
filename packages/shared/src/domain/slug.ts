@@ -29,9 +29,9 @@ function clampSlug(slug: string): string {
 export const TaskKey = z.string().regex(/^[A-Z]{2,6}$/, "Use 2 to 6 uppercase letters");
 export type TaskKey = z.infer<typeof TaskKey>;
 
-export const FALLBACK_TASK_KEY = "HOS";
+export const FALLBACK_TASK_KEY = "Flywheel";
 
-/** Spec §5: letters of the slug (digits and hyphens dropped), uppercased, truncated to 6; `HOS` when fewer than 2 remain. */
+/** Spec §5: letters of the slug (digits and hyphens dropped), uppercased, truncated to 6; `Flywheel` when fewer than 2 remain. */
 export function deriveTaskKey(slug: string): string {
   const letters = slug.replace(/[^a-zA-Z]/g, "").toUpperCase().slice(0, 6);
   return letters.length >= 2 ? letters : FALLBACK_TASK_KEY;

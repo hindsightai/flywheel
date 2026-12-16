@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { agentWakeupRequests, deliverableTypes, newId, requestReviewObligations, requestThreadAttempts, requestThreadMessages, requestThreads, requestThreadSources, runs, taskInteractions, tasks, workProducts } from "@hindsight-os/db";
+import { agentWakeupRequests, deliverableTypes, newId, requestReviewObligations, requestThreadAttempts, requestThreadMessages, requestThreads, requestThreadSources, runs, taskInteractions, tasks, workProducts } from "@hindsightai/db";
 import { createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun, writeTestDeliverable } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { repairDiscretionaryReview } from "../../src/services/repair-discretionary-review";

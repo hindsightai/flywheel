@@ -12,8 +12,8 @@ import {
   type EnvironmentDriver,
   type EnvironmentProbeResult,
   type SandboxProviderKey,
-} from "@hindsight-os/shared";
-import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsight-os/ui";
+} from "@hindsightai/shared";
+import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsightai/ui";
 import { fieldErrors } from "@/lib/api/client";
 import { useCreateEnvironment, useProbeEnvironmentDraft } from "@/lib/api/environments";
 import { useErrorToast } from "@/lib/api/errors";

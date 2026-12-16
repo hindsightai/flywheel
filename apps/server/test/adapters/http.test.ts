@@ -14,7 +14,7 @@ describe("http adapter", () => {
     }) as typeof fetch;
     const ctx = makeContext({ prompt: "p", config: { url: "https://agent.example/run", headers: { "x-token": "t" } } });
     const r = await createHttpAdapter(fetchImpl).execute(ctx);
-    expect(seen[0]).toMatchObject({ url: "https://agent.example/run", headers: { "x-token": "t", "content-type": "application/json" }, body: { runId: ctx.runId, agentId: ctx.agent.id, taskId: ctx.task?.id, prompt: "p", api: { url: ctx.env.HOS_API_URL } } });
+    expect(seen[0]).toMatchObject({ url: "https://agent.example/run", headers: { "x-token": "t", "content-type": "application/json" }, body: { runId: ctx.runId, agentId: ctx.agent.id, taskId: ctx.task?.id, prompt: "p", api: { url: ctx.env.FLYWHEEL_API_URL } } });
     expect(r).toMatchObject({ exitCode: 0, summary: "done", usage: { inputTokens: 3, outputTokens: 4, cachedInputTokens: 0 } });
   });
   it("a reply that does not fit the contract is adapter_failed; an empty reply is fine; unparseable headers are configuration", async () => {

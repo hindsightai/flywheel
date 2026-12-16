@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { BusinessFunction, FunctionDashboardLifecycle } from "@hindsight-os/shared";
+import type { BusinessFunction, FunctionDashboardLifecycle } from "@hindsightai/shared";
 import { Link } from "@/i18n/navigation";
 import { useCompany } from "@/components/company-context";
 import { companyHref, planHref } from "@/components/nav-items";

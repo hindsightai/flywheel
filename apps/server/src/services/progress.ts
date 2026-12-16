@@ -1,5 +1,5 @@
 import { and, asc, eq, gt, gte, inArray, isNull, lt, notInArray, or } from "drizzle-orm";
-import { agents, deliverableTypes, documentRevisions, documents, facts, measures as measureTable, routines, rules, skillVersions, skills, workProducts, type Database } from "@hindsight-os/db";
+import { agents, deliverableTypes, documentRevisions, documents, facts, measures as measureTable, routines, rules, skillVersions, skills, workProducts, type Database } from "@hindsightai/db";
 import {
   CHARTER_DOCUMENT,
   PLAN_DOCUMENT,
@@ -12,7 +12,7 @@ import {
   type ProgressChoiceMedian,
   type ProgressPoint,
   type ProgressQuery,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import { requireOnTeam } from "./team-lead";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { findFunction } from "../repos/business-functions";

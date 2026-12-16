@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ToolPermissionList, ToolPermissionWriteResult, WebToolSetting, type ToolPermissionWrite, type WebToolPermissionWrite } from "@hindsight-os/shared";
+import { ToolPermissionList, ToolPermissionWriteResult, WebToolSetting, type ToolPermissionWrite, type WebToolPermissionWrite } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
 

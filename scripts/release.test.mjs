@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { addedMigrations, assertNewTag, contractingMigrations, contractSinceFor, lastTag, nextVersion, notesFor, releaseVersion, taggedPackage, withRelease } from "./release.mjs";
 
-const dir = mkdtempSync(join(tmpdir(), "hos-release-"));
+const dir = mkdtempSync(join(tmpdir(), "flywheel-release-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
 
 function notesFile(text) {
@@ -45,7 +45,7 @@ test("notesFor returns the lines of one section, with no bullets", () => {
       "## 0.2.0",
       "",
       "- The sidebar says when a new version exists.",
-      "- `hindsight-os update` backs up your data first.",
+      "- `flywheel update` backs up your data first.",
       "",
       "Before you upgrade: stop any agent you started by hand.",
       "",
@@ -57,7 +57,7 @@ test("notesFor returns the lines of one section, with no bullets", () => {
   );
   assert.deepEqual(notesFor(file, "0.2.0"), [
     "The sidebar says when a new version exists.",
-    "`hindsight-os update` backs up your data first.",
+    "`flywheel update` backs up your data first.",
     "Before you upgrade: stop any agent you started by hand.",
   ]);
   assert.deepEqual(notesFor(file, "0.1.0"), ["The first version you can install with one command."]);
@@ -71,10 +71,10 @@ test("notesFor throws when the section is missing or empty, and names the versio
 });
 
 test("withRelease sets the version and the notes and keeps every other line as it was", () => {
-  const before = '{\n  "name": "@vectorize-io/hindsight-os",\n  "version": "0.1.0",\n  "bin": { "hindsight-os": "./dist/index.js" },\n  "files": ["dist"]\n}\n';
+  const before = '{\n  "name": "@hindsightai/flywheel",\n  "version": "0.1.0",\n  "bin": { "flywheel": "./dist/index.js" },\n  "files": ["dist"]\n}\n';
   const once = withRelease(before, "0.2.0-next.0", ["One change.", 'A "quoted" change.']);
-  assert.deepEqual(JSON.parse(once), { name: "@vectorize-io/hindsight-os", version: "0.2.0-next.0", releaseNotes: ["One change.", 'A "quoted" change.'], bin: { "hindsight-os": "./dist/index.js" }, files: ["dist"] });
-  assert.match(once, /\n {2}"bin": \{ "hindsight-os": "\.\/dist\/index\.js" \},\n/);
+  assert.deepEqual(JSON.parse(once), { name: "@hindsightai/flywheel", version: "0.2.0-next.0", releaseNotes: ["One change.", 'A "quoted" change.'], bin: { "flywheel": "./dist/index.js" }, files: ["dist"] });
+  assert.match(once, /\n {2}"bin": \{ "flywheel": "\.\/dist\/index\.js" \},\n/);
 
   const twice = withRelease(once, "0.2.0-next.1", ["Another change."]);
   assert.deepEqual(JSON.parse(twice).releaseNotes, ["Another change."]);
@@ -100,36 +100,36 @@ test("assertNewTag refuses a version whose tag exists", () => {
   assert.doesNotThrow(() => assertNewTag("0.2.0", () => false));
 });
 
-const withMemory = '{\n  "name": "@vectorize-io/hindsight-os",\n  "version": "0.2.0",\n  "hindsightOs": { "memoryPackage": "hindsight-api==1.2.0", "memoryImage": "ghcr.io/vectorize-io/hindsight:1.2.0" },\n  "files": ["dist"]\n}\n';
+const withMemory = '{\n  "name": "@hindsightai/flywheel",\n  "version": "0.2.0",\n  "flywheel": { "memoryPackage": "hindsight-api==1.2.0", "memoryImage": "ghcr.io/vectorize-io/hindsight:1.2.0" },\n  "files": ["dist"]\n}\n';
 
-test("withRelease writes hindsightOs.contractSince, and keeps the memory service", () => {
+test("withRelease writes flywheel.contractSince, and keeps the memory service", () => {
   const contracted = withRelease(withMemory, "0.3.0", ["One change."], { contractSince: "0.3.0" });
-  assert.deepEqual(JSON.parse(contracted).hindsightOs, { memoryPackage: "hindsight-api==1.2.0", memoryImage: "ghcr.io/vectorize-io/hindsight:1.2.0", contractSince: "0.3.0" });
+  assert.deepEqual(JSON.parse(contracted).flywheel, { memoryPackage: "hindsight-api==1.2.0", memoryImage: "ghcr.io/vectorize-io/hindsight:1.2.0", contractSince: "0.3.0" });
   assert.match(contracted, /\n {2}"files": \["dist"\]\n/, "every other line stays as it was");
   assert.equal(contracted.split("\n").length, withMemory.split("\n").length + 1, "the notes add one line, and contractSince adds none");
 
   const later = withRelease(contracted, "0.4.0", ["Another change."], { contractSince: "0.4.0" });
-  assert.equal(JSON.parse(later).hindsightOs.contractSince, "0.4.0");
+  assert.equal(JSON.parse(later).flywheel.contractSince, "0.4.0");
   assert.equal(later.match(/contractSince/g)?.length, 1);
   const none = withRelease(contracted, "0.3.1", ["Another change."], { contractSince: null });
-  assert.deepEqual(JSON.parse(none).hindsightOs, { memoryPackage: "hindsight-api==1.2.0", memoryImage: "ghcr.io/vectorize-io/hindsight:1.2.0" });
+  assert.deepEqual(JSON.parse(none).flywheel, { memoryPackage: "hindsight-api==1.2.0", memoryImage: "ghcr.io/vectorize-io/hindsight:1.2.0" });
   assert.equal(withRelease(withMemory, "0.3.0", ["One change."]).includes("contractSince"), false, "no contractSince by default");
 });
 
-test("withRelease refuses a hindsightOs object on more than one line", () => {
-  const multi = '{\n  "version": "0.1.0",\n  "hindsightOs": {\n    "memoryPackage": "hindsight-api==1.2.0"\n  }\n}\n';
-  assert.throws(() => withRelease(multi, "0.2.0", ["One change."], { contractSince: "0.2.0" }), /the hindsightOs object is not on one line/);
-  assert.throws(() => withRelease(multi, "0.2.0", ["One change."]), /the hindsightOs object is not on one line/);
+test("withRelease refuses a flywheel object on more than one line", () => {
+  const multi = '{\n  "version": "0.1.0",\n  "flywheel": {\n    "memoryPackage": "hindsight-api==1.2.0"\n  }\n}\n';
+  assert.throws(() => withRelease(multi, "0.2.0", ["One change."], { contractSince: "0.2.0" }), /the flywheel object is not on one line/);
+  assert.throws(() => withRelease(multi, "0.2.0", ["One change."]), /the flywheel object is not on one line/);
 });
 
-test("withRelease refuses contractSince when package.json has no hindsightOs line", () => {
-  assert.throws(() => withRelease('{\n  "version": "0.1.0",\n  "name": "x"\n}\n', "0.2.0", ["One change."], { contractSince: "0.2.0" }), /no "hindsightOs" line/);
+test("withRelease refuses contractSince when package.json has no flywheel line", () => {
+  assert.throws(() => withRelease('{\n  "version": "0.1.0",\n  "name": "x"\n}\n', "0.2.0", ["One change."], { contractSince: "0.2.0" }), /no "flywheel" line/);
 });
 
 test("contractSinceFor names this release when it contracts the schema, and carries the last one forward otherwise", () => {
-  assert.equal(contractSinceFor({ hindsightOs: { contractSince: "0.2.0" } }, "0.3.0", true), "0.3.0");
-  assert.equal(contractSinceFor({ hindsightOs: { contractSince: "0.2.0" } }, "0.3.0", false), "0.2.0");
-  assert.equal(contractSinceFor({ hindsightOs: {} }, "0.3.0", false), null);
+  assert.equal(contractSinceFor({ flywheel: { contractSince: "0.2.0" } }, "0.3.0", true), "0.3.0");
+  assert.equal(contractSinceFor({ flywheel: { contractSince: "0.2.0" } }, "0.3.0", false), "0.2.0");
+  assert.equal(contractSinceFor({ flywheel: {} }, "0.3.0", false), null);
   assert.equal(contractSinceFor({}, "0.3.0", false), null);
   assert.equal(contractSinceFor({}, "0.3.0", true), "0.3.0");
 });
@@ -172,8 +172,8 @@ test("addedMigrations names every migration when there is no release yet", () =>
 });
 
 test("taggedPackage reads package.json as the last release tagged it, and null when there is no release", () => {
-  const { git, calls } = fakeGit({ tagged: JSON.stringify({ version: "0.2.0", hindsightOs: { contractSince: "0.2.0" } }) });
-  assert.deepEqual(taggedPackage(git, "v0.2.0"), { version: "0.2.0", hindsightOs: { contractSince: "0.2.0" } });
+  const { git, calls } = fakeGit({ tagged: JSON.stringify({ version: "0.2.0", flywheel: { contractSince: "0.2.0" } }) });
+  assert.deepEqual(taggedPackage(git, "v0.2.0"), { version: "0.2.0", flywheel: { contractSince: "0.2.0" } });
   assert.deepEqual(calls, ["show v0.2.0:packages/cli/package.json"]);
   assert.equal(taggedPackage(git, null), null);
   assert.equal(taggedPackage(fakeGit({}).git, "v0.0.1"), null, "a tag with no package.json");

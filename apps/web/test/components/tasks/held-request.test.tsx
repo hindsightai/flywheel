@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { heldRequestFacts, heldRequestTitle, type TaskComment, type TaskInteraction } from "@hindsight-os/shared";
+import { heldRequestFacts, heldRequestTitle, type TaskComment, type TaskInteraction } from "@hindsightai/shared";
 import messages from "@/messages/en.json";
 import { agent, api, comment, company, ids, interaction, me } from "@test/fixtures";
 import { mockFetch, type MockRoute, type RecordedCall } from "@test/mock-fetch";
@@ -16,7 +16,7 @@ const CODE = 'import json\nfd = json.load(open("/mnt/files/mex/find.json"))\nres
 const WORKPR_46 = {
   call: { agentId: ids.writer, ruleAct: "delete_outside", scopeKey: "function:x", versionHash: "64865f2e", connectionId: ids.project, invocationId: ids.task2, catalogEntryId: ids.task3, ruleChangedDecision: true, canAllow: true, allowRuleCount: 1, allowToolCount: 1 },
   title: "Approve Composio remote workbench for Marketing team",
-  detail: "The rule says: Ask me before you delete or overwrite anything outside Hindsight OS.",
+  detail: "The rule says: Ask me before you delete or overwrite anything outside Flywheel.",
   effect: { kind: "run_tool_call", toolActionRequestId: ids.relation },
   ruleId: ids.relation,
   subject: {
@@ -63,10 +63,10 @@ describe("a held tool call", () => {
     expect(await screen.findByText("Editor has not explained this request on the task yet.")).toBeInTheDocument();
     expect(screen.getByTestId("held-reason")).toHaveTextContent('With the call, Editor wrote: "Compare pages by clicks and read the window with the routine\'s exact page filter."');
     // The kind of rule first, then the rule in the person's words, then why this call matched it.
-    expect(screen.getByTestId("held-rule-words")).toHaveTextContent('A rule holds every call of a tool that can delete or overwrite data. It says: "Ask me before you delete or overwrite anything outside Hindsight OS."');
+    expect(screen.getByTestId("held-rule-words")).toHaveTextContent('A rule holds every call of a tool that can delete or overwrite data. It says: "Ask me before you delete or overwrite anything outside Flywheel."');
     expect(screen.getByTestId("held-rule-words").nextElementSibling).toHaveTextContent("This tool can run any code. Code can delete or overwrite data.");
     expect(screen.getByTestId("held-answer")).toHaveTextContent("Approve once: the call runs one time. The rule asks you again before the next call.");
-    expect(screen.getByTestId("held-answer")).toHaveTextContent("Approve and stop asking for this tool: the call runs. Hindsight OS adds a rule that lets the team run code in Composio without asking. You can remove it in the team's rules.");
+    expect(screen.getByTestId("held-answer")).toHaveTextContent("Approve and stop asking for this tool: the call runs. Flywheel adds a rule that lets the team run code in Composio without asking. You can remove it in the team's rules.");
     expect(screen.getByTestId("held-answer")).toHaveTextContent("Decline: the call does not run.");
     expect(screen.getByTestId("held-chip")).toHaveTextContent("Can run any code");
     expect(screen.getByTestId("held-code").textContent).toBe(CODE);
@@ -85,7 +85,7 @@ describe("a held tool call", () => {
   /** Part E3: a hold the person trusts offers to stop asking on the card too. The allow stays in its own answer. */
   it("shows the offer of a trusted hold, and leaves the allow to Approve and stop asking for this tool", async () => {
     const tool = { applicationKey: "composio", connectionId: ids.connection, toolName: "COMPOSIO_REMOTE_WORKBENCH" };
-    const trusted = rule({ id: ids.relation, text: "Ask me before you delete or overwrite anything outside Hindsight OS.", act: "delete_outside", cleanInARow: 6, offers: [{ kind: "allow_tool", tool, text: "The team may run code in Composio without asking." }, { kind: "stop" }] });
+    const trusted = rule({ id: ids.relation, text: "Ask me before you delete or overwrite anything outside Flywheel.", act: "delete_outside", cleanInARow: 6, offers: [{ kind: "allow_tool", tool, text: "The team may run code in Composio without asking." }, { kind: "stop" }] });
     open(held(), [], [{ path: `${base}/rules/${ids.relation}/history`, body: { items: [trusted] } }]);
     const offer = await screen.findByTestId("rule-offer");
     expect(offer).toHaveTextContent("Approved 6 in a row with no change.");
@@ -107,13 +107,13 @@ describe("a held tool call", () => {
   });
 
   it("links to the rule on the team's rules screen", async () => {
-    open(held(), [], ruleRoutes("Ask me before you delete or overwrite anything outside Hindsight OS."));
+    open(held(), [], ruleRoutes("Ask me before you delete or overwrite anything outside Flywheel."));
     expect(await screen.findByRole("link", { name: "See the rule" })).toHaveAttribute("href", `/c/acme/teams/video-production/settings/rules#rule-${ids.relation}`);
     expect(screen.queryByTestId("held-permission-as-hold")).toBeNull();
   });
 
   it("says Your rule for a rule the person wrote, and A rule for a standard guardrail", async () => {
-    open(held(), [], ruleRoutes("Ask me before you delete or overwrite anything outside Hindsight OS.", "person"));
+    open(held(), [], ruleRoutes("Ask me before you delete or overwrite anything outside Flywheel.", "person"));
     await waitFor(() => expect(screen.getByTestId("held-rule-words")).toHaveTextContent(/^Your rule holds every call/u));
   });
 
@@ -133,7 +133,7 @@ describe("a held tool call", () => {
   it("offers to allow every tool of the connection on a call whose tools the server cannot read, and sends allowConnection", async () => {
     const unreadable = { ...WORKPR_46, call: { ...WORKPR_46.call, canAllow: false, allowRuleCount: 0, allowToolCount: 0, canAllowConnection: true, allowConnectionRuleCount: 1 }, subject: { ...WORKPR_46.subject, toolName: "composio__COMPOSIO_MULTI_EXECUTE_TOOL", argumentsPreview: [] } };
     const calls = open(held(unreadable));
-    expect(await screen.findByTestId("held-allow")).toHaveTextContent("Hindsight OS adds a rule that lets the team use every tool of Composio without asking. You can remove it in the team's rules.");
+    expect(await screen.findByTestId("held-allow")).toHaveTextContent("Flywheel adds a rule that lets the team use every tool of Composio without asking. You can remove it in the team's rules.");
     expect(screen.queryByRole("button", { name: "Approve and stop asking for this tool" })).toBeNull();
     // The first click writes nothing. It asks once, and names the connection and what the rule lets run.
     await userEvent.click(screen.getByRole("button", { name: "Approve and allow every tool of this connection" }));
@@ -152,12 +152,12 @@ describe("a held tool call", () => {
 
   it("says that a call that runs two tools adds two rules", async () => {
     open(held({ ...WORKPR_46, call: { ...WORKPR_46.call, allowRuleCount: 2, allowToolCount: 2 }, subject: { ...WORKPR_46.subject, toolName: "composio__COMPOSIO_MULTI_EXECUTE_TOOL", argumentsPreview: [] } }));
-    expect(await screen.findByTestId("held-allow")).toHaveTextContent("Hindsight OS adds 2 rules: one for each tool. Each rule lets the team use its tool without asking. You can remove them in the team's rules.");
+    expect(await screen.findByTestId("held-allow")).toHaveTextContent("Flywheel adds 2 rules: one for each tool. Each rule lets the team use its tool without asking. You can remove them in the team's rules.");
   });
 
   it("says that a team with two functions gets a rule in each function", async () => {
     open(held({ ...WORKPR_46, call: { ...WORKPR_46.call, scopeKey: "team:x", allowRuleCount: 2, allowToolCount: 1 } }));
-    expect(await screen.findByTestId("held-allow")).toHaveTextContent("Hindsight OS adds 2 rules, one for each function of the team. They let the team run code in Composio without asking. You can remove them in the team's rules.");
+    expect(await screen.findByTestId("held-allow")).toHaveTextContent("Flywheel adds 2 rules, one for each function of the team. They let the team run code in Composio without asking. You can remove them in the team's rules.");
   });
 
   it("says that a call of no team adds a rule for every team, and links to the organization's rules", async () => {
@@ -214,7 +214,7 @@ describe("a held tool call", () => {
     expect(screen.getByTestId("held-chip")).toHaveTextContent("Can delete or overwrite");
     expect(screen.getByText("A delete or an overwrite cannot be undone.")).toBeInTheDocument();
     expect(screen.getByTestId("held-why")).toHaveTextContent("This tool can delete or overwrite data.");
-    expect(screen.getByTestId("held-answer")).toHaveTextContent('Hindsight OS adds a rule that lets the team use "Delete page" in Notion without asking.');
+    expect(screen.getByTestId("held-answer")).toHaveTextContent('Flywheel adds a rule that lets the team use "Delete page" in Notion without asking.');
   });
 
   it("says a first use and that a yes stops the team asking", async () => {
@@ -293,10 +293,10 @@ describe("a call that the tool's setting held", () => {
     expect(why).not.toHaveTextContent("default");
   });
 
-  it("says that Hindsight OS set it from an old rule, and does not say the person set it", async () => {
+  it("says that Flywheel set it from an old rule, and does not say the person set it", async () => {
     open(asked({ permission: { permission: "ask", source: "migration" } }), [], teamRoutes);
     const why = await screen.findByTestId("held-why");
-    expect(why).toHaveTextContent("Hindsight OS set this from an old rule.");
+    expect(why).toHaveTextContent("Flywheel set this from an old rule.");
     expect(why).not.toHaveTextContent("You set this.");
     expect(why).not.toHaveTextContent("default");
   });
@@ -400,13 +400,13 @@ describe("the title in words", () => {
     const payloads = [
       WORKPR_46,
       { ...WORKPR_46, subject: { ...WORKPR_46.subject, label: "Gmail: send email", argumentsPreview: [] } },
-      { ...WORKPR_46, subject: { ...WORKPR_46.subject, toolName: "hindsight_browser__browser_end", label: "Hindsight Browser: close a browser window", connectionName: "Hindsight Browser", argumentsPreview: [] } },
-      { ...WORKPR_46, subject: { ...WORKPR_46.subject, toolName: "hindsight_browser__browser_end", label: "Hindsight Browser: browser end", connectionName: "Hindsight Browser", argumentsPreview: [] } },
+      { ...WORKPR_46, subject: { ...WORKPR_46.subject, toolName: "flywheel_browser__browser_end", label: "Flywheel Browser: close a browser window", connectionName: "Flywheel Browser", argumentsPreview: [] } },
+      { ...WORKPR_46, subject: { ...WORKPR_46.subject, toolName: "flywheel_browser__browser_end", label: "Flywheel Browser: browser end", connectionName: "Flywheel Browser", argumentsPreview: [] } },
       { ...WORKPR_46, subject: { ...WORKPR_46.subject, toolName: "notion__delete_page", connectionName: "Notion", argumentsPreview: [] } },
       { title: "x", effect: { kind: "hire_agent", agentId: ids.task2 }, subject: { kind: "hire", name: "Ana", role: "general", title: "Writer", charter: "" } },
     ];
-    expect(heldTitle(t, heldRequestFacts(payloads[2]!)!, "Team lead")).toBe("Team lead wants to close a browser window in Hindsight Browser");
-    expect(heldTitle(t, heldRequestFacts(payloads[3]!)!, "Team lead")).toBe('Team lead wants to use "browser end" in Hindsight Browser');
+    expect(heldTitle(t, heldRequestFacts(payloads[2]!)!, "Team lead")).toBe("Team lead wants to close a browser window in Flywheel Browser");
+    expect(heldTitle(t, heldRequestFacts(payloads[3]!)!, "Team lead")).toBe('Team lead wants to use "browser end" in Flywheel Browser');
     for (const payload of payloads) {
       const facts = heldRequestFacts(payload)!;
       expect(heldTitle(t, facts, "Editor")).toBe(heldRequestTitle(facts, "Editor"));

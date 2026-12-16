@@ -1,9 +1,9 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { createAgentMcpServer } from "@hindsight-os/agent-mcp";
+import { createAgentMcpServer } from "@hindsightai/agent-mcp";
 import { eq } from "drizzle-orm";
-import { businessFunctions, documentRevisions, newId, workProductEvidence } from "@hindsight-os/db";
-import { manualPublicationEvidence } from "@hindsight-os/shared";
+import { businessFunctions, documentRevisions, newId, workProductEvidence } from "@hindsightai/db";
+import { manualPublicationEvidence } from "@hindsightai/shared";
 import { setUpArticleStages } from "../support/article-stages";
 import { boundAgent, createBusinessFunction, createTeam, hireAgent, startRun } from "../support/fixtures";
 import { leadMayRecordPublication } from "../../src/services/owner-publication-report";
@@ -36,7 +36,7 @@ it.each(["article", "release bulletin", "undated release", "release note"])("the
     ownerKind: "work_product", ownerId: work.id, key: "deliverable", title: "Summary", body: "Release copy",
   }, t.by(), { baseRevisionId: null }));
   await t.moveTo(work.id, "handoff");
-  const url = `http://web.hos.test/c/acme/work/${work.id}`;
+  const url = `http://web.flywheel.test/c/acme/work/${work.id}`;
   const firstTurnId = newId();
   const ownerReport = label === "article" ? "It says waiting for me but I published it a few days ago." : "We released the release bulletin yesterday.";
   const conversation = await t.ctx.request("POST", `/api/v1/companies/${t.companyId}/mailbox/threads`, {
@@ -77,14 +77,14 @@ it.each(["article", "release bulletin", "undated release", "release note"])("the
   await t.ctx.db.update(businessFunctions).set({ leadAgentId: t.writer.id }).where(eq(businessFunctions.id, functionId));
   expect((await t.ctx.request("POST", path, input, auth)).status).toBe(403);
   await t.ctx.db.update(businessFunctions).set({ leadAgentId: editor.id }).where(eq(businessFunctions.id, functionId));
-  const server = createAgentMcpServer({ apiUrl: "http://hos.test", apiKey: editor.apiKey.token, companyId: t.companyId,
+  const server = createAgentMcpServer({ apiUrl: "http://flywheel.test", apiKey: editor.apiKey.token, companyId: t.companyId,
     agentId: editor.id, runId: run.id, taskId }, async (address, init) => t.ctx.app.request(String(address), init));
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await server.connect(serverSide);
   const client = new Client({ name: "publication-test", version: "1" });
   await client.connect(clientSide);
   try {
-    const result = await client.callTool({ name: "hos_reconcile_publication", arguments: { ...input, workProductId: work.id } });
+    const result = await client.callTool({ name: "flywheel_reconcile_publication", arguments: { ...input, workProductId: work.id } });
     const payload = JSON.parse((result.content as Array<{ text: string }>)[0]!.text);
     expect(result.isError, JSON.stringify(payload)).toBeFalsy();
     expect(payload.outcome).toMatchObject({ open: false, status: "published", confirmedBy: editor.id,

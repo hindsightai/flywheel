@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { Tag } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { LABEL_COLORS, type Label, type LabelColor } from "@hindsight-os/shared";
-import { Badge, Button, Checkbox, Input, Popover, PopoverContent, PopoverTrigger, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, type BadgeProps } from "@hindsight-os/ui";
+import { LABEL_COLORS, type Label, type LabelColor } from "@hindsightai/shared";
+import { Badge, Button, Checkbox, Input, Popover, PopoverContent, PopoverTrigger, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, type BadgeProps } from "@hindsightai/ui";
 import { useCreateLabel, useLabels, useSetTaskLabels } from "@/lib/api/attachments";
 
 /** The design system's own tones, so a label survives the theme switch a stored hex value would ignore. */

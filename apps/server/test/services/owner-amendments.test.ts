@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { newId, pipelineStages, requestThreads, workProducts } from "@hindsight-os/db";
+import { newId, pipelineStages, requestThreads, workProducts } from "@hindsightai/db";
 import { productBaselines } from "../../src/repos/owner-decision-baselines";
 import { assertOwnerRelease } from "../../src/services/owner-release";
 import { aWorkProduct, aWrittenTask, boundAgent, createBusinessFunction, createCompany, createTeam,

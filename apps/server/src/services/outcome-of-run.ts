@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNotNull, lt } from "drizzle-orm";
-import { agents, goals, hypotheses, measures, tasks, type Executor } from "@hindsight-os/db";
-import { pacingOf, type TaskStatus } from "@hindsight-os/shared";
+import { agents, goals, hypotheses, measures, tasks, type Executor } from "@hindsightai/db";
+import { pacingOf, type TaskStatus } from "@hindsightai/shared";
 import { findFunction } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
 import { leadOfFunction } from "../repos/function-of-task";

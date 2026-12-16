@@ -14,7 +14,7 @@ const suiteLines = (text: string) => text.split("\n").filter((line) => /^tools-t
 
 /**
  * Runs the tests of each tool of the media toolkit with the media install, as an agent's run has it, and renders the
- * video engine's hello example. It runs only when it is named (`hindsight-os doctor media-tools`), because the tests take minutes.
+ * video engine's hello example. It runs only when it is named (`flywheel doctor media-tools`), because the tests take minutes.
  */
 export const mediaToolsCheck: Check = async (ctx, state) => {
   if (!state.config) return [];
@@ -24,7 +24,7 @@ export const mediaToolsCheck: Check = async (ctx, state) => {
   const out: CheckResult[] = [];
 
   if (!existsSync(join(media.tools, "bin", "tools-test"))) {
-    out.push({ name: "Media tools", status: "warn", message: `There is no media toolkit at ${media.tools}, so its tests cannot run`, fix: "Run `hindsight-os media install`" });
+    out.push({ name: "Media tools", status: "warn", message: `There is no media toolkit at ${media.tools}, so its tests cannot run`, fix: "Run `flywheel media install`" });
   } else {
     for (const suite of MEDIA_TOOL_SUITES) {
       const r = await ctx.exec(python, [join(media.tools, "bin", "tools-test"), suite], { env, cwd: media.tools, timeoutMs: SUITE_MS });
@@ -44,7 +44,7 @@ export const mediaToolsCheck: Check = async (ctx, state) => {
 async function helloExample(exec: Parameters<Check>[0]["exec"], tools: string, env: NodeJS.ProcessEnv): Promise<CheckResult> {
   const example = join(tools, "video-engine", "examples", "hello");
   if (!existsSync(example)) return { name: "Video engine hello example", status: "warn", message: `There is no ${example}` };
-  const dir = mkdtempSync(join(tmpdir(), "hos-hello-"));
+  const dir = mkdtempSync(join(tmpdir(), "flywheel-hello-"));
   try {
     const project = join(dir, "hello");
     cpSync(example, project, { recursive: true });

@@ -31,12 +31,12 @@ const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 /**
  * A delimiter the payload does not contain, so a prompt that is itself about here-documents still runs. The
- * delimiter is **quoted** in the script (`<<'HOS_STDIN_…'`), which turns off every expansion inside the body:
+ * delimiter is **quoted** in the script (`<<'FLYWHEEL_STDIN_…'`), which turns off every expansion inside the body:
  * a `$PATH`, a backtick or a `$(…)` in an agent's prompt is text and not a subshell.
  */
 function heredocDelimiter(payload: string): string {
   for (;;) {
-    const candidate = `HOS_STDIN_${randomBytes(6).toString("hex").toUpperCase()}`;
+    const candidate = `FLYWHEEL_STDIN_${randomBytes(6).toString("hex").toUpperCase()}`;
     if (!payload.includes(candidate)) return candidate;
   }
 }

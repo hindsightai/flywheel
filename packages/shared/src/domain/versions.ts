@@ -1,5 +1,5 @@
 /**
- * The order of Hindsight OS versions. The CLI has the same rule in packages/cli/src/version.ts. The server cannot
+ * The order of Flywheel versions. The CLI has the same rule in packages/cli/src/version.ts. The server cannot
  * import the CLI package, so the rule is here too, with the same tests.
  */
 

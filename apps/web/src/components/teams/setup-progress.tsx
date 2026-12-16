@@ -1,6 +1,6 @@
 "use client";
 
-import type { Task } from "@hindsight-os/shared";
+import type { Task } from "@hindsightai/shared";
 import { setupStateOf, type CardContext } from "./board-lanes";
 
 interface SetupCounts {

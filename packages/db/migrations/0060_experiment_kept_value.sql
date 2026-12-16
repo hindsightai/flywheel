@@ -1,1 +1,1 @@
-ALTER TABLE "hindsight_os"."experiments" ADD COLUMN "kept_value" text;
+ALTER TABLE "flywheel"."experiments" ADD COLUMN "kept_value" text;

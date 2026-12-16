@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, lt, max } from "drizzle-orm";
-import { queuedComments, runs, type Executor } from "@hindsight-os/db";
-import type { QueuedComment } from "@hindsight-os/shared";
+import { queuedComments, runs, type Executor } from "@hindsightai/db";
+import type { QueuedComment } from "@hindsightai/shared";
 import { toActor } from "../db/actors";
 
 export type QueuedCommentRow = typeof queuedComments.$inferSelect;

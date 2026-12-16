@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { ArrowRight, Check } from "lucide-react";
-import { Button } from "@hindsight-os/ui";
+import { Button } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useTeamWork } from "@/lib/team-work";
 import { teamHref } from "@/components/nav-items";

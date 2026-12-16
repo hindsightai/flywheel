@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { createAgentMcpServer } from "@hindsight-os/agent-mcp";
-import { businessFunctions } from "@hindsight-os/db";
+import { createAgentMcpServer } from "@hindsightai/agent-mcp";
+import { businessFunctions } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { setUpArticleStages } from "../support/article-stages";
 import { boundAgent, startRun } from "../support/fixtures";
@@ -85,7 +85,7 @@ it("finds a resolved synthetic ticket through the assigned lead's MCP tools and 
   const run = await startRun(t.ctx, t.companyId, t.writer.id, openedTask!.id);
   const apiKey = (t.writer as { apiKey?: { token: string } }).apiKey!.token;
   const server = createAgentMcpServer(
-    { apiUrl: "http://hos.test", apiKey, companyId: t.companyId, agentId: t.writer.id, runId: run.id, taskId: openedTask!.id },
+    { apiUrl: "http://flywheel.test", apiKey, companyId: t.companyId, agentId: t.writer.id, runId: run.id, taskId: openedTask!.id },
     async (input, init) => t.ctx.app.request(String(input), init),
   );
   const [a, b] = InMemoryTransport.createLinkedPair();
@@ -93,7 +93,7 @@ it("finds a resolved synthetic ticket through the assigned lead's MCP tools and 
   await server.connect(b);
   await client.connect(a);
   const call = async (name: string, args: Record<string, unknown>) => {
-    const reply = await client.callTool({ name: "hos_" + name, arguments: args });
+    const reply = await client.callTool({ name: "flywheel_" + name, arguments: args });
     const data = JSON.parse((reply.content as { text: string }[])[0]!.text);
     expect(reply.isError, JSON.stringify(data)).not.toBe(true);
     return data;

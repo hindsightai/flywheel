@@ -3,8 +3,8 @@
 import { useMemo } from "react";
 import { FileText } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { Artifact, Task } from "@hindsight-os/shared";
-import { cn } from "@hindsight-os/ui";
+import type { Artifact, Task } from "@hindsightai/shared";
+import { cn } from "@hindsightai/ui";
 import { useArtifacts } from "@/lib/api/artifacts";
 import { Markdown } from "@/components/markdown";
 

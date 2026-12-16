@@ -4,7 +4,7 @@ import ReactMarkdown, { type ExtraProps } from "react-markdown";
 import type { ReactNode } from "react";
 import { reviewMarkdownPositions } from "@/lib/review-markdown";
 import remarkGfm from "remark-gfm";
-import { cn } from "@hindsight-os/ui";
+import { cn } from "@hindsightai/ui";
 import { omitRepeatedReviewParagraphs } from "@/lib/review-cover";
 import { linkifyIdentifiers } from "@/lib/linkify-identifiers";
 

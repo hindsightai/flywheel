@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { chatDeliveries, chatExternalPrincipals, chatIdentityLinks, newId, type Executor } from "@hindsight-os/db";
-import type { ChatDeliveryOutcomeCode, ChatProvider } from "@hindsight-os/shared";
+import { chatDeliveries, chatExternalPrincipals, chatIdentityLinks, newId, type Executor } from "@hindsightai/db";
+import type { ChatDeliveryOutcomeCode, ChatProvider } from "@hindsightai/shared";
 
 /**
  * The four writes every inbound door makes, shared by every provider that has one.

@@ -7,7 +7,7 @@ const [namespace, release] = process.argv.slice(2);
 const label = /^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$/;
 assert.ok(label.test(namespace ?? "") && label.test(release ?? ""), "Supply disposable namespace and release");
 const kubectl = (args, input) => execFileSync("kubectl", ["--namespace", namespace, ...args], { input, encoding: "utf8", timeout: 180_000 });
-assert.equal(JSON.parse(kubectl(["get", "namespace", namespace, "-o", "json"])).metadata.labels["hindsight-os/disposable"], "true");
+assert.equal(JSON.parse(kubectl(["get", "namespace", namespace, "-o", "json"])).metadata.labels["flywheel/disposable"], "true");
 const resource = release + "-browser";
 const pod = resource + "-0";
 const uid = () => kubectl(["get", "pod", pod, "-o", "jsonpath={.metadata.uid}"]);

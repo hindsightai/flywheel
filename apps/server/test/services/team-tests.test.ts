@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { businessFunctions, facts, hypotheses, measures, newId, tasks, teamTests } from "@hindsight-os/db";
-import { MeasureDefine, type TeamTest } from "@hindsight-os/shared";
+import { businessFunctions, facts, hypotheses, measures, newId, tasks, teamTests } from "@hindsightai/db";
+import { MeasureDefine, type TeamTest } from "@hindsightai/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, startRun } from "../support/fixtures";
 import { expectFactLines } from "../support/fact-lines";
 import { createTestContext, type TestContext } from "../support/harness";

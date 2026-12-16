@@ -15,7 +15,7 @@ describe("agentAbilities", () => {
     expect(agentAbilities({ kind: "claude_local", config: {} }, OFF)).toEqual({ runsCommands: false, readsWeb: false, fetchesFiles: false });
     // Reading a page into the model is not putting a file on disk to hash or build.
     expect(agentAbilities({ kind: "claude_local", config: {} }, ON)).toEqual({ runsCommands: false, readsWeb: true, fetchesFiles: false });
-    // The run is handed mcp__hindsight_os and the two web tools. Bash is in no branch of that list.
+    // The run is handed mcp__flywheel and the two web tools. Bash is in no branch of that list.
     expect(agentAbilities({ kind: "claude_local", config: { permissionMode: "bypassPermissions" } }, ON).runsCommands).toBe(false);
   });
 

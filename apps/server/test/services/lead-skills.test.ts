@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { agentSkills, skills } from "@hindsight-os/db";
-import { findSolution, START_FROM_NOTHING, type Solution } from "@hindsight-os/shared";
+import { agentSkills, skills } from "@hindsightai/db";
+import { findSolution, START_FROM_NOTHING, type Solution } from "@hindsightai/shared";
 import { createBusinessFunction, createCompany, createTeam, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

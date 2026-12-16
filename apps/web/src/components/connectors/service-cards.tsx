@@ -2,8 +2,8 @@
 
 import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
-import type { InstalledServiceAccount } from "@hindsight-os/shared";
-import { Badge } from "@hindsight-os/ui";
+import type { InstalledServiceAccount } from "@hindsightai/shared";
+import { Badge } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { ConnectorLogo } from "./connector-logo";
 import { accountState, installedHref } from "./installed-accounts";

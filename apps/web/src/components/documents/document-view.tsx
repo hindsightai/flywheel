@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { History, Pencil, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { DocumentDetail } from "@hindsight-os/shared";
+import type { DocumentDetail } from "@hindsightai/shared";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -22,7 +22,7 @@ import {
   Label,
   Skeleton,
   Textarea,
-} from "@hindsight-os/ui";
+} from "@hindsightai/ui";
 import { useDeleteDocument, useDocument, useRenameDocument, useReviseDocument, useRevision } from "@/lib/api/documents";
 import { formatDateTime } from "@/lib/format";
 import { useCompany } from "@/components/company-context";

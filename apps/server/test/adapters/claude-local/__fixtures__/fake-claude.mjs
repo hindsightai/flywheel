@@ -22,7 +22,7 @@ process.stdin.on("end", async () => {
   } catch {
     mcpConfig = "unreadable";
   }
-  if (process.env.FAKE_CLAUDE_RECORD) writeFileSync(process.env.FAKE_CLAUDE_RECORD, JSON.stringify({ argv, cwd: process.cwd(), stdin, mcpConfig, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("HOS_") || k === "ANTHROPIC_API_KEY" || k === "CLAUDE_CODE_DISABLE_AUTO_MEMORY")) }));
+  if (process.env.FAKE_CLAUDE_RECORD) writeFileSync(process.env.FAKE_CLAUDE_RECORD, JSON.stringify({ argv, cwd: process.cwd(), stdin, mcpConfig, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("FLYWHEEL_") || k === "ANTHROPIC_API_KEY" || k === "CLAUDE_CODE_DISABLE_AUTO_MEMORY")) }));
   if (process.env.FAKE_CLAUDE_STALE_RESUME === "1" && argv.includes("--resume")) {
     process.stderr.write(`No conversation found with session ID: ${argv[argv.indexOf("--resume") + 1]}\n`);
     process.exit(1);

@@ -1,4 +1,4 @@
-import { documents, functionMilestones, inboxFeedbackReceipts, taskActivity, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
+import { documents, functionMilestones, inboxFeedbackReceipts, taskActivity, taskInteractions, tasks, type Executor } from "@hindsightai/db";
 import { and, eq, sql } from "drizzle-orm";
 
 /** Apply the feedback window and the reader's receipt before offering a conversation action. */

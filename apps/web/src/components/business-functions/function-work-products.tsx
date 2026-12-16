@@ -1,4 +1,4 @@
-import type { WorkProductListItem } from "@hindsight-os/shared";
+import type { WorkProductListItem } from "@hindsightai/shared";
 import { completionDate, isOpenWork } from "@/components/teams/work-board";
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;

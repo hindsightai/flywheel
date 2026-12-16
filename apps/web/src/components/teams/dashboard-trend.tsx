@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { DashboardWidget } from "@hindsight-os/shared";
+import type { DashboardWidget } from "@hindsightai/shared";
 import { formatCalendarMonthDay as day, formatMeasureValue } from "@/lib/format";
 import type { MeasureItem } from "./team-progress";
 

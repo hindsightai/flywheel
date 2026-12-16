@@ -1,5 +1,5 @@
 import { and, asc, eq } from "drizzle-orm";
-import { toolStdioTemplates, type Executor } from "@hindsight-os/db";
+import { toolStdioTemplates, type Executor } from "@hindsightai/db";
 
 export type ToolStdioTemplateRow = typeof toolStdioTemplates.$inferSelect;
 export type NewToolStdioTemplateRow = typeof toolStdioTemplates.$inferInsert;

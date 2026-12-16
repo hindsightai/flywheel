@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { companySecrets } from "@hindsight-os/db";
+import { companySecrets } from "@hindsightai/db";
 import { aConnection, bind } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

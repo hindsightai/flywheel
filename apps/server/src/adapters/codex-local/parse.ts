@@ -1,4 +1,4 @@
-import type { RunBilling, RunUsage } from "@hindsight-os/shared";
+import type { RunBilling, RunUsage } from "@hindsightai/shared";
 import { parseResetTime, SETUP_REJECTED } from "../claude-local/parse";
 import type { AdapterFailureCode } from "../contract";
 import { webPagesOf, type WebPage } from "./rollout";

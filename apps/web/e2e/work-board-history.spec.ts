@@ -7,7 +7,7 @@ async function json<T>(response: Promise<APIResponse>): Promise<T> {
 }
 
 test("a stop and a normal close move work from an open board to a live history view", async ({ page, request, browser }) => {
-  const api = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}/api/v1`;
+  const api = `http://localhost:${process.env.FLYWHEEL_E2E_SERVER_PORT ?? "4810"}/api/v1`;
   const slug = `history-${Date.now()}`;
   const org = await json<{ id: string }>(request.post(`${api}/companies`, { data: { slug, name: slug } }));
   const company = `${api}/companies/${org.id}`;

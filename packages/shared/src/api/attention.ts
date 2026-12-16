@@ -67,7 +67,7 @@ export const AttentionItem = z
     title: z.string(),
     detail: z.string(),
     since: z.iso.datetime(),
-    /** Where clicking goes, as a path under the company: `tasks/HOS-12`, `waiting`. */
+    /** Where clicking goes, as a path under the company: `tasks/FW-12`, `waiting`. */
     href: z.string(),
   })
   .meta({ id: "AttentionItem" });

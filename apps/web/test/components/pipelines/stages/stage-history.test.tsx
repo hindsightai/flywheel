@@ -43,9 +43,9 @@ describe("the history of a stage", () => {
     expect(screen.getByText("No part changed.")).toBeInTheDocument();
   });
 
-  it("shows the first version from Hindsight OS with no counts and no buttons", () => {
+  it("shows the first version from Flywheel with no counts and no buttons", () => {
     show({ items: [skillVersionItem({ versionNumber: 1, versionBefore: null, writer: { kind: "product", id: null, name: null } })], currentVersion: 1 });
-    expect(screen.getByText("Hindsight OS installed version 1 of the skill.")).toBeInTheDocument();
+    expect(screen.getByText("Flywheel installed version 1 of the skill.")).toBeInTheDocument();
     expect(screen.queryByText(/parts?\./)).toBeNull();
     expect(screen.queryByRole("button")).toBeNull();
   });

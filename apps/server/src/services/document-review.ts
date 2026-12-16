@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { and, desc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
-import { artifacts, type requestThreadAttempts, documentAnnotationComments, documentAnnotations, documentReviewSubmissions, documentRevisions, documents, newId, requestReviewObligations, tasks, type Tx } from "@hindsight-os/db";
-import { can, reviewDecisionLabel } from "@hindsight-os/shared";
-import type { ApprovePayload, DocumentReviewSubmit, DocumentReviewTarget, TaskInteraction } from "@hindsight-os/shared";
+import { artifacts, type requestThreadAttempts, documentAnnotationComments, documentAnnotations, documentReviewSubmissions, documentRevisions, documents, newId, requestReviewObligations, tasks, type Tx } from "@hindsightai/db";
+import { can, reviewDecisionLabel } from "@hindsightai/shared";
+import type { ApprovePayload, DocumentReviewSubmit, DocumentReviewTarget, TaskInteraction } from "@hindsightai/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import * as docs from "../repos/documents";
 import { lockInteraction, updateInteraction, type InteractionRow } from "../repos/interactions";

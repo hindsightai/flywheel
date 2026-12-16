@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { company } from "@test/fixtures";
 import { renderWithProviders } from "@test/render";
-import type { AccessRequest, MailboxRow } from "@hindsight-os/shared";
+import type { AccessRequest, MailboxRow } from "@hindsightai/shared";
 import { MailDecision } from "@/components/inbox/mail-decision";
 const mockStart = jest.fn();
 jest.mock("@/lib/api/access-requests", () => ({

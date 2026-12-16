@@ -1,4 +1,4 @@
-import type { DashboardDefinition, DashboardMetricRef, ProgressMeasure } from "@hindsight-os/shared";
+import type { DashboardDefinition, DashboardMetricRef, ProgressMeasure } from "@hindsightai/shared";
 
 export function matchesSeries(measure: ProgressMeasure, ref: DashboardMetricRef) {
   return ref.kind === "kpi" ? measure.metric?.kpiId === ref.id : measure.measureId === ref.id;

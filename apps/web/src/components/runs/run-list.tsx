@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { Run } from "@hindsight-os/shared";
-import { Button, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@hindsight-os/ui";
+import type { Run } from "@hindsightai/shared";
+import { Button, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { RunStatusBadge } from "@/components/runs/run-status-badge";

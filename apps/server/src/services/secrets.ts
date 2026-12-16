@@ -1,7 +1,7 @@
 import { guardedHttpDestination, verifyCredentialHeader } from "../mcp/destination";
 import { createHash } from "node:crypto";
 import { and, asc, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
-import { agents, runs, companySecretBindings, companySecrets, companySecretVersions, newId, toolConnections, type Database, type Executor } from "@hindsight-os/db";
+import { agents, runs, companySecretBindings, companySecrets, companySecretVersions, newId, toolConnections, type Database, type Executor } from "@hindsightai/db";
 import type {
   Actor,
   CompanySecretBinding,
@@ -13,7 +13,7 @@ import type {
   SecretAccessOutcome,
   SecretProviderConfig,
   UserSecretDefinition,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import type { SecretBox } from "../crypto/secret-box";
 import { ConflictError, DomainError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { findAgent } from "../repos/agents";
@@ -90,7 +90,7 @@ export interface SecretAccessInput {
 export function createSecretsService(deps: SecretsServiceDeps) {
   const { db } = deps;
   function requireBox(): SecretBox {
-    if (!deps.box) throw new DomainError("secrets_unavailable", 503, "Secrets are not configured on this instance; run `hindsight-os onboard`");
+    if (!deps.box) throw new DomainError("secrets_unavailable", 503, "Secrets are not configured on this instance; run `flywheel onboard`");
     return deps.box;
   }
   async function requireCompany(companyId: string): Promise<void> {
@@ -391,7 +391,7 @@ export function createSecretsService(deps: SecretsServiceDeps) {
       if (input.resourceRead) {
         if (input.scope !== "company" || input.targetType !== "agent") throw new ValidationError("A vault read declaration requires an agent's organization-scoped binding");
         try {
-          guardedHttpDestination(input.resourceRead.url, process.env.HOS_VAULT_READ_INTERNAL_ORIGINS);
+          guardedHttpDestination(input.resourceRead.url, process.env.FLYWHEEL_VAULT_READ_INTERNAL_ORIGINS);
           if (input.resourceRead.headerName) verifyCredentialHeader(input.resourceRead.headerName);
         } catch { throw new ValidationError("The endpoint or credential header is outside the allowed policy"); }
       }

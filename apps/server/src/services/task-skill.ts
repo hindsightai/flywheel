@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { agentSkills, skills, tasks, type Database } from "@hindsight-os/db";
+import { agentSkills, skills, tasks, type Database } from "@hindsightai/db";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { bySlugFor, readableBy, skillTeamOfAgent, skillsOfEveryAgent, type SkillCatalog } from "../repos/skill-scope";

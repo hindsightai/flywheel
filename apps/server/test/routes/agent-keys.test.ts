@@ -16,13 +16,13 @@ describe("agent API keys", () => {
   it("issues a key at hire, returns it once, and never again", async () => {
     const hired = await ctx.request("POST", `/api/v1/companies/${companyId}/agents`, { name: "Writer", title: "Writer" });
     const agent = await hired.json();
-    expect(agent.apiKey.token).toMatch(/^hos_ak_[0-9a-f]{48}$/);
+    expect(agent.apiKey.token).toMatch(/^flywheel_ak_[0-9a-f]{48}$/);
     expect(agent.apiKey.name).toBe("default");
     const again = await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents/${agent.id}`)).json();
     expect(again.apiKey).toBeUndefined();
     const list = await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents/${agent.id}/api-keys`)).json();
     expect(list.items).toHaveLength(1);
-    expect(list.items[0]).toMatchObject({ name: "default", keyPrefix: agent.apiKey.token.slice(0, 15), revokedAt: null });
+    expect(list.items[0]).toMatchObject({ name: "default", keyPrefix: agent.apiKey.token.slice(0, "flywheel_ak_".length + 8), revokedAt: null });
     expect(list.items[0].token).toBeUndefined();
   });
 

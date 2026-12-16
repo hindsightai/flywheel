@@ -9,6 +9,10 @@ on:
   push:
     tags: ["v*"]
   workflow_call:
+    secrets:
+      NPM_TOKEN:
+        description: "npm publish token for @hindsightai/flywheel"
+        required: true
     inputs:
       version:
         description: "The version to publish, x.y.z-next.n"
@@ -71,15 +75,15 @@ jobs:
       postgres:
         image: mirror.gcr.io/pgvector/pgvector:pg16
         env:
-          POSTGRES_USER: hos
-          POSTGRES_PASSWORD: hos
-          POSTGRES_DB: hindsight_os
+          POSTGRES_USER: flywheel
+          POSTGRES_PASSWORD: flywheel
+          POSTGRES_DB: flywheel
         ports: ["5440:5432"]
         options: >-
-          --health-cmd "pg_isready -U hos -d hindsight_os"
+          --health-cmd "pg_isready -U flywheel -d flywheel"
           --health-interval 2s --health-timeout 3s --health-retries 30
     env:
-      HOS_DATABASE_URL: postgresql://hos:hos@localhost:5440/hindsight_os
+      FLYWHEEL_DATABASE_URL: postgresql://flywheel:flywheel@localhost:5440/flywheel
     steps:
       - uses: actions/checkout@v4
       # pnpm version comes from package.json#packageManager; passing `version` here would conflict with it.
@@ -96,7 +100,7 @@ jobs:
       - run: pnpm lint
       - run: pnpm lint:tokens
       - run: pnpm lint:words
-      - run: pnpm -r --if-present --filter '!@hindsight-os/server' test
+      - run: pnpm -r --if-present --filter '!@hindsightai/server' test
       - run: pnpm test:scripts
       - run: pnpm build
 
@@ -114,15 +118,15 @@ jobs:
       postgres:
         image: mirror.gcr.io/pgvector/pgvector:pg16
         env:
-          POSTGRES_USER: hos
-          POSTGRES_PASSWORD: hos
-          POSTGRES_DB: hindsight_os
+          POSTGRES_USER: flywheel
+          POSTGRES_PASSWORD: flywheel
+          POSTGRES_DB: flywheel
         ports: ["5440:5432"]
         options: >-
-          --health-cmd "pg_isready -U hos -d hindsight_os"
+          --health-cmd "pg_isready -U flywheel -d flywheel"
           --health-interval 2s --health-timeout 3s --health-retries 30
     env:
-      HOS_DATABASE_URL: postgresql://hos:hos@localhost:5440/hindsight_os
+      FLYWHEEL_DATABASE_URL: postgresql://flywheel:flywheel@localhost:5440/flywheel
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -131,7 +135,7 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @hindsight-os/server exec vitest run --shard=${{ matrix.shard }}/4
+      - run: pnpm --filter @hindsightai/server exec vitest run --shard=${{ matrix.shard }}/4
 
   install:
     # The install a person does: `npm pack` the package, install the tarball into an empty directory, and drive it to a
@@ -163,7 +167,7 @@ jobs:
           file="$(npm pack --json --pack-destination "$RUNNER_TEMP/package" | node -e 'let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => console.log(JSON.parse(s.slice(s.search(/^\[/m)))[0].filename))')"
           test -f "$RUNNER_TEMP/package/$file"
           echo "file=$file" >> "$GITHUB_OUTPUT"
-      - run: node scripts/verify-install.mjs --home "$RUNNER_TEMP/hindsight-os-verify" --keep --managed --upgrade --tarball "$RUNNER_TEMP/package/${{ steps.pack.outputs.file }}"
+      - run: node scripts/verify-install.mjs --home "$RUNNER_TEMP/flywheel-verify" --keep --managed --upgrade --tarball "$RUNNER_TEMP/package/${{ steps.pack.outputs.file }}"
       - uses: actions/upload-artifact@v4
         with:
           name: package
@@ -174,7 +178,7 @@ jobs:
         if: failure()
         with:
           name: install-logs
-          path: ${{ runner.temp }}/hindsight-os-verify/default/logs
+          path: ${{ runner.temp }}/flywheel-verify/default/logs
           retention-days: 7
 
   image:
@@ -211,8 +215,8 @@ jobs:
           target: bare
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ghcr.io/vectorize-io/hindsight-browser:${{ env.VERSION }}
-          labels: org.opencontainers.image.source=https://github.com/vectorize-io/hotsauce
+          tags: ghcr.io/vectorize-io/flywheel-browser:${{ env.VERSION }}
+          labels: org.opencontainers.image.source=https://github.com/vectorize-io/flywheel
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - uses: docker/build-push-action@v6
@@ -221,8 +225,8 @@ jobs:
           target: full
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ghcr.io/vectorize-io/hindsight-browser:${{ env.VERSION }}-full
-          labels: org.opencontainers.image.source=https://github.com/vectorize-io/hotsauce
+          tags: ghcr.io/vectorize-io/flywheel-browser:${{ env.VERSION }}-full
+          labels: org.opencontainers.image.source=https://github.com/vectorize-io/flywheel
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -232,7 +236,6 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-      packages: write
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
@@ -246,12 +249,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-          registry-url: https://npm.pkg.github.com
-          scope: "@vectorize-io"
+          registry-url: https://registry.npmjs.org
+          scope: "@hindsightai"
       # A pre-release goes to the `next` channel. Every other version goes to `latest`. A re-run gives the same version
       # again. The script skips the publish when the registry has that version.
       - env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -- "$RUNNER_TEMP"/package/*.tgz
           if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then

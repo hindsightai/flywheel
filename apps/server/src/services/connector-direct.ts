@@ -2,10 +2,10 @@ import { createHash } from "node:crypto";
 import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
-import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
+import catalogue from "@hindsightai/shared/connectors/catalogue.json" with { type: "json" };
 import { and, eq, sql } from "drizzle-orm";
-import { toolConnections, type Database } from "@hindsight-os/db";
-import type { ConnectorConnectDirect, ConnectorConnectResult, ConnectorDefinition, ConnectorMethod, ToolConnection } from "@hindsight-os/shared";
+import { toolConnections, type Database } from "@hindsightai/db";
+import type { ConnectorConnectDirect, ConnectorConnectResult, ConnectorDefinition, ConnectorMethod, ToolConnection } from "@hindsightai/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { createAggregatorOAuthProvider, newOAuthState, oauthRedirectUri, type AggregatorOAuthStore } from "./aggregator-oauth";
@@ -41,7 +41,7 @@ export interface ConnectorDirectDeps {
   authFn?: typeof auth | undefined;
 }
 
-const GOOGLE_CLIENT = "HOS_GOOGLE_WORKSPACE_OAUTH_CLIENT";
+const GOOGLE_CLIENT = "FLYWHEEL_GOOGLE_WORKSPACE_OAUTH_CLIENT";
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 const googleGrant = (rowId: string, generation: string) => digest(rowId + ":" + generation).slice(0, 32);
 const ALL = (catalogue as { connectors: ConnectorDefinition[] }).connectors;

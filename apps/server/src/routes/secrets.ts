@@ -14,7 +14,7 @@ import {
   UserSecretDefinition,
   UserSecretDefinitionCreate,
   UserSecretDefinitionList,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { SecretsService } from "../services/secrets";

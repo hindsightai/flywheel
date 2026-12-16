@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import { ExternalLink, RefreshCw } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { BROWSER_VIEWPORT_PRESETS, type BrowserSignIn,type BrowserViewportPreset } from "@hindsight-os/shared";
-import { Badge, Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsight-os/ui";
+import { BROWSER_VIEWPORT_PRESETS, type BrowserSignIn,type BrowserViewportPreset } from "@hindsightai/shared";
+import { Badge, Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsightai/ui";
 import { useRouter } from "@/i18n/navigation";
 import { useCompany } from "@/components/company-context";
 import { companyHref } from "@/components/nav-items";

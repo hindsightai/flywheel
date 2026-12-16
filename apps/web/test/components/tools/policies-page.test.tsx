@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ToolPermissionList } from "@hindsight-os/shared";
+import type { ToolPermissionList } from "@hindsightai/shared";
 import { api, company, cmo, ids, me, toolCatalogEntry, toolConnection, toolPolicy, writer, webTools } from "@test/fixtures";
 import { expectNoHorizontalOverflow, expectOneGradientButton, selectOption } from "@test/helpers";
 import { mockFetch, type MockRoute } from "@test/mock-fetch";
@@ -15,7 +15,7 @@ const cto = writer({ name: "CTO" });
 const everyTeam = (): ToolPermissionList => ({
   businessFunctionId: null,
   webTools: webTools(),
-  hindsightOs: null,
+  flywheel: null,
   items: [
     {
       connectionId: ids.connection,

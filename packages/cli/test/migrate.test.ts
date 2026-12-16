@@ -14,13 +14,13 @@ test("migrateAndSeed applies the migrations and seeds the operator against a fre
   const cluster = new EmbeddedCluster({ dataDir: instancePaths(home, "default").postgres, port: await findFreePort(54450), log: () => {} });
   await cluster.start();
   try {
-    const result = await migrateAndSeed(cluster.url("hindsight_os"));
+    const result = await migrateAndSeed(cluster.url("flywheel"));
     assert.equal(result.operatorCreated, true);
-    const sql = postgres(cluster.url("hindsight_os"), { max: 1 });
-    const [row] = await sql`select count(*)::int as n from hindsight_os.users`;
+    const sql = postgres(cluster.url("flywheel"), { max: 1 });
+    const [row] = await sql`select count(*)::int as n from flywheel.users`;
     assert.equal(row?.n, 1);
     await sql.end();
-    assert.equal((await migrateAndSeed(cluster.url("hindsight_os"))).operatorCreated, false);
+    assert.equal((await migrateAndSeed(cluster.url("flywheel"))).operatorCreated, false);
   } finally {
     await cluster.stop();
   }

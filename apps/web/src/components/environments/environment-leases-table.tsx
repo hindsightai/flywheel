@@ -2,8 +2,8 @@
 
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { EnvironmentLease, EnvironmentLeaseStatus } from "@hindsight-os/shared";
-import { Badge, Button, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@hindsight-os/ui";
+import type { EnvironmentLease, EnvironmentLeaseStatus } from "@hindsightai/shared";
+import { Badge, Button, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useEnvironmentLeases, useReleaseEnvironmentLease } from "@/lib/api/environments";
 import { useErrorToast } from "@/lib/api/errors";

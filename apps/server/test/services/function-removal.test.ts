@@ -1,8 +1,8 @@
 import { defaultBankId } from "../../src/slots/defaults";
 import { and, eq, inArray } from "drizzle-orm";
-import { agents, businessFunctions, connectorScopeTeams, hypotheses, newId, connectorScopes, deliverableTypes, documents, facts, kpis, measures, pipelines, routines, rules, runs, taskInteractions, tasks, teams, workProductActivity, workProducts } from "@hindsight-os/db";
-import { HindsightError } from "@hindsight-os/hindsight-client";
-import type { Actor, SolutionInstantiated } from "@hindsight-os/shared";
+import { agents, businessFunctions, connectorScopeTeams, hypotheses, newId, connectorScopes, deliverableTypes, documents, facts, kpis, measures, pipelines, routines, rules, runs, taskInteractions, tasks, teams, workProductActivity, workProducts } from "@hindsightai/db";
+import { HindsightError } from "@hindsightai/hindsight-client";
+import type { Actor, SolutionInstantiated } from "@hindsightai/shared";
 import { aConnection, aWorkProduct, createCompany, createTeam, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

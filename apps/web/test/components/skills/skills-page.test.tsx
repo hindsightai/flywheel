@@ -81,7 +81,7 @@ describe("SkillsPage", () => {
     expect(within(card).queryByRole("switch")).toBeNull();
   });
 
-  /** A changed copy does not get what a new version of Hindsight OS adds. The person sees both marks, and can take the shipped version. */
+  /** A changed copy does not get what a new version of Flywheel adds. The person sees both marks, and can take the shipped version. */
   it("shows a changed built-in skill with both marks and the update", async () => {
     mockFetch(routes([skill({ builtIn: true, edited: true, updateAvailable: true })]));
     renderWithProviders(<SkillsPage />, { company: company() });

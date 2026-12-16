@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import type { ConnectorLogoTreatment } from "@hindsight-os/shared";
-import { cn } from "@hindsight-os/ui";
+import type { ConnectorLogoTreatment } from "@hindsightai/shared";
+import { cn } from "@hindsightai/ui";
 import { brandGlyph, logoPalette } from "@/lib/connector-brand";
 
 /**

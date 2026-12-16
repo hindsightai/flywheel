@@ -25,7 +25,7 @@ describe("codex JSONL parser", () => {
   /**
    * Part 8, Task 8.3: a failed tool call reads as failed, and its result names the call it answers.
    *
-   * Battlecards run five: `hos_list_tasks` answered a validation error. Codex marked the item `status: "failed"`
+   * Battlecards run five: `flywheel_list_tasks` answered a validation error. Codex marked the item `status: "failed"`
    * with `error: null`, and the run event said isError false.
    */
   /** Part E, Task E2: the server reads a runtime fault only from the harness's own events, which the parser names. */
@@ -46,8 +46,8 @@ describe("codex JSONL parser", () => {
   it("marks a failed MCP call as an error, and gives the call and its result the item's id", () => {
     const events: [string, Record<string, unknown>][] = [];
     const p = createCodexStreamParser((kind, data) => events.push([kind, data]));
-    p.feed('{"type":"item.completed","item":{"id":"item_1","type":"mcp_tool_call","server":"hindsight_os","tool":"hos_list_tasks","arguments":{"projectId":"x"},"result":{"content":[{"type":"text","text":"{\\"error\\":{\\"code\\":\\"validation_failed\\"}}"}],"structured_content":null},"error":null,"status":"failed"}}\n');
-    p.feed('{"type":"item.completed","item":{"id":"item_2","type":"mcp_tool_call","server":"hindsight_os","tool":"hos_me","arguments":{},"result":{"content":[],"structured_content":null},"error":null,"status":"completed"}}\n');
+    p.feed('{"type":"item.completed","item":{"id":"item_1","type":"mcp_tool_call","server":"flywheel","tool":"flywheel_list_tasks","arguments":{"projectId":"x"},"result":{"content":[{"type":"text","text":"{\\"error\\":{\\"code\\":\\"validation_failed\\"}}"}],"structured_content":null},"error":null,"status":"failed"}}\n');
+    p.feed('{"type":"item.completed","item":{"id":"item_2","type":"mcp_tool_call","server":"flywheel","tool":"flywheel_me","arguments":{},"result":{"content":[],"structured_content":null},"error":null,"status":"completed"}}\n');
     expect(events.map(([kind, data]) => [kind, data.id, data.isError])).toEqual([
       ["tool_use", "item_1", undefined],
       ["tool_result", "item_1", true],
@@ -234,7 +234,7 @@ describe("codex JSONL parser", () => {
 
       it("keeps the comment's own result on the comment", () => {
         const events = parse();
-        expect(events[7]![1]).toMatchObject({ tool: "hos_add_comment", id: "item_14" });
+        expect(events[7]![1]).toMatchObject({ tool: "flywheel_add_comment", id: "item_14" });
         expect(events[8]![1]).toMatchObject({ id: "item_14", content: { content: [{ type: "text", text: '{"id":"trimmed"}' }] } });
       });
 

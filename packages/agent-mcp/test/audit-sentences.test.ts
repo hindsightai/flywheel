@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { agentActionSentenceKey, shapeOf } from "@hindsight-os/shared";
+import { agentActionSentenceKey, shapeOf } from "@hindsightai/shared";
 import { CATALOG } from "../src/catalog";
 
 const UUID = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f90";
@@ -49,7 +49,7 @@ async function writesOf(name: string): Promise<string[]> {
     if (method !== "GET") writes.push(`${method} ${shapeOf(path.split("?")[0]!)}`);
     return { id: UUID, items: [] };
   }) as Parameters<(typeof CATALOG)[number]["call"]>[1];
-  const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: UUID, agentId: UUID, runId: UUID, taskId: UUID };
+  const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: UUID, agentId: UUID, runId: UUID, taskId: UUID };
   try {
     await tool.call(sample(z.object(tool.input)) as never, api, env);
   } catch {

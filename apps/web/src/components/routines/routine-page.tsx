@@ -4,8 +4,8 @@ import { CalendarClock } from "lucide-react";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { Routine, RoutineOnMissed, RoutineOnOverlap, RoutineTrigger } from "@hindsight-os/shared";
-import { Badge, Button, Card, CardContent, Input, Label, Switch, Textarea } from "@hindsight-os/ui";
+import type { Routine, RoutineOnMissed, RoutineOnOverlap, RoutineTrigger } from "@hindsightai/shared";
+import { Badge, Button, Card, CardContent, Input, Label, Switch, Textarea } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import {
   useAddRoutineTrigger,

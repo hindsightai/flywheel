@@ -15,7 +15,7 @@
 #                the final was made from the same script, scenes and narration as the last draft
 #
 # Output goes to <project-dir>/out/. Narration takes are cached by text in <project-dir>/build/voice/.
-# Narration: the local voice (hos-say, at no cost) by default, Gemini TTS when GEMINI_API_KEY is set; the local voice
+# Narration: the local voice (flywheel-say, at no cost) by default, Gemini TTS when GEMINI_API_KEY is set; the local voice
 # reads it when Gemini cannot (engine/voice.py). The channel is channel.json in the folder that holds the project, or
 # CHANNEL_FILE (engine/channels.py).
 # When a `heavy` command is on PATH (a job coordinator on a shared machine), the render steps wait for its cpu-heavy
@@ -51,7 +51,7 @@ for tool in ffmpeg ffprobe node python3; do
 done
 # Playwright: in the engine's node_modules, or in a folder on NODE_PATH (the media install sets it).
 node -e "require.resolve('playwright')" 2>/dev/null || (cd "$root" && node -e "require.resolve('playwright')" 2>/dev/null) || {
-  echo "Playwright is missing: run 'hindsight-os media install', or 'npm ci && npx playwright install chromium' in $root" >&2; exit 1; }
+  echo "Playwright is missing: run 'flywheel media install', or 'npm ci && npx playwright install chromium' in $root" >&2; exit 1; }
 
 # music.py needs numpy: use the python3 on PATH if it has it, otherwise fall back to uv.
 if python3 -c 'import numpy' 2>/dev/null; then

@@ -1,6 +1,6 @@
 import { and, eq, ne } from "drizzle-orm";
-import { accessRequests, businessFunctions, newId, taskInteractions, tasks } from "@hindsight-os/db";
-import type { Actor } from "@hindsight-os/shared";
+import { accessRequests, businessFunctions, newId, taskInteractions, tasks } from "@hindsightai/db";
+import type { Actor } from "@hindsightai/shared";
 import { createCompany, createTask } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

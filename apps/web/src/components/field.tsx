@@ -1,4 +1,4 @@
-import { Label } from "@hindsight-os/ui";
+import { Label } from "@hindsightai/ui";
 
 /** Label, control, and one line under it: the server's or the form's error in danger, else the hint. The line is `${id}-message` for aria-describedby. */
 export function Field({ id, label, hint, error, children }: { id: string; label: string; hint?: string | undefined; error?: string | undefined; children: React.ReactNode }) {

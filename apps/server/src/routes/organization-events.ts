@@ -1,7 +1,7 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { streamSSE } from "hono/streaming";
-import type { OrganizationEvent } from "@hindsight-os/shared";
-import type { Database } from "@hindsight-os/db";
+import type { OrganizationEvent } from "@hindsightai/shared";
+import type { Database } from "@hindsightai/db";
 import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { CompanyService } from "../services/companies";

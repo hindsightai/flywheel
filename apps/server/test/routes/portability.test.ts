@@ -1,7 +1,7 @@
-import { agentApiKeys, documents, resultCheckMeasures } from "@hindsight-os/db";
+import { agentApiKeys, documents, resultCheckMeasures } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
-import { MeasureDefine } from "@hindsight-os/shared";
-import type { CompanyBundle, CompanyExport, ExportPreview, FidelityReport, ImportJob, ImportPreview, ImportResult, Skill } from "@hindsight-os/shared";
+import { MeasureDefine } from "@hindsightai/shared";
+import type { CompanyBundle, CompanyExport, ExportPreview, FidelityReport, ImportJob, ImportPreview, ImportResult, Skill } from "@hindsightai/shared";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createBusinessFunction, createTeam, createCompany, createProject, createTask, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -68,14 +68,14 @@ describe("export", () => {
     expect(res.status, await res.clone().text()).toBe(201);
     exported = await res.json();
     const content = await ctx.request("GET", `/api/v1/companies/${companyId}/exports/${exported.id}/content`, undefined);
-    expect(content.headers.get("content-disposition")).toMatch(/attachment; filename="acme-\d{4}-\d{2}-\d{2}\.hindsight\.json"/);
+    expect(content.headers.get("content-disposition")).toMatch(/attachment; filename="acme-\d{4}-\d{2}-\d{2}\.flywheel\.json"/);
     text = await content.text();
     bundle = JSON.parse(text);
   });
 
   it("carries everything the company defines, under slugs and keys rather than ids", () => {
     expect(exported.counts).toEqual({ labels: 1, agents: 2, skills: 1, projects: 1, tasks: 2, comments: 1, routines: 1, pipelines: 1, documents: 1 });
-    expect(bundle.schema).toBe("hindsight-company-bundle/1");
+    expect(bundle.schema).toBe("flywheel-company-bundle/1");
     expect(bundle.company).toMatchObject({ name: "Acme", slug: "acme" });
     expect(bundle.agents.map((a) => [a.slug, a.reportsToSlug, a.skillSlugs])).toEqual([
       ["ada", null, []],

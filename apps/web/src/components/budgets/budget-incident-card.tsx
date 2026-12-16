@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { BudgetIncident } from "@hindsight-os/shared";
-import { Button } from "@hindsight-os/ui";
+import type { BudgetIncident } from "@hindsightai/shared";
+import { Button } from "@hindsightai/ui";
 import { useResolveBudgetIncident } from "@/lib/api/budgets";
 import { renderDecisionSentence } from "@/lib/decisions";
 import { formatMoney } from "@/lib/format";

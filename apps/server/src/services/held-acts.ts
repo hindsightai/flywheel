@@ -1,6 +1,6 @@
 import { retryOnLockConflict } from "../db/errors";
 import { and, asc, eq, notInArray } from "drizzle-orm";
-import { businessFunctions, functionPathSteps, goals, newId, requestThreadSources, routines, tasks, teams, type Database, type Executor, type Tx } from "@hindsight-os/db";
+import { businessFunctions, functionPathSteps, goals, newId, requestThreadSources, routines, tasks, teams, type Database, type Executor, type Tx } from "@hindsightai/db";
 import {
   ApprovePayload,
   BusinessFunctionCreate,
@@ -34,7 +34,7 @@ import {
   type TaskInteraction,
   type TeamCreateByAgent,
   type TestingChange,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import { appendRequestAttempt, appendRequestMessage, closeRequestAttemptForSource, findRequestThreadBySource } from "../repos/request-threads";
 import { interactionRequestActions } from "./request-thread-authorship";
 import { replyEffectForRun, recordReplyEffect } from "./request-reply-effects";

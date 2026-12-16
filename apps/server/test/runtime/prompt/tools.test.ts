@@ -1,4 +1,4 @@
-import { type ReachedConnection } from "@hindsight-os/shared";
+import { type ReachedConnection } from "@hindsightai/shared";
 import { buildRunPrompt } from "../../../src/runtime/prompt";
 import { base, sectionNamed } from "./base";
 
@@ -32,9 +32,9 @@ describe("the tools section of the prompt", () => {
     });
     it("gives the sentence of each saved login that is not signed in, and no tool for it", () => {
       const sentence = 'The saved login "Google" for https://accounts.google.com is not signed in. The browser reaches no tool through that saved login until the boss signs in.';
-      const browser: ReachedConnection[] = [{ connectionId: "c4", name: "Browser", through: "browser", tools: [{ identity: "hindsight-browser", name: "Hindsight Browser", kinds: [] }], notSignedIn: [sentence] }];
+      const browser: ReachedConnection[] = [{ connectionId: "c4", name: "Browser", through: "browser", tools: [{ identity: "flywheel-browser", name: "Flywheel Browser", kinds: [] }], notSignedIn: [sentence] }];
       const section = sectionNamed(buildRunPrompt({ ...base, connections: browser }).prompt, "## Tools you can reach");
-      expect(section).toContain(`- Hindsight Browser: through the signed-in browser.\n- ${sentence}\n`);
+      expect(section).toContain(`- Flywheel Browser: through the signed-in browser.\n- ${sentence}\n`);
     });
     it("writes a tool with no kind without a colon", () => {
       const bare: ReachedConnection[] = [{ connectionId: "c3", name: "Foo", through: "direct", tools: [{ identity: "foo", name: "Foo", kinds: [] }], notSignedIn: [] }];

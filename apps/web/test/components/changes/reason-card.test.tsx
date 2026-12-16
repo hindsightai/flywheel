@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReasonChanges } from "@hindsight-os/shared";
+import type { ReasonChanges } from "@hindsightai/shared";
 import { api, company, ids, me } from "@test/fixtures";
 import { apiError, mockFetch, pendingFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
@@ -37,7 +37,7 @@ describe("the card of a reason, before the answer", () => {
   it("says that it loads", () => {
     pendingFetch();
     renderWithProviders(<ReasonCard query={{ taskId: leadTaskId }} />, { company: company() });
-    expect(screen.getByLabelText("Hindsight OS reads what the team did.")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByLabelText("Flywheel reads what the team did.")).toHaveAttribute("aria-busy", "true");
   });
 
   it("gives the reason of a failed request, and reads again when the person asks", async () => {
@@ -73,7 +73,7 @@ describe("the words of the person on the card", () => {
 
   it("says that the note is gone when the server can no longer read it", async () => {
     show(reasonChanges({ reason: noteReason({ text: null, writtenOn: null }) }));
-    expect(await screen.findByText("Hindsight OS can no longer read this note.")).toBeInTheDocument();
+    expect(await screen.findByText("Flywheel can no longer read this note.")).toBeInTheDocument();
     expect(document.querySelector("blockquote")).toBeNull();
   });
 

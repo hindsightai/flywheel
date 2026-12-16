@@ -3,14 +3,14 @@
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { BrowserView } from "@hindsight-os/shared";
-import { Button, Checkbox, Input, Label, RadioGroup, RadioGroupItem } from "@hindsight-os/ui";
+import type { BrowserView } from "@hindsightai/shared";
+import { Button, Checkbox, Input, Label, RadioGroup, RadioGroupItem } from "@hindsightai/ui";
 import { useBrowserProfiles, useBrowserSettings, useSaveBrowserSettings } from "@/lib/api/browsers";
 import { BrowserIdentitiesSection } from "@/components/connectors/browser-identities-section";
 import { ErrorState } from "@/components/error-state";
 
 export const BROWSER_USE_URL_PREFIX = "https://api.browser-use.com";
-export const LOCAL_BROWSER_URL = "hindsight://browser";
+export const LOCAL_BROWSER_URL = "flywheel://browser";
 /** Which kind of browser connection this is, or null for an ordinary one. Mirrors the server's own reading of the address. */
 export function browserProviderOf(connection: { config: Record<string, unknown> }): "browser_use_cloud" | "self_hosted" | null {
   const url = String(connection.config.url ?? "");

@@ -1,9 +1,9 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { and, eq } from "drizzle-orm";
-import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, goals, hypotheses, newId, northStars, pipelineStages, rules as ruleRows, runEvents, runs as runRows, tasks, teams } from "@hindsight-os/db";
-import { toolDefinitionChars } from "@hindsight-os/agent-mcp";
-import { MeasureDefine, TaskCreate, findSolution, isNeedsYou } from "@hindsight-os/shared";
+import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, goals, hypotheses, newId, northStars, pipelineStages, rules as ruleRows, runEvents, runs as runRows, tasks, teams } from "@hindsightai/db";
+import { toolDefinitionChars } from "@hindsightai/agent-mcp";
+import { MeasureDefine, TaskCreate, findSolution, isNeedsYou } from "@hindsightai/shared";
 import { aGrantedCatalog, aWorkProduct, asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, finishRun, hireAgent, stagesForType, startRun, wakesFor } from "../support/fixtures";
 import { openThePlan } from "../support/open-the-plan";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -52,13 +52,13 @@ describe("the size of each part of the prompt on the run", () => {
     const { id: runId } = await latestRun(t.id);
     const events = await ctx.db.select().from(runEvents).where(eq(runEvents.runId, runId));
     const built = events.find((event) => event.kind === "system" && event.data.message === "prompt built")!.data as { chars: number; sections: Record<string, number>; toolDefinitionChars: number };
-    const prompt = ctx.fakeAdapter.calls.find((call) => call.env.HOS_TASK_ID === t.id)!.prompt;
+    const prompt = ctx.fakeAdapter.calls.find((call) => call.env.FLYWHEEL_TASK_ID === t.id)!.prompt;
     expect(built.chars).toBe(prompt.length);
     // The column is `jsonb`, which does not keep the order of the keys.
     expect(Object.keys(built.sections).sort()).toEqual(prompt.split("\n").filter((line) => line.startsWith("## ")).map((line) => line.slice(3)).sort());
     expect(Object.values(built.sections).reduce((sum, chars) => sum + chars, 0)).toBe(prompt.length - prompt.indexOf("## "));
     // The tool server lists the tools that the claims of the agent give. The event holds the size of those definitions.
-    const claims = ctx.fakeAdapter.calls.find((call) => call.env.HOS_TASK_ID === t.id)!.env.HOS_AGENT_CLAIMS!.split(",").filter(Boolean);
+    const claims = ctx.fakeAdapter.calls.find((call) => call.env.FLYWHEEL_TASK_ID === t.id)!.env.FLYWHEEL_AGENT_CLAIMS!.split(",").filter(Boolean);
     expect(built.toolDefinitionChars).toBe(toolDefinitionChars(claims));
     expect(built.toolDefinitionChars).toBeGreaterThan(toolDefinitionChars([]));
   });
@@ -98,7 +98,7 @@ describe("result contract", () => {
     await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${t.id}/comments`, { body: "Use the second voice." });
     await run();
     const call = ctx.fakeAdapter.calls.at(-1)!;
-    expect(call.env.HOS_WAKE_REASON).toBe("commented");
+    expect(call.env.FLYWHEEL_WAKE_REASON).toBe("commented");
     expect(call.prompt).not.toContain("Your last run moved this task forward, then stopped with nothing scheduled.");
     expect(call.prompt).toMatch(new RegExp(`## Why you run\\nSomeone commented on your task\\.\\n- Asked by ${JSON.stringify(ctx.operator.displayName)} at \\d{4}-\\d{2}-\\d{2}T`));
     expect(call.prompt).toMatch(new RegExp(`## Your task\\n[^]*- Written by ${JSON.stringify(ctx.operator.displayName)} at \\d{4}-\\d{2}-\\d{2}T`));
@@ -534,8 +534,8 @@ describe("result contract", () => {
     expect(call.systemPrompt).toContain("Be kind.");
     for (const s of ["Hook", "Open strong", "# S1", "Make it punchy"]) expect(call.prompt).toContain(s);
     expect(call.systemPrompt).toContain(`You are ${a.name}`);
-    expect(call.env).toMatchObject({ HOS_COMPANY_ID: companyId, HOS_AGENT_ID: agentId, HOS_TASK_ID: t.id, HOS_WAKE_REASON: "assigned" });
-    expect(call.mcp.args[0]).toMatch(/hos-agent-mcp\.mjs$/);
+    expect(call.env).toMatchObject({ FLYWHEEL_COMPANY_ID: companyId, FLYWHEEL_AGENT_ID: agentId, FLYWHEEL_TASK_ID: t.id, FLYWHEEL_WAKE_REASON: "assigned" });
+    expect(call.mcp.args[0]).toMatch(/flywheel-agent-mcp\.mjs$/);
   });
   /**
    * UX fixes, Task 10 (friction item 7b): the agents read another task 155 times and its documents 172 times. The prompt
@@ -552,7 +552,7 @@ describe("result contract", () => {
     await ctx.request("POST", `/api/v1/companies/${companyId}/documents`, { ownerKind: "task", ownerId: input.id, key: "sources", title: "Sources", body: "- one" });
     expect((await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${input.id}/relations`, { relatedTaskId: parent.id, kind: "blocks" })).status).toBeLessThan(300);
     await run();
-    const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === parent.id);
+    const call = ctx.fakeAdapter.calls.find((c) => c.env.FLYWHEEL_TASK_ID === parent.id);
     expect(call, "a run on the parent").toBeDefined();
     const children = sectionNamed(call!.prompt, "## What the finished subtasks produced");
     expect(children).toContain(`- ${child.identifier}: "Research the first subject"`);
@@ -573,7 +573,7 @@ describe("result contract", () => {
     await finishRun(ctx, first.id);
     await createTask(ctx, companyId, { title: "Edit the hook", assignee: { kind: "agent", id: editor.id }, status: "todo" });
     await run();
-    const call = ctx.fakeAdapter.calls.filter((c) => c.env.HOS_AGENT_ID === editor.id).at(-1);
+    const call = ctx.fakeAdapter.calls.filter((c) => c.env.FLYWHEEL_AGENT_ID === editor.id).at(-1);
     expect(call, "a run of the Editor").toBeDefined();
     expect(call!.systemPrompt).toContain("Cut every draft by a third.");
   });
@@ -585,7 +585,7 @@ describe("result contract", () => {
   it("the prompt of a function's task names the function and the boss's answer, and never a case", async () => {
     const { made, begun } = await anOpenedTeam("One subject, one video each.");
     await run();
-    const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === begun.id);
+    const call = ctx.fakeAdapter.calls.find((c) => c.env.FLYWHEEL_TASK_ID === begun.id);
     expect(call, "a run on the Editor's task").toBeDefined();
     expect(call!.prompt).toContain("## Your business function");
     expect(call!.prompt).toContain(`businessFunctionId ${made.businessFunctionId}. pipelineId ${made.pipelineId}.`);
@@ -603,7 +603,7 @@ describe("result contract", () => {
     const shared = companySharedDir({ instanceDir: undefined, companyId });
     const [fn] = await ctx.db.select({ slug: businessFunctions.slug, workDir: businessFunctions.workDir }).from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
     expect(fn!.workDir).toBeNull();
-    const folderLine = (taskId: string) => sectionNamed(ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === taskId)!.prompt, "## Your business function").split("\n").find((line) => line.startsWith("- Folder of this function: "));
+    const folderLine = (taskId: string) => sectionNamed(ctx.fakeAdapter.calls.find((c) => c.env.FLYWHEEL_TASK_ID === taskId)!.prompt, "## Your business function").split("\n").find((line) => line.startsWith("- Folder of this function: "));
     expect(folderLine(begun.id)).toBe(`- Folder of this function: ${join(shared, "functions", fn!.slug)}. The files of this function's own work are kept here.`);
     expect(existsSync(join(shared, "functions", fn!.slug))).toBe(true);
 
@@ -625,7 +625,7 @@ describe("result contract", () => {
     const shared = companySharedDir({ instanceDir: undefined, companyId });
     const rows = await ctx.db.select({ id: businessFunctions.id, name: businessFunctions.name, slug: businessFunctions.slug }).from(businessFunctions).where(eq(businessFunctions.companyId, companyId));
     const byId = new Map(rows.map((row) => [row.id, row]));
-    const linesOf = (taskId: string) => sectionNamed(ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === taskId)!.prompt, "## Your business function").split("\n");
+    const linesOf = (taskId: string) => sectionNamed(ctx.fakeAdapter.calls.find((c) => c.env.FLYWHEEL_TASK_ID === taskId)!.prompt, "## Your business function").split("\n");
     const others = (taskId: string) => linesOf(taskId).filter((line) => line.startsWith("- Another function from the same catalog entry: "));
     const one = byId.get(first.businessFunctionId)!;
     const two = byId.get(second.businessFunctionId)!;
@@ -637,12 +637,12 @@ describe("result contract", () => {
   it("names no other function when the function is the only one from its entry", async () => {
     const { begun } = await anOpenedTeam("One subject, one video each.");
     await run();
-    expect(ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === begun.id)!.prompt).not.toMatch(/Another function from the same catalog entry|each other function/);
+    expect(ctx.fakeAdapter.calls.find((c) => c.env.FLYWHEEL_TASK_ID === begun.id)!.prompt).not.toMatch(/Another function from the same catalog entry|each other function/);
   });
   it("the line of the channel study says what the document is for, right after its title", async () => {
     const { begun } = await anOpenedTeam("One subject, one video each.");
     await run();
-    const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === begun.id);
+    const call = ctx.fakeAdapter.calls.find((c) => c.env.FLYWHEEL_TASK_ID === begun.id);
     expect(call, "a run on the Editor's task").toBeDefined();
     const purpose = findSolution("run-a-youtube-channel")!.documents.find((d) => d.key === "channel-study")!.purpose!;
     const study = call!.prompt.split("\n").find((line) => line.startsWith('- Document: "Channel study"'));
@@ -662,7 +662,7 @@ describe("result contract", () => {
       .orderBy(pipelineStages.position);
     expect(rows.length).toBeGreaterThan(1);
     expect(rows.some((row) => row.owner !== null)).toBe(true);
-    const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === begun.id);
+    const call = ctx.fakeAdapter.calls.find((c) => c.env.FLYWHEEL_TASK_ID === begun.id);
     expect(call!.prompt).toContain(`- Stages: ${rows.map((row) => `${JSON.stringify(row.name)}, key ${JSON.stringify(row.key)}, ${row.owner ? `owner ${row.owner}` : "no owner"}`).join("; ")}\n`);
     expect(call!.prompt).not.toMatch(/move_task|forStage|deliverableTypeId/);
   });
@@ -675,7 +675,7 @@ describe("result contract", () => {
       const { task } = await aWorkProduct(ctx, companyId, { functionId: made.businessFunctionId, typeId: video!.id, title, fields: { title, "duration-seconds": 45, resolution: "1080x1920", hook: "A question", topic: title } });
       expect(task?.assignee).toEqual({ kind: "agent", id: researcher!.id });
       await run();
-      return ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === task!.id)!.prompt;
+      return ctx.fakeAdapter.calls.find((c) => c.env.FLYWHEEL_TASK_ID === task!.id)!.prompt;
     };
     const facts = /## The work product\n[^]*- When this task is done: it moves to "Script"\.\n- Next stage: "Script", key "[a-z-]+", owner [^\n]+\. Its task: not written\.\n/;
     await ctx.db.update(agents).set({ permissions: { ...researcher!.permissions!, extraClaims: ["delegation:tasks:create"], revokedClaims: [] } }).where(eq(agents.id, researcher!.id));
@@ -695,11 +695,11 @@ describe("result contract", () => {
     // The lead's prompt before the person's yes: the plan task is still open, so the lead reads that it waits.
     await ctx.db.update(businessFunctions).set({ planAcceptedAt: null }).where(eq(businessFunctions.id, made.businessFunctionId));
     await run();
-    const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === begun.id);
+    const call = ctx.fakeAdapter.calls.find((c) => c.env.FLYWHEEL_TASK_ID === begun.id);
     expect(call, "a run on the Editor's task").toBeDefined();
     const [team] = await ctx.db.select({ leadAgentId: teams.leadAgentId }).from(teams).where(eq(teams.companyId, companyId));
-    const byLead = ctx.fakeAdapter.calls.find((c) => c.env.HOS_AGENT_ID === team!.leadAgentId && c.env.HOS_TASK_ID);
-    const byOther = ctx.fakeAdapter.calls.find((c) => c.env.HOS_AGENT_ID !== team!.leadAgentId && c.env.HOS_TASK_ID);
+    const byLead = ctx.fakeAdapter.calls.find((c) => c.env.FLYWHEEL_AGENT_ID === team!.leadAgentId && c.env.FLYWHEEL_TASK_ID);
+    const byOther = ctx.fakeAdapter.calls.find((c) => c.env.FLYWHEEL_AGENT_ID !== team!.leadAgentId && c.env.FLYWHEEL_TASK_ID);
     expect(byLead, "a run of the lead").toBeDefined();
     expect(byOther, "a run of another agent").toBeDefined();
     // The section states who owns the plan, and that the plan is not accepted.
@@ -726,7 +726,7 @@ describe("result contract", () => {
       const guide = await ctx.services.documents.create(companyId, { ownerKind: "pipeline", ownerId: made.pipelineId!, key: "style-guide", title: "Style guide", body: GUIDE, summary: "Added the rule on headings." }, { kind: "user", id: ctx.operator.id });
       const promptOfTheTask = async () => {
         await run();
-        return ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === begun.id)!.prompt;
+        return ctx.fakeAdapter.calls.find((c) => c.env.FLYWHEEL_TASK_ID === begun.id)!.prompt;
       };
       return { made, guide, promptOfTheTask };
     }
@@ -767,7 +767,7 @@ describe("result contract", () => {
       const attach = async (documentIds: string[]) => expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${begun.id}`, { documentIds })).status).toBe(200);
       const promptOfTheTask = async () => {
         await run();
-        return ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === begun.id)!.prompt;
+        return ctx.fakeAdapter.calls.find((c) => c.env.FLYWHEEL_TASK_ID === begun.id)!.prompt;
       };
       return { made, begun, id: (key: string) => ids.get(key)!, attach, promptOfTheTask };
     }
@@ -814,7 +814,7 @@ describe("result contract", () => {
     const w = await aGrantedCatalog(ctx, ["search_pages"], { defaultAction: "allow", connectionName: "Notion", withRun: false, companyId });
     await ctx.db.update(agents).set({ harness: { kind: "fake", config: {} } }).where(eq(agents.id, w.agent.id));
     await run();
-    const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === w.task!.id);
+    const call = ctx.fakeAdapter.calls.find((c) => c.env.FLYWHEEL_TASK_ID === w.task!.id);
     expect(call, "a run on the task").toBeDefined();
     expect(call!.prompt).toContain("## Tools you can reach");
     expect(call!.prompt).toContain("Notion: docs and wiki.");
@@ -822,7 +822,7 @@ describe("result contract", () => {
   it("lists each connection slot of the entry that no reached tool fills", async () => {
     const { begun } = await anOpenedTeam("One subject, one video each.");
     await run();
-    const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === begun.id);
+    const call = ctx.fakeAdapter.calls.find((c) => c.env.FLYWHEEL_TASK_ID === begun.id);
     const slots = findSolution("run-a-youtube-channel")!.startingWork.connections;
     expect(slots.length).toBeGreaterThan(0);
     const section = sectionNamed(call!.prompt, "## Tools you can reach");
@@ -837,7 +837,7 @@ describe("result contract", () => {
     } finally {
       spy.mockRestore();
     }
-    const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === w.task!.id);
+    const call = ctx.fakeAdapter.calls.find((c) => c.env.FLYWHEEL_TASK_ID === w.task!.id);
     expect(call, "a run on the task").toBeDefined();
     expect(call!.prompt).not.toContain("## Tools you can reach");
     expect(await latestRun(w.task!.id)).toMatchObject({ status: "completed" });
@@ -852,7 +852,7 @@ describe("result contract", () => {
     const res = await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${producer}/wakeup`, {});
     expect(res.status).toBeLessThan(300);
     await run();
-    const call = ctx.fakeAdapter.calls.filter((c) => c.env.HOS_AGENT_ID === producer && !c.env.HOS_TASK_ID).at(-1);
+    const call = ctx.fakeAdapter.calls.filter((c) => c.env.FLYWHEEL_AGENT_ID === producer && !c.env.FLYWHEEL_TASK_ID).at(-1);
     expect(call, "a check-in of the Producer").toBeDefined();
     const [fn] = await ctx.db.select({ name: businessFunctions.name }).from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
     expect(call!.prompt).toContain(`## Plan\n- You lead ${JSON.stringify(fn!.name)}. businessFunctionId ${made.businessFunctionId}.\n- Plan: `);
@@ -882,7 +882,7 @@ describe("result contract", () => {
 
     await run();
     const call = ctx.fakeAdapter.calls.at(-1)!;
-    expect(call.env).toMatchObject({ HOS_TASK_ID: t.id, HOS_WAKE_REASON: "question_answered" });
+    expect(call.env).toMatchObject({ FLYWHEEL_TASK_ID: t.id, FLYWHEEL_WAKE_REASON: "question_answered" });
     expect(call.prompt).toContain("## What the boss answered");
     expect(call.prompt).toContain("```\nFile a Battlecard.\n```");
   });
@@ -902,7 +902,7 @@ describe("result contract", () => {
     await run();
     const call = ctx.fakeAdapter.calls.at(-1)!;
     expect(asked.payload).toMatchObject({ blocksTask: false });
-    expect(call.env).toMatchObject({ HOS_TASK_ID: t.id, HOS_WAKE_REASON: "question_answered" });
+    expect(call.env).toMatchObject({ FLYWHEEL_TASK_ID: t.id, FLYWHEEL_WAKE_REASON: "question_answered" });
     expect(call.prompt).toContain("## What the boss answered");
     expect(call.prompt).toContain('The boss chose: "Northstar"');
     expect(call.prompt).toContain("```\nNorthstar, and drop the tagline.\n```");
@@ -996,7 +996,7 @@ describe("rules in the run prompt", () => {
     expect(res.status).toBeLessThan(300);
     await run();
     const call = ctx.fakeAdapter.calls.at(-1)!;
-    expect(call.env.HOS_TASK_ID ?? "").toBe("");
+    expect(call.env.FLYWHEEL_TASK_ID ?? "").toBe("");
     expect(rulesOf(call.prompt)!.sort()).toEqual([...expected].sort());
   });
 
@@ -1095,7 +1095,7 @@ describe("the north star and the goals in the run prompt", () => {
   });
   const promptOf = async (agent: string, taskId: string | null) => {
     await run();
-    const call = ctx.fakeAdapter.calls.filter((c) => c.env.HOS_AGENT_ID === agent && (taskId ? c.env.HOS_TASK_ID === taskId : !c.env.HOS_TASK_ID)).at(-1);
+    const call = ctx.fakeAdapter.calls.filter((c) => c.env.FLYWHEEL_AGENT_ID === agent && (taskId ? c.env.FLYWHEEL_TASK_ID === taskId : !c.env.FLYWHEEL_TASK_ID)).at(-1);
     expect(call, "a run of the agent").toBeDefined();
     return call!.prompt;
   };

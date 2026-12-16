@@ -1,5 +1,5 @@
 import type { QueryKey } from "@tanstack/react-query";
-import type { EventTask, OrganizationEvent } from "@hindsight-os/shared";
+import type { EventTask, OrganizationEvent } from "@hindsightai/shared";
 import { queryKeys } from "@/lib/api/keys";
 
 /** Every task list: the lists by filter, and the tasks of every function. */

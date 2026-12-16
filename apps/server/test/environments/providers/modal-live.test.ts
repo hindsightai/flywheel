@@ -5,7 +5,7 @@ import { createModalTransport } from "../../../src/environments/providers/modal-
 import { sanitize } from "../../../src/environments/providers/redact";
 
 /**
- * The real Modal, over the real SDK. Skipped unless HOS_LIVE_MODAL=1 and both halves of a token are exported,
+ * The real Modal, over the real SDK. Skipped unless FLYWHEEL_LIVE_MODAL=1 and both halves of a token are exported,
  * the same shape as `apps/server/test/routes/claude-live.test.ts`. Nothing in CI sets these.
  *
  * This is the only test in P4a that costs money. Each sandbox it makes has a 120 s ceiling (`sandboxTimeoutMs`
@@ -26,10 +26,10 @@ const silentLog: Logger = { debug() {}, info() {}, warn() {}, error() {} };
 
 const tokenId = process.env.MODAL_TOKEN_ID ?? "";
 const tokenSecret = process.env.MODAL_TOKEN_SECRET ?? "";
-const enabled = process.env.HOS_LIVE_MODAL === "1" && tokenId !== "" && tokenSecret !== "";
-if (!enabled) console.log("modal-live.test.ts: set HOS_LIVE_MODAL=1 with MODAL_TOKEN_ID and MODAL_TOKEN_SECRET to run the live Modal provider test");
+const enabled = process.env.FLYWHEEL_LIVE_MODAL === "1" && tokenId !== "" && tokenSecret !== "";
+if (!enabled) console.log("modal-live.test.ts: set FLYWHEEL_LIVE_MODAL=1 with MODAL_TOKEN_ID and MODAL_TOKEN_SECRET to run the live Modal provider test");
 
-const APP = "hindsight-os-live-test";
+const APP = "flywheel-live-test";
 
 /**
  * A provider context built by hand, exactly as the service would build one: the config holds the two vault
@@ -94,10 +94,10 @@ describe.skipIf(!enabled)("modal provider against a real account", () => {
     leases.push(lease.providerLeaseId);
     const r = await provider.exec(ctx(), lease, {
       command: "sh",
-      args: ["-c", 'printf "%s" "$HOS_PROBE"; printf oops 1>&2; cat'],
+      args: ["-c", 'printf "%s" "$FLYWHEEL_PROBE"; printf oops 1>&2; cat'],
       stdin: "piped",
       cwd: "/workspace",
-      env: { HOS_PROBE: "carried" },
+      env: { FLYWHEEL_PROBE: "carried" },
       timeoutMs: 60_000,
       signal: new AbortController().signal,
     });

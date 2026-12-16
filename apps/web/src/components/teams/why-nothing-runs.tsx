@@ -2,8 +2,8 @@
 
 import { CircleAlert } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { isClaudePlanWait, isNeedsYou, type Agent, type TaskListItem } from "@hindsight-os/shared";
-import { Button } from "@hindsight-os/ui";
+import { isClaudePlanWait, isNeedsYou, type Agent, type TaskListItem } from "@hindsightai/shared";
+import { Button } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import type { TeamWork } from "@/lib/team-work";
 import { teamCapacity, type FunctionWait } from "@/lib/team-capacity";

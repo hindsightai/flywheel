@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
-import { agentApiKeys, documentRevisions, documents, teams } from "@hindsight-os/db";
-import type { SourceTrust } from "@hindsight-os/shared";
+import { agentApiKeys, documentRevisions, documents, teams } from "@hindsightai/db";
+import type { SourceTrust } from "@hindsightai/shared";
 import { generateAgentKey } from "../../src/auth/agent-keys";
 import { asAgent, boundAgent, createCompany, createTask, hireAgent, startRun, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -46,7 +46,7 @@ describe("edit_document changes 1 part of a document", () => {
     expect(await res.json()).toEqual({ id: doc.id, key: "link-map", title: "Link map", revisionNumber: 2, chars: after.length, changedOn: revision.createdAt.slice(0, 10), note: "Home has 4 links now." });
     expect(revision).toMatchObject({ revisionNumber: 2, body: after, summary: "Home has 4 links now.", author: { kind: "agent", id: writer.id }, taskId: null });
     const [row] = await ctx.db.select({ runId: documentRevisions.runId }).from(documentRevisions).where(eq(documentRevisions.id, revision.id));
-    expect(row!.runId).toBe(auth["x-hos-run-id"]);
+    expect(row!.runId).toBe(auth["x-flywheel-run-id"]);
   });
 
   it("writes the replacement text as it is, also when it holds a replacement pattern", async () => {
@@ -132,7 +132,7 @@ describe("edit_document has the trust rules of upsert_document", () => {
     expect((await edit(byEdit.id, { note: "A line.", append: "x" })).status).toBe(200);
     expect((await upsert({ key: "notes", title: "Notes", body: "y" })).status).toBe(200);
     const byUpsert = (await ctx.services.documents.list(companyId, "task", task.id)).find((doc) => doc.key === "notes")!;
-    const stamp = { state: "quarantined", sourceAgentId: writer.id, sourceRunId: auth["x-hos-run-id"] };
+    const stamp = { state: "quarantined", sourceAgentId: writer.id, sourceRunId: auth["x-flywheel-run-id"] };
     expect(await stampOf(byEdit.id)).toMatchObject(stamp);
     expect(await stampOf(byUpsert.id)).toMatchObject(stamp);
   });

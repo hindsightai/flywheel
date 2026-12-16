@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
-import { facts, newId, workProductActivity, workProducts } from "@hindsight-os/db";
-import { MeasureDefine, TaskCreate, TaskPatch, type MeasureDefineInput } from "@hindsight-os/shared";
+import { facts, newId, workProductActivity, workProducts } from "@hindsightai/db";
+import { MeasureDefine, TaskCreate, TaskPatch, type MeasureDefineInput } from "@hindsightai/shared";
 import { aWorkProduct, createBusinessFunction, createCompany, createTeam, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -320,7 +320,7 @@ describe("source observation identity", () => {
     const input = { measureId: measure.id, workProductId: product.id, taskId: null, readAt: "2026-12-02T12:00:00.000Z", value: 2100, dimensions: {}, sampleSize: null };
     await ctx.services.facts.record(companyId, { ...input, observationKey: "video-observation", revision: 1 }, operator, "browser");
     expect(await ctx.services.facts.record(companyId, { ...input, value: 2110, observationKey: "video-observation", revision: 2 }, operator, "browser")).toMatchObject({ revision: 2, value: 2110, readAt: input.readAt });
-    const legacyWrite = (at: string) => ctx.sql`insert into hindsight_os.facts (id,company_id,business_function_id,measure_id,work_product_id,value,source,read_at)
+    const legacyWrite = (at: string) => ctx.sql`insert into flywheel.facts (id,company_id,business_function_id,measure_id,work_product_id,value,source,read_at)
       values (${newId()},${companyId},${scope.functionId},${measure.id},${product.id},11,'agent',${at})`;
     await expect(legacyWrite(input.readAt)).rejects.toMatchObject({ code: "23505" });
     await legacyWrite("2026-12-03T12:00:00.000Z");

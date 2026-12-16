@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { rules } from "@hindsight-os/db";
+import { rules } from "@hindsightai/db";
 import { createCompany } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

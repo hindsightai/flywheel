@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 
 test("installs reviewed tools from a custom account through organization connectors", async ({ page, request }) => {
   const slug = "procurement-" + randomUUID().slice(0, 8);
-  const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
+  const apiUrl = `http://localhost:${process.env.FLYWHEEL_E2E_SERVER_PORT ?? "4810"}`;
   const response = await request.post(apiUrl + "/api/v1/companies", { data: { name: slug, slug } });
   expect(response.ok(), await response.text()).toBe(true);
   await page.goto(`/c/${slug}/connectors?section=browse`);

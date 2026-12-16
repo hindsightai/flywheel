@@ -1,5 +1,5 @@
-import { newId, type Database } from "@hindsight-os/db";
-import type { Actor, WatchdogDecision, WatchdogDecisionCreate, WatchdogDecisionList } from "@hindsight-os/shared";
+import { newId, type Database } from "@hindsightai/db";
+import type { Actor, WatchdogDecision, WatchdogDecisionCreate, WatchdogDecisionList } from "@hindsightai/shared";
 import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";

@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import type { Database } from "@hindsight-os/db";
-import { DashboardLayout, ReplaceDashboardLayout } from "@hindsight-os/shared";
+import type { Database } from "@hindsightai/db";
+import { DashboardLayout, ReplaceDashboardLayout } from "@hindsightai/shared";
 import { createActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { ForbiddenError } from "../errors";

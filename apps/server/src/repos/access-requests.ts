@@ -1,7 +1,7 @@
-import { declaredAccessNeed, type AccessNeed } from "@hindsight-os/shared";
+import { declaredAccessNeed, type AccessNeed } from "@hindsightai/shared";
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
-import { accessRequests, agentWakeupRequests, requestThreadSources, requestThreads, runs, tasks, type Executor } from "@hindsight-os/db";
-import type { AccessRequest, Actor } from "@hindsight-os/shared";
+import { accessRequests, agentWakeupRequests, requestThreadSources, requestThreads, runs, tasks, type Executor } from "@hindsightai/db";
+import type { AccessRequest, Actor } from "@hindsightai/shared";
 import { actorPair, toActor } from "../db/actors";
 
 export type AccessRequestRow = typeof accessRequests.$inferSelect;

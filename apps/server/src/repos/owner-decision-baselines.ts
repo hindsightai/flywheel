@@ -1,6 +1,6 @@
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
-import { requestThreadAttempts, taskInteractions, requestThreadMessages, requestThreads, type Executor } from "@hindsight-os/db";
-import type { ApprovedMaterial, OwnerAmendment, OwnerDecisionBaseline } from "@hindsight-os/shared";
+import { requestThreadAttempts, taskInteractions, requestThreadMessages, requestThreads, type Executor } from "@hindsightai/db";
+import type { ApprovedMaterial, OwnerAmendment, OwnerDecisionBaseline } from "@hindsightai/shared";
 import { ConflictError } from "../errors";
 
 /** The receipt is immutable. Refusal, rework and withdrawal cannot replace an acceptance. */

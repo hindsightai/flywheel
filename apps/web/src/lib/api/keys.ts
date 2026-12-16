@@ -1,4 +1,4 @@
-import type { DocumentOwnerKind, WorkProductHistoryOutcome } from "@hindsight-os/shared";
+import type { DocumentOwnerKind, WorkProductHistoryOutcome } from "@hindsightai/shared";
 
 /**
  * Company-scoped data lives under ["company", id, ...] so one invalidation of ["company", id]

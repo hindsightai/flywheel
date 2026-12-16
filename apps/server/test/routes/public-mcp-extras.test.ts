@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { publicMcpDeviceRequests, publicMcpGrants, publicMcpReceipts, publicMcpSubscriptions } from "@hindsight-os/db";
-import type { PublicMcpSubscription } from "@hindsight-os/shared";
+import { publicMcpDeviceRequests, publicMcpGrants, publicMcpReceipts, publicMcpSubscriptions } from "@hindsightai/db";
+import type { PublicMcpSubscription } from "@hindsightai/shared";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createCompany, createTask } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -35,7 +35,7 @@ beforeEach(async () => {
 });
 
 const REDIRECT = "https://assistant.test/oauth/callback";
-const VERIFIER = "hos-test-verifier.0123456789_abcdefghijklmnopqrstuvwxyz~ABCDEFGHI";
+const VERIFIER = "flywheel-test-verifier.0123456789_abcdefghijklmnopqrstuvwxyz~ABCDEFGHI";
 const challengeFor = (verifier: string) => createHash("sha256").update(verifier).digest("base64url");
 const form = (path: string, fields: Record<string, string | string[]>) => {
   const body = new URLSearchParams();
@@ -77,8 +77,8 @@ describe("the device-code grant", () => {
     expect(issued.status, await issued.clone().text()).toBe(200);
     const codes = (await issued.json()) as { device_code: string; user_code: string; verification_uri: string; verification_uri_complete: string; interval: number; expires_in: number };
     expect(codes.user_code).toMatch(/^[BCDFGHJKLMNPQRSTVWXYZ2-9]{4}-[BCDFGHJKLMNPQRSTVWXYZ2-9]{4}$/);
-    expect(codes.verification_uri).toBe("http://hos.test/mcp/public/device");
-    expect(codes.verification_uri_complete).toBe(`http://hos.test/mcp/public/device?user_code=${codes.user_code}`);
+    expect(codes.verification_uri).toBe("http://flywheel.test/mcp/public/device");
+    expect(codes.verification_uri_complete).toBe(`http://flywheel.test/mcp/public/device?user_code=${codes.user_code}`);
     expect(codes).toMatchObject({ interval: 5, expires_in: 600 });
 
     // Pending: the RFC's word, and the next poll inside the interval is told to slow down.
@@ -179,8 +179,8 @@ describe("event subscriptions", () => {
     expect(swept.delivered).toBe(swept.queued);
     const delivery = deliveries.at(-1)!;
     expect(delivery.url).toBe("https://hooks.assistant.test/in");
-    expect(delivery.headers["x-hindsight-subscription"]).toBe(subscriptionId);
-    expect(delivery.headers["x-hindsight-signature"]).toBe(`sha256=${createHmac("sha256", secret).update(delivery.body).digest("hex")}`);
+    expect(delivery.headers["x-flywheel-subscription"]).toBe(subscriptionId);
+    expect(delivery.headers["x-flywheel-signature"]).toBe(`sha256=${createHmac("sha256", secret).update(delivery.body).digest("hex")}`);
     expect(JSON.parse(delivery.body)).toMatchObject({ kind: "task.activity", subscriptionId, activity: { taskId: task.id } });
 
     // A URL that stops answering: three attempts, then the subscription is stopped with the reason.
@@ -234,8 +234,8 @@ describe("file tickets", () => {
     expect(ticket.ok, ticket.text).toBe(true);
     const { url, method } = ticket.value as { url: string; method: string };
     expect(method).toBe("PUT");
-    expect(url).toMatch(/^http:\/\/hos\.test\/mcp\/public\/files\/upload\?ticket=hostkt_/);
-    const path = url.replace("http://hos.test", "");
+    expect(url).toMatch(/^http:\/\/flywheel\.test\/mcp\/public\/files\/upload\?ticket=hostkt_/);
+    const path = url.replace("http://flywheel.test", "");
     const wrongType = await ctx.app.request(path, { method: "PUT", headers: { "content-type": "image/png" }, body: "hello" });
     expect(wrongType.status).toBe(400);
     const tooBig = await ctx.app.request(path, { method: "PUT", headers: { "content-type": "text/plain" }, body: "x".repeat(101) });
@@ -250,11 +250,11 @@ describe("file tickets", () => {
 
     const down = await call(accessToken, "create_download_ticket", { attachmentId });
     expect(down.ok, down.text).toBe(true);
-    const get = await ctx.app.request((down.value as { url: string }).url.replace("http://hos.test", ""));
+    const get = await ctx.app.request((down.value as { url: string }).url.replace("http://flywheel.test", ""));
     expect(get.status).toBe(200);
     expect(get.headers.get("content-type")).toContain("text/plain");
     expect(await get.text()).toBe("hello there");
-    expect((await ctx.app.request((down.value as { url: string }).url.replace("http://hos.test", ""))).status).toBe(404);
+    expect((await ctx.app.request((down.value as { url: string }).url.replace("http://flywheel.test", ""))).status).toBe(404);
     // Another company's attachment is not something a ticket can be made for.
     const other = await aCompany();
     const theirs = await connect(other.id, ["tasks:read"]);

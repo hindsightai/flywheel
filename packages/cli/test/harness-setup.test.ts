@@ -64,10 +64,10 @@ test("a failed sign-in says so and the install goes on", async () => {
 
 test("a key goes to the env file with mode 0600, the file's other lines stay, and the key is never said", async () => {
   const file = join(home, "f.env");
-  writeFileSync(file, "HOS_LOG_LEVEL=warn\n");
+  writeFileSync(file, "FLYWHEEL_LOG_LEVEL=warn\n");
   const { d, said } = deps({ chosen: ["claude-key"], table: { "claude --version": {} }, secret: "sk-test-value" });
   assert.equal(await setUpHarnesses(file, d), true);
-  assert.equal(readFileSync(file, "utf8"), "HOS_LOG_LEVEL=warn\nANTHROPIC_API_KEY=sk-test-value\n");
+  assert.equal(readFileSync(file, "utf8"), "FLYWHEEL_LOG_LEVEL=warn\nANTHROPIC_API_KEY=sk-test-value\n");
   assert.equal(statSync(file).mode & 0o777, 0o600);
   assert.ok(!said.join().includes("sk-test-value"));
 });

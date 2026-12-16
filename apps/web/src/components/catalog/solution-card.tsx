@@ -1,8 +1,8 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { ANY_WORK_CATEGORY, type SolutionSummary } from "@hindsight-os/shared";
-import { cn } from "@hindsight-os/ui";
+import { ANY_WORK_CATEGORY, type SolutionSummary } from "@hindsightai/shared";
+import { cn } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 
 /** One entry, inside the organization that would build it. */

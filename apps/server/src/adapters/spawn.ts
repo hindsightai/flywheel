@@ -25,7 +25,7 @@ export interface SpawnResult {
 }
 
 /**
- * What a harness child inherits from the server: these, and nothing else (no database URL, no secrets, no HOS_* of the
+ * What a harness child inherits from the server: these, and nothing else (no database URL, no secrets, no FLYWHEEL_* of the
  * server's own). The CLI harnesses need the user's login state (HOME, CLAUDE_CONFIG_DIR, XDG_*), the provider keys they
  * may be told to use, and the network environment (proxies, certificates); the Claude adapter drops ANTHROPIC_API_KEY
  * itself unless its config opts in.
@@ -33,14 +33,14 @@ export interface SpawnResult {
 export const CHILD_ENV_ALLOWLIST = [
   "PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "SHELL", "TERM", "USER", "LOGNAME", "TZ",
   "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "CLAUDE_CONFIG_DIR", "OPENAI_API_KEY",
-  // The machine's image and voice key, from `hindsight-os onboard`. An organization's own GEMINI_API_KEY secret comes on top.
+  // The machine's image and voice key, from `flywheel onboard`. An organization's own GEMINI_API_KEY secret comes on top.
   "GEMINI_API_KEY",
   "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME",
   "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
   "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS",
 ] as const;
 
-/** The allowlisted variables from `base` (HOS_* is never on the list), then `extra` (the run's own HOS_* identity) on top. */
+/** The allowlisted variables from `base` (FLYWHEEL_* is never on the list), then `extra` (the run's own FLYWHEEL_* identity) on top. */
 export function childEnvironment(extra: Record<string, string>, base: NodeJS.ProcessEnv = process.env): Record<string, string> {
   const env: Record<string, string> = {};
   for (const key of CHILD_ENV_ALLOWLIST) {

@@ -1,4 +1,4 @@
-import { DEFAULT_AGENT_PERMISSIONS } from "@hindsight-os/shared";
+import { DEFAULT_AGENT_PERMISSIONS } from "@hindsightai/shared";
 import { createTrustService } from "../../src/services/trust";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
 import { aConnection, aSandboxEnvironment, createCompany, createProject, createTask, hireAgent } from "../support/fixtures";

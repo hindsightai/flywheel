@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { ConnectWay, ToolWays } from "@hindsight-os/shared";
-import { Button } from "@hindsight-os/ui";
+import type { ConnectWay, ToolWays } from "@hindsightai/shared";
+import { Button } from "@hindsightai/ui";
 import { ConnectorLogo } from "@/components/connectors/connector-logo";
 
 const PROVIDER_NAMES = { composio: "Composio", arcade: "Arcade" } as const;

@@ -18,7 +18,7 @@ export const LOCAL_BROWSER_METHOD = "open";
 export const HOSTED_BROWSER_TOOL_NAMES = ["browser_start", "browser_status", "browser_continue", "browser_cancel", "browser_end", "browser_sessions", "browser_profiles"] as const;
 export type HostedBrowserToolName = (typeof HOSTED_BROWSER_TOOL_NAMES)[number];
 
-/** The tool names of the browser that this instance runs (Hindsight Browser). The same rules apply as above. */
+/** The tool names of the browser that this instance runs (Flywheel Browser). The same rules apply as above. */
 export const LOCAL_BROWSER_TOOL_NAMES = [
   "browser_start", "browser_status", "browser_navigate", "browser_click", "browser_deliver_revision", "browser_upload", "browser_type", "browser_press",
   "browser_scroll", "browser_read", "browser_screenshot", "browser_end", "browser_sessions", "browser_profiles",

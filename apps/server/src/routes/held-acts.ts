@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AgentRetireByAgent, FunctionCreateByAgent, HeldActResult, PacingChangeByAgent, SolutionInstallByAgent, TaskCancelByAgent, TeamCreateByAgent, TestingChange } from "@hindsight-os/shared";
+import { AgentRetireByAgent, FunctionCreateByAgent, HeldActResult, PacingChangeByAgent, SolutionInstallByAgent, TaskCancelByAgent, TeamCreateByAgent, TestingChange } from "@hindsightai/shared";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { HeldActService } from "../services/held-acts";

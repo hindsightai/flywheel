@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { WorkMemorySettings, type BusinessFunction, type WorkMemoryPolicy } from "@hindsight-os/shared";
-import { Button } from "@hindsight-os/ui";
+import { WorkMemorySettings, type BusinessFunction, type WorkMemoryPolicy } from "@hindsightai/shared";
+import { Button } from "@hindsightai/ui";
 import { apiFetch } from "@/lib/api/client";
 import { WorkMemoryPreset } from "./work-memory-preset";
 import { ErrorState } from "@/components/error-state";

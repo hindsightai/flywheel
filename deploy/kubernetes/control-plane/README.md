@@ -2,38 +2,38 @@
 
 This Helm chart runs the web app, API replicas, one elected scheduler, workers, a migration Job, and an internal HTTP/WebSocket gateway. Bring Postgres, Hindsight memory, and a volume that all server roles can mount at the same path. A one-node disposable proof can use ReadWriteOnce. Multiple nodes need ReadWriteMany or an equivalent shared storage backend. The web pods receive only the web access token. Never give an untrusted agent access to this volume or the control-plane Secret.
 
-1. Create a dedicated namespace. Provision a PVC called `hos-instance` and a Secret called `hos-runtime` there. The Secret must contain `HOS_DATABASE_URL`, `HOS_SECRETS_KEY` (32 random bytes hex encoded), and `HOS_ACCESS_TOKEN` (at least 32 characters). Add `HOS_HINDSIGHT_API_KEY` when the memory endpoint requires it. Reuse the same encryption key on upgrades. Back up the databases and the volume together.
+1. Create a dedicated namespace. Provision a PVC called `flywheel-instance` and a Secret called `flywheel-runtime` there. The Secret must contain `FLYWHEEL_DATABASE_URL`, `FLYWHEEL_SECRETS_KEY` (32 random bytes hex encoded), and `FLYWHEEL_ACCESS_TOKEN` (at least 32 characters). Add `FLYWHEEL_HINDSIGHT_API_KEY` when the memory endpoint requires it. Reuse the same encryption key on upgrades. Back up the databases and the volume together.
 2. Build the application runtime image with `scripts/build-app-image.sh --target runtime -t <image>` and make the image accessible to all nodes. Supply the immutable image digest for reproducible rollouts.
 3. Install from the repository root using the example below. Set `memoryUrl` to the reachable Hindsight API. The pre-install/pre-upgrade hook completes bootstrap before new pods start. Drain any existing single-host runtime before its first distributed upgrade. Configure an external operator-managed backup before migrations. An image rollback does not undo a database migration.
 
 ```sh
-helm upgrade --install hos deploy/kubernetes/control-plane -n "$NAMESPACE" \
-  --set-string image="$HOS_IMAGE" --set-string memoryUrl="$MEMORY_URL" \
+helm upgrade --install flywheel deploy/kubernetes/control-plane -n "$NAMESPACE" \
+  --set-string image="$FLYWHEEL_IMAGE" --set-string memoryUrl="$MEMORY_URL" \
   --set-string publicUrl=http://localhost:3200 --wait --timeout 12m
-kubectl -n "$NAMESPACE" port-forward svc/hos-gateway 3200:8080
+kubectl -n "$NAMESPACE" port-forward svc/flywheel-gateway 3200:8080
 ```
 
 The gateway is a ClusterIP service. Access it over port-forward with the instance token. For an ingress, configure TLS, preserve WebSocket upgrades and use the external origin in publicUrl. The default OSS identity is a single trusted boss. A shared-tenant deployment additionally needs tenant-aware identity, isolation of agent and plugin execution, scoped credentials and restrictive network policies; the existing policies in the parent directory cover labelled agent/browser pods. Evaluate them against the actual DNS and callback endpoints.
 
-For a disposable Kubernetes smoke test, supply `--set smokeMode=true --set replicas.worker=1` at install. This enables the fake memory client and fake harness. Use a dedicated namespace explicitly labelled `hindsight-os/disposable=true`. With a dedicated KUBECONFIG and HOS_ACCESS_TOKEN, run:
+For a disposable Kubernetes smoke test, supply `--set smokeMode=true --set replicas.worker=1` at install. This enables the fake memory client and fake harness. Use a dedicated namespace explicitly labelled `flywheel/disposable=true`. With a dedicated KUBECONFIG and FLYWHEEL_ACCESS_TOKEN, run:
 
 ```sh
-node scripts/verify-kubernetes.mjs "$NAMESPACE" hos
+node scripts/verify-kubernetes.mjs "$NAMESPACE" flywheel
 ```
 
 This writes a synthetic organization, uploads a range fixture via API A, reads it through API B, starts two long tasks, scales the worker pool from one to two, verifies both tasks run concurrently, deletes one API pod, cancels the surviving run through B, and verifies a subsequent task finishes. The smoke does not exercise a real model or prove external publication idempotency.
 
-For a multi-node test, supply a ReadWriteMany PVC for `instanceClaim` and set `spreadWorkersAcrossNodes=true`. Start with one worker and two eligible nodes, then run the smoke with `HOS_VERIFY_MULTINODE=1`. It checks that the scaled workers land on different hosts. On GKE, a Filestore CSI `standard-rwx` claim provides the shared filesystem. The relay keeps its separate ReadWriteOnce volume.
+For a multi-node test, supply a ReadWriteMany PVC for `instanceClaim` and set `spreadWorkersAcrossNodes=true`. Start with one worker and two eligible nodes, then run the smoke with `FLYWHEEL_VERIFY_MULTINODE=1`. It checks that the scaled workers land on different hosts. On GKE, a Filestore CSI `standard-rwx` claim provides the shared filesystem. The relay keeps its separate ReadWriteOnce volume.
 
 ### Browser profiles and resumed work
 
-To enable the optional relay, provision its own ReadWriteOnce PVC (default `hos-browser-profiles`), add a random `HOS_BROWSER_RELAY_TOKEN` to the runtime Secret and install with `--set browser.enabled=true --set-string browser.image=<browser-image>`. Build the image from `docker/browser` for the cluster's architecture. The relay receives only its own credential. The StatefulSet provides a stable hostname and one writer for its profile volume. A network policy limits relay access to the server roles. Confirm network policy enforcement, cluster DNS and support for the Chromium sandbox on the chosen node runtime. The live viewer connects through the authenticated API.
+To enable the optional relay, provision its own ReadWriteOnce PVC (default `flywheel-browser-profiles`), add a random `FLYWHEEL_BROWSER_RELAY_TOKEN` to the runtime Secret and install with `--set browser.enabled=true --set-string browser.image=<browser-image>`. Build the image from `docker/browser` for the cluster's architecture. The relay receives only its own credential. The StatefulSet provides a stable hostname and one writer for its profile volume. A network policy limits relay access to the server roles. Confirm network policy enforcement, cluster DNS and support for the Chromium sandbox on the chosen node runtime. The live viewer connects through the authenticated API.
 
 An API rollout drops that replica's control sockets. Refreshing the viewer reconnects to the running browser through another API. Replacing the relay ends its live sessions. Opening a new session for the same team reuses the profile on disk. The relay stages approved review media for upload on its own filesystem. A workflow that passes arbitrary workspace paths to a remote Chromium still needs matching mounts.
 
-For a disposable release with the relay enabled, `node scripts/verify-kubernetes-browser-profile.mjs "$NAMESPACE" hos` signs in to a synthetic site, confirms that a second profile is signed out, replaces the relay pod and checks the first profile still has its cookie and local storage.
+For a disposable release with the relay enabled, `node scripts/verify-kubernetes-browser-profile.mjs "$NAMESPACE" flywheel` signs in to a synthetic site, confirms that a second profile is signed out, replaces the relay pod and checks the first profile still has its cookie and local storage.
 
-Distributed workers use `/instance/workspaces` for task files and `/instance/harness-state/<company>/<agent>/<task>` for Codex and Claude session data. Install the selected CLI in the worker image and configure the organization's provider credentials. The local Codex/Claude adapters run inside a trusted worker. Isolating mutually untrusted harness processes requires a separate sandboxing design. With two Ready workers in the disposable release, run `node scripts/verify-kubernetes-harness.mjs "$NAMESPACE" hos` to start Codex on one pod and resume its conversation on the other using a loopback model fixture.
+Distributed workers use `/instance/workspaces` for task files and `/instance/harness-state/<company>/<agent>/<task>` for Codex and Claude session data. Install the selected CLI in the worker image and configure the organization's provider credentials. The local Codex/Claude adapters run inside a trusted worker. Isolating mutually untrusted harness processes requires a separate sandboxing design. With two Ready workers in the disposable release, run `node scripts/verify-kubernetes-harness.mjs "$NAMESPACE" flywheel` to start Codex on one pod and resume its conversation on the other using a loopback model fixture.
 
 #### Chromium's Linux sandbox on Kubernetes
 
@@ -43,7 +43,7 @@ On GKE Standard, install a containerd seccomp profile on each node eligible to r
 node scripts/kubernetes-browser-seccomp.mjs arm64 > chromium.json
 ```
 
-Use your node provisioning mechanism to install that file as `/var/lib/kubelet/seccomp/hindsight/chromium.json` (relative to the kubelet seccomp root). Set `browser.seccompProfile=hindsight/chromium.json` in the Helm release. Configure new or replacement browser nodes before scheduling pods there. For amd64 nodes render the profile with `amd64`. Use separate architecture-specific node pools for different profiles. The relay runs as an unprivileged user with all container capabilities dropped. Chromium uses Linux namespaces and a chroot inside its own sandbox.
+Use your node provisioning mechanism to install that file as `/var/lib/kubelet/seccomp/flywheel/chromium.json` (relative to the kubelet seccomp root). Set `browser.seccompProfile=flywheel/chromium.json` in the Helm release. Configure new or replacement browser nodes before scheduling pods there. For amd64 nodes render the profile with `amd64`. Use separate architecture-specific node pools for different profiles. The relay runs as an unprivileged user with all container capabilities dropped. Chromium uses Linux namespaces and a chroot inside its own sandbox.
 
 ### Worker recovery and database sizing
 

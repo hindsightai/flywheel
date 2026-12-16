@@ -1,5 +1,5 @@
 import { writeFile } from "node:fs/promises";
-import { businessFunctions, documentRevisions, documents, newId, workProductLookbacks } from "@hindsight-os/db";
+import { businessFunctions, documentRevisions, documents, newId, workProductLookbacks } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { setUpArticleStages } from "../support/article-stages";
 import { boundAgent, startRun } from "../support/fixtures";
@@ -112,7 +112,7 @@ it("captures multiple changes through the assigned lead API and exports the save
 });
 
 it("pages the assigned revision's edits and rechecks document visibility when the cursor is reused", async () => {
-  const { tasks, taskComments } = await import("@hindsight-os/db");
+  const { tasks, taskComments } = await import("@hindsightai/db");
   await t.ctx.db.update(businessFunctions).set({ leadAgentId: t.writer.id }).where(eq(businessFunctions.id, t.functionId));
   await t.articleStages();
   const { openedTask } = await t.anArticle();

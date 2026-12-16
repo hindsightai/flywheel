@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { Pipeline, PipelineCreate, PipelineHealth, PipelineList, PipelinePatch, PipelineStageCreate, PipelineStagePatch, PipelineTransitionsPut } from "@hindsight-os/shared";
+import { Pipeline, PipelineCreate, PipelineHealth, PipelineList, PipelinePatch, PipelineStageCreate, PipelineStagePatch, PipelineTransitionsPut } from "@hindsightai/shared";
 import type { CurrentActorResolver, PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { PipelineService } from "../services/pipelines";

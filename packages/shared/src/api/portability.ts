@@ -14,7 +14,8 @@ import { RoutineOnMissed, RoutineOnOverlap } from "./routines";
  * The honest part is the fidelity report: it names what the bundle cannot carry, by count, so an operator
  * who exports a company knows what they will set up again on the other side rather than finding out later.
  */
-export const BUNDLE_SCHEMA = "hindsight-company-bundle/1";
+export const BUNDLE_SCHEMA = "flywheel-company-bundle/1";
+export const BundleSchema = z.enum([BUNDLE_SCHEMA, "hindsight-company-bundle/1"]);
 
 export const BundleInclude = z
   .object({
@@ -120,7 +121,7 @@ export const BundleWorkFunction = z.object({
 export type BundleWorkFunction = z.infer<typeof BundleWorkFunction>;
 export const CompanyBundle = z
   .object({
-    schema: z.literal(BUNDLE_SCHEMA),
+    schema: BundleSchema,
     generatedAt: z.iso.datetime(),
     source: z.object({ companyId: Id, companyName: z.string(), companySlug: Slug }),
     includes: BundleInclude,
@@ -147,7 +148,7 @@ export type BundleCounts = z.infer<typeof BundleCounts>;
 export const FIDELITY_COUNT_KEYS = ["runs", "costEvents", "activity", "approvals", "secrets", "agentApiKeys", "toolConnections", "chatEndpoints", "attachments", "pluginState", "skillSources"] as const;
 export const FidelityWarning = z.object({ code: z.string(), severity: z.enum(["info", "warning"]), message: z.string() }).meta({ id: "FidelityWarning" });
 export const FidelityReport = z
-  .object({ schema: z.literal("hindsight-export-fidelity/1"), companyId: Id, counts: z.record(z.enum(FIDELITY_COUNT_KEYS), z.number().int().nonnegative()), warnings: z.array(FidelityWarning), generatedAt: z.iso.datetime() })
+  .object({ schema: z.enum(["flywheel-export-fidelity/1", "hindsight-export-fidelity/1"]), companyId: Id, counts: z.record(z.enum(FIDELITY_COUNT_KEYS), z.number().int().nonnegative()), warnings: z.array(FidelityWarning), generatedAt: z.iso.datetime() })
   .meta({ id: "FidelityReport" });
 export type FidelityReport = z.infer<typeof FidelityReport>;
 

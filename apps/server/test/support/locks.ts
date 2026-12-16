@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { taskInteractions, type Database } from "@hindsight-os/db";
+import { taskInteractions, type Database } from "@hindsightai/db";
 
 /**
  * True when another transaction holds the lock on this request row now. It asks for the lock with NOWAIT on a

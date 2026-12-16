@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
-import { taskNamespaces, newId, type Database, type Executor } from "@hindsight-os/db";
-import type { Actor, Project, ProjectCreate, ProjectPatch, ProjectScheduleKind, ProjectStatus, TenancySlot } from "@hindsight-os/shared";
+import { taskNamespaces, newId, type Database, type Executor } from "@hindsightai/db";
+import type { Actor, Project, ProjectCreate, ProjectPatch, ProjectScheduleKind, ProjectStatus, TenancySlot } from "@hindsightai/shared";
 import { actorPair } from "../db/actors";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";

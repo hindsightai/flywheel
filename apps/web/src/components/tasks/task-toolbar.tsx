@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowUpDown, Check, Layers, List, ListFilter, ListTree, PanelLeftClose, PanelLeftOpen, SquareKanban } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { TaskStatus, type Agent, type Project, type User } from "@hindsight-os/shared";
+import { TaskStatus, type Agent, type Project, type User } from "@hindsightai/shared";
 import {
   Button,
   Checkbox,
@@ -21,7 +21,7 @@ import {
   SelectTrigger,
   SelectValue,
   Toolbar,
-} from "@hindsight-os/ui";
+} from "@hindsightai/ui";
 import type { TaskFilters } from "@/lib/api/tasks";
 import type { BoardLanes, TasksGroup, TasksSort, TasksView } from "@/lib/task-view";
 import { ActorSelect } from "@/components/actor-select";

@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import type { Database } from "@hindsight-os/db";
-import { MeResponse, UpdateProfileRequest, User, UserDirectory, UserProfile, type TenancySlot } from "@hindsight-os/shared";
+import type { Database } from "@hindsightai/db";
+import { MeResponse, UpdateProfileRequest, User, UserDirectory, UserProfile, type TenancySlot } from "@hindsightai/shared";
 import { requireCapability } from "../auth/capabilities";
 import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";

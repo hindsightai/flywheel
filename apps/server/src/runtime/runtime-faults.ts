@@ -1,4 +1,4 @@
-import type { RuntimeFault, RuntimeFaultKind } from "@hindsight-os/shared";
+import type { RuntimeFault, RuntimeFaultKind } from "@hindsightai/shared";
 
 /**
  * Part E, Task E2: a fault in the agent's own runtime, read from one event of the adapter.

@@ -1,5 +1,5 @@
 import { and, eq, isNotNull, sql } from "drizzle-orm";
-import { agentPermissionChanges, documents, newId, taskComments, tasks, type Database, type Executor } from "@hindsight-os/db";
+import { agentPermissionChanges, documents, newId, taskComments, tasks, type Database, type Executor } from "@hindsightai/db";
 import {
   canAssignTasks,
   capClaims,
@@ -14,7 +14,7 @@ import {
   type Promotion,
   type SourceTrust,
   withDelegation,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import type { Principal } from "../auth/current-actor";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";

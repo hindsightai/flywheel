@@ -1,4 +1,4 @@
-import { BlockedReasonCode, type BlockedReason, type BlockedReasonParams } from "@hindsight-os/shared";
+import { BlockedReasonCode, type BlockedReason, type BlockedReasonParams } from "@hindsightai/shared";
 
 export function toBlockedReason(code: string | null, params: BlockedReasonParams | null, since: Date | null): BlockedReason | null {
   if (!code || !since) return null;

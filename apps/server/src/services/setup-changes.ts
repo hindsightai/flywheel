@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
-import { businessFunctions, tasks, type Database } from "@hindsight-os/db";
-import type { SetupChange } from "@hindsight-os/shared";
+import { businessFunctions, tasks, type Database } from "@hindsightai/db";
+import type { SetupChange } from "@hindsightai/shared";
 import { reasonInWords } from "./change-reasons";
 import { REASON_WAKES } from "./lead-tasks";
 import type { PersonNotes } from "./person-notes";

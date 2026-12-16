@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import { budgetReservations, runs, type Executor } from "@hindsight-os/db";
+import { budgetReservations, runs, type Executor } from "@hindsightai/db";
 
 /** `onConflictDoNothing` on (policy, run): a retried claim transaction never holds the same budget twice. */
 export async function insertReservation(db: Executor, row: typeof budgetReservations.$inferInsert): Promise<void> {

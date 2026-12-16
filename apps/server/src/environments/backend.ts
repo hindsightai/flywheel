@@ -1,4 +1,4 @@
-import type { EnvironmentDriver } from "@hindsight-os/shared";
+import type { EnvironmentDriver } from "@hindsightai/shared";
 
 /**
  * One command, run somewhere. The result is `SpawnResult` **field for field**, and the request is `SpawnOptions`

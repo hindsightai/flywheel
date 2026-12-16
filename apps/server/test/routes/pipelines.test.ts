@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { businessFunctions, newId, pipelines, skills, tasks, workProducts } from "@hindsight-os/db";
-import type { Pipeline, PipelineHealth, Task } from "@hindsight-os/shared";
+import { businessFunctions, newId, pipelines, skills, tasks, workProducts } from "@hindsightai/db";
+import type { Pipeline, PipelineHealth, Task } from "@hindsightai/shared";
 import { createBusinessFunction, createCompany, createTask, createTeam, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

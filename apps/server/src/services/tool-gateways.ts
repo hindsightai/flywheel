@@ -1,4 +1,4 @@
-import { newId, type Database } from "@hindsight-os/db";
+import { newId, type Database } from "@hindsightai/db";
 import type {
   AgentTool,
   AgentToolResult,
@@ -9,7 +9,7 @@ import type {
   ToolMcpGatewayToken,
   ToolMcpGatewayTokenCreate,
   ToolMcpGatewayTokenIssued,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import { generateGatewayPublicId, generateGatewaySessionId, generateGatewayToken, hashGatewayToken } from "../auth/gateway-tokens";
 import { ConflictError, NotFoundError, UnauthorizedError } from "../errors";
 import type { Logger } from "../log";

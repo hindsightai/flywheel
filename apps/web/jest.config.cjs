@@ -17,9 +17,9 @@ const config = {
   moduleNameMapper: {
     "^@/(.*)$": "<rootDir>/src/$1",
     "^@test/(.*)$": "<rootDir>/test/support/$1",
-    "^@hindsight-os/ui$": "<rootDir>/../../packages/ui/src/index.ts",
-    "^@hindsight-os/ui/testing/jsdom-shims$": "<rootDir>/../../packages/ui/src/testing/jsdom-shims.ts",
-    "^@hindsight-os/shared$": "<rootDir>/../../packages/shared/src/index.ts",
+    "^@hindsightai/ui$": "<rootDir>/../../packages/ui/src/index.ts",
+    "^@hindsightai/ui/testing/jsdom-shims$": "<rootDir>/../../packages/ui/src/testing/jsdom-shims.ts",
+    "^@hindsightai/shared$": "<rootDir>/../../packages/shared/src/index.ts",
     "^react-markdown$": "<rootDir>/__mocks__/react-markdown.cjs",
     "^remark-gfm$": "<rootDir>/__mocks__/remark-gfm.cjs",
     // The real packages, for a test that reads the parsed Markdown. It asks for them with

@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { cn } from "@hindsight-os/ui";
+import { cn } from "@hindsightai/ui";
 import { diffPlan, type SectionChange } from "@/lib/plan-diff";
 
 const LABEL_TONE: Record<SectionChange, string> = {

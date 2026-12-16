@@ -35,9 +35,9 @@ async function call(fetch: Fetch, apiUrl: string, method: string, path: string, 
       signal: AbortSignal.timeout(10_000),
     });
   } catch (err) {
-    throw new Error(`Could not reach Hindsight OS at ${apiUrl}: ${err instanceof Error ? err.message : String(err)}`);
+    throw new Error(`Could not reach Flywheel at ${apiUrl}: ${err instanceof Error ? err.message : String(err)}`);
   }
-  if (!res.ok) throw new Error(`Hindsight OS at ${apiUrl} answered ${res.status} to ${method} ${path}`);
+  if (!res.ok) throw new Error(`Flywheel at ${apiUrl} answered ${res.status} to ${method} ${path}`);
   return res.json();
 }
 

@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { agentWakeupRequests, deliverableTypes, facts, functionMilestones, measures, newId, requestThreads, taskInteractions, workProductActivity, workProductLookbacks, workProducts } from "@hindsight-os/db";
+import { agentWakeupRequests, deliverableTypes, facts, functionMilestones, measures, newId, requestThreads, taskInteractions, workProductActivity, workProductLookbacks, workProducts } from "@hindsightai/db";
 import { setUpArticleStages } from "../support/article-stages";
 import { reconcileHistoricalWork } from "../../src/services/historical-work-outcomes";
 

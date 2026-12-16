@@ -2,8 +2,8 @@
 
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { Agent } from "@hindsight-os/shared";
-import { Button } from "@hindsight-os/ui";
+import type { Agent } from "@hindsightai/shared";
+import { Button } from "@hindsightai/ui";
 import { useClearAgentError, usePauseAgent, useResumeAgent, useWakeAgent } from "@/lib/api/agents";
 
 /** Wake, Pause or Resume, and Clear error when there is one; nothing for a retired agent. */

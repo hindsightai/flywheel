@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, isNotNull, lt, or, sql } from "drizzle-orm";
-import { browserSessions, environmentLeases, runs, type Executor } from "@hindsight-os/db";
-import type { EnvironmentLease, EnvironmentLeaseStatus, SandboxProviderKey } from "@hindsight-os/shared";
+import { browserSessions, environmentLeases, runs, type Executor } from "@hindsightai/db";
+import type { EnvironmentLease, EnvironmentLeaseStatus, SandboxProviderKey } from "@hindsightai/shared";
 import type { LeasePolicy } from "../environments/contract";
 
 export type LeaseRow = typeof environmentLeases.$inferSelect;

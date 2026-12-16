@@ -1,9 +1,9 @@
 import { boundAgent, startRun } from "../support/fixtures";
 import { counterFor, publicationDates } from "../../src/repos/facts";
 import { installEvidencePolicy } from "../../src/services/work-evidence";
-import { manualPublicationEvidence } from "@hindsight-os/shared";
+import { manualPublicationEvidence } from "@hindsightai/shared";
 import { eq } from "drizzle-orm";
-import { deliverableTypes, newId, toolInvocations, workProducts } from "@hindsight-os/db";
+import { deliverableTypes, newId, toolInvocations, workProducts } from "@hindsightai/db";
 import { setUpArticleStages } from "../support/article-stages";
 
 const t = setUpArticleStages();

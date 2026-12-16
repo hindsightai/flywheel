@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { AnswerOutcome, AnswerOutcomeWait, LiveRuns } from "@hindsight-os/shared";
-import { cn } from "@hindsight-os/ui";
+import type { AnswerOutcome, AnswerOutcomeWait, LiveRuns } from "@hindsightai/shared";
+import { cn } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useAnswerOutcome } from "@/lib/api/interactions";
 import { useLiveRuns } from "@/lib/api/runs";

@@ -1,6 +1,6 @@
 import { and, asc, eq, exists, inArray, notInArray, or, sql } from "drizzle-orm";
-import { documentRevisions, documents, taskAttachedDocuments, type Executor } from "@hindsight-os/db";
-import type { Actor, AttachedCount, AttachedDocument, DocumentOwnerKind } from "@hindsight-os/shared";
+import { documentRevisions, documents, taskAttachedDocuments, type Executor } from "@hindsightai/db";
+import type { Actor, AttachedCount, AttachedDocument, DocumentOwnerKind } from "@hindsightai/shared";
 import { toActor } from "../db/actors";
 import { DomainError } from "../errors";
 import { hiddenFromAgent } from "./trust";

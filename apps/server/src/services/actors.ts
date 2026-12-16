@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { agents, companies, type Executor } from "@hindsight-os/db";
-import type { Actor, TenancySlot } from "@hindsight-os/shared";
+import { agents, companies, type Executor } from "@hindsightai/db";
+import type { Actor, TenancySlot } from "@hindsightai/shared";
 import { NotFoundError } from "../errors";
 import { findUserById } from "../repos/users";
 

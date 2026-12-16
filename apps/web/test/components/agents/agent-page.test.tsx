@@ -81,7 +81,7 @@ describe("AgentPage", () => {
     expect(screen.getByText("No direct reports")).toBeInTheDocument();
 
     expect(screen.queryByTestId("memory-scope-card")).toBeNull();
-    expect(screen.queryByText(/hos-acme|agent:writer|Hindsight|Memory scope/)).toBeNull();
+    expect(screen.queryByText(/flywheel-acme|agent:writer|Hindsight|Memory scope/)).toBeNull();
     expect(calls.some((c) => c.url.endsWith("/memory"))).toBe(false);
   });
 

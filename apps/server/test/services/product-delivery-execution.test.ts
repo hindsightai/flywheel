@@ -1,4 +1,4 @@
-import { newId } from "@hindsight-os/db";
+import { newId } from "@hindsightai/db";
 import { claimDeliveryCall } from "../../src/services/delivery-calls";
 import { setUpArticleStages } from "../support/article-stages";
 
@@ -13,7 +13,7 @@ it("rejects an unbound conversation delivery before dispatch", async () => {
 import { createHash } from "node:crypto";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { artifacts, assets, connectionGrants, browserSessions, browserIdentities, browserSettings, businessFunctions, documentRevisions, documents, pipelineStages,
-  toolCatalogEntries, toolConnections, toolInvocations, workProducts } from "@hindsight-os/db";
+  toolCatalogEntries, toolConnections, toolInvocations, workProducts } from "@hindsightai/db";
 import { aConnection, aProfile, startRun, createTask } from "../support/fixtures";
 import { installEvidencePolicy } from "../../src/services/work-evidence";
 import { deliveryScopeForProduct, resolvePlanDelivery, assertDeliveryMaterial } from "../../src/services/delivery-scope";
@@ -39,7 +39,7 @@ async function setup(minimumEmbeddedAssets?: number, browserOnly = false) {
   await db.insert(browserSettings).values({ companyId, connectionId: connection.id, allowedProfileIds: [identityId] });
   if (browserOnly) {
     await db.update(toolCatalogEntries).set({ status: "disabled" }).where(eq(toolCatalogEntries.name, name));
-    await db.update(toolConnections).set({ config: { url: "hindsight://browser" } }).where(eq(toolConnections.id, connection.id));
+    await db.update(toolConnections).set({ config: { url: "flywheel://browser" } }).where(eq(toolConnections.id, connection.id));
   }
   const form = { identityId, formUrl: origin + "/new", lookupUrl: origin + "/find", bodyField: "Report body", ...(browserOnly ? { recordIdField: "term" } : { operationKeyField: "Reference" }),
     evidenceFields: { state: "statusMarker" as const, object: "remoteId" as const },
@@ -110,7 +110,7 @@ it("discovers connector, browser, expired login and missing access without an ex
   const f = await setup();
   const scope = () => deliveryScopeForProduct(f.db, f.work);
   expect(f.scopes).toEqual([expect.objectContaining({ method: "connector", actor: "stage_owner", operation: "upload_draft" })]);
-  await f.db.update(toolConnections).set({ config: { url: "hindsight://browser" } }).where(eq(toolConnections.id, f.connection.id));
+  await f.db.update(toolConnections).set({ config: { url: "flywheel://browser" } }).where(eq(toolConnections.id, f.connection.id));
   await f.db.update(toolCatalogEntries).set({ status: "disabled" }).where(eq(toolCatalogEntries.name, f.name));
   expect(await scope()).toMatchObject({ method: "browser", identityId: f.identityId });
   await f.db.update(browserIdentities).set({ status: "needs_sign_in" }).where(eq(browserIdentities.id, f.identityId));
@@ -211,7 +211,7 @@ it("requires fresh authority when a configured policy replaces the accepted acco
 
 it("restores a missing execution task only for the authorized stage owner", async () => {
   const f = await setup();
-  const { tasks } = await import("@hindsight-os/db");
+  const { tasks } = await import("@hindsightai/db");
   await f.db.update(workProducts).set({ approvedRevisionId: f.revisionId, deliveryAuthorization: {
     scope: f.scopes[0]!, kind: "policy", revisionId: f.revisionId, ruleId: null, interactionId: null,
   } }).where(eq(workProducts.id, f.work.id));

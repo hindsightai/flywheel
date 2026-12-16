@@ -1,4 +1,4 @@
-import type { CatalogEntry, Skill, SkillDetail, SkillSource } from "@hindsight-os/shared";
+import type { CatalogEntry, Skill, SkillDetail, SkillSource } from "@hindsightai/shared";
 
 export const skillId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f01";
 export const sourceId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f11";

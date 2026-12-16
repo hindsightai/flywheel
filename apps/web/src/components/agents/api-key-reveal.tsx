@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { Agent } from "@hindsight-os/shared";
-import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input } from "@hindsight-os/ui";
+import type { Agent } from "@hindsightai/shared";
+import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input } from "@hindsightai/ui";
 import { useAgentKeys, useIssueAgentKey } from "@/lib/api/agent-keys";
 
 /** The agent page's "API keys" row: the count of standing keys, and "New key", which reveals the plaintext once and then forgets it. */

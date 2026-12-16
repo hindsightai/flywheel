@@ -1,6 +1,6 @@
 import type { Context } from "hono";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { BrowserControl, BrowserEgressPut, BrowserIdentity, BrowserIdentityCreate, BrowserIdentityList, BrowserIdentityPatch, BrowserInputBatch, BrowserNavigate, BrowserOpen, BrowserPage, BrowserProfileList, BrowserSaveLogin, BrowserSettings, BrowserSignIn, BrowserViewer, BrowserViewportPreset, BrowserViewportRequest, BrowserWindow, Company, CompanyBrowserList, QuestionsPayload, TaskBrowserList, TaskBrowser } from "@hindsight-os/shared";
+import { BrowserControl, BrowserEgressPut, BrowserIdentity, BrowserIdentityCreate, BrowserIdentityList, BrowserIdentityPatch, BrowserInputBatch, BrowserNavigate, BrowserOpen, BrowserPage, BrowserProfileList, BrowserSaveLogin, BrowserSettings, BrowserSignIn, BrowserViewer, BrowserViewportPreset, BrowserViewportRequest, BrowserWindow, Company, CompanyBrowserList, QuestionsPayload, TaskBrowserList, TaskBrowser } from "@hindsightai/shared";
 import { requireUser, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { AccessRequestService } from "../services/access-requests";
@@ -150,7 +150,7 @@ export function browserRoutes(deps: BrowserRouteDeps) {
      */
     const fromQuery = c.req.query("ticket") ?? "";
     const base = `/api/v1/companies/${companyId}/tasks/${id}/browsers/${browserId}/window/`;
-    const fromCookie = /(?:^|;\s*)hos_window=([^;]+)/.exec(c.req.header("cookie") ?? "")?.[1] ?? "";
+    const fromCookie = /(?:^|;\s*)flywheel_window=([^;]+)/.exec(c.req.header("cookie") ?? "")?.[1] ?? "";
     const ticket = fromQuery || fromCookie;
     if (!browsers.acceptTicket(ticket, { companyId, taskId: id, browserId })) return c.json({ error: { code: "unauthorized", message: "That link has expired. Open the browser again." } }, 401);
     const relay = await browsers.windowRelay(companyId, id, browserId);
@@ -164,7 +164,7 @@ export function browserRoutes(deps: BrowserRouteDeps) {
     if (rest === "") {
       const socketPath = `${base.replace(/^\//, "")}websockify`;
       const headers = new Headers({ location: `vnc.html?autoconnect=1&resize=remote&reconnect=1&path=${encodeURIComponent(socketPath)}` });
-      if (fromQuery) headers.append("set-cookie", `hos_window=${fromQuery}; Path=${base}; HttpOnly; SameSite=Lax; Max-Age=43200`);
+      if (fromQuery) headers.append("set-cookie", `flywheel_window=${fromQuery}; Path=${base}; HttpOnly; SameSite=Lax; Max-Age=43200`);
       return new Response(null, { status: 302, headers });
     }
     const query = new URL(c.req.url).searchParams;
@@ -176,7 +176,7 @@ export function browserRoutes(deps: BrowserRouteDeps) {
       const value = answer.headers.get(name);
       if (value) headers.set(name, value);
     }
-    if (fromQuery) headers.append("set-cookie", `hos_window=${fromQuery}; Path=${base}; HttpOnly; SameSite=Lax; Max-Age=43200`);
+    if (fromQuery) headers.append("set-cookie", `flywheel_window=${fromQuery}; Path=${base}; HttpOnly; SameSite=Lax; Max-Age=43200`);
     return new Response(answer.body, { status: answer.status, headers });
   });
 

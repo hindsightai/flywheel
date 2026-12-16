@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties, type ClipboardEvent as ReactClipboardEvent, type PointerEvent as ReactPointerEvent, type KeyboardEvent as ReactKeyboardEvent, type WheelEvent as ReactWheelEvent } from "react";
 import { useTranslations } from "next-intl";
-import type { BrowserInputEvent } from "@hindsight-os/shared";
+import type { BrowserInputEvent } from "@hindsightai/shared";
 
 const FLUSH_MS = 16;
 const MOVE_MIN_MS = 33;

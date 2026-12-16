@@ -9,8 +9,8 @@ import { detectServiceManager, SystemdManager, type ServiceManager, type Service
 import { VERSION } from "../version";
 
 async function manager(paths: InstancePaths): Promise<ServiceManager> {
-  const m = await detectServiceManager({ instanceId: paths.instanceId, userHome: process.env.HOME ?? "", cli: paths.managedCli, hosHome: paths.home, logDir: paths.logs });
-  if (!m) throw new Error(`This platform has no background service manager Hindsight OS can use. Run ${pc.cyan("hindsight-os start")} in a terminal instead.`);
+  const m = await detectServiceManager({ instanceId: paths.instanceId, userHome: process.env.HOME ?? "", cli: paths.managedCli, flywheelHome: paths.home, logDir: paths.logs });
+  if (!m) throw new Error(`This platform has no background service manager Flywheel can use. Run ${pc.cyan("flywheel start")} in a terminal instead.`);
   return m;
 }
 
@@ -27,7 +27,7 @@ async function reachable(url: string): Promise<boolean> {
 export function ensureManagedCli(paths: InstancePaths, say: (line: string) => void): void {
   if (!isEphemeralNpx() && readManifest(paths)?.version === VERSION) return;
   const manifest = installManagedCli(paths, { version: VERSION, packageRoot: packageRoot() });
-  say(`Installed hindsight-os ${manifest.version} at ${pc.dim(paths.managedCli)}`);
+  say(`Installed flywheel ${manifest.version} at ${pc.dim(paths.managedCli)}`);
 }
 
 export async function serviceStatus(paths: InstancePaths): Promise<ServiceStatus & { web: boolean; api: boolean }> {
@@ -63,7 +63,7 @@ export function registerServiceCommand(program: Command): void {
     .action(async () => {
       const m = await manager(paths());
       await m.uninstall();
-      console.log(`Removed ${m.name}. Your company and its data are untouched; ${pc.cyan("hindsight-os start")} still runs it in a terminal.`);
+      console.log(`Removed ${m.name}. Your company and its data are untouched; ${pc.cyan("flywheel start")} still runs it in a terminal.`);
     });
 
   for (const [name, description] of [

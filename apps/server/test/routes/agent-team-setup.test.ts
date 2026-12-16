@@ -1,6 +1,6 @@
 import { asc, eq } from "drizzle-orm";
-import { businessFunctions, decisions, newId, pipelineStages, pipelines, rules, stageChanges, taskComments, tasks, teams } from "@hindsight-os/db";
-import type { PersonNoteList, StageDefinition, StageDefinitionList, TeamRuleList } from "@hindsight-os/shared";
+import { businessFunctions, decisions, newId, pipelineStages, pipelines, rules, stageChanges, taskComments, tasks, teams } from "@hindsightai/db";
+import type { PersonNoteList, StageDefinition, StageDefinitionList, TeamRuleList } from "@hindsightai/shared";
 import { aWorkProduct, asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

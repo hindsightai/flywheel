@@ -3,7 +3,7 @@ import { mkdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { and, eq, inArray } from "drizzle-orm";
-import { agents, agentWakeupRequests, companies, instanceDatabaseBackups, instanceSettings, newId, runs, type Database } from "@hindsight-os/db";
+import { agents, agentWakeupRequests, companies, instanceDatabaseBackups, instanceSettings, newId, runs, type Database } from "@hindsightai/db";
 import {
   isNewerVersion,
   normaliseExperimental,
@@ -15,7 +15,7 @@ import {
   type InstanceSettings,
   type PatchInstanceSettings,
   type TaskDrain,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import { NotFoundError } from "../errors";
 import type { Logger } from "../log";
 
@@ -67,8 +67,8 @@ const stringOrNull = (value: unknown): string | null => (typeof value === "strin
  * the URL goes in the environment and `-d` names the variable's value through the shell-free `execFile`.
  */
 async function pgDump({ databaseUrl, outPath }: { databaseUrl: string; outPath: string }): Promise<void> {
-  await run("pg_dump", ["--format=custom", "--no-owner", "--file", outPath, "--dbname", "$HOS_DUMP_URL"], {
-    env: { ...process.env, HOS_DUMP_URL: databaseUrl, PGCONNECT_TIMEOUT: "10" },
+  await run("pg_dump", ["--format=custom", "--no-owner", "--file", outPath, "--dbname", "$FLYWHEEL_DUMP_URL"], {
+    env: { ...process.env, FLYWHEEL_DUMP_URL: databaseUrl, PGCONNECT_TIMEOUT: "10" },
     // pg_dump expands nothing: pass the URL through the documented variable instead.
     shell: false,
   }).catch(async (cause) => {
@@ -244,7 +244,7 @@ export function createInstanceService(deps: InstanceServiceDeps) {
       const directory = join(deps.dataDir, "backups");
       await mkdir(directory, { recursive: true });
       const id = newId();
-      const path = join(directory, `hindsight-os-${now().toISOString().replace(/[:.]/g, "-")}.dump`);
+      const path = join(directory, `flywheel-${now().toISOString().replace(/[:.]/g, "-")}.dump`);
       await db.insert(instanceDatabaseBackups).values({ id, path, status: "running", startedByUserId });
       try {
         await dump({ databaseUrl: deps.databaseUrl, outPath: path });

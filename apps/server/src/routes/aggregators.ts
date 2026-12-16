@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AggregatorAccount, AggregatorAccountConnect, AggregatorAccountList, AggregatorOAuthStart, AggregatorOAuthStarted, AggregatorProvider } from "@hindsight-os/shared";
+import { AggregatorAccount, AggregatorAccountConnect, AggregatorAccountList, AggregatorOAuthStart, AggregatorOAuthStarted, AggregatorProvider } from "@hindsightai/shared";
 import type { AppEnv } from "../env";
 import { ConflictError, NotFoundError } from "../errors";
 import type { ConnectorDirectService } from "../services/connector-direct";

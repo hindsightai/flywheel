@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
-import { documentRevisions, documents } from "@hindsight-os/db";
-import type { SourceTrust } from "@hindsight-os/shared";
+import { documentRevisions, documents } from "@hindsightai/db";
+import type { SourceTrust } from "@hindsightai/shared";
 import { EXTERNAL_BODY_NOTE } from "../../src/services/trust";
 import { asAgent, createCompany, createTask, hireAgent, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";

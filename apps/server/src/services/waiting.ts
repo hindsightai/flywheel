@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, inArray, isNull } from "drizzle-orm";
-import { rules, tasks, teams, type Database } from "@hindsight-os/db";
-import { ApprovePayload, heldRequestFacts, interactionHoldsTask, isOptionalInteraction, type InteractionKind, type WaitingGroup, type WaitingQuestion, type WaitingQueue, type WaitingReads, type WaitingRule, type WaitingSignIn } from "@hindsight-os/shared";
+import { rules, tasks, teams, type Database } from "@hindsightai/db";
+import { ApprovePayload, heldRequestFacts, interactionHoldsTask, isOptionalInteraction, type InteractionKind, type WaitingGroup, type WaitingQuestion, type WaitingQueue, type WaitingReads, type WaitingRule, type WaitingSignIn } from "@hindsightai/shared";
 import { NotFoundError } from "../errors";
 import { listPendingAccessRequests } from "../repos/access-requests";
 import { listAgents } from "../repos/agents";

@@ -1,4 +1,4 @@
-import type { BusinessFunction } from "@hindsight-os/shared";
+import type { BusinessFunction } from "@hindsightai/shared";
 
 /**
  * What a function's traits tell a screen to draw.

@@ -1,7 +1,7 @@
 import { defaultBankId } from "../../src/slots/defaults";
 import { eq } from "drizzle-orm";
-import { companies } from "@hindsight-os/db";
-import { MANAGER_MONTHLY_BUDGET_CENTS, PACING_DEFAULTS } from "@hindsight-os/shared";
+import { companies } from "@hindsightai/db";
+import { MANAGER_MONTHLY_BUDGET_CENTS, PACING_DEFAULTS } from "@hindsightai/shared";
 import { createTeam, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

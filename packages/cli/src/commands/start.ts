@@ -84,12 +84,12 @@ export function workspaceRoot(): string {
 export async function runStart(options: StartOptions, deps: { paths?: InstancePaths; config?: InstanceConfig } = {}): Promise<void> {
   const paths = deps.paths ?? currentPaths(options.instance);
   const config = deps.config ?? readConfig(paths);
-  if (!config) throw new Error(`No configuration at ${paths.config}. Run ${pc.cyan("hindsight-os onboard")} first.`);
+  if (!config) throw new Error(`No configuration at ${paths.config}. Run ${pc.cyan("flywheel onboard")} first.`);
   const existing = readPid(paths);
   // `start` was asked to start something, so a running instance is a refusal and stays an error. It still names where
   // the instance already is, because that is what the person wanted; `onboard` answers the same situation as a plain
   // sentence, since the state it was asked to reach is the state it found.
-  if (existing) throw new Error(`Instance ${paths.instanceId} is already running (pid ${existing}) at ${webUrl(config.web.port)}. Stop it with ${pc.cyan("hindsight-os stop")} if you want to restart it.`);
+  if (existing) throw new Error(`Instance ${paths.instanceId} is already running (pid ${existing}) at ${webUrl(config.web.port)}. Stop it with ${pc.cyan("flywheel stop")} if you want to restart it.`);
   mkdirSync(paths.run, { recursive: true, mode: 0o700 });
   writeFileSync(paths.pidFile, `${process.pid}\n`);
 
@@ -154,14 +154,14 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
     if (fromWorkspace || !dist) {
       const root = workspaceRoot();
       children.push(
-        { name: "server", command: "pnpm", args: ["--filter", "@hindsight-os/server", "dev"], cwd: root, env, ready: () => httpOk(`http://127.0.0.1:${config.server.port}/api/v1/health`), onOutput: (l) => logs.write("server", l) },
-        { name: "web", command: "pnpm", args: ["--filter", "@hindsight-os/web", "dev"], cwd: root, env: webChildEnv(config, env), ready: () => httpAnswers(`http://127.0.0.1:${config.web.port}/`), readyTimeoutMs: 120_000, onOutput: (l) => logs.write("web", l) },
+        { name: "server", command: "pnpm", args: ["--filter", "@hindsightai/server", "dev"], cwd: root, env, ready: () => httpOk(`http://127.0.0.1:${config.server.port}/api/v1/health`), onOutput: (l) => logs.write("server", l) },
+        { name: "web", command: "pnpm", args: ["--filter", "@hindsightai/web", "dev"], cwd: root, env: webChildEnv(config, env), ready: () => httpAnswers(`http://127.0.0.1:${config.web.port}/`), readyTimeoutMs: 120_000, onOutput: (l) => logs.write("web", l) },
       );
     } else {
       const webServer = join(dist, "web", "apps", "web", "server.js");
       if (!existsSync(webServer)) throw new Error(`The web app is missing from this build (${webServer}). Reinstall with: npm install -g ${PACKAGE_NAME}`);
       // The bundles run as production: the Next standalone server expects it, and P2's registry registers the `fake`
-      // adapter only when NODE_ENV !== "production" or HOS_FAKE_ADAPTER=1 (the clean-HOME verification sets the latter).
+      // adapter only when NODE_ENV !== "production" or FLYWHEEL_FAKE_ADAPTER=1 (the clean-HOME verification sets the latter).
       const production = { ...env, NODE_ENV: "production" };
       children.push(
         {
@@ -169,7 +169,7 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
           command: process.execPath,
           args: [join(dist, "server.js")],
           // What the bundle ships next to itself: the SQL migrations (Task 2) and the agents' MCP server (Task 1; P2's `agentMcpSpec` honours the variable).
-          env: { ...production, HOS_MIGRATIONS_DIR: join(dist, "migrations"), HOS_AGENT_MCP_BIN: join(dist, "agent-mcp.js") },
+          env: { ...production, FLYWHEEL_MIGRATIONS_DIR: join(dist, "migrations"), FLYWHEEL_AGENT_MCP_BIN: join(dist, "agent-mcp.js") },
           ready: () => httpOk(`http://127.0.0.1:${config.server.port}/api/v1/health`),
           onOutput: (l) => logs.write("server", l),
         },

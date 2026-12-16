@@ -17,8 +17,8 @@ import {
   tasks,
   type Database,
   type Executor,
-} from "@hindsight-os/db";
-import { Id, type FeedbackCitationQuery, type FeedbackDecisionReport, type RecordFeedbackDecision, type ReflectOnLookbacksInput } from "@hindsight-os/shared";
+} from "@hindsightai/db";
+import { Id, type FeedbackCitationQuery, type FeedbackDecisionReport, type RecordFeedbackDecision, type ReflectOnLookbacksInput } from "@hindsightai/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import { findCompanyById } from "../repos/companies";
 import { bindFeedback } from "./feedback-bindings";

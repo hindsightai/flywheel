@@ -5,7 +5,7 @@ import { ApiCallError, createApiClient } from "./client";
 import { dynamicTools, inputSchemaFor, toolNameOf } from "./dynamic";
 import type { AgentMcpEnv } from "./env";
 
-export const TOOL_PREFIX = "hos_";
+export const TOOL_PREFIX = "flywheel_";
 
 /**
  * The built-in tools this agent may call. A tool whose claims the agent lacks is left out: the server refuses it on
@@ -27,7 +27,7 @@ export const toolDefinitionChars = (claims: readonly string[]): number =>
   toolsFor({ claims }).reduce((sum, tool) => sum + TOOL_PREFIX.length + tool.name.length + tool.description.length + JSON.stringify(z.toJSONSchema(z.object(tool.input), { target: "draft-7", io: "input" })).length, 0);
 
 export function createAgentMcpServer(env: AgentMcpEnv, fetchImpl: typeof fetch = fetch, options: { includeStubs?: boolean } = {}): McpServer {
-  const server = new McpServer({ name: "hindsight-os", version: "0.0.0" });
+  const server = new McpServer({ name: "flywheel", version: "0.0.0" });
   const api = createApiClient(env, fetchImpl);
   for (const tool of toolsFor(env, options)) {
     server.registerTool(`${TOOL_PREFIX}${tool.name}`, { title: tool.title, description: tool.description, inputSchema: tool.input, annotations: { readOnlyHint: tool.sideEffect === "read", destructiveHint: false, openWorldHint: false } }, async (args: Record<string, unknown>) => {

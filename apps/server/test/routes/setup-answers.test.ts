@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
-import { tasks } from "@hindsight-os/db";
-import type { AccessRequestView, BusinessFunction, Task, TaskInteraction } from "@hindsight-os/shared";
+import { tasks } from "@hindsightai/db";
+import type { AccessRequestView, BusinessFunction, Task, TaskInteraction } from "@hindsightai/shared";
 import { setupRequestOf } from "../../src/services/setup";
 import { createBusinessFunction, createCompany, createTask, createTeam } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";

@@ -1,6 +1,6 @@
 import type { auth } from "@modelcontextprotocol/sdk/client/auth.js";
 import { eq, sql } from "drizzle-orm";
-import { newId, pendingConnects, users } from "@hindsight-os/db";
+import { newId, pendingConnects, users } from "@hindsightai/db";
 import { createCompany } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -20,13 +20,13 @@ const fakeAuth: AuthFn = (async (provider, options) => {
 const ARCADE_URL = "https://api.arcade.dev/mcp/mine";
 const RETURN = "/c/acme/tasks/ACME-3";
 /** The web app. The API answers on `publicUrl`, a different origin. */
-const WEB = "https://app.hos.test";
+const WEB = "https://app.flywheel.test";
 const GITHUB_SIGN_IN = "https://github.com/login/oauth/authorize?state=arcade-test";
 
 let ctx: TestContext;
 let companyId: string;
 beforeAll(async () => {
-  ctx = await createTestContext({ publicUrl: "https://hos.test", webUrl: WEB }, { databaseSuffix: "pendingconnects", oauthAuth: fakeAuth });
+  ctx = await createTestContext({ publicUrl: "https://flywheel.test", webUrl: WEB }, { databaseSuffix: "pendingconnects", oauthAuth: fakeAuth });
 }, 120_000);
 beforeEach(async () => {
   await ctx.reset();

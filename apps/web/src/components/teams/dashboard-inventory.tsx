@@ -10,8 +10,8 @@ import {
   type DeliverableField,
   type DashboardWidget,
   type WorkProductListItem,
-} from "@hindsight-os/shared";
-import { Button, Skeleton } from "@hindsight-os/ui";
+} from "@hindsightai/shared";
+import { Button, Skeleton } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useCompany } from "@/components/company-context";
 import { ErrorState } from "@/components/error-state";

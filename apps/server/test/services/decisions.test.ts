@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { businessFunctions, commitments, experiments, facts, goals, hypotheses, measures, newId, northStars, skills, skillVersions, teamTests } from "@hindsight-os/db";
-import { findSolution, measureKeyOf, MeasureDefine, type DecisionList } from "@hindsight-os/shared";
+import { businessFunctions, commitments, experiments, facts, goals, hypotheses, measures, newId, northStars, skills, skillVersions, teamTests } from "@hindsightai/db";
+import { findSolution, measureKeyOf, MeasureDefine, type DecisionList } from "@hindsightai/shared";
 import { createBusinessFunction, createCompany, createTeam, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { medianOver } from "../../src/services/decisions";

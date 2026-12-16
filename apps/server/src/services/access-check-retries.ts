@@ -1,5 +1,5 @@
-import { agentWakeupRequests, browserIdentities, companySecretBindings, companySecrets, connectionGrants, toolApplications, toolConnections, requestThreads, runs, type Database, type Tx } from "@hindsight-os/db";
-import { connectorIdentity } from "@hindsight-os/shared";
+import { agentWakeupRequests, browserIdentities, companySecretBindings, companySecrets, connectionGrants, toolApplications, toolConnections, requestThreads, runs, type Database, type Tx } from "@hindsightai/db";
+import { connectorIdentity } from "@hindsightai/shared";
 import { effectiveProfilesFor } from "./tool-profiles";
 import { connectorReach } from "./connection-reach";
 import { createHash } from "node:crypto";
@@ -60,7 +60,7 @@ export async function accessVerificationGeneration(tx: Tx, thread: Thread, row: 
   const loginId = row.handoff?.identityId ?? row.target?.requiredAccount?.identityId ?? row.identityId;
   const [login] = loginId ? await tx.select({ status: browserIdentities.status, saved: browserIdentities.lastSavedAt }).from(browserIdentities)
     .where(and(eq(browserIdentities.companyId, row.companyId), eq(browserIdentities.id, loginId))) : [];
-  return createHash("sha256").update(JSON.stringify([process.env.HOS_VERSION ?? "development", owner?.id, healthyRun?.id, grants, profiles, connections, bindings,
+  return createHash("sha256").update(JSON.stringify([process.env.FLYWHEEL_VERSION ?? "development", owner?.id, healthyRun?.id, grants, profiles, connections, bindings,
     login, row.identity, row.target, row.handoff])).digest("hex");
 }
 

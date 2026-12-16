@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { SearchResults } from "@hindsight-os/shared";
+import { SearchResults } from "@hindsightai/shared";
 import type { AppEnv } from "../env";
 import type { SearchService } from "../services/search";
 import { CompanyIdParam } from "./params";

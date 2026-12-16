@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { stableStringify } from "@hindsight-os/shared";
+import { stableStringify } from "@hindsightai/shared";
 
 /**
  * What an approval is signed over: the exact arguments the operator saw, order-independent. It is here and not in

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CompanySecretBindingList, CompanySecretDetailList, CompanySecretVersionList, SecretProviderConfigList } from "@hindsight-os/shared";
+import { CompanySecretBindingList, CompanySecretDetailList, CompanySecretVersionList, SecretProviderConfigList } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
 

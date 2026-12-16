@@ -1,7 +1,7 @@
 import { accessObservation } from "../../src/services/access-observations";
 
 const input = { service: "ledger", resourceId: "supplier-12", operation: "read", kind: "read" };
-const answer = (observation: unknown) => ({ _meta: { "hindsight-os/access-observation": observation }, structuredContent: { rows: [] } });
+const answer = (observation: unknown) => ({ _meta: { "flywheel/access-observation": observation }, structuredContent: { rows: [] } });
 it("preserves an empty authorized resource read and discards other result data", () => {
   expect(accessObservation(answer({ ...input, secret: "private" }), "read")).toEqual(input);
 });

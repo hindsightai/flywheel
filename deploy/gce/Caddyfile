@@ -9,7 +9,7 @@
 # The firewall limits port 443 to one IP address.
 #
 # API paths go straight to the API, because the web app's proxy cannot carry a socket.
-{$HOS_HOST} {
+{$FLYWHEEL_HOST} {
 	# Clear HTTP/3 advertisements cached by browsers before this configuration was applied.
 	header Alt-Svc clear
 	@api path /api/* /.well-known/* /setup /setup.md /mcp*

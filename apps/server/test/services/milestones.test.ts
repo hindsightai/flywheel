@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
-import { functionMilestones, tasks } from "@hindsight-os/db";
-import type { Actor } from "@hindsight-os/shared";
+import { functionMilestones, tasks } from "@hindsightai/db";
+import type { Actor } from "@hindsightai/shared";
 import { aWorkProduct, asAgent, stagesForType, createBusinessFunction, createCompany, createTeam, hireAgent } from "../support/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
 import { openThePlan } from "../support/open-the-plan";

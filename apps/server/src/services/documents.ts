@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { productBaselines } from "../repos/owner-decision-baselines";
 import { assertProtectedSelection } from "./owner-review-view";
 import { and, desc, eq } from "drizzle-orm";
-import { documentReviewSubmissions, newId, pipelines, routines, workProducts, type Database, type Executor } from "@hindsight-os/db";
+import { documentReviewSubmissions, newId, pipelines, routines, workProducts, type Database, type Executor } from "@hindsightai/db";
 import {
   CHARTER_MAX_CHARS,
   DOCUMENT_MAX_CHARS,
@@ -22,7 +22,7 @@ import {
   type DocumentRevision,
   type DocumentRevisionList,
   type SourceTrust,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, DomainError, NotFoundError, ValidationError } from "../errors";

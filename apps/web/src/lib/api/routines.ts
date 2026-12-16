@@ -14,7 +14,7 @@ import {
   type RoutinePatch,
   type RoutineTriggerCreate,
   type RoutineTriggerPatch,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";

@@ -1,7 +1,7 @@
 import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { AnswerOutcome, TaskInteraction, TaskInteractionList, type InteractionAccept, type InteractionReject, type InteractionRequestChange, type InteractionRespond, type InteractionVerdicts } from "@hindsight-os/shared";
+import { AnswerOutcome, TaskInteraction, TaskInteractionList, type InteractionAccept, type InteractionReject, type InteractionRequestChange, type InteractionRespond, type InteractionVerdicts } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";

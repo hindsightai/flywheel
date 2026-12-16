@@ -6,11 +6,11 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-const base = process.env.HOS_INSTANCE_DIR;
+const base = process.env.FLYWHEEL_INSTANCE_DIR;
 assert.ok(base?.startsWith("/"));
 const previous = process.argv[2], session = process.argv[3];
-if (previous) assert.ok(/^hos-proof-resume-[a-zA-Z0-9]{6}$/.test(previous) && /^[a-f0-9-]{36}$/.test(session));
-const root = previous ? join(base, previous) : await mkdtemp(join(base, "hos-proof-resume-"));
+if (previous) assert.ok(/^flywheel-proof-resume-[a-zA-Z0-9]{6}$/.test(previous) && /^[a-f0-9-]{36}$/.test(session));
+const root = previous ? join(base, previous) : await mkdtemp(join(base, "flywheel-proof-resume-"));
 const cwd = join(root, "workspaces", "verification", "task");
 const home = join(root, "harness-state", "verification", "agent", "task");
 await mkdir(cwd, { recursive: true, mode: 0o700 });

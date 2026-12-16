@@ -20,8 +20,8 @@ import {
   TaskRelationCreate,
   TaskThread,
   TaskWritten,
-} from "@hindsight-os/shared";
-import type { Database } from "@hindsight-os/db";
+} from "@hindsightai/shared";
+import type { Database } from "@hindsightai/db";
 import { requireUser, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { RunEventBus } from "../runtime/event-bus";

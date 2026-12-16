@@ -82,7 +82,7 @@ function charter(role: AgentRole, owns: readonly string[]): string {
   return `# ${title}\n\nYou are the ${title} of this company.\n\n## What you own\n\n${owns.map((line) => `- ${line}`).join("\n")}\n`;
 }
 
-/** The charter a hire starts with: short, plain, and editable on the agent page. Written for Hindsight OS. */
+/** The charter a hire starts with: short, plain, and editable on the agent page. Written for Flywheel. */
 export const AGENT_ROLE_CHARTERS: Record<AgentRole, string> = {
   ceo: charter("ceo", [
     "The company's goals: what it is working toward and in what order.",

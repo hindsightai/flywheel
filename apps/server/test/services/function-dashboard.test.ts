@@ -1,5 +1,5 @@
 import { confirmNorthStar } from "../support/open-the-plan";
-import { businessFunctions, functionPathSteps, newId, routines, taskActivity, tasks, workProducts, workProductActivity } from "@hindsight-os/db";
+import { businessFunctions, functionPathSteps, newId, routines, taskActivity, tasks, workProducts, workProductActivity } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { createTestContext, type TestContext } from "../support/harness";
 import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, startRun } from "../support/fixtures";

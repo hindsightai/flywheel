@@ -1,4 +1,4 @@
-import type { DocumentHeading, DocumentSection } from "@hindsight-os/shared";
+import type { DocumentHeading, DocumentSection } from "@hindsightai/shared";
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const HEADING = /^ {0,3}(#{1,6})(?:[ \t]+(.*))?$/;

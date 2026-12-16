@@ -1,4 +1,4 @@
-import { DEFAULT_AGENT_PERMISSIONS, DEFAULT_HEARTBEAT_POLICY } from "@hindsight-os/shared";
+import { DEFAULT_AGENT_PERMISSIONS, DEFAULT_HEARTBEAT_POLICY } from "@hindsightai/shared";
 import { buildOrgChart, uniqueAgentName } from "../../src/services/agents";
 import type { AgentRow } from "../../src/repos/agents";
 

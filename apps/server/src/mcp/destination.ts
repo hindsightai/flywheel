@@ -38,7 +38,7 @@ export function guardedHttpDestination(raw: string | URL, internalOrigins: strin
 }
 
 export function customMcpDestination(raw: string | URL) {
-  return guardedHttpDestination(raw, process.env.HOS_CUSTOM_MCP_INTERNAL_ORIGINS);
+  return guardedHttpDestination(raw, process.env.FLYWHEEL_CUSTOM_MCP_INTERNAL_ORIGINS);
 }
 
 export function verifyCredentialHeader(name: string) {

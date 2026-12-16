@@ -1,6 +1,6 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { newId, webToolPermissions, type Executor } from "@hindsight-os/db";
-import type { WebTool, WebToolPermission } from "@hindsight-os/shared";
+import { newId, webToolPermissions, type Executor } from "@hindsightai/db";
+import type { WebTool, WebToolPermission } from "@hindsightai/shared";
 
 export type WebToolPermissionRow = typeof webToolPermissions.$inferSelect;
 

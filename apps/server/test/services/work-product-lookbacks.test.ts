@@ -14,7 +14,7 @@ import {
   taskComments,
   skills,
   skillVersions,
-} from "@hindsight-os/db";
+} from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { dispatchPendingLookbacks, lookbackEvidence } from "../../src/services/work-product-lookbacks";
 import { createCompany, createTeam, createBusinessFunction, hireAgent, boundAgent, startRun } from "../support/fixtures";
@@ -331,9 +331,9 @@ it("recovers the delegated review, its failed write, the workaround and the assi
     const event = { companyId: t.companyId, runId: run.id };
     const failureId = newId();
     await t.ctx.db.insert(runEvents).values([
-      { ...event, id: newId(), seq: 30, kind: "tool_use", data: { server: "hindsight_os", tool: "hos_write_deliverable", id: "draft" } },
+      { ...event, id: newId(), seq: 30, kind: "tool_use", data: { server: "flywheel", tool: "flywheel_write_deliverable", id: "draft" } },
       { ...event, id: failureId, seq: 31, kind: "tool_result", data: { id: "draft", isError: true, content: "Sensitive raw output" } },
-      { ...event, id: newId(), seq: 32, kind: "tool_use", data: { tool: "mcp__hindsight_os__hos_upsert_document", id: "guide",
+      { ...event, id: newId(), seq: 32, kind: "tool_use", data: { tool: "mcp__flywheel__flywheel_upsert_document", id: "guide",
         input: { ownerKind: "pipeline", body: "Sensitive arguments" } } },
       { ...event, id: newId(), seq: 33, kind: "tool_result", data: { id: "guide", isError: false } },
     ]);
@@ -348,17 +348,17 @@ it("recovers the delegated review, its failed write, the workaround and the assi
   const outcomes = Array.from({ length: 22 }, (_, n) => {
     const id = "read-" + n;
     return [
-      { ...event, id: newId(), seq: 40 + n * 2, kind: "tool_use" as const, data: { server: "hindsight_os", tool: "hos_get_document", id } },
+      { ...event, id: newId(), seq: 40 + n * 2, kind: "tool_use" as const, data: { server: "flywheel", tool: "flywheel_get_document", id } },
       { ...event, id: newId(), seq: 41 + n * 2, kind: "tool_result" as const, data: { id, isError: false } },
     ];
   }).flat();
   await t.ctx.db.insert(runEvents).values([
-    { ...event, id: newId(), seq: 34, kind: "tool_use", data: { server: "hindsight_os", tool: "hos_hand_over", id: "handoff" } },
+    { ...event, id: newId(), seq: 34, kind: "tool_use", data: { server: "flywheel", tool: "flywheel_hand_over", id: "handoff" } },
     { ...event, id: genericFailure, seq: 35, kind: "tool_result", data: { id: "handoff", isError: true } },
-    { ...event, id: newId(), seq: 36, kind: "tool_use", data: { server: "Sensitive external server", tool: "hos_hand_over", id: "external" } },
+    { ...event, id: newId(), seq: 36, kind: "tool_use", data: { server: "Sensitive external server", tool: "flywheel_hand_over", id: "external" } },
     { ...event, id: otherToolFailure, seq: 37, kind: "tool_result", data: { id: "external", isError: true } },
     ...outcomes,
-    { ...event, id: newId(), seq: 90, kind: "tool_use", data: { server: "hindsight_os", tool: "hos_hand_over", id: "retry" } },
+    { ...event, id: newId(), seq: 90, kind: "tool_use", data: { server: "flywheel", tool: "flywheel_hand_over", id: "retry" } },
     { ...event, id: newId(), seq: 91, kind: "tool_result", data: { id: "retry", isError: false } },
   ]);
   const [type] = await t.ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.id, t.articleTypeId));

@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AccessRequest, ClassifyAccessRequest, RecheckAccessResource, AccessRequestCreate, AccessRequestDecide, AccessRequestList, AccessRequestSignIn, AccessRequestSignInResult, AccessRequestUseSavedLogin, AccessRequestVerification, AccessRequestView } from "@hindsight-os/shared";
+import { AccessRequest, ClassifyAccessRequest, RecheckAccessResource, AccessRequestCreate, AccessRequestDecide, AccessRequestList, AccessRequestSignIn, AccessRequestSignInResult, AccessRequestUseSavedLogin, AccessRequestVerification, AccessRequestView } from "@hindsightai/shared";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import { requireAgentPrincipal, requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";

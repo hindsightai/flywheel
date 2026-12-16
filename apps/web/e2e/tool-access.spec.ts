@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { slugify } from "@hindsight-os/shared";
+import { slugify } from "@hindsightai/shared";
 import { openNeedsAction } from "./inbox";
 import { endEveryRun, liveRunOf } from "./live-run";
 
@@ -11,9 +11,9 @@ import { endEveryRun, liveRunOf } from "./live-run";
 // Allow for the agent's team, and the next code call runs. The flow ends where a reviewed agent finds the fence. The second test is the other
 // direction: an agent asks for a credential it has not got, and the operator answers once.
 //
-// The connector is the in-process stub (`HOS_STUB_MCP=1`, wired in `apps/server/src/mcp/stub-connector.ts`), so
+// The connector is the in-process stub (`FLYWHEEL_STUB_MCP=1`, wired in `apps/server/src/mcp/stub-connector.ts`), so
 // the catalog is the same two tools on every run and nothing on the machine or the network is reached.
-const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
+const apiUrl = `http://localhost:${process.env.FLYWHEEL_E2E_SERVER_PORT ?? "4810"}`;
 const stamp = Date.now().toString(36);
 const name = `E2E tools ${stamp}`;
 const company = { name, slug: slugify(name) };
@@ -47,7 +47,7 @@ async function runAgentTool(
   args: Record<string, unknown>,
 ): Promise<{ status: string; message: string; result: unknown }> {
   const res = await request.post(`${apiUrl}/api/v1/agents/me/tools/${toolName}/call`, {
-    headers: { Authorization: `Bearer ${ctx.token}`, "x-hos-run-id": ctx.runId },
+    headers: { Authorization: `Bearer ${ctx.token}`, "x-flywheel-run-id": ctx.runId },
     data: { arguments: args },
   });
   if (!res.ok()) throw new Error(`the tool call answered ${res.status()}: ${await res.text()}`);
@@ -238,7 +238,7 @@ test.describe.serial("P5a flow: secrets, a connected tool, the rules, and what a
   });
 
   test("an agent asks for a credential it has not got, and the operator answers once", async ({ page, request }) => {
-    // The agent door, not the MCP tool name: `hos_request_credential` is what a harness sees, and it posts here.
+    // The agent door, not the MCP tool name: `flywheel_request_credential` is what a harness sees, and it posts here.
     // No run header: raising a proposal is a governance call, and the claim is the whole fence.
     const raised = await request.post(`${apiUrl}/api/v1/agents/me/secret-proposals`, {
       headers: { Authorization: `Bearer ${cto.apiKey.token}` },

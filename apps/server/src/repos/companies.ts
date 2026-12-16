@@ -1,6 +1,6 @@
 import { asc, eq, sql } from "drizzle-orm";
-import { companies, type Executor } from "@hindsight-os/db";
-import { CompanySettings, organizationPacingOf, type Company, type OrganizationPacingChange } from "@hindsight-os/shared";
+import { companies, type Executor } from "@hindsightai/db";
+import { CompanySettings, organizationPacingOf, type Company, type OrganizationPacingChange } from "@hindsightai/shared";
 
 export type CompanyRow = typeof companies.$inferSelect;
 export type NewCompanyRow = typeof companies.$inferInsert;

@@ -1,6 +1,6 @@
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
-import { businessFunctions, packageInstallations, newId, pipelineStages, stageChanges, tasks as taskRows, type Database } from "@hindsight-os/db";
-import { fillVariables, findSolution, PipelineStagePatch, SYSTEM_ACTOR } from "@hindsight-os/shared";
+import { businessFunctions, packageInstallations, newId, pipelineStages, stageChanges, tasks as taskRows, type Database } from "@hindsightai/db";
+import { fillVariables, findSolution, PipelineStagePatch, SYSTEM_ACTOR } from "@hindsightai/shared";
 import { leadOfFunction } from "../repos/function-of-task";
 import { mergeSkillFiles } from "./merge-skill-files";
 import type { TaskService } from "./tasks";

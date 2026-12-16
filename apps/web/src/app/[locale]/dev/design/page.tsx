@@ -81,7 +81,7 @@ import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-} from "@hindsight-os/ui";
+} from "@hindsightai/ui";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 /** A labelled slice of the showcase. Keeps each primitive group visually separated. */

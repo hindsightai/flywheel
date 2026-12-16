@@ -1,6 +1,6 @@
 import { and, asc, eq } from "drizzle-orm";
-import { budgetIncidents, type Executor } from "@hindsight-os/db";
-import type { BudgetIncident, BudgetScopeKind, BudgetWindowKind } from "@hindsight-os/shared";
+import { budgetIncidents, type Executor } from "@hindsightai/db";
+import type { BudgetIncident, BudgetScopeKind, BudgetWindowKind } from "@hindsightai/shared";
 
 export type IncidentRow = typeof budgetIncidents.$inferSelect;
 export type NewIncidentRow = typeof budgetIncidents.$inferInsert;

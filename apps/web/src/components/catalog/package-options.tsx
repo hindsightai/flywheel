@@ -1,6 +1,6 @@
 "use client";
 
-import type { InstallPreview } from "@hindsight-os/shared";
+import type { InstallPreview } from "@hindsightai/shared";
 import { useTranslations } from "next-intl";
 
 export interface PackageOptions {

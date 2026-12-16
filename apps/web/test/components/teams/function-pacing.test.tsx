@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { PACING_DEFAULTS, PACING_LABELS, type BusinessFunction } from "@hindsight-os/shared";
+import { PACING_DEFAULTS, PACING_LABELS, type BusinessFunction } from "@hindsightai/shared";
 import { agent, api, company, ids, me } from "@test/fixtures";
 import { apiError, mockFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";

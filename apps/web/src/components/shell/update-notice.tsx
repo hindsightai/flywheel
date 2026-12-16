@@ -2,7 +2,7 @@
 
 import { CircleArrowUp } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { cn } from "@hindsight-os/ui";
+import { cn } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useInstanceInfo } from "@/lib/api/instance";
 import { wideOnly, type RailLayout } from "@/components/shell/nav-row";

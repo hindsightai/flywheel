@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { cn } from "@hindsight-os/ui";
+import { cn } from "@hindsightai/ui";
 
 /**
  * The "More" / "Advanced" fold for the fields a form does not need on its first screen (roadmap P0). The content is

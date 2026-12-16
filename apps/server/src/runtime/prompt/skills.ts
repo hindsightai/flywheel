@@ -18,7 +18,7 @@ export function skillsSection(input: PromptInput, held: Held): string[] {
   if (input.skills.length === 0) return [];
   // The executor sets a path on every skill or on none.
   const asFiles = input.skills.every((skill) => skill.path !== undefined);
-  // The built-in skills come first, so a long skill of a person cannot cut the text that Hindsight OS ships.
+  // The built-in skills come first, so a long skill of a person cannot cut the text that Flywheel ships.
   const always = input.skills.filter((skill) => skill.always).sort((a, b) => Number(b.builtIn === true) - Number(a.builtIn === true));
   const others = input.skills.filter((skill) => !skill.always);
   // The path is part of the fingerprint. Each run has new paths, so a resumed session gets the list again.

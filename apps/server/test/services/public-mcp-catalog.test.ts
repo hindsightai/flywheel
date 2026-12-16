@@ -1,4 +1,4 @@
-import { PUBLIC_MCP_SCOPES, PUBLIC_MCP_SCOPE_SENTENCES } from "@hindsight-os/shared";
+import { PUBLIC_MCP_SCOPES, PUBLIC_MCP_SCOPE_SENTENCES } from "@hindsightai/shared";
 import { PUBLIC_MCP_CATALOG, PUBLIC_MCP_CATALOG_SCOPES } from "../../src/services/public-mcp-catalog";
 
 /**

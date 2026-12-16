@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { RelativeTime } from "@hindsight-os/ui";
+import { RelativeTime } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import type { WaitingOn } from "@/lib/traits";
 

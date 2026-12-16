@@ -1,5 +1,5 @@
-import { CATALOG } from "@hindsight-os/agent-mcp";
-import { runEvents, runs, type Executor } from "@hindsight-os/db";
+import { CATALOG } from "@hindsightai/agent-mcp";
+import { runEvents, runs, type Executor } from "@hindsightai/db";
 import { and, desc, eq, gt, inArray, lt, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { AGENT_MCP_SERVER_NAME } from "../adapters/mcp-config";
@@ -8,7 +8,7 @@ const call = alias(runEvents, "lookback_tool_call");
 const result = alias(runEvents, "lookback_tool_result");
 const knownTools = CATALOG.filter((tool) => !tool.stub).map((tool) => tool.name);
 const toolPrefix = `mcp__${AGENT_MCP_SERVER_NAME}__`;
-const toolName = sql<string>`regexp_replace(${call.data}->>'tool', ${`^(${toolPrefix})?(hos_)?`}, '')`;
+const toolName = sql<string>`regexp_replace(${call.data}->>'tool', ${`^(${toolPrefix})?(flywheel_)?`}, '')`;
 const fromAgentMcp = sql`(${call.data}->>'server' = ${AGENT_MCP_SERVER_NAME} or
   (${call.data}->>'server' is null and starts_with(${call.data}->>'tool', ${toolPrefix})))`;
 const isFailure = sql<boolean>`(${result.data}->'isError' = 'true'::jsonb)`;

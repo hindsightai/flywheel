@@ -1,7 +1,7 @@
 import { assertOwnerRelease } from "./owner-release";
 import { isDeepStrictEqual } from "node:util";
-import { artifacts, browserIdentities, browserSettings, businessFunctions, deliverableTypes, documentRevisions, evidenceTypes, evidenceTypeVersions, finalStagePolicies, pipelineStages, tasks, toolApplications, toolCatalogEntries, toolConnections, type Executor } from "@hindsight-os/db";
-import { verifiesAfterHandoff, type DeliveryScope, type EvidenceDefinition } from "@hindsight-os/shared";
+import { artifacts, browserIdentities, browserSettings, businessFunctions, deliverableTypes, documentRevisions, evidenceTypes, evidenceTypeVersions, finalStagePolicies, pipelineStages, tasks, toolApplications, toolCatalogEntries, toolConnections, type Executor } from "@hindsightai/db";
+import { verifiesAfterHandoff, type DeliveryScope, type EvidenceDefinition } from "@hindsightai/shared";
 import { and, desc, eq, inArray, or } from "drizzle-orm";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { offTools } from "./tool-permissions";

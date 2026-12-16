@@ -6,13 +6,13 @@
 -- a choice of the person, so it does not stop the insert. A second run inserts nothing.
 -- created_by copies the creator of the function's first rule, a guardrail first. A function with no rule gets the
 -- system actor. The text is the text of STANDARD_GUARDRAILS. A unit test keeps the two the same.
-INSERT INTO "hindsight_os"."rules" ("id", "company_id", "business_function_id", "text", "act", "effect", "source", "status", "created_by_kind", "created_by_id")
-SELECT gen_random_uuid(), f."company_id", f."id", g."text", g."act"::"hindsight_os"."act_kind", 'hold', 'guardrail', 'active',
+INSERT INTO "flywheel"."rules" ("id", "company_id", "business_function_id", "text", "act", "effect", "source", "status", "created_by_kind", "created_by_id")
+SELECT gen_random_uuid(), f."company_id", f."id", g."text", g."act"::"flywheel"."act_kind", 'hold', 'guardrail', 'active',
   COALESCE(c."created_by_kind", 'system'), COALESCE(c."created_by_id", '00000000-0000-0000-0000-000000000000')
-FROM "hindsight_os"."business_functions" AS f
+FROM "flywheel"."business_functions" AS f
 LEFT JOIN LATERAL (
   SELECT r."created_by_kind", r."created_by_id"
-  FROM "hindsight_os"."rules" AS r
+  FROM "flywheel"."rules" AS r
   WHERE r."company_id" = f."company_id" AND r."business_function_id" = f."id"
   ORDER BY (r."source" = 'guardrail') DESC, r."created_at", r."id"
   LIMIT 1
@@ -21,7 +21,7 @@ CROSS JOIN (VALUES
   ('set_goal', 'Ask me before the lead sets or changes a goal.')
 ) AS g("act", "text")
 WHERE NOT EXISTS (
-  SELECT 1 FROM "hindsight_os"."rules" AS x
+  SELECT 1 FROM "flywheel"."rules" AS x
   WHERE x."company_id" = f."company_id" AND x."business_function_id" = f."id" AND x."act"::text = g."act"
     AND NOT (x."source" = 'proposed' AND x."status" <> 'active')
 );

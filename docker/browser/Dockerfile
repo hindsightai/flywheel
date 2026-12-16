@@ -1,4 +1,4 @@
-# hindsight-browser: Debian's Chromium behind the relay in relay.mjs, run unprivileged.
+# flywheel-browser: Debian's Chromium behind the relay in relay.mjs, run unprivileged.
 #
 # One image for every placement (a Kubernetes pod, a compose service beside the control plane). It runs as uid
 # 10001 so Chromium keeps its own sandbox instead of needing --no-sandbox; /data holds profiles and throwaway
@@ -28,9 +28,9 @@ RUN groupadd --gid 10001 browser \
 COPY --chown=root:root relay.mjs /app/relay.mjs
 COPY --chown=root:root --chmod=755 entrypoint.sh /entrypoint.sh
 
-ENV HOS_RELAY_PORT=9222 \
-    HOS_CHROMIUM_PATH=/usr/bin/chromium \
-    HOS_BROWSER_DATA_DIR=/data \
+ENV FLYWHEEL_RELAY_PORT=9222 \
+    FLYWHEEL_CHROMIUM_PATH=/usr/bin/chromium \
+    FLYWHEEL_BROWSER_DATA_DIR=/data \
     HOME=/home/browser
 
 VOLUME /data
@@ -41,7 +41,7 @@ WORKDIR /home/browser
 
 # The slim image has no curl; Node is already here. /healthz needs no token.
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:'+(process.env.HOS_RELAY_PORT||9222)+'/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.FLYWHEEL_RELAY_PORT||9222)+'/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
 
 ENTRYPOINT ["/entrypoint.sh"]
 
@@ -61,8 +61,8 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/* \
   # Xvfb as uid 10001 makes its socket here and cannot make the directory itself.
   && mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
-ENV HOS_BROWSER_MODE=full \
-    HOS_DISPLAY_SIZE=1600x1000
+ENV FLYWHEEL_BROWSER_MODE=full \
+    FLYWHEEL_DISPLAY_SIZE=1600x1000
 USER browser
 
 # Last, so `docker build docker/browser` with no --target is the bare image, unchanged in size and behaviour.

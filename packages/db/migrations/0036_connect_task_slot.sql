@@ -1,9 +1,9 @@
-ALTER TABLE "hindsight_os"."tasks" ADD COLUMN "setup_slot_key" text;--> statement-breakpoint
-ALTER TABLE "hindsight_os"."tasks" ADD COLUMN "setup_tool_identity" text;
+ALTER TABLE "flywheel"."tasks" ADD COLUMN "setup_slot_key" text;--> statement-breakpoint
+ALTER TABLE "flywheel"."tasks" ADD COLUMN "setup_tool_identity" text;
 --> statement-breakpoint
 -- A connect task that predates the slot key gets it from the title it was written with.
-UPDATE "hindsight_os"."tasks" AS t SET "setup_slot_key" = m.slot_key
-  FROM "hindsight_os"."business_functions" AS f,
+UPDATE "flywheel"."tasks" AS t SET "setup_slot_key" = m.slot_key
+  FROM "flywheel"."business_functions" AS f,
   (VALUES
     ('run-a-youtube-channel', 'Connect Google', 'google'),
     ('automate-seo-strategy', 'Connect Search Console', 'search-console'),

@@ -1,6 +1,6 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { FEATURED_SOLUTION_KEYS } from "@hindsight-os/shared";
+import { FEATURED_SOLUTION_KEYS } from "@hindsightai/shared";
 import { company } from "@test/fixtures";
 import { useRouter } from "@/i18n/navigation";
 import { mockFetch } from "@test/mock-fetch";

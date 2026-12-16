@@ -1,4 +1,4 @@
-import { businessFunctions, newId, workProductLookbacks as receipts } from "@hindsight-os/db";
+import { businessFunctions, newId, workProductLookbacks as receipts } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { dispatchPendingLookbacks } from "../../src/services/work-product-lookbacks";
 import { setUpArticleStages } from "../support/article-stages";

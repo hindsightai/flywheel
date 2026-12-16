@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { newId, tasks, toolApplications, toolConnections, type Database, type Executor } from "@hindsight-os/db";
-import { EFFECT_MESSAGE, HINDSIGHT_OS_GUARDRAILS, RULE_CANNOT_ALLOW_A_TOOL, SERVER_HELD_ACTS, actsThatCannotBeUndone, effectFits, readsAsPermission, type ActKind, type Actor, type ApprovePayload, type Rule, type RuleChange, type RuleHolding, type RuleCreateInput, type RuleEffect, type RuleSetting, type RuleSource, type RuleStatus, type RuleTool } from "@hindsight-os/shared";
+import { newId, tasks, toolApplications, toolConnections, type Database, type Executor } from "@hindsightai/db";
+import { EFFECT_MESSAGE, FLYWHEEL_GUARDRAILS, RULE_CANNOT_ALLOW_A_TOOL, SERVER_HELD_ACTS, actsThatCannotBeUndone, effectFits, readsAsPermission, type ActKind, type Actor, type ApprovePayload, type Rule, type RuleChange, type RuleHolding, type RuleCreateInput, type RuleEffect, type RuleSetting, type RuleSource, type RuleStatus, type RuleTool } from "@hindsightai/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction } from "../repos/business-functions";
@@ -145,16 +145,16 @@ const toRule = async (tx: Executor, companyId: string, row: repo.RuleRow): Promi
 /** One rule as a route answers it, with live offers. See `withLiveOffers`. */
 const liveRule = async (db: Executor, companyId: string, rule: Rule): Promise<Rule> => (await withLiveOffers(db, companyId, [rule]))[0]!;
 
-/** Task C2: the acts of the "Hindsight OS" group of the Tools page. Only their guardrails come back by a restore. */
-const HINDSIGHT_OS_ACTS: ReadonlySet<ActKind> = new Set(HINDSIGHT_OS_GUARDRAILS.map((guardrail) => guardrail.act));
+/** Task C2: the acts of the "Flywheel" group of the Tools page. Only their guardrails come back by a restore. */
+const FLYWHEEL_ACTS: ReadonlySet<ActKind> = new Set(FLYWHEEL_GUARDRAILS.map((guardrail) => guardrail.act));
 
 /**
- * Task C2: the guardrail of the "Hindsight OS" group that a new rule writes again, or undefined. The rule must be a
+ * Task C2: the guardrail of the "Flywheel" group that a new rule writes again, or undefined. The rule must be a
  * hold with the guardrail's act and its exact sentence, and no setting and no tool. A group guardrail has no setting.
  */
-function groupGuardrailOf(body: RuleCreateInput): (typeof HINDSIGHT_OS_GUARDRAILS)[number] | undefined {
+function groupGuardrailOf(body: RuleCreateInput): (typeof FLYWHEEL_GUARDRAILS)[number] | undefined {
   if ((body.effect ?? "hold") !== "hold" || body.tool || body.setting) return undefined;
-  return HINDSIGHT_OS_GUARDRAILS.find((guardrail) => guardrail.act === body.act && guardrail.text === body.text.trim() && guardrail.setting === undefined);
+  return FLYWHEEL_GUARDRAILS.find((guardrail) => guardrail.act === body.act && guardrail.text === body.text.trim() && guardrail.setting === undefined);
 }
 
 /** The most proposals one agent may have waiting for the person. */
@@ -289,16 +289,16 @@ export function createRuleService(deps: RuleServiceDeps) {
    * A person restores a removed person rule or a removed guardrail: a new active row under the same key, on the
    * caller's transaction.
    *
-   * Task C2: Ask me first on an act of the "Hindsight OS" group of the Tools page restores the team's guardrail.
+   * Task C2: Ask me first on an act of the "Flywheel" group of the Tools page restores the team's guardrail.
    * Only a guardrail of that group comes back. A guardrail of a retired act, such as `new_kind_of_act` or
    * `delete_outside`, keeps the 409. A restore adds a hold, so no waiting request goes ahead. A second restore of a
    * guardrail that is active again answers the active row, so two tabs write one rule.
    */
   async function restoreWithin(tx: Executor, companyId: string, id: string, actor: Actor): Promise<Rule> {
     const current = (await historyWithin(tx, companyId, id)).at(-1)!;
-    const groupGuardrail = current.source === "guardrail" && current.act !== null && HINDSIGHT_OS_ACTS.has(current.act);
+    const groupGuardrail = current.source === "guardrail" && current.act !== null && FLYWHEEL_ACTS.has(current.act);
     if (groupGuardrail && current.status === "active") return current;
-    if ((current.source !== "person" && !groupGuardrail) || current.status !== "dropped") throw new ConflictError("Only a removed rule from the boss, or a removed rule that every team starts with on an act inside Hindsight OS, can be restored.", { ruleId: id, status: current.status, source: current.source });
+    if ((current.source !== "person" && !groupGuardrail) || current.status !== "dropped") throw new ConflictError("Only a removed rule from the boss, or a removed rule that every team starts with on an act inside Flywheel, can be restored.", { ruleId: id, status: current.status, source: current.source });
     if (current.effect === "allow" && current.tool) throw new ValidationError(RULE_CANNOT_ALLOW_A_TOOL, { ruleId: id });
     return replaceWithin(tx, companyId, current.id, actor, (old) => ({ text: old.text, reason: null, act: old.act, setting: old.setting, effect: old.effect, tool: old.tool, source: old.source, status: "active" }), "reset", { fromDropped: true });
   }
@@ -479,7 +479,7 @@ export function createRuleService(deps: RuleServiceDeps) {
    * The task of the lead for 1 event on a rule, on the transaction that writes the rule. So 1 event opens 1 task, and
    * an event that fails opens none. The task gives the rule as facts, and the lead decides what changes.
    *
-   * A rule for every team has no function, so it has no lead and no task. A guardrail of Hindsight OS is a setting
+   * A rule for every team has no function, so it has no lead and no task. A guardrail of Flywheel is a setting
    * of the Tools page, so it opens no task.
    */
   async function openRuleTaskWithin(tx: Executor, companyId: string, rule: Rule, event: RuleEvent, before?: repo.RuleRow): Promise<void> {
@@ -603,7 +603,7 @@ export function createRuleService(deps: RuleServiceDeps) {
           throw new ConflictError(TOO_MANY_PROPOSALS, { agentId: actor.id, limit: MAX_OPEN_PROPOSALS });
         }
         const businessFunctionId = await functionOr404(tx, companyId, body.businessFunctionId);
-        // Task C2: the Tools page writes a team's guardrail of Hindsight OS again with its own sentence. It stays a
+        // Task C2: the Tools page writes a team's guardrail of Flywheel again with its own sentence. It stays a
         // guardrail. Under the company lock, a second write while the guardrail is active answers that row.
         const guardrail = businessFunctionId ? groupGuardrailOf(body) : undefined;
         if (guardrail && businessFunctionId) {

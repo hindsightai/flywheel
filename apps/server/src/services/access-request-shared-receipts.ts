@@ -1,5 +1,5 @@
 import { bankSetupHints } from "./bank-setup-hints";
-import { accessRequests, requestThreadAttempts, tasks, toolCallEvents, toolInvocations, type Tx } from "@hindsight-os/db";
+import { accessRequests, requestThreadAttempts, tasks, toolCallEvents, toolInvocations, type Tx } from "@hindsightai/db";
 import { and, asc, eq, gte, isNull, ne, sql } from "drizzle-orm";
 import { lockAccessRequest, type AccessRequestRow } from "../repos/access-requests";
 import { findRequestThreadBySource, getOpenRequestAttempt, requestContextForSource } from "../repos/request-threads";

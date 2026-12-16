@@ -1,4 +1,4 @@
-import { Button, cn } from "@hindsight-os/ui";
+import { Button, cn } from "@hindsightai/ui";
 
 /** One part of a stage: a small heading, 1 action, and the content under them. The action is under the heading below 700 pixels, and on the right from there. */
 export function Section({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {

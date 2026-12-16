@@ -10,7 +10,7 @@ import {
   type EnvironmentCreate,
   type EnvironmentPatch,
   type EnvironmentProbeConfig,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
 

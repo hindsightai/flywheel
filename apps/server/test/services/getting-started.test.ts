@@ -1,6 +1,6 @@
 import { and, asc, eq } from "drizzle-orm";
-import { agentApiKeys, businessFunctions, deliverableTypes, functionPathSteps, newId, rules, taskInteractions, tasks, teams, workProducts } from "@hindsight-os/db";
-import { MeasureDefine, Solution, WATCH_COMPETITORS, type SolutionInstantiated } from "@hindsight-os/shared";
+import { agentApiKeys, businessFunctions, deliverableTypes, functionPathSteps, newId, rules, taskInteractions, tasks, teams, workProducts } from "@hindsightai/db";
+import { MeasureDefine, Solution, WATCH_COMPETITORS, type SolutionInstantiated } from "@hindsightai/shared";
 import { generateAgentKey } from "../../src/auth/agent-keys";
 import { CHECKPOINT_NOT_THE_LEAD, PILOT_COMES_LATER, SCHEDULE_NOT_YET, STEP_TASK_CANCELLED, planTaskIdWithin, refuseScheduleBeforePilotWithin } from "../../src/services/getting-started";
 import { setNorthStarWithin } from "../../src/services/north-stars";

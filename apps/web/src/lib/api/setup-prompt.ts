@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { SetupPrompt } from "@hindsight-os/shared";
+import { SetupPrompt } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
 

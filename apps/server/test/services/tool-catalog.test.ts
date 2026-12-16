@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { agents, taskInteractions, toolAuditEvents, toolCatalogEntries, toolConnections, toolPermissions } from "@hindsight-os/db";
+import { agents, taskInteractions, toolAuditEvents, toolCatalogEntries, toolConnections, toolPermissions } from "@hindsightai/db";
 import { aConnection, aGrantedCatalog, aPolicy, createBusinessFunctionWithNoGuardrails, createTeam } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { setPermission } from "../../src/services/tool-permissions";

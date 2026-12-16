@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { useQueryClient } from "@tanstack/react-query";
-import { CustomMcpDraftResult, CustomMcpProbeResult, CustomMcpOAuthResult, CustomMcpSaveResult, type AccessConnectBinding } from "@hindsight-os/shared";
-import { Button, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Input } from "@hindsight-os/ui";
+import { CustomMcpDraftResult, CustomMcpProbeResult, CustomMcpOAuthResult, CustomMcpSaveResult, type AccessConnectBinding } from "@hindsightai/shared";
+import { Button, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Input } from "@hindsightai/ui";
 import { apiFetch } from "@/lib/api/client";
 import { useSecrets } from "@/lib/api/secrets-vault";
 import { useCan, useMe } from "@/lib/api/me";

@@ -6,8 +6,8 @@ describe("the access token", () => {
   it("keeps a hash of the token in the cookie, which a new token does not match", async () => {
     const value = await accessCookieValue(TOKEN);
     expect(value).not.toContain(TOKEN);
-    // SHA-256 of "hindsight-os access:" and the token, in base64url, as Node's createHash gives it.
-    expect(value).toBe("UtyrVk5q69VuHI_0UpshKHaS_q_xMYEm92oqI7NY75s");
+    // SHA-256 of "flywheel access:" and the token, in base64url, as Node's createHash gives it.
+    expect(value).toBe("NuPiXQjS0yGgfAoeEm0aycXROgYFbXBwVr3dTnhDNSA");
     expect(await accessCookieValue(`${TOKEN}x`)).not.toBe(value);
   });
 

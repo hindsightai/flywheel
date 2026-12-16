@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger, Badge, Button, buttonVariants, cn } from "@hindsight-os/ui";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger, Badge, Button, buttonVariants, cn } from "@hindsightai/ui";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { ErrorState } from "@/components/error-state";
@@ -42,7 +42,7 @@ export function StagesPage({ pipelineId }: { pipelineId: string }) {
   if (pipeline.isPending || !pipeline.data) return <CardSkeleton />;
   const current = pipeline.data;
 
-  // Hindsight OS stops work before a stage where work can finish, for each active rule that holds the send out.
+  // Flywheel stops work before a stage where work can finish, for each active rule that holds the send out.
   const holding = (rules.data?.items ?? []).filter((rule) => rule.status === "active" && rule.retiredAt === null && rule.effect === "hold" && rule.act === "send_out_deliverable");
   const lastStage = current.stages.findLast((stage, at) => stage.isTerminal && at > 0);
   const hasApproval = holding.length > 0 && lastStage !== undefined;

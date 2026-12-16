@@ -1,7 +1,7 @@
-import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
+import catalogue from "@hindsightai/shared/connectors/catalogue.json" with { type: "json" };
 import { and, eq } from "drizzle-orm";
-import { aggregatorAccounts, browserIdentities, connectorAppSnapshots, toolApplications, toolConnections, type Executor } from "@hindsight-os/db";
-import { connectorIdentity, findKind, type ConnectAggregator, type ConnectorDefinition, type ConnectWay, type KindTools, type ToolWays } from "@hindsight-os/shared";
+import { aggregatorAccounts, browserIdentities, connectorAppSnapshots, toolApplications, toolConnections, type Executor } from "@hindsightai/db";
+import { connectorIdentity, findKind, type ConnectAggregator, type ConnectorDefinition, type ConnectWay, type KindTools, type ToolWays } from "@hindsightai/shared";
 import { NotFoundError } from "../errors";
 import { loginInScope, signInToolsOfScope } from "../repos/browser-scope";
 import { loginAnswers, loginHolds } from "./saved-login-answers";

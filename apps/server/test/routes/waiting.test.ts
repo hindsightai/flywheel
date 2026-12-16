@@ -1,7 +1,7 @@
-import type { Task, WaitingQueue } from "@hindsight-os/shared";
+import type { Task, WaitingQueue } from "@hindsightai/shared";
 import { writeTestDeliverable, aWorkProduct, asAgent, stagesForType, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../support/fixtures";
 import { eq } from "drizzle-orm";
-import { agents } from "@hindsight-os/db";
+import { agents } from "@hindsightai/db";
 import { createTestContext, type TestContext } from "../support/harness";
 import { HOLDING_JOB, holdTheStart, withEntry } from "../support/held-start";
 import { answerSetupRequest, setupRequestsOf } from "../support/setup-requests";

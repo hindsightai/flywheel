@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
-import { agents, toolMcpGateways, toolMcpGatewaySessions, toolMcpGatewayTokens, type Executor } from "@hindsight-os/db";
+import { agents, toolMcpGateways, toolMcpGatewaySessions, toolMcpGatewayTokens, type Executor } from "@hindsightai/db";
 
 export type ToolMcpGatewayRow = typeof toolMcpGateways.$inferSelect;
 export type NewToolMcpGatewayRow = typeof toolMcpGateways.$inferInsert;

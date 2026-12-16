@@ -3,8 +3,8 @@
 import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { TOOL_RATE_WINDOW_KINDS, TOOL_RISK_LEVELS, type Agent, type ToolConnection, type ToolPolicyCreate, type ToolPolicyType, type ToolRateWindowKind, type ToolRiskLevel } from "@hindsight-os/shared";
-import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsight-os/ui";
+import { TOOL_RATE_WINDOW_KINDS, TOOL_RISK_LEVELS, type Agent, type ToolConnection, type ToolPolicyCreate, type ToolPolicyType, type ToolRateWindowKind, type ToolRiskLevel } from "@hindsightai/shared";
+import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsightai/ui";
 import { useErrorToast } from "@/lib/api/errors";
 import { useCreateToolPolicy } from "@/lib/api/tool-access";
 

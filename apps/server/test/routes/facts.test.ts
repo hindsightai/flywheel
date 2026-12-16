@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
-import { kpis, resultCheckMeasures, tasks, workProducts } from "@hindsight-os/db";
-import { MeasureDefine } from "@hindsight-os/shared";
+import { kpis, resultCheckMeasures, tasks, workProducts } from "@hindsightai/db";
+import { MeasureDefine } from "@hindsightai/shared";
 import { aWorkProduct, asAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

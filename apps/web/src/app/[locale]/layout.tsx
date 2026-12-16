@@ -3,7 +3,7 @@ import localFont from "next/font/local";
 import { NextIntlClientProvider, hasLocale } from "next-intl";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { notFound } from "next/navigation";
-import { TooltipProvider } from "@hindsight-os/ui";
+import { TooltipProvider } from "@hindsightai/ui";
 import { routing } from "@/i18n/routing";
 import { ThemeProvider } from "@/lib/theme-context";
 import { THEME_INIT_SCRIPT } from "@/lib/theme-init-script";

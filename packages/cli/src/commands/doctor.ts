@@ -41,7 +41,7 @@ export function realCheckContext(paths: InstancePaths, env: NodeJS.ProcessEnv = 
     healthy: (url) => healthy(url),
     harnesses: () => harnesses.list(),
     serviceStatus: async () => {
-      const manager = await detectServiceManager({ instanceId: paths.instanceId, userHome: env.HOME ?? "", cli: paths.managedCli, hosHome: paths.home, logDir: paths.logs });
+      const manager = await detectServiceManager({ instanceId: paths.instanceId, userHome: env.HOME ?? "", cli: paths.managedCli, flywheelHome: paths.home, logDir: paths.logs });
       return manager ? await manager.status() : null;
     },
     pgReady,

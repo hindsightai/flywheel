@@ -8,12 +8,12 @@ import { assertDeliveryMaterial, deliveryScopeForProduct } from "./delivery-scop
 import { findWorkProduct } from "../repos/work-products";
 import { unverifiedLegacyHandoff } from "../repos/unverified-handoffs";
 import { assertFeedbackRevision, approvalDocument, discoverDocumentReview, pinApprovalSubject, submitDocumentReview, type SubmittedDocumentReview } from "./document-review";
-import type { DocumentReviewSubmit } from "@hindsight-os/shared";
+import type { DocumentReviewSubmit } from "@hindsightai/shared";
 import type { RequestThreadActor } from "../repos/request-threads";
 import { requireAttachable, taskReviewDocuments } from "./attached-documents";
 import { refreshApprovalWorkMemoryWithin } from "./work-product-memory";
 import { isDeepStrictEqual } from "node:util";
-import { documents, artifacts, newId, tasks, teams, taskInteractions, requestDecisionDeliveries, requestThreadSources, requestThreads, requestThreadCommands, requestThreadAttempts, requestThreadMessages, pipelineStages, workProducts, type Database, type Executor, type Tx } from "@hindsight-os/db";
+import { documents, artifacts, newId, tasks, teams, taskInteractions, requestDecisionDeliveries, requestThreadSources, requestThreads, requestThreadCommands, requestThreadAttempts, requestThreadMessages, pipelineStages, workProducts, type Database, type Executor, type Tx } from "@hindsightai/db";
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import type {
   ApprovedMaterial,
@@ -31,8 +31,8 @@ import type {
   TaskInteraction,
   TaskInteractionList,
   RequestMessageDraft,
-} from "@hindsight-os/shared";
-import { reviewDecisionLabel, WORK_PRODUCT_DELIVERABLE_KEY, InteractionRespond as RespondInput, QuestionsPayload, SYSTEM_ACTOR, TAKES_A_CHANGE, interactionHoldsTask } from "@hindsight-os/shared";
+} from "@hindsightai/shared";
+import { reviewDecisionLabel, WORK_PRODUCT_DELIVERABLE_KEY, InteractionRespond as RespondInput, QuestionsPayload, SYSTEM_ACTOR, TAKES_A_CHANGE, interactionHoldsTask } from "@hindsightai/shared";
 import { retryOnLockConflict } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";

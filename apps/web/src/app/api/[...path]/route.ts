@@ -1,11 +1,11 @@
 /**
- * Same-origin proxy for the API. Replaces the next.config.ts rewrite, which bakes HOS_API_URL into the build; the
+ * Same-origin proxy for the API. Replaces the next.config.ts rewrite, which bakes FLYWHEEL_API_URL into the build; the
  * published CLI chooses the server port at onboarding, so the target has to be read per request.
  */
 const HOP_BY_HOP = new Set(["connection", "keep-alive", "transfer-encoding", "upgrade", "proxy-connection", "te", "trailer", "host"]);
 
 export function proxyTarget(url: URL): string {
-  const base = (process.env.HOS_API_URL ?? "http://127.0.0.1:4800").replace(/\/+$/, "");
+  const base = (process.env.FLYWHEEL_API_URL ?? "http://127.0.0.1:4800").replace(/\/+$/, "");
   return `${base}${url.pathname}${url.search}`;
 }
 

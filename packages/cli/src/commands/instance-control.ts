@@ -29,7 +29,7 @@ export async function installedService(paths: InstancePaths, deps: ControlDeps =
   const manager =
     deps.manager !== undefined
       ? deps.manager
-      : await detectServiceManager({ instanceId: paths.instanceId, userHome: deps.userHome ?? process.env.HOME ?? "", cli: paths.managedCli, hosHome: paths.home, logDir: paths.logs, exec: deps.exec });
+      : await detectServiceManager({ instanceId: paths.instanceId, userHome: deps.userHome ?? process.env.HOME ?? "", cli: paths.managedCli, flywheelHome: paths.home, logDir: paths.logs, exec: deps.exec });
   if (!manager) return null;
   return (await manager.status()).installed ? manager : null;
 }
@@ -38,7 +38,7 @@ export async function installedService(paths: InstancePaths, deps: ControlDeps =
 export async function startService(paths: InstancePaths, manager: ServiceControl, deps: ControlDeps = {}): Promise<void> {
   const say = deps.say ?? ((line: string) => console.log(line));
   const config = readConfig(paths);
-  if (!config) throw new Error(`No configuration at ${paths.config}. Run ${pc.cyan("hindsight-os onboard")} first.`);
+  if (!config) throw new Error(`No configuration at ${paths.config}. Run ${pc.cyan("flywheel onboard")} first.`);
   if ((await manager.status()).active) {
     say(`Instance ${paths.instanceId} already runs in ${manager.name} at ${shownUrl(config)}.`);
     return;

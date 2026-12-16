@@ -1,5 +1,5 @@
 import { fireEvent, screen, within } from "@testing-library/react";
-import type { DashboardLayout, FunctionProgress, OverviewMeasure, ProgressMeasure } from "@hindsight-os/shared";
+import type { DashboardLayout, FunctionProgress, OverviewMeasure, ProgressMeasure } from "@hindsightai/shared";
 import { agent, api, company, ids, me } from "@test/fixtures";
 import { mockFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";

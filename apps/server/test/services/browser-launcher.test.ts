@@ -9,7 +9,7 @@ import type { ChromiumLauncher } from "../../src/services/chromium";
  * The two launchers a control plane can have without a sandbox: a Chromium on this machine, and the relay in the
  * browser image. Chromium is a fake that records what it was asked; the relay is a recording fetch.
  */
-const dataDir = mkdtempSync(join(tmpdir(), "hos-launcher-"));
+const dataDir = mkdtempSync(join(tmpdir(), "flywheel-launcher-"));
 afterAll(() => rmSync(dataDir, { recursive: true, force: true }));
 
 function fakeChromium() {

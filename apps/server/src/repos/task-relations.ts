@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, ne, notInArray, or, sql } from "drizzle-orm";
-import { agentWakeupRequests, runs, taskActivity, taskRelations, tasks, type Executor } from "@hindsight-os/db";
-import type { TaskRelation } from "@hindsight-os/shared";
+import { agentWakeupRequests, runs, taskActivity, taskRelations, tasks, type Executor } from "@hindsightai/db";
+import type { TaskRelation } from "@hindsightai/shared";
 import type { TaskRow } from "./tasks";
 
 export type TaskRelationRow = typeof taskRelations.$inferSelect;

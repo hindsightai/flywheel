@@ -31,7 +31,7 @@ describe("the server stops while an agent runs", () => {
   beforeEach(async () => {
     ctx = await createTestContext({}, { databaseSuffix: "shutdown", runtime: "manual" });
     await ctx.reset();
-    dir = mkdtempSync(join(tmpdir(), "hos-shutdown-"));
+    dir = mkdtempSync(join(tmpdir(), "flywheel-shutdown-"));
     started = [];
   }, 120_000);
   afterEach(async () => {

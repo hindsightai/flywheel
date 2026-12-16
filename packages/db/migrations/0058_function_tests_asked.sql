@@ -1,1 +1,1 @@
-ALTER TABLE "hindsight_os"."business_functions" ADD COLUMN "tests_asked" boolean;
+ALTER TABLE "flywheel"."business_functions" ADD COLUMN "tests_asked" boolean;

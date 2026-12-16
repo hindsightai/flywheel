@@ -1,5 +1,5 @@
-import { newId, type Database, type Executor } from "@hindsight-os/db";
-import { utcWindow, type BlockedReasonCode, type BlockedReasonParams, type BudgetIncident, type BudgetIncidentResolve, type BudgetOverview, type BudgetPolicy, type BudgetPolicyUpsert, type BudgetScopeKind } from "@hindsight-os/shared";
+import { newId, type Database, type Executor } from "@hindsightai/db";
+import { utcWindow, type BlockedReasonCode, type BlockedReasonParams, type BudgetIncident, type BudgetIncidentResolve, type BudgetOverview, type BudgetPolicy, type BudgetPolicyUpsert, type BudgetScopeKind } from "@hindsightai/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";

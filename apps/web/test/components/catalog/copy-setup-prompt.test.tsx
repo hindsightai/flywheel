@@ -5,7 +5,7 @@ import { mockFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 import { CopySetupPrompt } from "../../../src/components/catalog/copy-setup-prompt";
 
-const SENTENCE = "Set up Hindsight OS for me. Follow the steps at http://api.test:4800/setup.md. Ask me each question and send only my answers. I connect each tool myself.";
+const SENTENCE = "Set up Flywheel for me. Follow the steps at http://api.test:4800/setup.md. Ask me each question and send only my answers. I connect each tool myself.";
 
 async function openDialog(writeText: jest.Mock) {
   Object.assign(navigator, { clipboard: { writeText } });

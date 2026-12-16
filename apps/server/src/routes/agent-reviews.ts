@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { DocumentAnnotation, Id, ReviewCommentResponse } from "@hindsight-os/shared";
+import { DocumentAnnotation, Id, ReviewCommentResponse } from "@hindsightai/shared";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { createDocumentReviewHandoff } from "../services/document-review-handoff";

@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
-import { agentWakeupRequests, documents, requestReviewObligations, requestThreadAttempts, requestThreadMessages, requestThreads, runs, tasks, workProducts, type Database } from "@hindsight-os/db";
-import { ApprovePayload } from "@hindsight-os/shared";
+import { agentWakeupRequests, documents, requestReviewObligations, requestThreadAttempts, requestThreadMessages, requestThreads, runs, tasks, workProducts, type Database } from "@hindsightai/db";
+import { ApprovePayload } from "@hindsightai/shared";
 import { ConflictError } from "../errors";
 import { retryOnLockConflict } from "../db/errors";
 import { lockCompany } from "../repos/companies";

@@ -1,6 +1,6 @@
 import { isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { missingSlotMethods, SLOT_METHODS, SLOT_NAMES, type SlotContext, type SlotName, type SlotProvides, type Slots } from "@hindsight-os/shared";
+import { missingSlotMethods, SLOT_METHODS, SLOT_NAMES, type SlotContext, type SlotName, type SlotProvides, type Slots } from "@hindsightai/shared";
 
 /** The server does not start. The message is one sentence that names the variable to fix. */
 export class SlotLoadError extends Error {
@@ -25,9 +25,9 @@ export interface LoadSlotsOptions {
   defaults: Slots;
 }
 
-/** Every `HOS_<SLOT>_*` variable except the extension variable: prefix removed, key lowercased, as Hindsight does. */
+/** Every `FLYWHEEL_<SLOT>_*` variable except the extension variable: prefix removed, key lowercased, as Hindsight does. */
 export function slotConfig(env: Record<string, string | undefined>, slot: SlotName): Record<string, string> {
-  const prefix = `HOS_${slot}_`;
+  const prefix = `FLYWHEEL_${slot}_`;
   const config: Record<string, string> = {};
   for (const [key, value] of Object.entries(env)) {
     if (!key.startsWith(prefix) || key === `${prefix}EXTENSION` || value === undefined) continue;
@@ -47,7 +47,7 @@ const isClass = (value: unknown): value is new (context: SlotContext) => unknown
   typeof value === "function" && Function.prototype.toString.call(value).startsWith("class");
 
 async function loadOne(slot: SlotName, value: string, context: SlotContext): Promise<unknown> {
-  const variable = `HOS_${slot}_EXTENSION`;
+  const variable = `FLYWHEEL_${slot}_EXTENSION`;
   const hash = value.lastIndexOf("#");
   if (hash <= 0 || hash === value.length - 1) throw new SlotLoadError(`${variable} must be "<module>#<export>". It is "${value}".`);
   const specifier = value.slice(0, hash);
@@ -74,7 +74,7 @@ async function loadOne(slot: SlotName, value: string, context: SlotContext): Pro
 }
 
 /**
- * Loads each slot from `HOS_<SLOT>_EXTENSION`, or uses its default. The pattern is open-source Hindsight's
+ * Loads each slot from `FLYWHEEL_<SLOT>_EXTENSION`, or uses its default. The pattern is open-source Hindsight's
  * `extensions/loader.py`. A slot that cannot load stops boot: a server that runs with the wrong person, the
  * wrong bank or no usage check is worse than a server that does not start.
  */
@@ -82,7 +82,7 @@ export async function loadSlots(options: LoadSlotsOptions): Promise<LoadedSlots>
   const slots = { ...options.defaults } as Record<SlotName, unknown>;
   const loaded = new Set<SlotName>();
   for (const slot of SLOT_NAMES) {
-    const value = options.env[`HOS_${slot}_EXTENSION`];
+    const value = options.env[`FLYWHEEL_${slot}_EXTENSION`];
     if (value === undefined || value === "") continue;
     slots[slot] = await loadOne(slot, value, { ...options.context, config: slotConfig(options.env, slot) });
     loaded.add(slot);

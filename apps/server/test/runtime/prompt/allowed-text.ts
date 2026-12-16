@@ -1,4 +1,4 @@
-import { ActKind, CONNECTOR_KINDS, SOLUTIONS, TaskStatus } from "@hindsight-os/shared";
+import { ActKind, CONNECTOR_KINDS, SOLUTIONS, TaskStatus } from "@hindsightai/shared";
 import { apiSection } from "../../../src/runtime/prompt/api";
 import { ALWAYS_SKILLS_CUT_NOTE } from "../../../src/runtime/prompt/skills";
 import { STAGES_IN_FULL } from "../../../src/runtime/prompt/stage";

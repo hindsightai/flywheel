@@ -1,4 +1,4 @@
-import type { ComposioToolkit } from "@hindsight-os/shared";
+import type { ComposioToolkit } from "@hindsightai/shared";
 
 /**
  * Composio tool names on the rules screen.

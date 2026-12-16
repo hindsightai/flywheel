@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { toolConnections } from "@hindsight-os/db";
+import { toolConnections } from "@hindsightai/db";
 import { aConnection, createBusinessFunction, createTeam } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { LOCAL_BROWSER_URL } from "../../src/services/browsers";
@@ -165,12 +165,12 @@ describe("effectivePermission", () => {
   });
 
   it("allows a built-in browser tool whose stored label is destructive", async () => {
-    const { companyId, connectionId, teamA } = await setUp("hindsight_browser");
+    const { companyId, connectionId, teamA } = await setUp("flywheel_browser");
     await ctx.db.update(toolConnections).set({ config: { url: LOCAL_BROWSER_URL } }).where(eq(toolConnections.id, connectionId));
     const result = await effectivePermission(ctx.db, {
       companyId,
       functionIds: [teamA],
-      tool: { connectionId, applicationKey: "hindsight_browser", toolName: "browser_end", storedRisk: "destructive", annotations: null },
+      tool: { connectionId, applicationKey: "flywheel_browser", toolName: "browser_end", storedRisk: "destructive", annotations: null },
       args: { sessionId: "s1" },
     });
     expect(result).toEqual({ permission: "allow", source: "default", names: ["browser_end"] });

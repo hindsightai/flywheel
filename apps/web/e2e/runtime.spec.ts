@@ -1,12 +1,12 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
-import { slugify } from "@hindsight-os/shared";
+import { slugify } from "@hindsightai/shared";
 import { endEveryRun } from "./live-run";
 
-// Roadmap P2 (the runtime), as one test against the fake harness the e2e server recommends (HOS_FAKE_ADAPTER=1):
+// Roadmap P2 (the runtime), as one test against the fake harness the e2e server recommends (FLYWHEEL_FAKE_ADAPTER=1):
 // assign a task to an agent → the run shows up live in the thread and the agent's comment lands → then one induced
 // stall (the operator pauses the agent) → the task says so in one sentence → resume → the sentence is
 // gone and the agent comments again. Nothing here opens a run log, and no coding-agent CLI is ever spawned.
-const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
+const apiUrl = `http://localhost:${process.env.FLYWHEEL_E2E_SERVER_PORT ?? "4810"}`;
 const stamp = Date.now().toString(36);
 const company = { name: `E2E runtime ${stamp}`, slug: slugify(`E2E runtime ${stamp}`) };
 
@@ -55,7 +55,7 @@ test("P2 flow: assign to an agent and watch the run, then pause it and read the 
     // The company, the engineer, and the two tasks are fixtures here; P0's spec already covers creating them by hand.
     const engineer = await json<Agent>(request.post(`${apiUrl}/api/v1/companies/${companyId}/agents`, { data: { role: "engineer" } }));
     engineerId = engineer.id;
-    // Nothing picked the harness: HOS_FAKE_ADAPTER=1 makes the fake the registry's recommendation, so the hire landed on it.
+    // Nothing picked the harness: FLYWHEEL_FAKE_ADAPTER=1 makes the fake the registry's recommendation, so the hire landed on it.
     expect(engineer.harness?.kind).toBe("fake");
     await json(request.patch(`${apiUrl}/api/v1/companies/${companyId}/agents/${engineer.id}`, { data: { harness: { kind: "fake", config: { sleepMs: SLEEP_MS } } } }));
     const first = await json<Task>(request.post(`${apiUrl}/api/v1/companies/${companyId}/tasks`, { data: { title: "Write the launch script" } }));

@@ -1,5 +1,5 @@
-import { agents, artifacts, businessFunctions, newId, requestThreads, rules, tasks, teams, type Tx } from "@hindsight-os/db";
-import { ApprovalSubject, FeedbackContext, type Capability, type MailboxRow, type RequestThreadAction } from "@hindsight-os/shared";
+import { agents, artifacts, businessFunctions, newId, requestThreads, rules, tasks, teams, type Tx } from "@hindsightai/db";
+import { ApprovalSubject, FeedbackContext, type Capability, type MailboxRow, type RequestThreadAction } from "@hindsightai/shared";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { ConflictError } from "../errors";
 import { mailRecipient } from "../repos/mail-recipient";

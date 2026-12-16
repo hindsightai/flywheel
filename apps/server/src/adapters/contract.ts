@@ -1,4 +1,4 @@
-import type { DetectedHarnessDetailCode, DetectedHarnessKind, DetectedHarnessStatus, EnvironmentDriver, EnvironmentTest, HarnessConfigField, RunUsage, HarnessModel, WebToolAccess } from "@hindsight-os/shared";
+import type { DetectedHarnessDetailCode, DetectedHarnessKind, DetectedHarnessStatus, EnvironmentDriver, EnvironmentTest, HarnessConfigField, RunUsage, HarnessModel, WebToolAccess } from "@hindsightai/shared";
 import type { ExecutionBackend } from "../environments/backend";
 import type { RoleMcpServer } from "./mcp-config";
 
@@ -18,7 +18,7 @@ export interface AdapterExecutionContext {
   resumePrompt?: string | undefined;
   systemPrompt: string | null;
   config: Record<string, unknown>;
-  /** Hindsight OS identity for the child: HOS_API_URL, HOS_API_KEY, HOS_COMPANY_ID, HOS_AGENT_ID, HOS_RUN_ID, HOS_TASK_ID, HOS_WAKE_REASON. */
+  /** Flywheel identity for the child: FLYWHEEL_API_URL, FLYWHEEL_API_KEY, FLYWHEEL_COMPANY_ID, FLYWHEEL_AGENT_ID, FLYWHEEL_RUN_ID, FLYWHEEL_TASK_ID, FLYWHEEL_WAKE_REASON. */
   env: Record<string, string>;
   /** The MCP server the harness should load (absolute command and args; the env above is passed to it). */
   mcp: { name: string; command: string; args: string[]; env: Record<string, string> };

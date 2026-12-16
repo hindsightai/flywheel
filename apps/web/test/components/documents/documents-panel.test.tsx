@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
-import type { Document as DocumentRow } from "@hindsight-os/shared";
+import type { Document as DocumentRow } from "@hindsightai/shared";
 import { api, cmo, company, documentDetail, documentRow, ids, interaction, me, revision, revisionSummary, writer } from "@test/fixtures";
 import { mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";

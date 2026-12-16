@@ -39,9 +39,9 @@ import {
   packageProvisioningIntents,
   routines,
   tasks, toolConnections,
-} from "@hindsight-os/db";
-import { SYSTEM_ACTOR, PackageComponent } from "@hindsight-os/shared";
-import * as catalog from "@hindsight-os/skills-catalog";
+} from "@hindsightai/db";
+import { SYSTEM_ACTOR, PackageComponent } from "@hindsightai/shared";
+import * as catalog from "@hindsightai/skills-catalog";
 import { beforeAll, beforeEach, afterAll } from "vitest";
 import { createTestContext, type TestContext } from "../support/harness";
 import { aConnection, aSandboxEnvironment, createCompany } from "../support/fixtures";

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { and, asc, eq } from "drizzle-orm";
 import { agentWakeupRequests, businessFunctions, deliverableTypes, documentAnnotations, newId, pipelineStages, requestReviewObligations, taskInteractions,
-  toolCatalogEntries, workProductEvidence } from "@hindsight-os/db";
+  toolCatalogEntries, workProductEvidence } from "@hindsightai/db";
 import { RUN_ID_HEADER } from "../../src/auth/current-actor";
 import { installEvidencePolicy } from "../../src/services/work-evidence";
 import { aCatalog, aProfile, aWorkProduct, aWrittenTask, createCompany, finishRun, stagesForType, startRun } from "../support/fixtures";

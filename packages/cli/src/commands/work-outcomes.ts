@@ -1,7 +1,7 @@
 import type { Command } from "commander";
 import postgres from "postgres";
-import { createDatabase } from "@hindsight-os/db";
-import { Id } from "@hindsight-os/shared";
+import { createDatabase } from "@hindsightai/db";
+import { Id } from "@hindsightai/shared";
 import { reconcileHistoricalWork } from "../../../../apps/server/src/services/historical-work-outcomes";
 import { databaseUrl, readConfig } from "../config";
 import { currentPaths } from "../home";

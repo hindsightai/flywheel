@@ -12,7 +12,7 @@ import { SettingsLayout } from "../../../src/components/settings/settings-layout
 describe("SettingsLayout", () => {
   it("lists the sections beside the rail, with a way back to the team and the technical pages under Advanced", async () => {
     mockFetch(teamRoutes());
-    window.localStorage.setItem("hos-last-team:acme", "video-production");
+    window.localStorage.setItem("flywheel-last-team:acme", "video-production");
     globalThis.__hosTestPathname = "/c/acme/settings/secrets";
     renderWithProviders(
       <SettingsLayout>

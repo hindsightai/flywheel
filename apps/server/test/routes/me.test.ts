@@ -1,4 +1,4 @@
-import { users } from "@hindsight-os/db";
+import { users } from "@hindsightai/db";
 import { createCompany, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

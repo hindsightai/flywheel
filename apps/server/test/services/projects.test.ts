@@ -1,4 +1,4 @@
-import { ProjectCreate, TaskKey, type Actor, type Task } from "@hindsight-os/shared";
+import { ProjectCreate, TaskKey, type Actor, type Task } from "@hindsightai/shared";
 import { createCompany, createTask, hireAgent, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { deriveProjectKey } from "../../src/services/projects";

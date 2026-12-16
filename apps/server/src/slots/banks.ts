@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { createRealHindsight, type HindsightBanks } from "@hindsight-os/hindsight-client";
-import type { MemorySlot, SlotOrganization, SlotTeam } from "@hindsight-os/shared";
+import { createRealHindsight, type HindsightBanks } from "@hindsightai/hindsight-client";
+import type { MemorySlot, SlotOrganization, SlotTeam } from "@hindsightai/shared";
 
 /** One team's memory: the client for its organization's Hindsight server and key, and the team's bank id. */
 export interface OrganizationBank {
@@ -22,7 +22,7 @@ export interface OrganizationBanksOptions {
   client: HindsightBanks;
   url: string;
   apiKey: string | undefined;
-  /** `HOS_HINDSIGHT_MODE=fake`: every organization uses the one fake client, so nothing leaves the process. */
+  /** `FLYWHEEL_HINDSIGHT_MODE=fake`: every organization uses the one fake client, so nothing leaves the process. */
   fake: boolean;
   /** Builds a client for another server or key. A test gives its own. */
   connect?: ((url: string, apiKey: string | undefined) => HindsightBanks) | undefined;

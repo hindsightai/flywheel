@@ -13,8 +13,8 @@ import {
   packageRunRevisions,
   packageProvisioningIntents as intents,
   type Executor,
-} from "@hindsight-os/db";
-import { componentsForStage, type EffectiveDefinition } from "@hindsight-os/shared";
+} from "@hindsightai/db";
+import { componentsForStage, type EffectiveDefinition } from "@hindsightai/shared";
 import { findEnvironment, findLocalEnvironment } from "../repos/environments";
 import { stageKeyOf } from "../repos/rules";
 

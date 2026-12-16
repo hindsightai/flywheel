@@ -1,4 +1,4 @@
-import type { Task, TaskListItem, TaskWorkProduct } from "@hindsight-os/shared";
+import type { Task, TaskListItem, TaskWorkProduct } from "@hindsightai/shared";
 import { workProduct as task } from "@/components/teams/test-fixtures";
 import { boardCounts, cardOf, columnOf, columnsOf, DROP_STATUS, isOpenColumn, LIST_GROUPS, passesFilter, setupStateOf, startOfToday, TASK_COLUMNS, typeLabelsOf } from "../../../src/components/teams/board-lanes";
 

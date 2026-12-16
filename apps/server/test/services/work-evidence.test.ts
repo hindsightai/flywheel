@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { pipelineStages, workProductActivity, workProductEvidence, workProducts } from "@hindsight-os/db";
-import type { EvidenceDefinition } from "@hindsight-os/shared";
+import { pipelineStages, workProductActivity, workProductEvidence, workProducts } from "@hindsightai/db";
+import type { EvidenceDefinition } from "@hindsightai/shared";
 import { createTestContext, type TestContext } from "../support/harness";
 import {
   aWorkProduct,
@@ -122,7 +122,7 @@ it("replays an observation's original response across replacement and final deli
 
 it("remaps the work type and version history into the destination and requires its own source account", async () => {
   const { exportWorkDefinitions, importWorkDefinitions } = await import("../../src/services/portable-work-definitions");
-  const { deliverableTypes, pipelines } = await import("@hindsight-os/db");
+  const { deliverableTypes, pipelines } = await import("@hindsightai/db");
   const source = (await createCompany(ctx, { name: "Sender", slug: "sender", taskKey: "SRC" })).id;
   const dest = (await createCompany(ctx, { name: "Receiver", slug: "receiver", taskKey: "DST" })).id;
   const team = await createTeam(ctx, source, { name: "Reports", slug: "reports" });

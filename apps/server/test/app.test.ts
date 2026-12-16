@@ -1,9 +1,9 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { HTTPException } from "hono/http-exception";
-import { schema } from "@hindsight-os/db";
-import { createFakeHindsight } from "@hindsight-os/hindsight-client";
-import type { User } from "@hindsight-os/shared";
+import { schema } from "@hindsightai/db";
+import { createFakeHindsight } from "@hindsightai/hindsight-client";
+import type { User } from "@hindsightai/shared";
 import { createApp } from "../src/app";
 import type { Config } from "../src/config";
 import type { AppEnv } from "../src/env";

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { SlackInboxAlertStatus } from "@hindsight-os/shared";
+import { SlackInboxAlertStatus } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 
 export function useSlackInboxAlerts(companyId: string) {

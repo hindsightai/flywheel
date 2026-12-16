@@ -1,4 +1,4 @@
-import { Skeleton } from "@hindsight-os/ui";
+import { Skeleton } from "@hindsightai/ui";
 import { PageContainer } from "@/components/app-shell";
 
 /** A page header and one content block, used by loading.tsx and by pages before their first query resolves. */

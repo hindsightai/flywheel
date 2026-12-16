@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { RequestThreadDetail, RequestThreadMessage } from "@hindsight-os/shared";
+import type { RequestThreadDetail, RequestThreadMessage } from "@hindsightai/shared";
 import { accessRequest, agent, comment, company, ids, interaction, me, taskDetail } from "@test/fixtures";
 import { apiError, mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";

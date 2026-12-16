@@ -1,12 +1,12 @@
 import { createClient, createConfig, sdk, type Client } from "@vectorize-io/hindsight-client";
-import { describeError } from "@hindsight-os/shared";
+import { describeError } from "@hindsightai/shared";
 import type { EnsureBankInput, HindsightBanks } from "./banks";
 import { HindsightError } from "./errors";
 
 export interface RealHindsightOptions {
   /** Hindsight origin, e.g. http://localhost:8888. A trailing slash is dropped. */
   baseUrl: string;
-  /** Sent as `Authorization: Bearer …` when set (HOS_HINDSIGHT_API_KEY). */
+  /** Sent as `Authorization: Bearer …` when set (FLYWHEEL_HINDSIGHT_API_KEY). */
   apiKey?: string | undefined;
   /** Per-request deadline. Provisioning and counts are small calls; the default suits a local Hindsight. */
   timeoutMs?: number | undefined;
@@ -34,7 +34,7 @@ interface SdkResult {
 export function createRealHindsight(options: RealHindsightOptions): HindsightBanks {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const memoryTimeoutMs = options.timeoutMs ?? MEMORY_TIMEOUT_MS;
-  const headers: Record<string, string> = { "User-Agent": "hindsight-os" };
+  const headers: Record<string, string> = { "User-Agent": "flywheel" };
   if (options.apiKey) headers.Authorization = `Bearer ${options.apiKey}`;
   const client: Client = createClient(
     createConfig({

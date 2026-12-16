@@ -2,8 +2,8 @@
 
 import { ChevronRight, Network } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { OverviewMeasure, OverviewReading, OverviewTeam } from "@hindsight-os/shared";
-import { cn, SectionLabel } from "@hindsight-os/ui";
+import type { OverviewMeasure, OverviewReading, OverviewTeam } from "@hindsightai/shared";
+import { cn, SectionLabel } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import {useMailbox} from "@/lib/api/mailbox";
 import { useWaiting } from "@/lib/api/teams";

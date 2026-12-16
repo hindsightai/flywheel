@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { desc, eq } from "drizzle-orm";
 import postgres from "postgres";
-import { companySecrets, createDatabase, createSecretBox } from "@hindsight-os/db";
+import { companySecrets, createDatabase, createSecretBox } from "@hindsightai/db";
 import type { HindsightLlmProvider, ManagedConfig } from "./config";
 import type { InstancePaths } from "./home";
 import { MEMORY_MODEL_KEY } from "./memory-model";

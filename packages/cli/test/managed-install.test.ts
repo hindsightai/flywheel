@@ -10,13 +10,13 @@ const { home, cleanup } = tempHome();
 after(cleanup);
 
 test("isEphemeralNpx recognises an npx cache path", () => {
-  assert.equal(isEphemeralNpx("/Users/x/.npm/_npx/abc/node_modules/hindsight-os/dist/index.js"), true);
-  assert.equal(isEphemeralNpx("/Users/x/.hindsight-os/bin/hindsight-os"), false);
+  assert.equal(isEphemeralNpx("/Users/x/.npm/_npx/abc/node_modules/flywheel/dist/index.js"), true);
+  assert.equal(isEphemeralNpx("/Users/x/.flywheel/bin/flywheel"), false);
 });
 
 test("packageRoot is the directory holding this package's package.json, bundled or not", () => {
   // Whatever installManagedCli is handed has to be a package root; `npx` and the service install both use this one.
-  assert.equal(readFileSync(join(packageRoot(), "package.json"), "utf8").includes('"hindsight-os"'), true);
+  assert.equal(readFileSync(join(packageRoot(), "package.json"), "utf8").includes('"flywheel"'), true);
 });
 
 test("installManagedCli copies dist, installs dependencies in the staged copy, and writes an executable shim plus a manifest", () => {

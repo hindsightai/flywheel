@@ -18,18 +18,18 @@ WITH m ("solution_key", "slot_key") AS (VALUES
     ('look-for-investment-opportunities', 'memo-store'),
     ('look-for-investment-opportunities', 'email')
 ), open_tasks AS (
-  SELECT t."id" FROM "hindsight_os"."tasks" AS t
-  JOIN "hindsight_os"."business_functions" AS f ON f."id" = t."business_function_id"
+  SELECT t."id" FROM "flywheel"."tasks" AS t
+  JOIN "flywheel"."business_functions" AS f ON f."id" = t."business_function_id"
   JOIN m ON m."solution_key" = f."solution_key" AND m."slot_key" = t."setup_slot_key"
   WHERE t."status" NOT IN ('done', 'cancelled')
 ), requests AS (
-  UPDATE "hindsight_os"."task_interactions" AS i
+  UPDATE "flywheel"."task_interactions" AS i
     SET "status" = 'rejected', "result" = '{"reason": "The lead picks where the work is delivered, in the plan."}'::jsonb,
       "resolved_at" = now(), "updated_at" = now()
     FROM open_tasks AS o
     WHERE i."task_id" = o."id" AND i."status" = 'pending' AND i."payload"->>'setup' = 'true'
 )
-UPDATE "hindsight_os"."tasks" AS t
+UPDATE "flywheel"."tasks" AS t
   SET "status" = 'done', "resolution" = 'Skipped. The lead picks where the work is delivered, in the plan.',
     "completed_at" = now(), "blocked_reason_code" = NULL, "blocked_reason_params" = NULL, "blocked_since" = NULL, "updated_at" = now()
   FROM open_tasks AS o

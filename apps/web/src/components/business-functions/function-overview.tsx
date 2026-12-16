@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { betterOf, type BusinessFunction, type FunctionProgress } from "@hindsight-os/shared";
-import { Skeleton } from "@hindsight-os/ui";
+import { betterOf, type BusinessFunction, type FunctionProgress } from "@hindsightai/shared";
+import { Skeleton } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useCompany } from "@/components/company-context";
 import { ErrorState } from "@/components/error-state";

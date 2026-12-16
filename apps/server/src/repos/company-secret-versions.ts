@@ -1,5 +1,5 @@
 import { and, desc, eq } from "drizzle-orm";
-import { companySecretVersions, type Executor } from "@hindsight-os/db";
+import { companySecretVersions, type Executor } from "@hindsightai/db";
 
 export type CompanySecretVersionRow = typeof companySecretVersions.$inferSelect;
 export type NewCompanySecretVersionRow = typeof companySecretVersions.$inferInsert;

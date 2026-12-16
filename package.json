@@ -1,8 +1,8 @@
 {
-  "name": "hindsight-os",
+  "name": "flywheel",
   "private": true,
   "version": "0.0.0",
-  "description": "Hindsight-OS: a control plane for a company of AI agents, with Hindsight as the memory, trace, and artifact store.",
+  "description": "Flywheel: a control plane for a company of AI agents, with Hindsight as the memory, trace, and artifact store.",
   "engines": {
     "node": ">=22.19.0",
     "pnpm": ">=10.0.0"
@@ -11,17 +11,17 @@
   "scripts": {
     "catalog:project": "pnpm --dir apps/server exec tsx ../../scripts/project-catalog.ts",
     "dev": "node scripts/dev.mjs",
-    "dev:server": "pnpm --filter @hindsight-os/server dev",
-    "dev:web": "pnpm --filter @hindsight-os/web dev",
+    "dev:server": "pnpm --filter @hindsightai/server dev",
+    "dev:web": "pnpm --filter @hindsightai/web dev",
     "db:up": "docker compose -f docker/compose.yaml up -d",
     "db:down": "docker compose -f docker/compose.yaml down",
     "db:reset": "docker compose -f docker/compose.yaml down -v && docker compose -f docker/compose.yaml up -d",
-    "db:generate": "pnpm --filter @hindsight-os/db generate",
+    "db:generate": "pnpm --filter @hindsightai/db generate",
     "db:migrate": "node scripts/db.mjs migrate",
     "db:seed": "node scripts/db.mjs seed",
     "e2e": "node scripts/e2e.mjs",
-    "e2e:install": "pnpm --filter @hindsight-os/web exec playwright install chromium",
-    "hindsight:check": "pnpm --filter @vectorize-io/hindsight-os exec tsx src/index.ts --instance dev doctor --only hindsight",
+    "e2e:install": "pnpm --filter @hindsightai/web exec playwright install chromium",
+    "hindsight:check": "pnpm --filter @hindsightai/flywheel exec tsx src/index.ts --instance dev doctor --only hindsight",
     "typecheck": "pnpm -r --if-present typecheck",
     "lint": "eslint .",
     "lint:tokens": "node scripts/check-design-tokens.mjs",
@@ -33,10 +33,10 @@
     "parity:drift": "node -e \"console.error('parity:drift is not built yet (Task A4)'); process.exit(1)\"",
     "test": "pnpm -r --if-present test",
     "test:scripts": "node --test \"scripts/**/*.test.mjs\" \"docker/**/*.test.mjs\"",
-    "test:cli": "pnpm --filter @vectorize-io/hindsight-os test",
+    "test:cli": "pnpm --filter @hindsightai/flywheel test",
     "verify:install": "pnpm build && node scripts/verify-install.mjs",
-    "build:web": "pnpm --filter @hindsight-os/web build",
-    "build": "pnpm -r --if-present --filter '!@vectorize-io/hindsight-os' build && pnpm --filter @vectorize-io/hindsight-os build",
+    "build:web": "pnpm --filter @hindsightai/web build",
+    "build": "pnpm -r --if-present --filter '!@hindsightai/flywheel' build && pnpm --filter @hindsightai/flywheel build",
     "check": "pnpm typecheck && pnpm lint && pnpm lint:tokens && pnpm lint:words && pnpm lint:dead && pnpm test && pnpm test:scripts && pnpm build"
   },
   "devDependencies": {

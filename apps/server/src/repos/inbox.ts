@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, isNotNull, isNull, lt, max, ne, notExists, notInArray, or, sql } from "drizzle-orm";
-import { agents, requestThreads, taskInteractions, taskActivity, taskInboxArchives, taskInboxDismissals, taskReadStates, taskRelations, tasks, type Executor } from "@hindsight-os/db";
-import { NEEDS_YOU_CODES } from "@hindsight-os/shared";
+import { agents, requestThreads, taskInteractions, taskActivity, taskInboxArchives, taskInboxDismissals, taskReadStates, taskRelations, tasks, type Executor } from "@hindsightai/db";
+import { NEEDS_YOU_CODES } from "@hindsightai/shared";
 import type { TaskRow } from "./tasks";
 
 export interface InboxRow {

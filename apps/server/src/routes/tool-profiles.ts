@@ -10,7 +10,7 @@ import {
   ToolProfileEntryCreate,
   ToolProfileList,
   ToolProfileNewTools,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import type { AppEnv } from "../env";
 import type { ToolProfilesService } from "../services/tool-profiles";
 import { CompanyIdParam, CompanyScopedIdParam } from "./params";

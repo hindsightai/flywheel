@@ -1,7 +1,7 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { documents, documentRevisions, workProducts, type Executor } from "@hindsight-os/db";
-import { WORK_PRODUCT_DELIVERABLE_KEY, type DirectionAccount } from "@hindsight-os/shared";
+import { documents, documentRevisions, workProducts, type Executor } from "@hindsightai/db";
+import { WORK_PRODUCT_DELIVERABLE_KEY, type DirectionAccount } from "@hindsightai/shared";
 import { ConflictError } from "../errors";
 import { productBaselines } from "./owner-decision-baselines";
 

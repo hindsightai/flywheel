@@ -4,7 +4,7 @@
  * A task page sits under no rail row. The rail marks the row the person came from, so the person sees where they
  * are. The value lives for one browser tab, so a new tab falls back to the team's Work row.
  */
-const key = (organizationSlug: string) => `hos-rail-origin:${organizationSlug}`;
+const key = (organizationSlug: string) => `flywheel-rail-origin:${organizationSlug}`;
 
 export function readRailOrigin(organizationSlug: string): string | null {
   try {

@@ -1,5 +1,5 @@
 import { and, desc, eq, sql } from "drizzle-orm";
-import { requestThreadAttempts, requestThreadMessages, type Executor } from "@hindsight-os/db";
+import { requestThreadAttempts, requestThreadMessages, type Executor } from "@hindsightai/db";
 
 /** Prefill from the owner's own reply. The operator reviews the destination and key before any authenticated check. */
 export async function bankSetupHints(db: Executor, companyId: string, threadId: string, bankId: string, attemptId?: string) {

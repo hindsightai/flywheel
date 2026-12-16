@@ -12,8 +12,8 @@ import {
   skillFiles,
   taskInteractions,
   type Executor,
-} from "@hindsight-os/db";
-import { ApprovePayload, Id, type FeedbackDecisionReport, type RecordFeedbackDecision } from "@hindsight-os/shared";
+} from "@hindsightai/db";
+import { ApprovePayload, Id, type FeedbackDecisionReport, type RecordFeedbackDecision } from "@hindsightai/shared";
 import { ValidationError } from "../errors";
 import { TOOL_SET_TO_ALLOW, TOOL_SET_TO_ALLOW_EARLIER } from "./rules";
 import { allowedDocument, type Binding } from "./feedback-decision-scope";

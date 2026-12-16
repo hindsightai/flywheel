@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { toolDisplayName, type ToolInvocationSummary, type ToolPolicyDecision } from "@hindsight-os/shared";
-import { Badge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@hindsight-os/ui";
+import { toolDisplayName, type ToolInvocationSummary, type ToolPolicyDecision } from "@hindsightai/shared";
+import { Badge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@hindsightai/ui";
 import { useAgents } from "@/lib/api/agents";
 import { useToolInvocations, useToolPolicies } from "@/lib/api/tool-access";
 import { ErrorState } from "@/components/error-state";

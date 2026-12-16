@@ -1,6 +1,6 @@
 import { functionDefinition } from "../repos/function-definition";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
-import { businessFunctions, deliverableTypes, workProducts, type Executor } from "@hindsight-os/db";
+import { businessFunctions, deliverableTypes, workProducts, type Executor } from "@hindsightai/db";
 import {
   DashboardDefinition,
   resolveDashboardPreset,
@@ -9,7 +9,7 @@ import {
   type DashboardLayout,
   type DashboardMetricRef,
   type DashboardPreset,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import { listMeasures, listKpis } from "../repos/facts";
 import { classified } from "./metric-series";

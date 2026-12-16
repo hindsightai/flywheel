@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRouter } from "@/i18n/navigation";
-import type { Artifact, Task, TaskInteraction, WorkProductDetail } from "@hindsight-os/shared";
+import type { Artifact, Task, TaskInteraction, WorkProductDetail } from "@hindsightai/shared";
 import { activity, api, artifact, comment, company, documentDetail, documentRow, ids, me, revision, revisionSummary, taskDetail } from "@test/fixtures";
 import { queryKeys } from "@/lib/api/keys";
 import { formatDateTime } from "@/lib/format";

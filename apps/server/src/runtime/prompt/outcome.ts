@@ -1,4 +1,4 @@
-import { GOAL_WARNING_WORDS } from "@hindsight-os/shared";
+import { GOAL_WARNING_WORDS } from "@hindsightai/shared";
 import { numberWords } from "../../services/number-words";
 import { hasText, oneLine, safeBody } from "./safe-text";
 import type { OutcomeGoal, OutcomeOfRun, PromptInput } from "./types";

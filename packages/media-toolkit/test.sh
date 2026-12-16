@@ -6,7 +6,7 @@
 #
 # Each tool prints its pass count and every skipped test with the reason. A test skips when a dependency is not on
 # this machine (node with Playwright and its Chromium, numpy, Pillow, svgelements, the faster-whisper model). The
-# media install (`hindsight-os media install`) has all of them; set QC_VENV and NODE_PATH to use its venv and its
+# media install (`flywheel media install`) has all of them; set QC_VENV and NODE_PATH to use its venv and its
 # Playwright. Exit status 0 when every test that ran passed.
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"

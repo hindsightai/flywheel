@@ -1,7 +1,7 @@
-import type { RequiredResearchSource } from "@hindsight-os/shared";
-import type { DirectionAccount, AccessRequestTarget, AccessResourceCheck, ApprovePayload, RequestReplyIntent, DeliveryScope, TaskInteraction, ReviewedDocumentRevision, SharedMessageDocument, EvidenceDefinition, MetricSourceDeclaration, MeasureMeaning, MetricCalculation, WorkMemoryPolicy, SubmitWorkMemory, FeedbackDecisionReport, StageReview, RequestReviewEvidence } from "@hindsight-os/shared";
-import type { PackageRelease, PackageSelection, EffectiveDefinition, DashboardDefinition, SolutionGettingStartedStep, SolutionInstantiated } from "@hindsight-os/shared";
-import type { VaultResourceRead } from "@hindsight-os/shared";
+import type { RequiredResearchSource } from "@hindsightai/shared";
+import type { DirectionAccount, AccessRequestTarget, AccessResourceCheck, ApprovePayload, RequestReplyIntent, DeliveryScope, TaskInteraction, ReviewedDocumentRevision, SharedMessageDocument, EvidenceDefinition, MetricSourceDeclaration, MeasureMeaning, MetricCalculation, WorkMemoryPolicy, SubmitWorkMemory, FeedbackDecisionReport, StageReview, RequestReviewEvidence } from "@hindsightai/shared";
+import type { PackageRelease, PackageSelection, EffectiveDefinition, DashboardDefinition, SolutionGettingStartedStep, SolutionInstantiated } from "@hindsightai/shared";
+import type { VaultResourceRead } from "@hindsightai/shared";
 import { sql } from "drizzle-orm";
 import {
   bigint,
@@ -24,24 +24,24 @@ import {
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
-import type { AgentHarness, AgentPermissions, BlockedReasonParams, ChatCapabilities, CompanySettingsInput, DeliverableField, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, RuleSetting, RuleTool, SolutionConnection, ConnectTaskConnection, SourceTrust, Capability, RequestAttemptStatus, DecisionReceipt, RequestMessageSender, RequestThreadAction } from "@hindsight-os/shared";
+import type { AgentHarness, AgentPermissions, BlockedReasonParams, ChatCapabilities, CompanySettingsInput, DeliverableField, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, RuleSetting, RuleTool, SolutionConnection, ConnectTaskConnection, SourceTrust, Capability, RequestAttemptStatus, DecisionReceipt, RequestMessageSender, RequestThreadAction } from "@hindsightai/shared";
 
-export const hos = pgSchema("hindsight_os");
+export const flywheel = pgSchema("flywheel");
 
 // Enums (one Postgres type each, inside the schema).
-export const actorKind = hos.enum("actor_kind", ["agent", "user", "system"]);
+export const actorKind = flywheel.enum("actor_kind", ["agent", "user", "system"]);
 /** Kept in step with AGENT_ROLES in packages/shared/src/domain/roles.ts (the migrate test checks the enum against it). */
-export const agentRole = hos.enum("agent_role", ["ceo", "cto", "cmo", "cfo", "security", "engineer", "designer", "pm", "qa", "devops", "researcher", "general"]);
+export const agentRole = flywheel.enum("agent_role", ["ceo", "cto", "cmo", "cfo", "security", "engineer", "designer", "pm", "qa", "devops", "researcher", "general"]);
 // `draft` stays: dropping a Postgres enum value needs a type rebuild. Migration 0001 cleared the rows and nothing writes it.
-export const agentStatus = hos.enum("agent_status", ["draft", "active", "paused", "retired", "pending_approval"]);
-export const documentOwnerKind = hos.enum("document_owner_kind", ["company", "agent", "task", "routine", "pipeline", "work_product"]);
-export const documentFormat = hos.enum("document_format", ["markdown"]);
-export const projectStatus = hos.enum("project_status", ["planned", "active", "completed", "cancelled"]);
+export const agentStatus = flywheel.enum("agent_status", ["draft", "active", "paused", "retired", "pending_approval"]);
+export const documentOwnerKind = flywheel.enum("document_owner_kind", ["company", "agent", "task", "routine", "pipeline", "work_product"]);
+export const documentFormat = flywheel.enum("document_format", ["markdown"]);
+export const projectStatus = flywheel.enum("project_status", ["planned", "active", "completed", "cancelled"]);
 /** D5: how a project is scheduled. `asap` is the default; `by_date` holds a day the world fixed; `recurring` repeats. */
-export const projectScheduleKind = hos.enum("project_schedule_kind", ["asap", "by_date", "recurring"]);
-export const taskStatus = hos.enum("task_status", ["triage", "backlog", "scheduled", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"]);
-export const taskRelationKind = hos.enum("task_relation_kind", ["blocks", "relates_to", "duplicates"]);
-export const taskActivityKind = hos.enum("task_activity_kind", [
+export const projectScheduleKind = flywheel.enum("project_schedule_kind", ["asap", "by_date", "recurring"]);
+export const taskStatus = flywheel.enum("task_status", ["triage", "backlog", "scheduled", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"]);
+export const taskRelationKind = flywheel.enum("task_relation_kind", ["blocks", "relates_to", "duplicates"]);
+export const taskActivityKind = flywheel.enum("task_activity_kind", [
   "created",
   "status_changed",
   "assigned",
@@ -82,7 +82,7 @@ export const taskActivityKind = hos.enum("task_activity_kind", [
 ]);
 
 // ---- P2 runtime core ----
-export const wakeReason = hos.enum("wake_reason", [
+export const wakeReason = flywheel.enum("wake_reason", [
   "assigned", "reassigned", "commented", "mentioned", "children_completed", "continuation", "dependency_cleared", "reopened", "cancelled",
   "approval_approved", "checked_out", "scheduled", "timer", "manual", "retry", "recovery",
   /** P3: the answer-delivery wake. A real ALTER TYPE in 0006; P2 reserved `approval_approved` and nothing else. */
@@ -98,82 +98,82 @@ export const wakeReason = hos.enum("wake_reason", [
   /** The person made, changed or removed a rule, and the lead checks the setup of the team against it. Added by 0138. */
   "rule_made", "rule_changed", "rule_removed",
 ]);
-export const wakeStatus = hos.enum("wake_status", ["pending", "claimed", "coalesced", "deferred", "refused", "done"]);
-export const runStatus = hos.enum("run_status", ["queued", "running", "completed", "failed", "cancelled", "scheduled_retry"]);
-export const runScope = hos.enum("run_scope", ["company", "task"]);
-export const runEventKind = hos.enum("run_event_kind", ["status", "system", "assistant", "tool_use", "tool_result", "stderr", "usage", "adapter", "watchdog", "effect", "comment_delivered", "log"]);
-export const logStream = hos.enum("log_stream", ["stdout", "stderr", "system"]);
-export const watchdogDecisionKind = hos.enum("watchdog_decision_kind", ["snooze", "dismiss", "kill"]);
-export const queuedCommentMode = hos.enum("queued_comment_mode", ["steer", "interrupt"]);
-export const queuedCommentStatus = hos.enum("queued_comment_status", ["queued", "delivered", "discarded"]);
-export const blockerResolution = hos.enum("blocker_resolution", ["wake_admitted", "run_advanced", "operator", "superseded"]);
+export const wakeStatus = flywheel.enum("wake_status", ["pending", "claimed", "coalesced", "deferred", "refused", "done"]);
+export const runStatus = flywheel.enum("run_status", ["queued", "running", "completed", "failed", "cancelled", "scheduled_retry"]);
+export const runScope = flywheel.enum("run_scope", ["company", "task"]);
+export const runEventKind = flywheel.enum("run_event_kind", ["status", "system", "assistant", "tool_use", "tool_result", "stderr", "usage", "adapter", "watchdog", "effect", "comment_delivered", "log"]);
+export const logStream = flywheel.enum("log_stream", ["stdout", "stderr", "system"]);
+export const watchdogDecisionKind = flywheel.enum("watchdog_decision_kind", ["snooze", "dismiss", "kill"]);
+export const queuedCommentMode = flywheel.enum("queued_comment_mode", ["steer", "interrupt"]);
+export const queuedCommentStatus = flywheel.enum("queued_comment_status", ["queued", "delivered", "discarded"]);
+export const blockerResolution = flywheel.enum("blocker_resolution", ["wake_admitted", "run_advanced", "operator", "superseded"]);
 
 // ---- P3 governance and money ----
 /** `tool_action` is an approval-gated tool call, first written by application code. */
-export const interactionKind = hos.enum("interaction_kind", ["questions", "confirmation", "checkbox_confirmation", "item_verdicts", "suggested_tasks", "approve"]);
-export const interactionStatus = hos.enum("interaction_status", ["pending", "answered", "accepted", "rejected", "withdrawn", "change_requested"]);
-export const deliveryStatus = hos.enum("delivery_status", ["not_applicable", "pending", "delivered", "failed"]);
-export const budgetScopeKind = hos.enum("budget_scope_kind", ["company", "project", "agent"]);
-export const budgetWindowKind = hos.enum("budget_window_kind", ["day", "week", "month"]);
-export const unpricedUsagePolicy = hos.enum("unpriced_usage_policy", ["block", "allow"]);
-export const reservationState = hos.enum("reservation_state", ["held", "settled", "released"]);
-export const thresholdKind = hos.enum("threshold_kind", ["warn", "hard"]);
-export const incidentStatus = hos.enum("incident_status", ["open", "resolved", "dismissed"]);
-export const incidentResolution = hos.enum("incident_resolution", ["keep_paused", "raise_budget_and_resume"]);
-export const costStatus = hos.enum("cost_status", ["reported", "estimated", "unpriced", "included"]);
-export const pauseReason = hos.enum("pause_reason", ["manual", "budget"]);
-export const supervisorActionKind = hos.enum("supervisor_action_kind", ["retried", "reconciled", "released_and_rewoke", "waited_and_rewoke", "paged"]);
+export const interactionKind = flywheel.enum("interaction_kind", ["questions", "confirmation", "checkbox_confirmation", "item_verdicts", "suggested_tasks", "approve"]);
+export const interactionStatus = flywheel.enum("interaction_status", ["pending", "answered", "accepted", "rejected", "withdrawn", "change_requested"]);
+export const deliveryStatus = flywheel.enum("delivery_status", ["not_applicable", "pending", "delivered", "failed"]);
+export const budgetScopeKind = flywheel.enum("budget_scope_kind", ["company", "project", "agent"]);
+export const budgetWindowKind = flywheel.enum("budget_window_kind", ["day", "week", "month"]);
+export const unpricedUsagePolicy = flywheel.enum("unpriced_usage_policy", ["block", "allow"]);
+export const reservationState = flywheel.enum("reservation_state", ["held", "settled", "released"]);
+export const thresholdKind = flywheel.enum("threshold_kind", ["warn", "hard"]);
+export const incidentStatus = flywheel.enum("incident_status", ["open", "resolved", "dismissed"]);
+export const incidentResolution = flywheel.enum("incident_resolution", ["keep_paused", "raise_budget_and_resume"]);
+export const costStatus = flywheel.enum("cost_status", ["reported", "estimated", "unpriced", "included"]);
+export const pauseReason = flywheel.enum("pause_reason", ["manual", "budget"]);
+export const supervisorActionKind = flywheel.enum("supervisor_action_kind", ["retried", "reconciled", "released_and_rewoke", "waited_and_rewoke", "paged"]);
 
 // ---- P5a secrets and tool access ----
-export const secretScope = hos.enum("secret_scope", ["company", "user"]);
-export const secretVersionStatus = hos.enum("secret_version_status", ["current", "superseded", "revoked"]);
-export const secretProposalStatus = hos.enum("secret_proposal_status", ["pending", "approved", "rejected", "expired"]);
-export const toolRiskLevel = hos.enum("tool_risk_level", ["read", "write", "destructive"]);
-export const toolPolicyType = hos.enum("tool_policy_type", ["allow", "block", "require_approval", "rate_limit", "trust_rule"]);
+export const secretScope = flywheel.enum("secret_scope", ["company", "user"]);
+export const secretVersionStatus = flywheel.enum("secret_version_status", ["current", "superseded", "revoked"]);
+export const secretProposalStatus = flywheel.enum("secret_proposal_status", ["pending", "approved", "rejected", "expired"]);
+export const toolRiskLevel = flywheel.enum("tool_risk_level", ["read", "write", "destructive"]);
+export const toolPolicyType = flywheel.enum("tool_policy_type", ["allow", "block", "require_approval", "rate_limit", "trust_rule"]);
 /** Kept in step with TOOL_PERMISSIONS in packages/shared/src/domain/tool-permission.ts. The migrate test checks it. */
-export const toolPermission = hos.enum("tool_permission", ["allow", "ask", "off"]);
-export const toolInvocationStatus = hos.enum("tool_invocation_status", ["pending", "awaiting_approval", "denied", "executing", "succeeded", "failed", "rate_limited"]);
+export const toolPermission = flywheel.enum("tool_permission", ["allow", "ask", "off"]);
+export const toolInvocationStatus = flywheel.enum("tool_invocation_status", ["pending", "awaiting_approval", "denied", "executing", "succeeded", "failed", "rate_limited"]);
 
 // ---- P6b W2 instance ----
-export const backupStatus = hos.enum("backup_status", ["running", "succeeded", "failed"]);
+export const backupStatus = flywheel.enum("backup_status", ["running", "succeeded", "failed"]);
 
 // ---- P6b W3 inbox and announcements ----
-export const inboxAgentMode = hos.enum("inbox_agent_mode", ["open", "allowlist", "muted"]);
+export const inboxAgentMode = flywheel.enum("inbox_agent_mode", ["open", "allowlist", "muted"]);
 
 // ---- P6b W4 labels, attachments, folders, assets ----
-export const folderKind = hos.enum("folder_kind", ["tasks", "documents", "artifacts", "routines", "skills"]);
+export const folderKind = flywheel.enum("folder_kind", ["tasks", "documents", "artifacts", "routines", "skills"]);
 
 // ---- P6b W6 artifacts ----
-export const artifactKind = hos.enum("artifact_kind", ["image", "video", "document", "text", "file"]);
+export const artifactKind = flywheel.enum("artifact_kind", ["image", "video", "document", "text", "file"]);
 
 // ---- P6b W7 conversations ----
-export const conversationState = hos.enum("conversation_state", ["waiting", "answered"]);
+export const conversationState = flywheel.enum("conversation_state", ["waiting", "answered"]);
 
 // ---- P6b W8 status cards ----
-export const statusCardState = hos.enum("status_card_state", ["active", "paused", "error"]);
-export const summaryScopeKind = hos.enum("summary_scope_kind", ["company", "project", "agent"]);
+export const statusCardState = flywheel.enum("status_card_state", ["active", "paused", "error"]);
+export const summaryScopeKind = flywheel.enum("summary_scope_kind", ["company", "project", "agent"]);
 
 // ---- P6b W13 plugins ----
 /** Where a plugin stands. `error` is a lifecycle hook that failed: the plugin is off and the manager says why. */
-export const pluginStatus = hos.enum("plugin_status", ["installed", "enabled", "disabled", "error"]);
-export const pluginJobRunStatus = hos.enum("plugin_job_run_status", ["queued", "running", "succeeded", "failed", "timed_out", "cancelled"]);
-export const pluginLogLevel = hos.enum("plugin_log_level", ["debug", "info", "warn", "error"]);
-export const pluginDeliveryStatus = hos.enum("plugin_delivery_status", ["received", "handled", "rejected", "failed"]);
-export const pluginLifecycleEvent = hos.enum("plugin_lifecycle_event", ["install", "enable", "disable", "upgrade", "uninstall"]);
+export const pluginStatus = flywheel.enum("plugin_status", ["installed", "enabled", "disabled", "error"]);
+export const pluginJobRunStatus = flywheel.enum("plugin_job_run_status", ["queued", "running", "succeeded", "failed", "timed_out", "cancelled"]);
+export const pluginLogLevel = flywheel.enum("plugin_log_level", ["debug", "info", "warn", "error"]);
+export const pluginDeliveryStatus = flywheel.enum("plugin_delivery_status", ["received", "handled", "rejected", "failed"]);
+export const pluginLifecycleEvent = flywheel.enum("plugin_lifecycle_event", ["install", "enable", "disable", "upgrade", "uninstall"]);
 /** P6b W14: where an import stands. A preview is a job too, so the apply can name the preview it was shown. */
-export const importJobStatus = hos.enum("import_job_status", ["previewed", "applied", "failed"]);
+export const importJobStatus = flywheel.enum("import_job_status", ["previewed", "applied", "failed"]);
 
 // ---- P6b W12 skills ----
 /** Where a skill came from. `authored` here, `catalog` shipped with the product, `source` pulled from a git repository. */
-export const skillOrigin = hos.enum("skill_origin", ["authored", "catalog", "source"]);
+export const skillOrigin = flywheel.enum("skill_origin", ["authored", "catalog", "source"]);
 /** How a test run of a skill ended. */
-export const skillTestStatus = hos.enum("skill_test_status", ["queued", "running", "passed", "failed", "cancelled"]);
+export const skillTestStatus = flywheel.enum("skill_test_status", ["queued", "running", "passed", "failed", "cancelled"]);
 
 // ---- P6b W10 routines ----
 /** How a routine starts: on a clock this instance keeps, or on a request from outside it. */
-export const routineTriggerKind = hos.enum("routine_trigger_kind", ["schedule", "public"]);
+export const routineTriggerKind = flywheel.enum("routine_trigger_kind", ["schedule", "public"]);
 /** What started one run of it. `manual` is somebody pressing Run now; `test` is a fire that materialises nothing. */
-export const routineRunTrigger = hos.enum("routine_run_trigger", ["schedule", "public", "manual", "test"]);
+export const routineRunTrigger = flywheel.enum("routine_run_trigger", ["schedule", "public", "manual", "test"]);
 /**
  * How the run ended.
  *
@@ -181,17 +181,17 @@ export const routineRunTrigger = hos.enum("routine_run_trigger", ["schedule", "p
  * or the previous task it made is still open and a second would be noise. `refused` is a fire that should have
  * produced a task and could not, and it carries the sentence saying why.
  */
-export const routineRunOutcome = hos.enum("routine_run_outcome", ["materialised", "skipped", "refused"]);
+export const routineRunOutcome = flywheel.enum("routine_run_outcome", ["materialised", "skipped", "refused"]);
 /** What a firing does while the last task the routine made is still open. `skip` is what `skip_when_open` did. */
-export const routineOnOverlap = hos.enum("routine_on_overlap", ["skip", "queue_one", "queue_all"]);
+export const routineOnOverlap = flywheel.enum("routine_on_overlap", ["skip", "queue_one", "queue_all"]);
 /** What a routine does with the times it missed while it was off. */
-export const routineOnMissed = hos.enum("routine_on_missed", ["skip", "catch_up"]);
+export const routineOnMissed = flywheel.enum("routine_on_missed", ["skip", "catch_up"]);
 
 // ---- P10b: OKRs that hold ----
 /** An assumption stays `open` until a finding confirms or refutes it; the row keeps which, so a refuted one is not quietly forgotten. */
-export const assumptionStatus = hos.enum("assumption_status", ["open", "confirmed", "refuted"]);
+export const assumptionStatus = flywheel.enum("assumption_status", ["open", "confirmed", "refuted"]);
 /** An ask for an account: `pending` until the operator connects it or says no. */
-export const accessRequestStatus = hos.enum("access_request_status", ["pending", "connected", "declined"]);
+export const accessRequestStatus = flywheel.enum("access_request_status", ["pending", "connected", "declined"]);
 
 // ---- P2: teams, business functions, and what they promise ----
 /**
@@ -200,11 +200,11 @@ export const accessRequestStatus = hos.enum("access_request_status", ["pending",
  * `setting_up` is a function whose starting work is still owed to a person, so the screen says what it waits on
  * rather than drawing numbers nothing has filled yet.
  */
-export const businessFunctionStatus = hos.enum("business_function_status", ["setting_up", "running", "paused"]);
+export const businessFunctionStatus = flywheel.enum("business_function_status", ["setting_up", "running", "paused"]);
 /** Which timing shape a commitment holds. One table, so the kind says which columns carry a value. */
-export const commitmentKind = hos.enum("commitment_kind", ["clock_slot", "rate", "response_window"]);
+export const commitmentKind = flywheel.enum("commitment_kind", ["clock_slot", "rate", "response_window"]);
 /** How one clock slot ended. A skipped slot keeps its reason and is never made up. */
-export const commitmentSlotStatus = hos.enum("commitment_slot_status", ["filled", "skipped"]);
+export const commitmentSlotStatus = flywheel.enum("commitment_slot_status", ["filled", "skipped"]);
 
 // ---- P3: the fact store and the KPIs ----
 /**
@@ -214,18 +214,18 @@ export const commitmentSlotStatus = hos.enum("commitment_slot_status", ["filled"
  * against it, so a value added on one side and not the other fails the suite. `browser` is a machine reading a
  * rendered page: more trustworthy than an agent's word, less trustworthy than an API.
  */
-export const reportSource = hos.enum("report_source", ["connector", "count", "agent", "browser"]);
+export const reportSource = flywheel.enum("report_source", ["connector", "count", "agent", "browser"]);
 /** What a number is measured in. The screen formats on this, so a percent never renders as a count. */
-export const measureUnit = hos.enum("measure_unit", ["count", "percent", "money_cents", "seconds", "yes_no"]);
+export const measureUnit = flywheel.enum("measure_unit", ["count", "percent", "money_cents", "seconds", "yes_no"]);
 /** How the facts in a KPI's window become one number. */
-export const kpiCombine = hos.enum("kpi_combine", ["latest", "sum", "average", "ratio"]);
+export const kpiCombine = flywheel.enum("kpi_combine", ["latest", "sum", "average", "ratio"]);
 
 // ---- Rules ----
 /**
  * The acts the server can hold for a rule. Kept in step with ACT_KINDS in packages/shared/src/domain/guardrails.ts.
  * The migrate test checks the type against it.
  */
-export const actKind = hos.enum("act_kind", [
+export const actKind = flywheel.enum("act_kind", [
   "send_out_deliverable",
   "outside_tool_write",
   "message_many",
@@ -249,21 +249,21 @@ export const actKind = hos.enum("act_kind", [
   "decide_hypothesis",
 ]);
 // ---- A team that owns an outcome: the north star, goals, hypotheses and team tests ----
-export const goalStatus = hos.enum("goal_status", ["proposed", "active", "declined", "met", "missed", "dropped"]);
-export const goalShape = hos.enum("goal_shape", ["linear", "compound"]);
-export const hypothesisStatus = hos.enum("hypothesis_status", ["proposed", "testing", "held", "failed", "dropped"]);
-export const hypothesisScope = hos.enum("hypothesis_scope", ["piece", "team"]);
-export const paceStatus = hos.enum("pace_status", ["no-data", "on-pace", "behind", "far-behind"]);
-export const northStarStatus = hos.enum("north_star_status", ["active", "ended"]);
-export const teamTestStatus = hos.enum("team_test_status", ["running", "due", "decided"]);
+export const goalStatus = flywheel.enum("goal_status", ["proposed", "active", "declined", "met", "missed", "dropped"]);
+export const goalShape = flywheel.enum("goal_shape", ["linear", "compound"]);
+export const hypothesisStatus = flywheel.enum("hypothesis_status", ["proposed", "testing", "held", "failed", "dropped"]);
+export const hypothesisScope = flywheel.enum("hypothesis_scope", ["piece", "team"]);
+export const paceStatus = flywheel.enum("pace_status", ["no-data", "on-pace", "behind", "far-behind"]);
+export const northStarStatus = flywheel.enum("north_star_status", ["active", "ended"]);
+export const teamTestStatus = flywheel.enum("team_test_status", ["running", "due", "decided"]);
 /** Kept in step with RULE_EFFECTS in packages/shared/src/domain/guardrails.ts. The migrate test checks it. */
-export const ruleEffect = hos.enum("rule_effect", ["hold", "allow"]);
+export const ruleEffect = flywheel.enum("rule_effect", ["hold", "allow"]);
 /** Kept in step with RULE_SOURCES in packages/shared/src/api/rules.ts. The migrate test checks it. */
-export const ruleSource = hos.enum("rule_source", ["entry", "guardrail", "person", "proposed"]);
+export const ruleSource = flywheel.enum("rule_source", ["entry", "guardrail", "person", "proposed"]);
 /** Kept in step with RULE_STATUSES in packages/shared/src/api/rules.ts. The migrate test checks it. */
-export const ruleStatus = hos.enum("rule_status", ["active", "proposed", "dropped"]);
+export const ruleStatus = flywheel.enum("rule_status", ["active", "proposed", "dropped"]);
 /** A getting-started step of a function: its task is open, or the step is done. */
-export const pathStepStatus = hos.enum("path_step_status", ["open", "done"]);
+export const pathStepStatus = flywheel.enum("path_step_status", ["open", "done"]);
 
 // Builders are functions so every table gets its own instance.
 const tz = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
@@ -290,7 +290,7 @@ const actorPair = (constraint: string, kind: AnyPgColumn, id: AnyPgColumn) => ch
  *
  * `slug` is the handle in `/u/:slug`. It is required and unique.
  */
-export const users = hos.table(
+export const users = flywheel.table(
   "users",
   {
     id: uuid("id").primaryKey(),
@@ -309,7 +309,7 @@ export const users = hos.table(
   (t) => [uniqueIndex("users_email_uq").on(sql`lower(${t.email})`).where(sql`${t.email} is not null`)],
 );
 
-export const companies = hos.table(
+export const companies = flywheel.table(
   "companies",
   {
     id: uuid("id").primaryKey(),
@@ -334,7 +334,7 @@ export const companies = hos.table(
   (t) => [check("companies_task_key_format", sql`${t.taskKey} ~ '^[A-Z]{2,6}$'`)],
 );
 
-export const agents = hos.table(
+export const agents = flywheel.table(
   "agents",
   {
     id: uuid("id").primaryKey(),
@@ -403,7 +403,7 @@ export const agents = hos.table(
     index("agents_team_idx").on(t.teamId),
   ],
 );
-export const documents = hos.table(
+export const documents = flywheel.table(
   "documents",
   {
     id: uuid("id").primaryKey(),
@@ -429,7 +429,7 @@ export const documents = hos.table(
   ],
 );
 
-export const documentRevisions = hos.table(
+export const documentRevisions = flywheel.table(
   "document_revisions",
   {
     id: uuid("id").primaryKey(),
@@ -468,7 +468,7 @@ export const documentRevisions = hos.table(
 );
 
 /** A retry returns the original result, including writes whose body already matched. */
-export const documentWriteOperations = hos.table(
+export const documentWriteOperations = flywheel.table(
   "document_write_operations",
   {
     documentId: uuid("document_id").notNull().references(() => documents.id, { onDelete: "cascade" }),
@@ -481,7 +481,7 @@ export const documentWriteOperations = hos.table(
   t => [primaryKey({ columns: [t.documentId, t.agentId, t.operationId] })],
 );
 
-export const projects = hos.table(
+export const projects = flywheel.table(
   "projects",
   {
     id: uuid("id").primaryKey(),
@@ -516,7 +516,7 @@ export const projects = hos.table(
   ],
 );
 
-export const tasks = hos.table(
+export const tasks = flywheel.table(
   "tasks",
   {
     id: uuid("id").primaryKey(),
@@ -668,7 +668,7 @@ export const tasks = hos.table(
   ],
 );
 
-export const taskRelations = hos.table(
+export const taskRelations = flywheel.table(
   "task_relations",
   {
     id: uuid("id").primaryKey(),
@@ -689,7 +689,7 @@ export const taskRelations = hos.table(
   ],
 );
 
-export const taskComments = hos.table(
+export const taskComments = flywheel.table(
   "task_comments",
   {
     id: uuid("id").primaryKey(),
@@ -716,7 +716,7 @@ export const taskComments = hos.table(
   ],
 );
 
-export const taskActivity = hos.table(
+export const taskActivity = flywheel.table(
   "task_activity",
   {
     id: uuid("id").primaryKey(),
@@ -738,7 +738,7 @@ export const taskActivity = hos.table(
 );
 
 /** Roadmap P0 inbox read state: one row per user and task, written with now() when the task page opens. Unread = no row, or activity on the task after `last_read_at`. */
-export const taskReadStates = hos.table(
+export const taskReadStates = flywheel.table(
   "task_read_states",
   {
     companyId: companyId(),
@@ -754,7 +754,7 @@ export const taskReadStates = hos.table(
 );
 
 /** Roadmap P0 inbox dismissals: hides the task from the user's inbox until activity after `dismissed_at` brings it back. */
-export const taskInboxDismissals = hos.table(
+export const taskInboxDismissals = flywheel.table(
   "task_inbox_dismissals",
   {
     companyId: companyId(),
@@ -771,7 +771,7 @@ export const taskInboxDismissals = hos.table(
 
 // ---- P2 runtime core tables ----
 
-export const agentApiKeys = hos.table(
+export const agentApiKeys = flywheel.table(
   "agent_api_keys",
   {
     id: uuid("id").primaryKey(),
@@ -790,7 +790,7 @@ export const agentApiKeys = hos.table(
   (t) => [index("agent_api_keys_agent_idx").on(t.companyId, t.agentId)],
 );
 
-export const agentWakeupRequests = hos.table(
+export const agentWakeupRequests = flywheel.table(
   "agent_wakeup_requests",
   {
     id: uuid("id").primaryKey(),
@@ -823,7 +823,7 @@ export const agentWakeupRequests = hos.table(
   ],
 );
 
-export const runs = hos.table(
+export const runs = flywheel.table(
   "runs",
   {
     id: uuid("id").primaryKey(),
@@ -877,7 +877,7 @@ export const runs = hos.table(
   ],
 );
 
-export const runWorkerLeases = hos.table("run_worker_leases", {
+export const runWorkerLeases = flywheel.table("run_worker_leases", {
   runId: uuid("run_id").primaryKey().references(() => runs.id, { onDelete: "cascade" }),
   owner: uuid("owner").notNull(),
   generation: integer("generation").notNull(),
@@ -885,7 +885,7 @@ export const runWorkerLeases = hos.table("run_worker_leases", {
   agentKeyId: uuid("agent_key_id").references(() => agentApiKeys.id, { onDelete: "set null" }),
 }, (t) => [index("run_worker_leases_expiry_idx").on(t.expiresAt)]);
 
-export const runEvents = hos.table(
+export const runEvents = flywheel.table(
   "run_events",
   {
     id: uuid("id").primaryKey(),
@@ -899,7 +899,7 @@ export const runEvents = hos.table(
   (t) => [unique("run_events_run_seq_unique").on(t.runId, t.seq)],
 );
 
-export const runLogs = hos.table(
+export const runLogs = flywheel.table(
   "run_logs",
   {
     id: uuid("id").primaryKey(),
@@ -915,7 +915,7 @@ export const runLogs = hos.table(
   (t) => [unique("run_logs_run_seq_unique").on(t.runId, t.seq), index("run_logs_run_offset_idx").on(t.runId, t.byteOffset)],
 );
 
-export const runWatchdogDecisions = hos.table(
+export const runWatchdogDecisions = flywheel.table(
   "run_watchdog_decisions",
   {
     id: uuid("id").primaryKey(),
@@ -931,7 +931,7 @@ export const runWatchdogDecisions = hos.table(
   (t) => [index("run_watchdog_decisions_run_idx").on(t.runId), actorPair("run_watchdog_decisions_actor_pair", t.decidedByKind, t.decidedById)],
 );
 
-export const taskCheckouts = hos.table("task_checkouts", {
+export const taskCheckouts = flywheel.table("task_checkouts", {
   taskId: uuid("task_id").primaryKey().references(() => tasks.id, { onDelete: "cascade" }),
   companyId: companyId(),
   agentId: uuid("agent_id").notNull().references(() => agents.id, { onDelete: "cascade" }),
@@ -940,7 +940,7 @@ export const taskCheckouts = hos.table("task_checkouts", {
   forced: boolean("forced").notNull().default(false),
 });
 
-export const queuedComments = hos.table(
+export const queuedComments = flywheel.table(
   "queued_comments",
   {
     id: uuid("id").primaryKey(),
@@ -959,7 +959,7 @@ export const queuedComments = hos.table(
   (t) => [index("queued_comments_task_idx").on(t.taskId, t.status, t.position), actorPair("queued_comments_author_pair", t.authorKind, t.authorId)],
 );
 
-export const taskBlockers = hos.table(
+export const taskBlockers = flywheel.table(
   "task_blockers",
   {
     id: uuid("id").primaryKey(),
@@ -977,7 +977,7 @@ export const taskBlockers = hos.table(
 );
 
 /** The harness session an agent keeps per task, so a second run on the same task resumes the conversation. */
-export const agentTaskSessions = hos.table(
+export const agentTaskSessions = flywheel.table(
   "agent_task_sessions",
   {
     agentId: uuid("agent_id").notNull().references(() => agents.id, { onDelete: "cascade" }),
@@ -993,7 +993,7 @@ export const agentTaskSessions = hos.table(
 
 // ---- P3 governance and money tables ----
 
-export const taskInteractions = hos.table(
+export const taskInteractions = flywheel.table(
   "task_interactions",
   {
     id: uuid("id").primaryKey(),
@@ -1031,7 +1031,7 @@ export const taskInteractions = hos.table(
   ],
 );
 
-export const budgetPolicies = hos.table(
+export const budgetPolicies = flywheel.table(
   "budget_policies",
   {
     id: uuid("id").primaryKey(),
@@ -1055,7 +1055,7 @@ export const budgetPolicies = hos.table(
   ],
 );
 
-export const budgetReservations = hos.table(
+export const budgetReservations = flywheel.table(
   "budget_reservations",
   {
     id: uuid("id").primaryKey(),
@@ -1074,7 +1074,7 @@ export const budgetReservations = hos.table(
   (t) => [unique("budget_reservations_policy_run_unique").on(t.policyId, t.runId), index("budget_reservations_held_idx").on(t.policyId, t.state)],
 );
 
-export const budgetIncidents = hos.table(
+export const budgetIncidents = flywheel.table(
   "budget_incidents",
   {
     id: uuid("id").primaryKey(),
@@ -1101,7 +1101,7 @@ export const budgetIncidents = hos.table(
   ],
 );
 
-export const costEvents = hos.table(
+export const costEvents = flywheel.table(
   "cost_events",
   {
     id: uuid("id").primaryKey(),
@@ -1137,7 +1137,7 @@ export const costEvents = hos.table(
   ],
 );
 
-export const runUsageReceipts = hos.table(
+export const runUsageReceipts = flywheel.table(
   "run_usage_receipts",
   {
     id: uuid("id").primaryKey(),
@@ -1151,7 +1151,7 @@ export const runUsageReceipts = hos.table(
   (t) => [unique("run_usage_receipts_run_sequence_unique").on(t.runId, t.sequence), check("run_usage_receipts_sequence_positive", sql`${t.sequence} >= 1`)],
 );
 
-export const supervisorActions = hos.table(
+export const supervisorActions = flywheel.table(
   "supervisor_actions",
   {
     id: uuid("id").primaryKey(),
@@ -1179,7 +1179,7 @@ export const supervisorActions = hos.table(
  * Provider credentials a company's agents run with, encrypted with the instance key
  * (`apps/server/src/crypto/secret-box.ts`). No route ever returns a value; only adapters read them, server-side.
  */
-export const companySecrets = hos.table(
+export const companySecrets = flywheel.table(
   "company_secrets",
   {
     id: uuid("id").primaryKey(),
@@ -1220,7 +1220,7 @@ export const companySecrets = hos.table(
 );
 // ---- P5a: the secrets vault's versions, bindings and proposals ----
 
-export const companySecretVersions = hos.table(
+export const companySecretVersions = flywheel.table(
   "company_secret_versions",
   {
     id: uuid("id").primaryKey(),
@@ -1246,7 +1246,7 @@ export const companySecretVersions = hos.table(
   ],
 );
 
-export const companySecretBindings = hos.table(
+export const companySecretBindings = flywheel.table(
   "company_secret_bindings",
   {
     id: uuid("id").primaryKey(),
@@ -1273,7 +1273,7 @@ export const companySecretBindings = hos.table(
   ],
 );
 
-export const companySecretProposals = hos.table(
+export const companySecretProposals = flywheel.table(
   "company_secret_proposals",
   {
     id: uuid("id").primaryKey(),
@@ -1309,7 +1309,7 @@ export const companySecretProposals = hos.table(
   ],
 );
 
-export const secretAccessEvents = hos.table(
+export const secretAccessEvents = flywheel.table(
   "secret_access_events",
   {
     id: uuid("id").primaryKey(),
@@ -1335,7 +1335,7 @@ export const secretAccessEvents = hos.table(
   ],
 );
 
-export const secretProviderConfigs = hos.table(
+export const secretProviderConfigs = flywheel.table(
   "secret_provider_configs",
   {
     id: uuid("id").primaryKey(),
@@ -1354,7 +1354,7 @@ export const secretProviderConfigs = hos.table(
   (t) => [uniqueIndex("secret_provider_configs_company_provider_uq").on(t.companyId, t.provider)],
 );
 
-export const userSecretDefinitions = hos.table(
+export const userSecretDefinitions = flywheel.table(
   "user_secret_definitions",
   {
     id: uuid("id").primaryKey(),
@@ -1372,7 +1372,7 @@ export const userSecretDefinitions = hos.table(
 
 // ---- P5a: the tool-access model ----
 
-export const toolApplications = hos.table(
+export const toolApplications = flywheel.table(
   "tool_applications",
   {
     id: uuid("id").primaryKey(),
@@ -1393,7 +1393,7 @@ export const toolApplications = hos.table(
   ],
 );
 
-export const toolConnections = hos.table(
+export const toolConnections = flywheel.table(
   "tool_connections",
   {
     id: uuid("id").primaryKey(),
@@ -1444,7 +1444,7 @@ export const toolConnections = hos.table(
  * The identity is a catalogue identity. A direct connection has one: its own application's. An aggregator
  * connection has one per tool it holds, so the person can set one Composio tool apart from the others.
  */
-export const connectorScopes = hos.table(
+export const connectorScopes = flywheel.table(
   "connector_scopes",
   {
     companyId: companyId(),
@@ -1462,7 +1462,7 @@ export const connectorScopes = hos.table(
 );
 
 /** The teams one tool with scope `teams` reaches. Read only when the scope is `teams`. */
-export const connectorScopeTeams = hos.table(
+export const connectorScopeTeams = flywheel.table(
   "connector_scope_teams",
   {
     companyId: companyId(),
@@ -1475,7 +1475,7 @@ export const connectorScopeTeams = hos.table(
 );
 
 /** One row turns one agent off for one tool of one connection. The tool's scope does not change. */
-export const connectorAgentOff = hos.table(
+export const connectorAgentOff = flywheel.table(
   "connector_agent_off",
   {
     companyId: companyId(),
@@ -1493,7 +1493,7 @@ export const connectorAgentOff = hos.table(
  * The person clicked Connect on a tool. The organization sets up the aggregator first. This row carries the tool
  * and the page to return to across that setup. It is deleted when the connect finishes, fails, or is 1 hour old.
  */
-export const pendingConnects = hos.table(
+export const pendingConnects = flywheel.table(
   "pending_connects",
   {
     id: uuid("id").primaryKey(),
@@ -1527,7 +1527,7 @@ export const pendingConnects = hos.table(
  *
  * `secret_key` names a vault key. There is no column here that can hold a credential, in this shape or any other.
  */
-export const aggregatorAccounts = hos.table(
+export const aggregatorAccounts = flywheel.table(
   "aggregator_accounts",
   {
     id: uuid("id").primaryKey(),
@@ -1571,7 +1571,7 @@ export const aggregatorAccounts = hos.table(
   ],
 );
 
-export const toolCatalogEntries = hos.table(
+export const toolCatalogEntries = flywheel.table(
   "tool_catalog_entries",
   {
     id: uuid("id").primaryKey(),
@@ -1606,7 +1606,7 @@ export const toolCatalogEntries = hos.table(
   ],
 );
 
-export const toolProfiles = hos.table(
+export const toolProfiles = flywheel.table(
   "tool_profiles",
   {
     id: uuid("id").primaryKey(),
@@ -1627,7 +1627,7 @@ export const toolProfiles = hos.table(
   ],
 );
 
-export const toolProfileEntries = hos.table(
+export const toolProfileEntries = flywheel.table(
   "tool_profile_entries",
   {
     id: uuid("id").primaryKey(),
@@ -1643,7 +1643,7 @@ export const toolProfileEntries = hos.table(
   (t) => [check("tool_profile_entries_effect", sql`${t.effect} in ('include', 'exclude')`), index("tool_profile_entries_profile_idx").on(t.companyId, t.profileId)],
 );
 
-export const toolProfileBindings = hos.table(
+export const toolProfileBindings = flywheel.table(
   "tool_profile_bindings",
   {
     id: uuid("id").primaryKey(),
@@ -1664,7 +1664,7 @@ export const toolProfileBindings = hos.table(
   ],
 );
 
-export const toolPolicies = hos.table(
+export const toolPolicies = flywheel.table(
   "tool_policies",
   {
     id: uuid("id").primaryKey(),
@@ -1699,7 +1699,7 @@ export const toolPolicies = hos.table(
  * every tool of the connection. `set_by_kind` is `person` or `migration`. A row that a migration wrote has no
  * `set_by_id`.
  */
-export const toolPermissions = hos.table(
+export const toolPermissions = flywheel.table(
   "tool_permissions",
   {
     id: uuid("id").primaryKey(),
@@ -1729,7 +1729,7 @@ export const toolPermissions = hos.table(
  * `business_function_id` scopes a row to a team. Null means every team of the organization. A team's row wins over
  * the row for every team.
  */
-export const webToolPermissions = hos.table(
+export const webToolPermissions = flywheel.table(
   "web_tool_permissions",
   {
     id: uuid("id").primaryKey(),
@@ -1748,7 +1748,7 @@ export const webToolPermissions = hos.table(
   ],
 );
 
-export const connectionGrants = hos.table(
+export const connectionGrants = flywheel.table(
   "connection_grants",
   {
     id: uuid("id").primaryKey(),
@@ -1771,7 +1771,7 @@ export const connectionGrants = hos.table(
   ],
 );
 
-export const connectionGrantDelegations = hos.table(
+export const connectionGrantDelegations = flywheel.table(
   "connection_grant_delegations",
   {
     id: uuid("id").primaryKey(),
@@ -1787,7 +1787,7 @@ export const connectionGrantDelegations = hos.table(
   (t) => [uniqueIndex("connection_grant_delegations_grant_agent_uq").on(t.grantId, t.agentId), index("connection_grant_delegations_agent_idx").on(t.companyId, t.agentId)],
 );
 
-export const toolInvocations = hos.table(
+export const toolInvocations = flywheel.table(
   "tool_invocations",
   {
     id: uuid("id").primaryKey(),
@@ -1839,7 +1839,7 @@ export const toolInvocations = hos.table(
   ],
 );
 
-export const toolCallEvents = hos.table(
+export const toolCallEvents = flywheel.table(
   "tool_call_events",
   {
     id: uuid("id").primaryKey(),
@@ -1855,7 +1855,7 @@ export const toolCallEvents = hos.table(
   (t) => [uniqueIndex("tool_call_events_invocation_seq_uq").on(t.invocationId, t.seq), check("tool_call_events_kind", sql`${t.kind} in ('decided', 'credential_resolved', 'upstream_started', 'upstream_finished', 'denied', 'failed')`)],
 );
 
-export const toolActionRequests = hos.table(
+export const toolActionRequests = flywheel.table(
   "tool_action_requests",
   {
     id: uuid("id").primaryKey(),
@@ -1893,7 +1893,7 @@ export const toolActionRequests = hos.table(
   ],
 );
 
-export const toolRateLimitCounters = hos.table(
+export const toolRateLimitCounters = flywheel.table(
   "tool_rate_limit_counters",
   {
     id: uuid("id").primaryKey(),
@@ -1916,7 +1916,7 @@ export const toolRateLimitCounters = hos.table(
   ],
 );
 
-export const toolRuntimeSlots = hos.table(
+export const toolRuntimeSlots = flywheel.table(
   "tool_runtime_slots",
   {
     id: uuid("id").primaryKey(),
@@ -1947,7 +1947,7 @@ export const toolRuntimeSlots = hos.table(
   ],
 );
 
-export const toolStdioTemplates = hos.table(
+export const toolStdioTemplates = flywheel.table(
   "tool_stdio_templates",
   {
     id: uuid("id").primaryKey(),
@@ -1966,7 +1966,7 @@ export const toolStdioTemplates = hos.table(
 );
 
 /** Mind the mismatch: the table is `tool_access_audit_events` and the export is `toolAuditEvents`. */
-export const toolAuditEvents = hos.table(
+export const toolAuditEvents = flywheel.table(
   "tool_access_audit_events",
   {
     id: uuid("id").primaryKey(),
@@ -2005,7 +2005,7 @@ export const toolAuditEvents = hos.table(
  * about, and a gateway whose agent has been deleted is a door onto nothing — so it goes when the agent goes
  * rather than lingering as a token that authenticates against an empty subject.
  */
-export const toolMcpGateways = hos.table(
+export const toolMcpGateways = flywheel.table(
   "tool_mcp_gateways",
   {
     id: uuid("id").primaryKey(),
@@ -2037,7 +2037,7 @@ export const toolMcpGateways = hos.table(
  * `expires_at` is nullable because a token the operator never wants to rotate is a decision they are allowed to
  * make, and a column that forced a date would only be filled in with the year 2099.
  */
-export const toolMcpGatewayTokens = hos.table(
+export const toolMcpGatewayTokens = flywheel.table(
   "tool_mcp_gateway_tokens",
   {
     id: uuid("id").primaryKey(),
@@ -2064,7 +2064,7 @@ export const toolMcpGatewayTokens = hos.table(
  * The session id is hashed like the token is. It is not a credential on its own — every request still presents the
  * bearer token — but it travels in a header on every request, and anything that travels is treated as one.
  */
-export const toolMcpGatewaySessions = hos.table(
+export const toolMcpGatewaySessions = flywheel.table(
   "tool_mcp_gateway_sessions",
   {
     id: uuid("id").primaryKey(),
@@ -2096,7 +2096,7 @@ export const toolMcpGatewaySessions = hos.table(
  * A named place work runs. Scoped to one organization, because instance
  * admins need real users (P6) and company-scoping now means P6 adds a nullable column rather than re-parenting.
  */
-export const environments = hos.table(
+export const environments = flywheel.table(
   "environments",
   {
     id: uuid("id").primaryKey(),
@@ -2151,7 +2151,7 @@ export const environments = hos.table(
  *
  * There is no workspace column. P4b adds one when there is a table to point at.
  */
-export const environmentLeases = hos.table(
+export const environmentLeases = flywheel.table(
   "environment_leases",
   {
     id: uuid("id").primaryKey(),
@@ -2224,7 +2224,7 @@ export const environmentLeases = hos.table(
  * `connection_id` the same way every tool's is, and whatever inbound requests are checked against is read once per
  * request and never stored outside the vault.
  */
-export const chatEndpoints = hos.table(
+export const chatEndpoints = flywheel.table(
   "chat_endpoints",
   {
     id: uuid("id").primaryKey(),
@@ -2350,7 +2350,7 @@ export const chatEndpoints = hos.table(
  * table exists precisely so that claim has somewhere to live that is not a user record: a principal is not an
  * actor in this product, and nothing reads this table to decide what may be done.
  */
-export const chatExternalPrincipals = hos.table(
+export const chatExternalPrincipals = flywheel.table(
   "chat_external_principals",
   {
     id: uuid("id").primaryKey(),
@@ -2383,7 +2383,7 @@ export const chatExternalPrincipals = hos.table(
  * grant nothing. Nothing here promotes a principal to an operator — the most a link does is let a comment be
  * attributed to the user who owns it.
  */
-export const chatIdentityLinks = hos.table(
+export const chatIdentityLinks = flywheel.table(
   "chat_identity_links",
   {
     id: uuid("id").primaryKey(),
@@ -2417,7 +2417,7 @@ export const chatIdentityLinks = hos.table(
  * `external_thread_id` is `''` rather than null for a conversation with no thread above it, because the unique
  * index below is how a second message finds the first one's task, and null is not equal to null.
  */
-export const chatConversations = hos.table(
+export const chatConversations = flywheel.table(
   "chat_conversations",
   {
     id: uuid("id").primaryKey(),
@@ -2481,7 +2481,7 @@ export const chatConversations = hos.table(
  * rules are refusing messages deserves to see that happening rather than hear about it from the person being
  * refused. `outcome_code` is a code, never a sentence — the text it would otherwise carry is a stranger's.
  */
-export const chatDeliveries = hos.table(
+export const chatDeliveries = flywheel.table(
   "chat_deliveries",
   {
     id: uuid("id").primaryKey(),
@@ -2518,7 +2518,7 @@ export const chatDeliveries = hos.table(
  * has nothing here to edit, a reply has no parent, and an outbound message cannot be told apart from an inbound
  * one when the provider echoes it back.
  */
-export const chatMessageLinks = hos.table(
+export const chatMessageLinks = flywheel.table(
   "chat_message_links",
   {
     id: uuid("id").primaryKey(),
@@ -2560,7 +2560,7 @@ export const chatMessageLinks = hos.table(
  * credential that made the observation, so swapping the aggregator key invalidates what the old one saw instead
  * of presenting it as current.
  */
-export const connectorAppSnapshots = hos.table(
+export const connectorAppSnapshots = flywheel.table(
   "connector_app_snapshots",
   {
     id: uuid("id").primaryKey(),
@@ -2601,7 +2601,7 @@ export const connectorAppSnapshots = hos.table(
  * what the progress line reads. `leaseId` is re-read before every batch, so a newer sweep silently retires an
  * older one instead of the two interleaving writes.
  */
-export const connectorAppSyncs = hos.table(
+export const connectorAppSyncs = flywheel.table(
   "connector_app_syncs",
   {
     id: uuid("id").primaryKey(),
@@ -2643,7 +2643,7 @@ export const connectorAppSyncs = hos.table(
  * `redirect_uris` is the whole of its identity. There is no secret column: every client here is public and PKCE
  * is what makes the exchange safe, so a secret column would be one that is always null and always tempting.
  */
-export const publicMcpClients = hos.table(
+export const publicMcpClients = flywheel.table(
   "public_mcp_clients",
   {
     id: uuid("id").primaryKey(),
@@ -2668,7 +2668,7 @@ export const publicMcpClients = hos.table(
  * `consent_nonce_hash` is the one-time value the rendered page carried, hashed like every other value that
  * travels. It is what makes an approval a decision taken on a page the person was looking at.
  */
-export const publicMcpRequests = hos.table(
+export const publicMcpRequests = flywheel.table(
   "public_mcp_requests",
   {
     id: uuid("id").primaryKey(),
@@ -2708,7 +2708,7 @@ export const publicMcpRequests = hos.table(
  * survive an audit: if a scope is ever reworded, the record of what somebody agreed to must still say what they
  * were shown, not what that scope means today.
  */
-export const publicMcpGrants = hos.table(
+export const publicMcpGrants = flywheel.table(
   "public_mcp_grants",
   {
     id: uuid("id").primaryKey(),
@@ -2737,7 +2737,7 @@ export const publicMcpGrants = hos.table(
  * `used_at` on a refresh token is the replay detector: a refresh is single-use, so a second presentation of one
  * already spent means the value leaked, and the answer to that is to revoke the whole grant.
  */
-export const publicMcpTokens = hos.table(
+export const publicMcpTokens = flywheel.table(
   "public_mcp_tokens",
   {
     id: uuid("id").primaryKey(),
@@ -2756,7 +2756,7 @@ export const publicMcpTokens = hos.table(
 );
 
 /** Which company a person lands on, and anything else that is a preference rather than a permission. */
-export const userCompanyPreferences = hos.table("user_company_preferences", {
+export const userCompanyPreferences = flywheel.table("user_company_preferences", {
   userId: uuid("user_id")
     .primaryKey()
     .references(() => users.id, { onDelete: "cascade" }),
@@ -2766,7 +2766,7 @@ export const userCompanyPreferences = hos.table("user_company_preferences", {
 });
 
 /** Collapsed sections, pinned items: per person, per company, and of no interest to anything but the sidebar. */
-export const userSidebarPreferences = hos.table(
+export const userSidebarPreferences = flywheel.table(
   "user_sidebar_preferences",
   {
     userId: uuid("user_id")
@@ -2796,7 +2796,7 @@ export const userSidebarPreferences = hos.table(
  * without migrating anybody's settings. Both are stored loosely and normalised on read against a declared
  * shape, so an unknown key is carried rather than rejected and a missing one takes its default.
  */
-export const instanceSettings = hos.table(
+export const instanceSettings = flywheel.table(
   "instance_settings",
   {
     id: uuid("id").primaryKey(),
@@ -2829,7 +2829,7 @@ export const instanceSettings = hos.table(
  * is reported to an operator through the message catalogue like every other failure, and a pg_dump stderr
  * line can contain a connection string.
  */
-export const instanceDatabaseBackups = hos.table(
+export const instanceDatabaseBackups = flywheel.table(
   "instance_database_backups",
   {
     id: uuid("id").primaryKey(),
@@ -2854,7 +2854,7 @@ export const instanceDatabaseBackups = hos.table(
  * and an archive does not. The two have to be separate rows, not one with a flag, because a task can be
  * archived and then dismissed again after being un-archived, and a single row would lose the first act.
  */
-export const taskInboxArchives = hos.table(
+export const taskInboxArchives = flywheel.table(
   "task_inbox_archives",
   {
     companyId: companyId(),
@@ -2876,7 +2876,7 @@ export const taskInboxArchives = hos.table(
  * off": tasks the person is assigned still arrive. It governs what *an agent* can push at them, which is the
  * thing that becomes unbearable first in a company with twenty agents.
  */
-export const userInboxAgentPolicies = hos.table(
+export const userInboxAgentPolicies = flywheel.table(
   "user_inbox_agent_policies",
   {
     companyId: companyId(),
@@ -2896,7 +2896,7 @@ export const userInboxAgentPolicies = hos.table(
  * Instance-wide rather than per company, because the thing being announced is about the instance. A company
  * column would invite an announcement per company, which is a mailing list, which is not what this is.
  */
-export const announcements = hos.table(
+export const announcements = flywheel.table(
   "announcements",
   {
     id: uuid("id").primaryKey(),
@@ -2916,7 +2916,7 @@ export const announcements = hos.table(
 );
 
 /** Read, and dismissed. One row per person per announcement; its absence is "not yet seen". */
-export const announcementDismissals = hos.table(
+export const announcementDismissals = flywheel.table(
   "announcement_dismissals",
   {
     announcementId: uuid("announcement_id")
@@ -2934,7 +2934,7 @@ export const announcementDismissals = hos.table(
 // ---- P6b W4: labels, attachments, folders and the bytes behind them ----
 
 /** A name and a colour, unique per company. The colour is a token name, not a hex value — see the check. */
-export const labels = hos.table(
+export const labels = flywheel.table(
   "labels",
   {
     id: uuid("id").primaryKey(),
@@ -2956,7 +2956,7 @@ export const labels = hos.table(
   ],
 );
 
-export const taskLabels = hos.table(
+export const taskLabels = flywheel.table(
   "task_labels",
   {
     taskId: uuid("task_id")
@@ -2980,7 +2980,7 @@ export const taskLabels = hos.table(
  * `provider` is where the bytes live (`local` today). Nothing here is ever served from a path a client
  * supplies: a request names an asset id, and the server resolves the key.
  */
-export const assets = hos.table(
+export const assets = flywheel.table(
   "assets",
   {
     id: uuid("id").primaryKey(),
@@ -3006,7 +3006,7 @@ export const assets = hos.table(
 );
 
 /** An asset shown on a task, optionally under one comment. One asset belongs to one attachment. */
-export const taskAttachments = hos.table(
+export const taskAttachments = flywheel.table(
   "task_attachments",
   {
     id: uuid("id").primaryKey(),
@@ -3029,7 +3029,7 @@ export const taskAttachments = hos.table(
  * `position` keeps the order of the maker. `added_by` is the agent or the person that attached it. It is null when a
  * routine did.
  */
-export const taskAttachedDocuments = hos.table(
+export const taskAttachedDocuments = flywheel.table(
   "task_attached_documents",
   {
     taskId: uuid("task_id")
@@ -3054,7 +3054,7 @@ export const taskAttachedDocuments = hos.table(
  *
  * `system_key` marks the ones the product makes and nobody may delete — "My tasks" and the like.
  */
-export const folders = hos.table(
+export const folders = flywheel.table(
   "folders",
   {
     id: uuid("id").primaryKey(),
@@ -3077,7 +3077,7 @@ export const folders = hos.table(
 );
 
 /** What is in a folder. A thing can be in one folder per kind, which is what the primary key says. */
-export const folderItems = hos.table(
+export const folderItems = flywheel.table(
   "folder_items",
   {
     folderId: uuid("folder_id")
@@ -3107,7 +3107,7 @@ export const folderItems = hos.table(
  * `result` is kept for refusals too. An agent repeatedly trying something it is not allowed to do is the
  * most interesting thing in this table, and a log of only the successes would not show it.
  */
-export const agentActionAudit = hos.table(
+export const agentActionAudit = flywheel.table(
   "agent_action_audit",
   {
     id: uuid("id").primaryKey(),
@@ -3140,7 +3140,7 @@ export const agentActionAudit = hos.table(
  * person. Writing a person's id into a column that references `agents` would be a foreign-key violation at
  * best and a lie in the data at worst.
  */
-export const companyNotes = hos.table(
+export const companyNotes = flywheel.table(
   "company_notes",
   {
     id: uuid("id").primaryKey(),
@@ -3157,7 +3157,7 @@ export const companyNotes = hos.table(
  *
  * `permission` names the switch: `can_assign_tasks` today. `allowed` is the value after the change.
  */
-export const agentPermissionChanges = hos.table(
+export const agentPermissionChanges = flywheel.table(
   "agent_permission_changes",
   {
     id: uuid("id").primaryKey(),
@@ -3186,7 +3186,7 @@ export const agentPermissionChanges = hos.table(
  * `produced_by_run_id` is the point of the table. An artifact is evidence that a run did something, and the
  * gallery's whole value is being able to look at the output and get to the run that made it.
  */
-export const artifacts = hos.table(
+export const artifacts = flywheel.table(
   "artifacts",
   {
     id: uuid("id").primaryKey(),
@@ -3239,7 +3239,7 @@ export const artifacts = hos.table(
  * task of the fields a reader would notice. Comparing digests finds the changes; storing the tasks would
  * make this table grow with the board.
  */
-export const statusCards = hos.table(
+export const statusCards = flywheel.table(
   "status_cards",
   {
     id: uuid("id").primaryKey(),
@@ -3269,7 +3269,7 @@ export const statusCards = hos.table(
  * Rows rather than a count, because "three things changed" is not an answer anybody can act on and "ACME-12
  * moved to review" is. Kept after the summary is written, so the card can show what the summary was about.
  */
-export const statusCardUpdates = hos.table(
+export const statusCardUpdates = flywheel.table(
   "status_card_updates",
   {
     id: uuid("id").primaryKey(),
@@ -3297,7 +3297,7 @@ export const statusCardUpdates = hos.table(
  * are different slots on the same project. Revisions are kept because a summary that silently replaces
  * itself gives a reader no way to see what changed since they last looked.
  */
-export const summarySlots = hos.table(
+export const summarySlots = flywheel.table(
   "summary_slots",
   {
     id: uuid("id").primaryKey(),
@@ -3316,7 +3316,7 @@ export const summarySlots = hos.table(
 );
 
 /** Every version of a slot's text, so a reader can see what changed since they last looked. */
-export const summarySlotRevisions = hos.table(
+export const summarySlotRevisions = flywheel.table(
   "summary_slot_revisions",
   {
     id: uuid("id").primaryKey(),
@@ -3346,7 +3346,7 @@ export const summarySlotRevisions = hos.table(
  * `schemaName` is the Postgres schema that is the plugin's whole database, derived from the id and fixed for
  * the life of the plugin so an upgrade keeps its tables.
  */
-export const plugins = hos.table(
+export const plugins = flywheel.table(
   "plugins",
   {
     id: uuid("id").primaryKey(),
@@ -3373,7 +3373,7 @@ export const plugins = hos.table(
  * value. A listing returns that key and nothing more, and the worker reads the value through the vault at
  * the moment it needs it.
  */
-export const pluginConfig = hos.table(
+export const pluginConfig = flywheel.table(
   "plugin_config",
   {
     pluginId: uuid("plugin_id")
@@ -3395,7 +3395,7 @@ export const pluginConfig = hos.table(
 );
 
 /** Which companies have the plugin on. Enabling is per company; installing is per instance. */
-export const pluginCompanySettings = hos.table(
+export const pluginCompanySettings = flywheel.table(
   "plugin_company_settings",
   {
     pluginId: uuid("plugin_id")
@@ -3411,7 +3411,7 @@ export const pluginCompanySettings = hos.table(
 );
 
 /** Small durable key-value state a worker keeps, scoped to a company or the instance. */
-export const pluginState = hos.table(
+export const pluginState = flywheel.table(
   "plugin_state",
   {
     pluginId: uuid("plugin_id")
@@ -3426,7 +3426,7 @@ export const pluginState = hos.table(
 );
 
 /** Which of the plugin's own migrations have been applied in its schema, in order. */
-export const pluginMigrations = hos.table(
+export const pluginMigrations = flywheel.table(
   "plugin_migrations",
   {
     pluginId: uuid("plugin_id")
@@ -3439,7 +3439,7 @@ export const pluginMigrations = hos.table(
 );
 
 /** One run of a plugin job, whether scheduled or pressed. Written on start and finished in place. */
-export const pluginJobRuns = hos.table(
+export const pluginJobRuns = flywheel.table(
   "plugin_job_runs",
   {
     id: uuid("id").primaryKey(),
@@ -3460,7 +3460,7 @@ export const pluginJobRuns = hos.table(
 );
 
 /** When each scheduled job is next due. Kept beside the runs so the sweep selects by index. */
-export const pluginJobSchedules = hos.table(
+export const pluginJobSchedules = flywheel.table(
   "plugin_job_schedules",
   {
     pluginId: uuid("plugin_id")
@@ -3479,7 +3479,7 @@ export const pluginJobSchedules = hos.table(
  * Capped per plugin by a retention sweep, because a plugin that logs every tick would otherwise own the
  * disk. A line is a line: the host never parses it for instructions.
  */
-export const pluginLogs = hos.table(
+export const pluginLogs = flywheel.table(
   "plugin_logs",
   {
     id: uuid("id").primaryKey(),
@@ -3502,7 +3502,7 @@ export const pluginLogs = hos.table(
  * the worker rejected is rejected, and the sender retries on its own terms or not at all. A host that retried
  * into a worker that keeps failing would be the loop the rule forbids.
  */
-export const pluginWebhookDeliveries = hos.table(
+export const pluginWebhookDeliveries = flywheel.table(
   "plugin_webhook_deliveries",
   {
     id: uuid("id").primaryKey(),
@@ -3524,7 +3524,7 @@ export const pluginWebhookDeliveries = hos.table(
 );
 
 /** A thing the plugin made in a company, so uninstall can list it and the operator can decide what happens to it. */
-export const pluginManagedResources = hos.table(
+export const pluginManagedResources = flywheel.table(
   "plugin_managed_resources",
   {
     id: uuid("id").primaryKey(),
@@ -3550,7 +3550,7 @@ export const pluginManagedResources = hos.table(
  * succeeded one is kept too, because "when was this last enabled, and did the hook run" is a question an
  * operator asks when something is odd.
  */
-export const pluginLifecycleAcknowledgments = hos.table(
+export const pluginLifecycleAcknowledgments = flywheel.table(
   "plugin_lifecycle_acknowledgments",
   {
     id: uuid("id").primaryKey(),
@@ -3581,7 +3581,7 @@ export const pluginLifecycleAcknowledgments = hos.table(
  * `slug` is the name in the frontmatter and the address in the URL. A team owns its skills, and a slug is unique in
  * the team. A skill with no team is an organization skill. Its slug is unique among the organization skills.
  */
-export const skills = hos.table(
+export const skills = flywheel.table(
   "skills",
   {
     id: uuid("id").primaryKey(),
@@ -3629,7 +3629,7 @@ export interface SkillCatalogBase {
   files: { path: string; body: string }[];
 }
 
-export const skillVersions = hos.table(
+export const skillVersions = flywheel.table(
   "skill_versions",
   {
     id: uuid("id").primaryKey(),
@@ -3656,7 +3656,7 @@ export const skillVersions = hos.table(
 );
 
 /** Only one release at a time waits for a scoped copy. Its incoming files survive later deployments. */
-export const skillCatalogReviews = hos.table("skill_catalog_reviews", {
+export const skillCatalogReviews = flywheel.table("skill_catalog_reviews", {
   skillId: uuid("skill_id").primaryKey().references(() => skills.id, { onDelete: "cascade" }),
   taskId: uuid("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
   incoming: jsonb("incoming").$type<SkillCatalogBase>().notNull(),
@@ -3668,7 +3668,7 @@ export const skillCatalogReviews = hos.table("skill_catalog_reviews", {
  * Stored as text, not as assets: skills are prose and small scripts that a person edits in the studio and an
  * agent reads in its prompt, and a blob store between those two would be a round trip that buys nothing.
  */
-export const skillFiles = hos.table(
+export const skillFiles = flywheel.table(
   "skill_files",
   {
     id: uuid("id").primaryKey(),
@@ -3689,7 +3689,7 @@ export const skillFiles = hos.table(
  * This is the "Enabled for 25 agents" on the card, and it is the join that puts a skill into a prompt: at
  * run time the executor reads the enabled skills of the running agent and renders their `SKILL.md` bodies.
  */
-export const agentSkills = hos.table(
+export const agentSkills = flywheel.table(
   "agent_skills",
   {
     agentId: uuid("agent_id")
@@ -3704,7 +3704,7 @@ export const agentSkills = hos.table(
 );
 
 /** One star per person per skill: what "Most useful" sorts by. */
-export const skillStars = hos.table(
+export const skillStars = flywheel.table(
   "skill_stars",
   {
     skillId: uuid("skill_id")
@@ -3718,7 +3718,7 @@ export const skillStars = hos.table(
   (t) => [primaryKey({ columns: [t.skillId, t.userId] })],
 );
 
-export const skillComments = hos.table(
+export const skillComments = flywheel.table(
   "skill_comments",
   {
     id: uuid("id").primaryKey(),
@@ -3742,7 +3742,7 @@ export const skillComments = hos.table(
  * argument array, into a directory under the instance data dir, and the credential reaches `git` through a
  * short-lived askpass helper so it is never on a command line or in a log.
  */
-export const skillSources = hos.table(
+export const skillSources = flywheel.table(
   "skill_sources",
   {
     id: uuid("id").primaryKey(),
@@ -3768,7 +3768,7 @@ export const skillSources = hos.table(
  * A test run hands the skill plus the input to the company's harness in a one-off run that writes no task.
  * It is the studio's "does this do what I meant" button, and the run row is what the studio shows back.
  */
-export const skillTestInputs = hos.table(
+export const skillTestInputs = flywheel.table(
   "skill_test_inputs",
   {
     id: uuid("id").primaryKey(),
@@ -3786,7 +3786,7 @@ export const skillTestInputs = hos.table(
   (t) => [index("skill_test_inputs_skill_idx").on(t.skillId)],
 );
 
-export const skillTestRuns = hos.table(
+export const skillTestRuns = flywheel.table(
   "skill_test_runs",
   {
     id: uuid("id").primaryKey(),
@@ -3825,7 +3825,7 @@ export const skillTestRuns = hos.table(
  * policy allows everything, which is the default — the policy exists for the company that wants to say
  * "only what we wrote ourselves" and must not be a step for the one that does not.
  */
-export const skillPolicies = hos.table("skill_policies", {
+export const skillPolicies = flywheel.table("skill_policies", {
   companyId: uuid("company_id")
     .primaryKey()
     .references(() => companies.id, { onDelete: "cascade" }),
@@ -3847,7 +3847,7 @@ export const skillPolicies = hos.table("skill_policies", {
  * columns because every pipeline wants different ones, and a column per field would mean a migration per
  * pipeline somebody invents.
  */
-export const pipelines = hos.table(
+export const pipelines = flywheel.table(
   "pipelines",
   {
     id: uuid("id").primaryKey(),
@@ -3881,7 +3881,7 @@ export const pipelines = hos.table(
  * `isTerminal` marks a stage a task can finish in. A pipeline with no terminal stage is one nothing ever
  * leaves, so the service refuses to let the last one be deleted.
  */
-export const pipelineStages = hos.table(
+export const pipelineStages = flywheel.table(
   "pipeline_stages",
   {
     id: uuid("id").primaryKey(),
@@ -3925,7 +3925,7 @@ export const pipelineStages = hos.table(
  * that is not a row here is refused, and the refusal names the stages rather than their ids — "Triage cannot
  * go straight to Done" is actionable and "no transition 4f3c… → 91ab…" is not.
  */
-export const pipelineTransitions = hos.table(
+export const pipelineTransitions = flywheel.table(
   "pipeline_transitions",
   {
     companyId: companyId(),
@@ -3960,7 +3960,7 @@ export type StageChangeField = "description" | "owner" | "skill";
  * means the stage had none. `taskId` is the task of the run that made the change. `noteSourceId` is the note of the
  * person that the task is about. Both are null for a change that a person makes.
  */
-export const stageChanges = hos.table(
+export const stageChanges = flywheel.table(
   "stage_changes",
   {
     id: uuid("id").primaryKey(),
@@ -3996,7 +3996,7 @@ export const stageChanges = hos.table(
  * `instructions` is what the agent is told; `taskTitle` is what the materialised task is called, with
  * `{date}` and `{time}` substituted so a month of runs does not read as one repeated line.
  */
-export const routines = hos.table(
+export const routines = flywheel.table(
   "routines",
   {
     id: uuid("id").primaryKey(),
@@ -4074,7 +4074,7 @@ export const routines = hos.table(
  * put back exactly what was there without replaying a chain. Revision 1 is written by the same transaction
  * that creates the routine, so there is never a routine with no history.
  */
-export const routineRevisions = hos.table(
+export const routineRevisions = flywheel.table(
   "routine_revisions",
   {
     id: uuid("id").primaryKey(),
@@ -4106,7 +4106,7 @@ export const routineRevisions = hos.table(
  * Plan 2026-11-24, Part B: the skills a routine gives to the run of its task. The run reads them with the agent's
  * own skills. A routine names a skill of its function's team or an organization skill.
  */
-export const routineSkills = hos.table(
+export const routineSkills = flywheel.table(
   "routine_skills",
   {
     routineId: uuid("routine_id")
@@ -4131,7 +4131,7 @@ export const routineSkills = hos.table(
  * secret. Rotating writes a new hash, which is what makes the old one dead at once rather than at the next
  * cache expiry.
  */
-export const routineTriggers = hos.table(
+export const routineTriggers = flywheel.table(
   "routine_triggers",
   {
     id: uuid("id").primaryKey(),
@@ -4174,7 +4174,7 @@ export const routineTriggers = hos.table(
  * open" and "it fired at 09:00 and failed" are three different answers to *why is there no task today*, and
  * an empty table answers none of them. This is the row `View all runs` lists and the audit line links to.
  */
-export const routineRuns = hos.table(
+export const routineRuns = flywheel.table(
   "routine_runs",
   {
     id: uuid("id").primaryKey(),
@@ -4203,7 +4203,7 @@ export const routineRuns = hos.table(
 );
 
 /** A submitted review stays attributable when the interaction reopens for another revision. */
-export const documentReviewSubmissions = hos.table("document_review_submissions", {
+export const documentReviewSubmissions = flywheel.table("document_review_submissions", {
   id: uuid("id").primaryKey(),
   companyId: companyId(),
   interactionId: uuid("interaction_id").notNull().references(() => taskInteractions.id, { onDelete: "cascade" }),
@@ -4227,7 +4227,7 @@ export const documentReviewSubmissions = hos.table("document_review_submissions"
  * first owner in this product that needs them. A thread names the revision it was made against and quotes the passage, so it still reads correctly
  * after the document has moved on — the quote is what the reader sees, not an offset into text that changed.
  */
-export const documentAnnotations = hos.table(
+export const documentAnnotations = flywheel.table(
   "document_annotations",
   {
     id: uuid("id").primaryKey(),
@@ -4257,7 +4257,7 @@ export const documentAnnotations = hos.table(
 );
 
 /** The thread under one annotation. The first comment is written with the thread, so a thread is never empty. */
-export const documentAnnotationComments = hos.table(
+export const documentAnnotationComments = flywheel.table(
   "document_annotation_comments",
   {
     id: uuid("id").primaryKey(),
@@ -4285,7 +4285,7 @@ export const documentAnnotationComments = hos.table(
  * went with it is the one that was true then. Nothing in `bundle` is a secret value, a password hash, a
  * session token or an API key: `portability.test.ts` scans the serialised bundle for each class.
  */
-export const companyExports = hos.table(
+export const companyExports = flywheel.table(
   "company_exports",
   {
     id: uuid("id").primaryKey(),
@@ -4308,7 +4308,7 @@ export const companyExports = hos.table(
  * the same company or a new one. The request is kept without its bundle (that can be a megabyte) but with
  * the bundle's size and source, so the job page can say what was imported and from where.
  */
-export const companyImportJobs = hos.table(
+export const companyImportJobs = flywheel.table(
   "company_import_jobs",
   {
     id: uuid("id").primaryKey(),
@@ -4333,7 +4333,7 @@ export const companyImportJobs = hos.table(
  * user code into a page here. Both codes are stored hashed; the user code is short and typed, so it also has
  * an expiry of minutes and a cap on how many may be pending at once.
  */
-export const publicMcpDeviceRequests = hos.table(
+export const publicMcpDeviceRequests = flywheel.table(
   "public_mcp_device_requests",
   {
     id: uuid("id").primaryKey(),
@@ -4361,7 +4361,7 @@ export const publicMcpDeviceRequests = hos.table(
  * with the same `requestId` and the same arguments and gets the recorded answer; the same id with different
  * arguments is refused, because that is not a retry.
  */
-export const publicMcpReceipts = hos.table(
+export const publicMcpReceipts = flywheel.table(
   "public_mcp_receipts",
   {
     id: uuid("id").primaryKey(),
@@ -4384,7 +4384,7 @@ export const publicMcpReceipts = hos.table(
  * A client asking to be told when something changes: a task's thread, or every task's. The signing secret is
  * in the vault under a key named by the row and is answered to the client once, at subscription.
  */
-export const publicMcpSubscriptions = hos.table(
+export const publicMcpSubscriptions = flywheel.table(
   "public_mcp_subscriptions",
   {
     id: uuid("id").primaryKey(),
@@ -4405,7 +4405,7 @@ export const publicMcpSubscriptions = hos.table(
 );
 
 /** One event on its way to one subscription: three attempts, then the subscription is stopped and says so. */
-export const publicMcpDeliveries = hos.table(
+export const publicMcpDeliveries = flywheel.table(
   "public_mcp_deliveries",
   {
     id: uuid("id").primaryKey(),
@@ -4424,7 +4424,7 @@ export const publicMcpDeliveries = hos.table(
 );
 
 /** A short-lived, single-use URL to put a file on a task or take one off it. The token is stored hashed. */
-export const publicMcpFileTickets = hos.table(
+export const publicMcpFileTickets = flywheel.table(
   "public_mcp_file_tickets",
   {
     id: uuid("id").primaryKey(),
@@ -4458,7 +4458,7 @@ export const publicMcpFileTickets = hos.table(
  * proxy live in the vault (`BROWSER_IDENTITY_<ID>_STATE`, `BROWSER_IDENTITY_<ID>_PROXY`); this row is the name,
  * the origins, the device and the last word on whether the login still holds.
  */
-export const browserIdentities = hos.table(
+export const browserIdentities = flywheel.table(
   "browser_identities",
   {
     id: uuid("id").primaryKey(),
@@ -4497,7 +4497,7 @@ export const browserIdentities = hos.table(
 );
 
 /** The task's place in the browser-process queue. A released place is reserved briefly while its wake runs. */
-export const browserCapacityWaits = hos.table(
+export const browserCapacityWaits = flywheel.table(
   "browser_capacity_waits",
   {
     id: uuid("id").primaryKey(),
@@ -4515,7 +4515,7 @@ export const browserCapacityWaits = hos.table(
   (t) => [unique("browser_capacity_waits_task_profile").on(t.taskId, t.profileId), index("browser_capacity_waits_company_idx").on(t.companyId, t.createdAt)],
 );
 
-export const browserSessions = hos.table(
+export const browserSessions = flywheel.table(
   "browser_sessions",
   {
     id: uuid("id").primaryKey(),
@@ -4602,7 +4602,7 @@ export const browserSessions = hos.table(
 );
 
 /** One piece of browsing the agent asked for, in one session; its cost is accounted as it is learned. */
-export const browserRuns = hos.table(
+export const browserRuns = flywheel.table(
   "browser_runs",
   {
     id: uuid("id").primaryKey(),
@@ -4632,7 +4632,7 @@ export const browserRuns = hos.table(
 );
 
 /** A browser the provider opened for a session: what the live view and the viewport address. */
-export const browserInstances = hos.table(
+export const browserInstances = flywheel.table(
   "browser_instances",
   {
     id: uuid("id").primaryKey(),
@@ -4649,7 +4649,7 @@ export const browserInstances = hos.table(
 );
 
 /** Per-connection settings: which saved profiles an agent may open, and the most one run may cost. */
-export const browserSettings = hos.table("browser_settings", {
+export const browserSettings = flywheel.table("browser_settings", {
   connectionId: uuid("connection_id")
     .primaryKey()
     .references(() => toolConnections.id, { onDelete: "cascade" }),
@@ -4673,7 +4673,7 @@ export const browserSettings = hos.table("browser_settings", {
  * this shape or any other: `company_secret_proposals` stays the only door for a value. `connection_id` records
  * which connection answered it, so the key result that was waiting on the account can start reading its number.
  */
-export const accessRequests = hos.table(
+export const accessRequests = flywheel.table(
   "access_requests",
   {
     id: uuid("id").primaryKey(),
@@ -4749,7 +4749,7 @@ export const accessRequests = hos.table(
 );
 
 /** Other live tasks waiting for the same scoped resource and operation. */
-export const accessRequestDependents = hos.table("access_request_dependents", {
+export const accessRequestDependents = flywheel.table("access_request_dependents", {
   requestId: uuid("request_id").notNull().references(() => accessRequests.id, { onDelete: "cascade" }),
   taskId: uuid("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
 }, t => [primaryKey({ columns: [t.requestId, t.taskId] })]);
@@ -4764,7 +4764,7 @@ export const accessRequestDependents = hos.table("access_request_dependents", {
  * and not a place, so a rail built from it draws the Boss at the top and everybody under him. A team owns its
  * business functions, and `leadAgentId` is the one agent a person asks about the whole team.
  */
-export const teams = hos.table(
+export const teams = flywheel.table(
   "teams",
   {
     id: uuid("id").primaryKey(),
@@ -4787,7 +4787,7 @@ export const teams = hos.table(
 );
 
 /** A key remains reserved after its team is deleted so old task links keep their meaning. */
-export const taskNamespaces = hos.table("task_namespaces", {
+export const taskNamespaces = flywheel.table("task_namespaces", {
   id: uuid("id").defaultRandom().primaryKey(),
   companyId: companyId(),
   key: text("key").notNull(),
@@ -4808,7 +4808,7 @@ export const taskNamespaces = hos.table("task_namespaces", {
  * A slug is unique in the organization across `teams.slug` and this table, so an old address names one team. When a
  * team takes back one of its own old slugs, the row goes.
  */
-export const teamPreviousSlugs = hos.table(
+export const teamPreviousSlugs = flywheel.table(
   "team_previous_slugs",
   {
     id: uuid("id").primaryKey(),
@@ -4832,7 +4832,7 @@ export const teamPreviousSlugs = hos.table(
  * person writes solutions by hand and seven booleans per entry is a transcription error waiting to happen.
  * Instantiation expands the name into the booleans once, and the function can differ from the preset afterwards.
  */
-export const businessFunctions = hos.table(
+export const businessFunctions = flywheel.table(
   "business_functions",
   {
     id: uuid("id").primaryKey(),
@@ -4932,7 +4932,7 @@ export const businessFunctions = hos.table(
  *
  * One row per function and key. A later reach of the same key writes nothing, so `reached_at` is the first time.
  */
-export const functionMilestones = hos.table(
+export const functionMilestones = flywheel.table(
   "function_milestones",
   {
     companyId: companyId(),
@@ -4953,7 +4953,7 @@ export const functionMilestones = hos.table(
  * One row per function and step key. The task, the boss's checkpoint and the work it showed stay null until they exist,
  * and go back to null when they are deleted.
  */
-export const functionPathSteps = hos.table(
+export const functionPathSteps = flywheel.table(
   "function_path_steps",
   {
     id: uuid("id").primaryKey(),
@@ -4985,7 +4985,7 @@ export const functionPathSteps = hos.table(
  *
  * `maxBytes` is per type. One global number cannot be right for both a 58-second video and a PDF invoice.
  */
-export const deliverableTypes = hos.table(
+export const deliverableTypes = flywheel.table(
   "deliverable_types",
   {
     id: uuid("id").primaryKey(),
@@ -5041,7 +5041,7 @@ export const deliverableTypes = hos.table(
  * `source` is where it came from: `agent`, `person`, `routine` or `external`. `external_ref` is the id in the
  * outside system for an `external` one, such as a ticket number.
  */
-export const workProducts = hos.table(
+export const workProducts = flywheel.table(
   "work_products",
   {
     id: uuid("id").primaryKey(),
@@ -5087,21 +5087,21 @@ export const workProducts = hos.table(
 );
 
 /** The creating task's exact approval. A single decision cannot commission two different cases. */
-export const workProductCommissions = hos.table("work_product_commissions", {
+export const workProductCommissions = flywheel.table("work_product_commissions", {
   workProductId: uuid("work_product_id").primaryKey().references(() => workProducts.id, { onDelete: "cascade" }),
   companyId: companyId(),
   approvalId: uuid("approval_id").notNull().references(() => taskInteractions.id, { onDelete: "cascade" }),
 }, t => [uniqueIndex("work_product_commissions_approval_uq").on(t.approvalId)]);
 
 /** Persisted before a team bank receives a query or a work-memory document. */
-export const workProductMemoryBanks = hos.table("work_product_memory_banks", {
+export const workProductMemoryBanks = flywheel.table("work_product_memory_banks", {
   companyId: companyId(),
   bankId: text("bank_id").notNull(),
   providerFingerprint: text("provider_fingerprint").notNull(),
 }, t => [primaryKey({ columns: [t.companyId, t.bankId] })]);
 
 /** Upgrade receipts preserve the legacy address and report link even if the source work is later deleted. */
-export const legacyLookbackDocuments = hos.table("legacy_lookback_documents", {
+export const legacyLookbackDocuments = flywheel.table("legacy_lookback_documents", {
   companyId: companyId(), workProductId: uuid("work_product_id").notNull(),
   teamId: uuid("team_id").notNull(), businessFunctionId: uuid("business_function_id").notNull(),
   reportRevisionId: uuid("report_revision_id").notNull(), localReportUrl: text("local_report_url").notNull(),
@@ -5116,7 +5116,7 @@ export const legacyLookbackDocuments = hos.table("legacy_lookback_documents", {
 ]);
 
 /** Delivery receipts survive deletion of the work, its function and its team. */
-export const workProductMemoryCases = hos.table("work_product_memory_cases", {
+export const workProductMemoryCases = flywheel.table("work_product_memory_cases", {
   id: uuid("id").primaryKey(),
   companyId: companyId(),
   workProductId: uuid("work_product_id").notNull(),
@@ -5177,7 +5177,7 @@ const lookbackColumns = (archived = false) => ({
   lastDeliveryError: text("last_delivery_error"),
 });
 
-export const workProductLookbacks = hos.table(
+export const workProductLookbacks = flywheel.table(
   "work_product_lookbacks",
   lookbackColumns(),
   (t) => [
@@ -5193,12 +5193,12 @@ export const workProductLookbacks = hos.table(
 );
 
 /** Earlier reviews keep their task, citations, and independent retention acknowledgement. */
-export const workProductLookbackHistory = hos.table("work_product_lookback_history", lookbackColumns(true), t => [
+export const workProductLookbackHistory = flywheel.table("work_product_lookback_history", lookbackColumns(true), t => [
   primaryKey({ columns: [t.companyId, t.workProductId, t.generation] }),
   uniqueIndex("lookback_history_task_idx").on(t.leadTaskId),
 ]);
 
-export const allWorkProductLookbacks = hos.view("all_work_product_lookbacks").as(q =>
+export const allWorkProductLookbacks = flywheel.view("all_work_product_lookbacks").as(q =>
   q.select().from(workProductLookbacks).unionAll(q.select().from(workProductLookbackHistory)));
 
 /**
@@ -5206,7 +5206,7 @@ export const allWorkProductLookbacks = hos.view("all_work_product_lookbacks").as
  *
  * One row per event. A move and a send back both record the stage they left and the stage they entered.
  */
-export const workProductActivity = hos.table(
+export const workProductActivity = flywheel.table(
   "work_product_activity",
   {
     id: uuid("id").primaryKey(),
@@ -5242,7 +5242,7 @@ export const workProductActivity = hos.table(
  *
  * One row per function: a function that promised two timings would have two answers to "when does this go out".
  */
-export const commitments = hos.table(
+export const commitments = flywheel.table(
   "commitments",
   {
     id: uuid("id").primaryKey(),
@@ -5277,7 +5277,7 @@ export const commitments = hos.table(
  * the live channel shows 25 skipped slots out of 37, and a counter cannot say why any of them went. A `rate`
  * function needs none of this, because it does the work later.
  */
-export const commitmentSlots = hos.table(
+export const commitmentSlots = flywheel.table(
   "commitment_slots",
   {
     id: uuid("id").primaryKey(),
@@ -5309,7 +5309,7 @@ export const commitmentSlots = hos.table(
  * `fromName` is the words a tile shows: `YouTube Studio`, or `deal rows`. `readAtClock` is null for a number
  * counted from our own rows, because nobody reads one at a time of day.
  */
-export const measures = hos.table(
+export const measures = flywheel.table(
   "measures",
   {
     id: uuid("id").primaryKey(),
@@ -5367,7 +5367,7 @@ export const measures = hos.table(
  * `source` says what read it, and the service writes it from who wrote the fact. An agent that posts
  * `connector` gets `agent`, which is the rule the old model had no way to keep.
  */
-export const facts = hos.table(
+export const facts = flywheel.table(
   "facts",
   {
     id: uuid("id").primaryKey(),
@@ -5423,7 +5423,7 @@ export const facts = hos.table(
  * percent of invoices paid with no human touch means nothing until the bank confirmed the money arrived. So
  * the KPI names what it rests on, and the reading is unverified while any of them is an agent's word.
  */
-export const resultCheckMeasures = hos.table("result_check_measures", {
+export const resultCheckMeasures = flywheel.table("result_check_measures", {
   companyId: companyId(),
   businessFunctionId: uuid("business_function_id").notNull().references(() => businessFunctions.id, { onDelete: "cascade" }),
   taskId: uuid("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
@@ -5438,7 +5438,7 @@ export const resultCheckMeasures = hos.table("result_check_measures", {
   check("result_check_measures_outcome", sql`coalesce((${t.status} is null and ${t.factId} is null and ${t.reason} is null) or (${t.status} = 'recorded' and ${t.factId} is not null) or (${t.status} in ('source_unavailable','missed') and ${t.reason} is not null and ${t.factId} is null), false)`),
 ]);
 
-export const kpis = hos.table(
+export const kpis = flywheel.table(
   "kpis",
   {
     id: uuid("id").primaryKey(),
@@ -5485,7 +5485,7 @@ export const kpis = hos.table(
  * and the decision. The work products carry the values in their choice field, and the readings carry them as
  * dimensions. This row holds what nothing else holds: when it started, when it is read, and what the team decided.
  */
-export const experiments = hos.table(
+export const experiments = flywheel.table(
   "experiments",
   {
     id: uuid("id").primaryKey(),
@@ -5521,7 +5521,7 @@ export const experiments = hos.table(
  * The north star: the one outcome a function works toward. A function has at most one active north star. A change
  * ends the old row and writes a new one, so the history stays.
  */
-export const northStars = hos.table(
+export const northStars = flywheel.table(
   "north_stars",
   {
     id: uuid("id").primaryKey(),
@@ -5554,7 +5554,7 @@ export const northStars = hos.table(
  * The measures of a north star, in the order the boss or the lead gave them. The first one equals
  * `north_stars.measure_key`.
  */
-export const northStarMeasures = hos.table(
+export const northStarMeasures = flywheel.table(
   "north_star_measures",
   {
     northStarId: uuid("north_star_id").notNull().references(() => northStars.id, { onDelete: "cascade" }),
@@ -5565,7 +5565,7 @@ export const northStarMeasures = hos.table(
 );
 
 /** The values of the first measure of a north star on one day. The daily job writes one row each day. */
-export const northStarDays = hos.table(
+export const northStarDays = flywheel.table(
   "north_star_days",
   {
     northStarId: uuid("north_star_id").notNull().references(() => northStars.id, { onDelete: "cascade" }),
@@ -5583,7 +5583,7 @@ export const northStarDays = hos.table(
  * A hypothesis: what the team believes moves a measure, and why. A goal or a test tests one. The slug is the key of
  * the memory tag `hypothesis:<slug>`, so it is unique in the team.
  */
-export const hypotheses = hos.table(
+export const hypotheses = flywheel.table(
   "hypotheses",
   {
     id: uuid("id").primaryKey(),
@@ -5616,7 +5616,7 @@ export const hypotheses = hos.table(
 );
 
 /** A goal: a short target that moves the north star. Each goal tests one hypothesis. */
-export const goals = hos.table(
+export const goals = flywheel.table(
   "goals",
   {
     id: uuid("id").primaryKey(),
@@ -5659,7 +5659,7 @@ export const goals = hos.table(
  * The pace of a goal on one day, from the time the server judged a goal. No code reads or writes it now. The table
  * stays, so the version before this one can run on the schema.
  */
-export const goalPaces = hos.table(
+export const goalPaces = flywheel.table(
   "goal_paces",
   {
     goalId: uuid("goal_id").notNull().references(() => goals.id, { onDelete: "cascade" }),
@@ -5683,7 +5683,7 @@ export const goalPaces = hos.table(
 );
 
 /** A team test: it compares periods with a change against periods without it, to test a hypothesis of scope team. */
-export const teamTests = hos.table(
+export const teamTests = flywheel.table(
   "team_tests",
   {
     id: uuid("id").primaryKey(),
@@ -5722,7 +5722,7 @@ export const teamTests = hos.table(
  *
  * `cleanInARow`, `changesAsked` and `lastOfferedAt` are the trust count of a rule that holds an act.
  */
-export const rules = hos.table(
+export const rules = flywheel.table(
   "rules",
   {
     id: uuid("id").primaryKey(),
@@ -5783,7 +5783,7 @@ export const rules = hos.table(
  * one for each team. The server writes the kind `method`: change the method, because the rule's check failed twice.
  * An older row can hold the kind `plan`.
  */
-export const ruleTasks = hos.table(
+export const ruleTasks = flywheel.table(
   "rule_tasks",
   {
     id: uuid("id").primaryKey(),
@@ -5808,7 +5808,7 @@ export const ruleTasks = hos.table(
  * The server writes the kind `check_failed`. `sourceId` is `review:<id>`: the answer of the review that failed the
  * check. An older row can hold another kind.
  */
-export const ruleHits = hos.table(
+export const ruleHits = flywheel.table(
   "rule_hits",
   {
     id: uuid("id").primaryKey(),
@@ -5827,7 +5827,7 @@ export const ruleHits = hos.table(
 );
 
 /** Part C: the answer of one review to the check of one rule, on one revision of a work product. */
-export const reviewChecks = hos.table(
+export const reviewChecks = flywheel.table(
   "review_checks",
   {
     id: uuid("id").primaryKey(),
@@ -5860,10 +5860,10 @@ export interface DecideState {
 }
 
 /**
- * Spec §5: one call to the decision model, so a person can read why HOS did a thing. `answer` is null when the model
+ * Spec §5: one call to the decision model, so a person can read why Flywheel did a thing. `answer` is null when the model
  * was unreachable. `subjectRef` names what the decision was about, such as `comment:<id>`.
  */
-export const decisions = hos.table(
+export const decisions = flywheel.table(
   "decisions",
   {
     id: uuid("id").primaryKey(),
@@ -5897,7 +5897,7 @@ export const decisions = hos.table(
  * `scope` is the function id of the rule, or `organization` for a rule for every team. A rule change never writes
  * here, so a change and an act never wait on each other's row.
  */
-export const actSamples = hos.table(
+export const actSamples = flywheel.table(
   "act_samples",
   {
     companyId: companyId(),
@@ -5910,7 +5910,7 @@ export const actSamples = hos.table(
 );
 
 /** The boss's response to an invitation that lets the team continue. */
-export const inboxFeedbackReceipts = hos.table(
+export const inboxFeedbackReceipts = flywheel.table(
   "inbox_feedback_receipts",
   {
     requestId: uuid("request_id")
@@ -5926,7 +5926,7 @@ export const inboxFeedbackReceipts = hos.table(
   (t) => [primaryKey({ columns: [t.requestId, t.userId] })],
 );
 
-export const catalogStartReceipts = hos.table(
+export const catalogStartReceipts = flywheel.table(
   "catalog_start_receipts",
   {
     companyId: companyId(),
@@ -5941,7 +5941,7 @@ export const catalogStartReceipts = hos.table(
 );
 
 /** Subject threads share the task comment stream. A separate recipient preserves the one legacy chat per boss and agent. */
-export const inboxSubjects = hos.table(
+export const inboxSubjects = flywheel.table(
   "inbox_subjects",
   {
     taskId: uuid("task_id")
@@ -5956,7 +5956,7 @@ export const inboxSubjects = hos.table(
   (t) => [unique("inbox_subject_origin_uq").on(t.companyId, t.userId, t.origin)],
 );
 
-export const requestThreads = hos.table(
+export const requestThreads = flywheel.table(
   "request_threads",
   {
     handoff: jsonb("handoff").$type<{
@@ -5988,7 +5988,7 @@ export const requestThreads = hos.table(
   (t) => [unique("request_threads_company_id_uq").on(t.companyId, t.id)],
 );
 
-export const requestThreadMessages = hos.table(
+export const requestThreadMessages = flywheel.table(
   "request_thread_messages",
   {
     id: uuid("id").primaryKey(),
@@ -6013,7 +6013,7 @@ export const requestThreadMessages = hos.table(
   ],
 );
 
-export const requestThreadAttempts = hos.table(
+export const requestThreadAttempts = flywheel.table(
   "request_thread_attempts",
   {
     id: uuid("id").primaryKey(),
@@ -6036,7 +6036,7 @@ export const requestThreadAttempts = hos.table(
   ],
 );
 
-export const requestReviewObligations = hos.table(
+export const requestReviewObligations = flywheel.table(
   "request_review_obligations",
   {
     companyId: companyId(),
@@ -6063,7 +6063,7 @@ export const requestReviewObligations = hos.table(
 );
 
 /** Agent transmissions can reuse an existing attempt without appending a notification-bearing message. */
-export const requestDecisionDeliveries = hos.table("request_decision_deliveries", {
+export const requestDecisionDeliveries = flywheel.table("request_decision_deliveries", {
   companyId: companyId(),
   deliveryKey: uuid("delivery_key").notNull(),
   threadId: uuid("thread_id").notNull(),
@@ -6078,7 +6078,7 @@ export const requestDecisionDeliveries = hos.table("request_decision_deliveries"
   foreignKey({ columns: [t.companyId, t.threadId], foreignColumns: [requestThreads.companyId, requestThreads.id], name: "request_delivery_thread_fk" }).onDelete("cascade"),
 ]);
 
-export const requestThreadCommands = hos.table(
+export const requestThreadCommands = flywheel.table(
   "request_thread_commands",
   {
     companyId: companyId(),
@@ -6098,7 +6098,7 @@ export const requestThreadCommands = hos.table(
   ],
 );
 
-export const requestThreadReaders = hos.table(
+export const requestThreadReaders = flywheel.table(
   "request_thread_readers",
   {
     threadId: uuid("thread_id").notNull(),
@@ -6111,7 +6111,7 @@ export const requestThreadReaders = hos.table(
   ],
 );
 
-export const requestThreadSources = hos.table(
+export const requestThreadSources = flywheel.table(
   "request_thread_sources",
   {
     companyId: companyId(),
@@ -6126,7 +6126,7 @@ export const requestThreadSources = hos.table(
   ],
 );
 
-export const requestThreadAttachments = hos.table(
+export const requestThreadAttachments = flywheel.table(
   "request_thread_attachments",
   {
     id: uuid("id").primaryKey(),
@@ -6139,7 +6139,7 @@ export const requestThreadAttachments = hos.table(
 );
 
 /** One handling assignment per original feedback event, including direct replies on existing tasks. */
-export const feedbackDecisions = hos.table("feedback_decisions", {
+export const feedbackDecisions = flywheel.table("feedback_decisions", {
   id: uuid("id").primaryKey(),
   companyId: companyId(),
   teamId: uuid("team_id").notNull().references(() => teams.id, { onDelete: "cascade" }),
@@ -6151,7 +6151,7 @@ export const feedbackDecisions = hos.table("feedback_decisions", {
   nextDelivery: tz("next_delivery"),
 }, t => [unique("feedback_decision_source_uq").on(t.companyId,t.sourceId), index("feedback_decision_task_idx").on(t.taskId), index("feedback_decision_delivery_idx").on(t.nextDelivery)]);
 
-export const feedbackDecisionRevisions = hos.table("feedback_decision_revisions", {
+export const feedbackDecisionRevisions = flywheel.table("feedback_decision_revisions", {
   decisionId: uuid("decision_id").notNull().references(() => feedbackDecisions.id, { onDelete: "cascade" }),
   number: integer("number").notNull(),
   content: jsonb("content").$type<FeedbackDecisionReport>().notNull(),
@@ -6159,20 +6159,20 @@ export const feedbackDecisionRevisions = hos.table("feedback_decision_revisions"
 }, t => [primaryKey({columns:[t.decisionId,t.number]})]);
 
 /** Snapshots are immutable. The number on a work product selects its historical field definitions. */
-export const workTypeVersions = hos.table("work_type_versions", {
+export const workTypeVersions = flywheel.table("work_type_versions", {
   companyId: companyId(),
   typeId: uuid("type_id").notNull().references(() => deliverableTypes.id, { onDelete: "cascade" }),
   version: integer("version").notNull(), fields: jsonb("fields").$type<DeliverableField[]>().notNull(),
   reason: text("reason").notNull(), actorId: uuid("actor_id"), createdAt: createdAt(),
 }, t => [primaryKey({columns:[t.typeId, t.version]})]);
 
-export const evidenceTypes = hos.table("evidence_types", {
+export const evidenceTypes = flywheel.table("evidence_types", {
   id: uuid("id").primaryKey(), companyId: companyId(),
   businessFunctionId: uuid("business_function_id").notNull().references(() => businessFunctions.id, {onDelete:"cascade"}),
   key: text("key").notNull(), activeVersion: integer("active_version").notNull().default(1),
 }, t => [uniqueIndex("evidence_type_key_uq").on(t.businessFunctionId,t.key)]);
 
-export const evidenceTypeVersions = hos.table("evidence_type_versions", {
+export const evidenceTypeVersions = flywheel.table("evidence_type_versions", {
   id: uuid("id").primaryKey(), companyId: companyId(),
   evidenceTypeId: uuid("evidence_type_id").notNull().references(() => evidenceTypes.id, {onDelete:"cascade"}),
   version: integer("version").notNull(),
@@ -6180,7 +6180,7 @@ export const evidenceTypeVersions = hos.table("evidence_type_versions", {
   reason: text("reason").notNull(), actorId: uuid("actor_id"), createdAt: createdAt(),
 }, t => [uniqueIndex("evidence_type_version_uq").on(t.evidenceTypeId,t.version)]);
 
-export const finalStagePolicies = hos.table("final_stage_policies", {
+export const finalStagePolicies = flywheel.table("final_stage_policies", {
   id: uuid("id").primaryKey(), companyId: companyId(),
   typeId: uuid("type_id").notNull().references(() => deliverableTypes.id, {onDelete:"cascade"}),
   // Retiring a stage preserves the historical policy and its observations.
@@ -6189,7 +6189,7 @@ export const finalStagePolicies = hos.table("final_stage_policies", {
   version: integer("version").notNull(), createdAt: createdAt(),
 }, t => [uniqueIndex("final_stage_policy_version_uq").on(t.typeId,t.stageId,t.version)]);
 
-export const workProductEvidence = hos.table("work_product_evidence", {
+export const workProductEvidence = flywheel.table("work_product_evidence", {
   id: uuid("id").primaryKey(), companyId: companyId(),
   businessFunctionId: uuid("business_function_id").notNull().references(() => businessFunctions.id, {onDelete:"cascade"}),
   workProductId: uuid("work_product_id").notNull().references(() => workProducts.id, {onDelete:"cascade"}),
@@ -6208,14 +6208,14 @@ export const workProductEvidence = hos.table("work_product_evidence", {
 }, t => [uniqueIndex("work_evidence_replay_uq").on(t.workProductId,t.idempotencyKey),
   index("work_evidence_history_idx").on(t.workProductId,t.observedAt,t.recordedAt,t.id)]);
 
-export const workEvidenceTargets = hos.table("work_evidence_targets", {
+export const workEvidenceTargets = flywheel.table("work_evidence_targets", {
   companyId: companyId(), workProductId: uuid("work_product_id").notNull().references(() => workProducts.id,{onDelete:"cascade"}),
   policyId: uuid("policy_id").notNull().references(() => finalStagePolicies.id,{onDelete:"cascade"}),
   observationId: uuid("observation_id").notNull().references(() => workProductEvidence.id,{onDelete:"cascade"}),
 },t => [primaryKey({columns:[t.workProductId,t.policyId]})]);
 
 /** Each external identity claimed under an installed policy belongs to one work product, even after replacement. */
-export const workEvidenceClaims = hos.table("work_evidence_claims", {
+export const workEvidenceClaims = flywheel.table("work_evidence_claims", {
   companyId: companyId(),
   namespace: text("namespace").notNull(),
   identityHash: text("identity_hash").notNull(),
@@ -6228,7 +6228,7 @@ export const workEvidenceClaims = hos.table("work_evidence_claims", {
 ]);
 
 /** Release bytes and resolved installation revisions are retained across activation and rollback. */
-export const packageReleases = hos.table("package_releases", {
+export const packageReleases = flywheel.table("package_releases", {
   id: uuid("id").primaryKey(),
   packageId: text("package_id").notNull(),
   version: text("version").notNull(),
@@ -6237,7 +6237,7 @@ export const packageReleases = hos.table("package_releases", {
   createdAt: createdAt(),
 }, t => [uniqueIndex("package_release_identity_uq").on(t.packageId, t.version)]);
 
-export const packageInstallations = hos.table("package_installations", {
+export const packageInstallations = flywheel.table("package_installations", {
   id: uuid("id").primaryKey(), companyId: companyId(),
   teamId: uuid("team_id").notNull().references(() => teams.id, { onDelete: "cascade" }),
   businessFunctionId: uuid("business_function_id").notNull().unique().references(() => businessFunctions.id, { onDelete: "cascade" }),
@@ -6255,7 +6255,7 @@ export const packageInstallations = hos.table("package_installations", {
   createdAt: createdAt(),
 });
 
-export const packageInstallationRevisions = hos.table("package_installation_revisions", {
+export const packageInstallationRevisions = flywheel.table("package_installation_revisions", {
   id: uuid("id").primaryKey(),
   installationId: uuid("installation_id").notNull().references(() => packageInstallations.id, { onDelete: "cascade" }),
   releaseId: uuid("release_id").notNull().references(() => packageReleases.id),
@@ -6266,20 +6266,20 @@ export const packageInstallationRevisions = hos.table("package_installation_revi
   createdAt: createdAt(),
 });
 
-export const packageApplyReceipts = hos.table("package_apply_receipts", {
+export const packageApplyReceipts = flywheel.table("package_apply_receipts", {
   companyId: companyId(), requestKey: text("request_key").notNull(),
   actorId: uuid("actor_id").notNull(), inputDigest: text("input_digest").notNull(),
   result: jsonb("result").$type<SolutionInstantiated>().notNull(),
 }, t => [primaryKey({ columns: [t.companyId, t.requestKey] })]);
 
-export const packageProvisioningIntents = hos.table("package_provisioning_intents", {
+export const packageProvisioningIntents = flywheel.table("package_provisioning_intents", {
   id: uuid("id").primaryKey(),
   revisionId: uuid("revision_id").notNull().references(() => packageInstallationRevisions.id, { onDelete: "cascade" }),
   targetId: text("target_id").notNull(), artifactId: text("artifact_id").notNull(), lockDigest: text("lock_digest").notNull(),
   state: text("state").notNull().default("pending"), createdAt: createdAt(),
 }, t => [uniqueIndex("package_provision_intent_uq").on(t.revisionId,t.targetId,t.artifactId)]);
 
-export const packageTargetArtifacts = hos.table("package_target_artifacts", {
+export const packageTargetArtifacts = flywheel.table("package_target_artifacts", {
   targetId: text("target_id").notNull(),
   lockDigest: text("lock_digest").notNull(),
   state: text("state").notNull(),
@@ -6290,7 +6290,7 @@ export const packageTargetArtifacts = hos.table("package_target_artifacts", {
   probe: text("probe"),
 }, t => [primaryKey({ columns: [t.targetId, t.lockDigest] })]);
 
-export const packageRunRevisions = hos.table("package_run_revisions", {
+export const packageRunRevisions = flywheel.table("package_run_revisions", {
   runId: uuid("run_id").primaryKey().references(() => runs.id, { onDelete: "cascade" }),
   revisionId: uuid("revision_id").notNull().references(() => packageInstallationRevisions.id),
   stageKey: text("stage_key"),
@@ -6300,7 +6300,7 @@ export const packageRunRevisions = hos.table("package_run_revisions", {
   }>(),
 });
 
-export const packageSubmissions = hos.table("package_submissions", {
+export const packageSubmissions = flywheel.table("package_submissions", {
   id: uuid("id").primaryKey(),
   companyId: companyId(),
   targetId: text("target_id").notNull(),
@@ -6311,7 +6311,7 @@ export const packageSubmissions = hos.table("package_submissions", {
   createdAt: createdAt(),
 }, t => [uniqueIndex("package_submission_operation_uq").on(t.companyId,t.targetId,t.operationId)]);
 
-export const packageAccountBindings = hos.table("package_account_bindings", {
+export const packageAccountBindings = flywheel.table("package_account_bindings", {
   installationId: uuid("installation_id").notNull().references(() => packageInstallations.id, { onDelete: "cascade" }),
   slot: text("slot").notNull(),
   targetId: text("target_id").notNull(),
@@ -6323,7 +6323,7 @@ export const packageAccountBindings = hos.table("package_account_bindings", {
   check("package_binding_spend_positive", sql`${t.maxCostCents} is null or ${t.maxCostCents} > 0`),
 ]);
 
-export const packageRevisionAccountBindings = hos.table("package_revision_account_bindings", {
+export const packageRevisionAccountBindings = flywheel.table("package_revision_account_bindings", {
   installationId: uuid("installation_id").notNull().references(() => packageInstallations.id, { onDelete: "cascade" }),
   revisionId: uuid("revision_id").notNull().references(() => packageInstallationRevisions.id, { onDelete: "cascade" }),
   slot: text("slot").notNull(),
@@ -6338,7 +6338,7 @@ export const packageRevisionAccountBindings = hos.table("package_revision_accoun
 
 /** Immutable vendored source bytes, independent of any worker's observed software cache. */
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
-export const packageVendoredChunks = hos.table("package_vendored_chunks", {
+export const packageVendoredChunks = flywheel.table("package_vendored_chunks", {
   digest: text("digest").notNull(),
   ordinal: integer("ordinal").notNull(),
   bytes: bytea("bytes").notNull(),
@@ -6353,23 +6353,23 @@ const slackDestination = () => ({
   dmId: text("dm_id").notNull(),
 });
 
-export const slackInboxLinkChallenges = hos.table("slack_inbox_link_challenges", {
+export const slackInboxLinkChallenges = flywheel.table("slack_inbox_link_challenges", {
   ...slackDestination(), tokenHash: text("token_hash").notNull(), createdAt: createdAt(),
 }, t => [primaryKey({ columns: [t.companyId, t.userId] })]);
 
-export const slackInboxPreferences = hos.table("slack_inbox_preferences", {
+export const slackInboxPreferences = flywheel.table("slack_inbox_preferences", {
   ...slackDestination(), generation: uuid("generation").notNull(), enabledAt: tz("enabled_at").notNull(),
   enabled: boolean("enabled").notNull(), lastError: text("last_error"),
 }, t => [primaryKey({ columns: [t.companyId, t.userId] }), unique("slack_inbox_generation_uq").on(t.generation)]);
 
-export const slackInboxMirrors = hos.table("slack_inbox_mirrors", {
+export const slackInboxMirrors = flywheel.table("slack_inbox_mirrors", {
   ...slackDestination(), id: uuid("id").primaryKey(), generation: uuid("generation").notNull(),
   sourceKind: text("source_kind").$type<"thread" | "task">().notNull(), sourceId: uuid("source_id").notNull(),
   rootTs: text("root_ts"),
 }, t => [unique("slack_inbox_source_uq").on(t.generation, t.sourceKind, t.sourceId),
   unique("slack_inbox_dm_thread_uq").on(t.endpointId, t.dmId, t.rootTs)]);
 
-export const slackInboxDeliveries = hos.table("slack_inbox_deliveries", {
+export const slackInboxDeliveries = flywheel.table("slack_inbox_deliveries", {
   id: uuid("id").primaryKey(),
   mirrorId: uuid("mirror_id").notNull().references(() => slackInboxMirrors.id, { onDelete: "cascade" }),
   messageId: uuid("message_id").notNull(),
@@ -6380,7 +6380,7 @@ export const slackInboxDeliveries = hos.table("slack_inbox_deliveries", {
 }, t => [unique("slack_inbox_message_uq").on(t.mirrorId, t.messageId), index("slack_inbox_ready_idx").on(t.state, t.nextAt)]);
 
 /** In-flight, administrator-owned HTTP MCP setup. The sealed payload includes temporary credentials. */
-export const customMcpDrafts = hos.table("custom_mcp_drafts", {
+export const customMcpDrafts = flywheel.table("custom_mcp_drafts", {
   id: uuid("id").primaryKey(),
   companyId: uuid("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
   userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),

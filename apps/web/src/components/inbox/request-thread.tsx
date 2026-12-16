@@ -13,8 +13,8 @@ import {
   reviewDecisionLabel, ApprovePayload, CheckboxPayload, ConfirmationPayload, ItemVerdictsPayload, QuestionsPayload, SuggestedTasksPayload,
   RequestThreadMutationResult, ReviewPreviewUrl,
   type AccessRequest, type FeedbackItem, type MailboxRow, type RequestThreadAction, type RequestThreadAttachment, type RequestThreadDetail, type RequestThreadMessage, type RequestReplyIntent,
-} from "@hindsight-os/shared";
-import { Button, Textarea } from "@hindsight-os/ui";
+} from "@hindsightai/shared";
+import { Button, Textarea } from "@hindsightai/ui";
 import { useCompany } from "@/components/company-context";
 import { ErrorState } from "@/components/error-state";
 import { DocumentReviewSession, ReviewDiscoveryStatus, useDocumentReviewSession } from "@/components/review/document-review-session";

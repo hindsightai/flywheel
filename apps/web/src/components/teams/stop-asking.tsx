@@ -3,8 +3,8 @@
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import type { Rule, RuleHolding, RuleOffer } from "@hindsight-os/shared";
-import { Button, cn } from "@hindsight-os/ui";
+import type { Rule, RuleHolding, RuleOffer } from "@hindsightai/shared";
+import { Button, cn } from "@hindsightai/ui";
 import { useAllowRuleTool, useDeclineRuleOffer, useRuleHolding, useStopHolding, useTakeRuleOffer } from "@/lib/api/rules";
 import { useApiErrorMessage } from "@/lib/api/errors";
 import { useCompany } from "@/components/company-context";

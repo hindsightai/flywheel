@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { ListChecks } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { Button } from "@hindsight-os/ui";
+import { Button } from "@hindsightai/ui";
 import { flattenTasks, useTasks, type TaskFilters } from "@/lib/api/tasks";
 import { useBusinessFunctions } from "@/lib/api/teams";
 import { sortTasks, type BoardLanes, type TasksGroup, type TasksSort, type TasksView } from "@/lib/task-view";

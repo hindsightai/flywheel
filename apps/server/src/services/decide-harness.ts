@@ -9,7 +9,7 @@ import { resolveOnPath } from "../adapters/process";
 import type { AdapterRegistry } from "../adapters/registry";
 import { spawnWithStreams } from "../adapters/spawn";
 import type { Logger } from "../log";
-import type { DecideKind } from "@hindsight-os/db";
+import type { DecideKind } from "@hindsightai/db";
 
 /**
  * The owner's decision of 2026-11-23: the decision model is a faster LLM. Without it, the harness makes the decision.
@@ -221,7 +221,7 @@ export function createHarnessDecider(deps: HarnessDeciderDeps): HarnessDecider {
       return slot(async () => {
         let cwd: string | null = null;
         try {
-          cwd = await mkdtemp(join(deps.tmpRoot ?? tmpdir(), "hos-decide-"));
+          cwd = await mkdtemp(join(deps.tmpRoot ?? tmpdir(), "flywheel-decide-"));
           const secrets = await deps.env(input.companyId);
           const env = backend === "claude_local" ? buildClaudeEnv(process.env, secrets, {}) : buildCodexEnv(process.env, secrets);
           const r = await run({

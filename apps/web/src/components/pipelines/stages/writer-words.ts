@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { ChangeWriter } from "@hindsight-os/shared";
+import type { ChangeWriter } from "@hindsightai/shared";
 import { useMe } from "@/lib/api/me";
 
 /** The writer of a change in words. The person who reads the page is "You". */

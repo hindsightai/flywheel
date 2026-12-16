@@ -80,7 +80,7 @@ export function remoteUrl(config: Record<string, unknown>, credentials: Record<s
 
 export const defaultConnector: McpConnector = async (input) => {
   const bank = input.config.customMcp === true && input.config.bank ? BankConnection.parse(input.config.bank) : null;
-  const client = new Client({ name: "hindsight-os", version: "0.0.0" }, { capabilities: {} });
+  const client = new Client({ name: "flywheel", version: "0.0.0" }, { capabilities: {} });
   if (input.transport === "local_stdio") {
     if (!input.command) throw new Error("A local tool server needs a command template");
     // Values on `env`, never on `args`: a command line is readable by every process on the machine.

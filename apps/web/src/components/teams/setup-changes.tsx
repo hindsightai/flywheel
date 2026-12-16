@@ -2,8 +2,8 @@
 
 import { useId } from "react";
 import { useTranslations } from "next-intl";
-import type { SetupChange } from "@hindsight-os/shared";
-import { SectionLabel } from "@hindsight-os/ui";
+import type { SetupChange } from "@hindsightai/shared";
+import { SectionLabel } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useApiErrorMessage } from "@/lib/api/errors";
 import { useSetupChanges } from "@/lib/api/setup-changes";

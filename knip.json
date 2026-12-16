@@ -51,9 +51,9 @@
         "next",
         "react",
         "react-dom",
-        "@hindsight-os/agent-mcp",
-        "@hindsight-os/hindsight-client",
-        "@hindsight-os/server"
+        "@hindsightai/agent-mcp",
+        "@hindsightai/hindsight-client",
+        "@hindsightai/server"
       ]
     },
     "packages/plugin-examples": {

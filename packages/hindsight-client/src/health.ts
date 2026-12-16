@@ -1,5 +1,5 @@
-import type { ProbeResult } from "@hindsight-os/shared";
-import { describeError } from "@hindsight-os/shared";
+import type { ProbeResult } from "@hindsightai/shared";
+import { describeError } from "@hindsightai/shared";
 
 /** Alias kept so callers can keep saying `HealthResult`; it is the shared probe shape. */
 export type HealthResult = ProbeResult;

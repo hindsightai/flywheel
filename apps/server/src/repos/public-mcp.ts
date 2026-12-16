@@ -7,8 +7,8 @@ import {
   publicMcpTokens,
   users,
   type Executor,
-} from "@hindsight-os/db";
-import type { TenancySlot, User } from "@hindsight-os/shared";
+} from "@hindsightai/db";
+import type { TenancySlot, User } from "@hindsightai/shared";
 
 export type PublicMcpClientRow = typeof publicMcpClients.$inferSelect;
 export type NewPublicMcpClientRow = typeof publicMcpClients.$inferInsert;

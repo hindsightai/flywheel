@@ -35,7 +35,7 @@ test("with nothing configured, doctor fails the config check and says how to fix
   const results = await runChecks(context());
   const config = results.find((r) => r.name === "Configuration")!;
   assert.equal(config.status, "fail");
-  assert.match(config.fix!, /hindsight-os onboard/);
+  assert.match(config.fix!, /flywheel onboard/);
   assert.equal(results.find((r) => r.name === "Node")?.status, "pass");
   // Nothing that needs the configuration is reported: the one failing line above is the whole answer.
   assert.equal(results.find((r) => r.name === "Database"), undefined);
@@ -57,7 +57,7 @@ test("a configured, running instance passes database, memory, service, and ports
       pgReady: async () => true,
       healthy: async () => true,
       isPortFree: async () => false,
-      serviceStatus: async () => ({ platform: "launchd", name: "io.hindsight.os.default", installed: true, active: true, pid: 1, definitionPath: "/p" }),
+      serviceStatus: async () => ({ platform: "launchd", name: "io.hindsightai.flywheel.default", installed: true, active: true, pid: 1, definitionPath: "/p" }),
       harnesses: async () => ({
         recommended: "claude_local",
         items: [
@@ -85,7 +85,7 @@ test("a managed memory service with no model signed in and no key warns with the
   writeConfig(paths, defaultConfig("default"));
   const memoryModel = (await runChecks(context({ healthy: async () => true }))).find((r) => r.name === "Memory model")!;
   assert.equal(memoryModel.status, "warn");
-  assert.match(memoryModel.fix!, /hindsight-os configure --memory embedded/);
+  assert.match(memoryModel.fix!, /flywheel configure --memory embedded/);
 });
 
 test("a managed memory service on Ollama needs no key, and one with a chosen model and key says which model", async () => {
@@ -106,8 +106,8 @@ test("Hindsight Cloud with no API key fails and names the command that sets one;
   const memory = (results: Awaited<ReturnType<typeof runChecks>>) => results.find((r) => r.name === "Memory service")!;
   const missing = memory(await runChecks(context({ healthy: async () => true })));
   assert.equal(missing.status, "fail");
-  assert.match(missing.fix!, /hindsight-os configure --memory cloud/);
-  const keyed = memory(await runChecks(context({ healthy: async () => true, env: { HOS_HINDSIGHT_API_KEY: "hsk_test" } })));
+  assert.match(missing.fix!, /flywheel configure --memory cloud/);
+  const keyed = memory(await runChecks(context({ healthy: async () => true, env: { FLYWHEEL_HINDSIGHT_API_KEY: "hsk_test" } })));
   assert.equal(keyed.status, "pass");
   assert.equal(keyed.message, "Hindsight Cloud, answering");
 });
@@ -118,10 +118,10 @@ test("a memory service run through uvx names where its data is, and warns when t
   const memoryData = (results: Awaited<ReturnType<typeof runChecks>>) => results.find((r) => r.name === "Memory data");
   const missing = memoryData(await runChecks(context({ env: { HOME: userHome } })))!;
   assert.equal(missing.status, "warn");
-  assert.match(missing.message, /\.pg0\/instances\/hindsight-os-default/);
+  assert.match(missing.message, /\.pg0\/instances\/flywheel-default/);
   assert.match(missing.fix!, /update/);
 
-  mkdirSync(join(userHome, ".pg0", "instances", "hindsight-os-default", "data"), { recursive: true });
+  mkdirSync(join(userHome, ".pg0", "instances", "flywheel-default", "data"), { recursive: true });
   assert.equal(memoryData(await runChecks(context({ env: { HOME: userHome } })))?.status, "pass");
 
   // A container keeps the data in its own volume, so there is no directory to look for.
@@ -206,10 +206,10 @@ test("doctor exits non-zero when a check failed, so a script can gate on it", as
   const cli = fileURLToPath(new URL("../../src/index.ts", import.meta.url));
   const empty = tempHome();
   after(empty.cleanup);
-  const broken = spawnSync(process.execPath, ["--import", "tsx", cli, "doctor", "--only", "node"], { env: { ...process.env, HOS_HOME: empty.home, HOS_INSTANCE: "default" }, encoding: "utf8" });
+  const broken = spawnSync(process.execPath, ["--import", "tsx", cli, "doctor", "--only", "node"], { env: { ...process.env, FLYWHEEL_HOME: empty.home, FLYWHEEL_INSTANCE: "default" }, encoding: "utf8" });
   assert.equal(broken.status, 1, broken.stdout + broken.stderr);
   assert.match(broken.stdout, /No configuration for instance default/);
-  assert.match(broken.stdout, /Run `hindsight-os onboard`/);
+  assert.match(broken.stdout, /Run `flywheel onboard`/);
 });
 
 test("the browser check passes on the browser the server finds, and names browser install when there is none", async () => {
@@ -217,14 +217,14 @@ test("the browser check passes on the browser the server finds, and names browse
   const none = await runChecks(context({ findChromium: () => null }), { only: ["browser"] });
   const missing = none.find((r) => r.name === "Browser")!;
   assert.equal(missing.status, "warn");
-  assert.match(missing.fix!, /hindsight-os browser install/);
+  assert.match(missing.fix!, /flywheel browser install/);
 
   const found = await runChecks(context({ findChromium: () => "/usr/bin/chromium" }), { only: ["browser"] });
   assert.deepEqual(found.find((r) => r.name === "Browser"), { name: "Browser", status: "pass", message: "/usr/bin/chromium, with Chrome's sandbox" });
-  const bare = await runChecks(context({ findChromium: () => "/usr/bin/chromium", env: { HOS_CHROMIUM_NO_SANDBOX: "1" } }), { only: ["browser"] });
-  assert.equal(bare.find((r) => r.name === "Browser")?.message, "/usr/bin/chromium, without Chrome's sandbox (HOS_CHROMIUM_NO_SANDBOX=1)");
+  const bare = await runChecks(context({ findChromium: () => "/usr/bin/chromium", env: { FLYWHEEL_CHROMIUM_NO_SANDBOX: "1" } }), { only: ["browser"] });
+  assert.equal(bare.find((r) => r.name === "Browser")?.message, "/usr/bin/chromium, without Chrome's sandbox (FLYWHEEL_CHROMIUM_NO_SANDBOX=1)");
 
-  const relay = await runChecks(context({ env: { HOS_BROWSER_RELAY_URL: "http://127.0.0.1:9222" } }), { only: ["browser"] });
+  const relay = await runChecks(context({ env: { FLYWHEEL_BROWSER_RELAY_URL: "http://127.0.0.1:9222" } }), { only: ["browser"] });
   assert.equal(relay.find((r) => r.name === "Browser")?.status, "pass");
 
   const exec = fakeExec({ "ldd /usr/bin/chromium": { stdout: "\tlibnss3.so => not found\n" } });
@@ -232,7 +232,7 @@ test("the browser check passes on the browser the server finds, and names browse
   const broken = libs.find((r) => r.name === "Browser")!;
   assert.equal(broken.status, "warn");
   assert.match(broken.message, /cannot load libnss3\.so/);
-  assert.match(broken.fix!, /hindsight-os browser install/);
+  assert.match(broken.fix!, /flywheel browser install/);
 });
 
 test("doctor media prints one line for each missing media part, with the command that installs it", async () => {
@@ -246,9 +246,9 @@ test("doctor media prints one line for each missing media part, with the command
     name: "Media",
     status: "warn",
     message: "Not installed: ffmpeg and ffprobe",
-    fix: "Run `sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg`, or `hindsight-os media install`",
+    fix: "Run `sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg`, or `flywheel media install`",
   });
-  assert.ok(media.some((r) => r.message === "Not installed: the Kokoro voice" && r.fix === "Run `hindsight-os media install`"));
+  assert.ok(media.some((r) => r.message === "Not installed: the Kokoro voice" && r.fix === "Run `flywheel media install`"));
 });
 
 test("the tests of the media tools run only when media-tools is named, and name a missing checkout", async () => {
@@ -259,19 +259,19 @@ test("the tests of the media tools run only when media-tools is named, and name 
   assert.match(named.find((r) => r.name === "Media tools")!.message, /There is no media toolkit at .*media\/tools, so its tests cannot run/);
 });
 
-test("doctor media says whether build.sh, qc and hos-say run", async () => {
+test("doctor media says whether build.sh, qc and flywheel-say run", async () => {
   writeConfig(paths, defaultConfig("default"));
   const tools = join(paths.root, "media", "tools");
   const bin = join(paths.root, "media", "bin");
-  for (const file of [join(tools, "video-engine", "build.sh"), join(tools, "bin", "qc"), join(bin, "hos-say")]) {
+  for (const file of [join(tools, "video-engine", "build.sh"), join(tools, "bin", "qc"), join(bin, "flywheel-say")]) {
     mkdirSync(join(file, ".."), { recursive: true });
     writeFileSync(file, "");
   }
-  const exec = fakeExec({ [`${join(tools, "video-engine", "build.sh")} --help`]: {}, [`${join(bin, "hos-say")} --list-voices`]: { stdout: "af_heart\n" }, [`${join(tools, "bin", "qc")} --help`]: { code: 1, stderr: "ModuleNotFoundError: No module named 'svgelements'" } });
+  const exec = fakeExec({ [`${join(tools, "video-engine", "build.sh")} --help`]: {}, [`${join(bin, "flywheel-say")} --list-voices`]: { stdout: "af_heart\n" }, [`${join(tools, "bin", "qc")} --help`]: { code: 1, stderr: "ModuleNotFoundError: No module named 'svgelements'" } });
   const results = await runChecks(context({ exec, env: { PATH: "" } }), { only: ["media"] });
   assert.deepEqual(results.find((r) => r.name === "Media build.sh"), { name: "Media build.sh", status: "pass", message: "It runs" });
-  assert.deepEqual(results.find((r) => r.name === "Media hos-say"), { name: "Media hos-say", status: "pass", message: "It runs" });
-  assert.deepEqual(results.find((r) => r.name === "Media qc"), { name: "Media qc", status: "fail", message: "It does not run: ModuleNotFoundError: No module named 'svgelements'", fix: "Run `hindsight-os media install`" });
+  assert.deepEqual(results.find((r) => r.name === "Media flywheel-say"), { name: "Media flywheel-say", status: "pass", message: "It runs" });
+  assert.deepEqual(results.find((r) => r.name === "Media qc"), { name: "Media qc", status: "fail", message: "It does not run: ModuleNotFoundError: No module named 'svgelements'", fix: "Run `flywheel media install`" });
   rmSync(join(paths.root, "media"), { recursive: true, force: true });
 });
 
@@ -285,7 +285,7 @@ test("doctor media says whether agents can make images, and how to set it up whe
   const warn = notReady.find((r) => r.name === "Media images")!;
   assert.equal(warn.status, "warn");
   assert.match(warn.message, /No image backend is ready on this machine, so agents cannot make images: luna: not ready/);
-  assert.match(warn.fix!, /hindsight-os onboard/);
+  assert.match(warn.fix!, /flywheel onboard/);
   // One backend is enough. imagegen still exits 2, because the other one is not ready.
   const codexOnly = "luna: Codex is signed in (/home/a/.codex)\ngemini: not ready, GEMINI_API_KEY is not set\n";
   const ready = await runChecks(context({ exec: fakeExec({ [`${imagegen} status`]: { code: 2, stdout: codexOnly } }), env: { PATH: "" } }), { only: ["media"] });

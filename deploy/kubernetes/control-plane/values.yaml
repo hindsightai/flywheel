@@ -1,9 +1,9 @@
 # Set this to the tested application image (prefer an immutable digest).
-image: hindsight-os:dev
+image: flywheel:dev
 pullPolicy: IfNotPresent
 # Create these in the release namespace before install. The migration hook uses them too.
-secretName: hos-runtime
-instanceClaim: hos-instance
+secretName: flywheel-runtime
+instanceClaim: flywheel-instance
 # Browser-visible origin. For the development port-forward, use http://localhost:3200.
 publicUrl: http://localhost:3200
 memoryUrl: http://hindsight:8888
@@ -25,8 +25,8 @@ nodeSelector: {}
 # Optional team-profile relay. Keep this a singleton with its own durable profile volume.
 browser:
   enabled: false
-  image: hindsight-browser:dev
-  profileClaim: hos-browser-profiles
+  image: flywheel-browser:dev
+  profileClaim: flywheel-browser-profiles
   runtimeClassName: ""
   # Relative to kubelet's seccomp directory on every eligible browser node.
   seccompProfile: ""

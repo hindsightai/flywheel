@@ -1,6 +1,6 @@
 import { and, count, eq } from "drizzle-orm";
-import { supervisorActions, type Executor } from "@hindsight-os/db";
-import type { BlockedReasonCode } from "@hindsight-os/shared";
+import { supervisorActions, type Executor } from "@hindsightai/db";
+import type { BlockedReasonCode } from "@hindsightai/shared";
 
 export type SupervisorActionRow = typeof supervisorActions.$inferSelect;
 export type NewSupervisorActionRow = typeof supervisorActions.$inferInsert;

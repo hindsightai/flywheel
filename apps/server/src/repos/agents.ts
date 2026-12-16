@@ -1,6 +1,6 @@
 import { and, asc, eq, isNull, lte, ne, or, sql } from "drizzle-orm";
-import { agents, type Executor } from "@hindsight-os/db";
-import { agentAbilities, type Agent, type AgentHarness, type AgentPermissions, type AgentStatus, type BlockedReasonParams, type HeartbeatPolicy, type WebToolAccess } from "@hindsight-os/shared";
+import { agents, type Executor } from "@hindsightai/db";
+import { agentAbilities, type Agent, type AgentHarness, type AgentPermissions, type AgentStatus, type BlockedReasonParams, type HeartbeatPolicy, type WebToolAccess } from "@hindsightai/shared";
 import { toBlockedReason } from "../db/blocked";
 import { nextCheckIn, parseHeartbeatPolicy } from "../runtime/policy";
 

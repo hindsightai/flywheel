@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
-import { documentAnnotationComments, documentAnnotations, documentReviewSubmissions, documentRevisions, requestThreads, tasks, documents, newId, type Database } from "@hindsight-os/db";
-import type { Actor, AnnotationComment, AnnotationCommentCreate, DocumentAnnotation, DocumentAnnotationCreate } from "@hindsight-os/shared";
+import { documentAnnotationComments, documentAnnotations, documentReviewSubmissions, documentRevisions, requestThreads, tasks, documents, newId, type Database } from "@hindsightai/db";
+import type { Actor, AnnotationComment, AnnotationCommentCreate, DocumentAnnotation, DocumentAnnotationCreate } from "@hindsightai/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { requestThreadVisibleTo, type RequestThreadActor } from "../repos/request-threads";
 import { mailVisibleTo } from "../repos/mail-recipient";

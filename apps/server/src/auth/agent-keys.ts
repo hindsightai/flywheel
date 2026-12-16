@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 
-export const AGENT_KEY_PREFIX = "hos_ak_";
+export const AGENT_KEY_PREFIX = "flywheel_ak_";
 /** The prefix plus the first eight hex characters: enough to tell keys apart in a list, useless to an attacker. */
 export const AGENT_KEY_PREFIX_LENGTH = AGENT_KEY_PREFIX.length + 8;
 

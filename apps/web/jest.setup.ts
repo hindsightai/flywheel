@@ -1,7 +1,7 @@
 import {randomUUID} from "node:crypto";
 import "@testing-library/jest-dom";
 import { configure } from "@testing-library/react";
-import "@hindsight-os/ui/testing/jsdom-shims";
+import "@hindsightai/ui/testing/jsdom-shims";
 import mockMessages from "./src/messages/en.json";
 
 // CI runs this suite on a busy runner, next to the tests of the other packages. A findBy or a waitFor gave up
@@ -166,7 +166,7 @@ beforeEach(() => {
   globalThis.__hosTestSearch = undefined;
   globalThis.__hosTestCookies = undefined;
   if (typeof document === "undefined") return;
-  document.cookie = "hos-last-company=; path=/; max-age=0";
+  document.cookie = "flywheel-last-company=; path=/; max-age=0";
   window.localStorage.clear();
 });
 

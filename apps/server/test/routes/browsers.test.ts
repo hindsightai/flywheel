@@ -1,5 +1,5 @@
-import { browserSessions, businessFunctions } from "@hindsight-os/db";
-import type { TaskBrowser, ToolConnection } from "@hindsight-os/shared";
+import { browserSessions, businessFunctions } from "@hindsightai/db";
+import type { TaskBrowser, ToolConnection } from "@hindsightai/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { BrowserUseRequest } from "../../src/services/browser-use-cloud";
@@ -82,7 +82,7 @@ let task: { id: string };
 let key: Record<string, string>;
 
 beforeAll(async () => {
-  ctx = await createTestContext({ publicUrl: "https://hos.test" }, { databaseSuffix: "browsers", browserRequest: provider.request, browserCdp: async (url, method, params) => { cdpCalls.push({ url: url.href, method, params }); return {}; } });
+  ctx = await createTestContext({ publicUrl: "https://flywheel.test" }, { databaseSuffix: "browsers", browserRequest: provider.request, browserCdp: async (url, method, params) => { cdpCalls.push({ url: url.href, method, params }); return {}; } });
 }, 120_000);
 afterAll(async () => {
   await ctx.close();
@@ -116,7 +116,7 @@ describe("the connection", () => {
   it("offers the seven browser tools through the catalogue, with the rules in their descriptions, and never the key", async () => {
     const catalog = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/catalog`)).json()).items as Array<{ toolName: string; riskLevel: string }>;
     expect(catalog.map((t) => t.toolName).sort()).toEqual(["browser_cancel", "browser_continue", "browser_end", "browser_profiles", "browser_sessions", "browser_start", "browser_status"]);
-    // Closing a browser Hindsight OS runs deletes nothing outside it, so no rule holds it, the same as browser_cancel.
+    // Closing a browser Flywheel runs deletes nothing outside it, so no rule holds it, the same as browser_cancel.
     expect(catalog.find((t) => t.toolName === "browser_end")!.riskLevel).toBe("read");
     const mine = (await (await ctx.request("GET", "/api/v1/agents/me/tools", undefined, key)).json()).items as Array<{ name: string; description: string }>;
     const start = mine.find((t) => t.name === "browser_use__browser_start")!;

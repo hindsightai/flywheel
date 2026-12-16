@@ -1,4 +1,4 @@
-import { skills as skillRows, type Executor } from "@hindsight-os/db";
+import { skills as skillRows, type Executor } from "@hindsightai/db";
 import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { ConflictError } from "../errors";
 import type { SkillService } from "./skills";

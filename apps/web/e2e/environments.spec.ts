@@ -1,12 +1,12 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { slugify } from "@hindsight-os/shared";
+import { slugify } from "@hindsightai/shared";
 
 /**
  * Roadmap P4a as one sitting: the operator opens Environments, sees the `Local` one they never made, adds a
  * sandbox, tests it before saving it, saves it, points an agent at it, gives that agent work, and reads the lease
  * the run took and gave back.
  *
- * The fake provider stands in for Modal (`HOS_FAKE_ADAPTER=1` registers both the fake harness and the fake sandbox
+ * The fake provider stands in for Modal (`FLYWHEEL_FAKE_ADAPTER=1` registers both the fake harness and the fake sandbox
  * provider), so this runs on CI with no vendor account and opens no network connection to anybody.
  *
  * The last step is the one only a browser against a real server can make cheaply: the same `process` agent, with
@@ -20,7 +20,7 @@ import { slugify } from "@hindsight-os/shared";
  * params), `apps/web/test/lib/blocked-reason.test.ts` (the rendering) and
  * `apps/web/test/components/environments/environments-page.test.tsx` (the disclosure).
  */
-const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
+const apiUrl = `http://localhost:${process.env.FLYWHEEL_E2E_SERVER_PORT ?? "4810"}`;
 const stamp = Date.now().toString(36);
 const name = `E2E env ${stamp}`;
 const company = { name, slug: slugify(name) };
@@ -148,7 +148,7 @@ test.describe.serial("P4a flow: somewhere for work to run, and a run that takes 
     });
 
     await test.step("they point an agent at it and give it work; the run happens there and the thread says so", async () => {
-      // Hiring asks for a role and nothing else, and `HOS_FAKE_ADAPTER=1` lands it on the fake harness — which
+      // Hiring asks for a role and nothing else, and `FLYWHEEL_FAKE_ADAPTER=1` lands it on the fake harness — which
       // calls the agent API over HTTP exactly as a real one does, so the task actually moves.
       const runner = await json<AgentJson>(request.post(`${apiUrl}/api/v1/companies/${companyId}/agents`, { data: { role: "engineer", name: "Runner" } }));
       expect(runner.harness?.kind).toBe("fake");

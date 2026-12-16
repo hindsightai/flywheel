@@ -1,8 +1,8 @@
-import { isOptionalInteraction, reviewDecisionLabel } from "@hindsight-os/shared";
+import { isOptionalInteraction, reviewDecisionLabel } from "@hindsightai/shared";
 import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
-import { agents, documentRevisions, requestDecisionDeliveries, requestThreadAttachments, requestThreadAttempts, requestThreadMessages, requestThreadSources, requestThreads, tasks, teams, type Executor, type Tx } from "@hindsight-os/db";
-import type { ApprovePayload, AccessRequest, RequestMessageDraft, RequestMessageSender, RequestReviewEvidence, RequestThreadAction, TaskInteraction } from "@hindsight-os/shared";
+import { agents, documentRevisions, requestDecisionDeliveries, requestThreadAttachments, requestThreadAttempts, requestThreadMessages, requestThreadSources, requestThreads, tasks, teams, type Executor, type Tx } from "@hindsightai/db";
+import type { ApprovePayload, AccessRequest, RequestMessageDraft, RequestMessageSender, RequestReviewEvidence, RequestThreadAction, TaskInteraction } from "@hindsightai/shared";
 import { and, asc, desc, eq, isNotNull, lt } from "drizzle-orm";
 import { ConflictError, NotFoundError } from "../errors";
 import { lockCompany } from "../repos/companies";

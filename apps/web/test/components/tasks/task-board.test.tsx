@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { Task } from "@hindsight-os/shared";
+import type { Task } from "@hindsightai/shared";
 import { api, blocked, cmo, company, ids, secondTask, task, thirdTask, writer } from "@test/fixtures";
 import { mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";

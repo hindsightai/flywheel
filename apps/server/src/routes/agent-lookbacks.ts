@@ -1,7 +1,7 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import {
   CompleteLookbackInput, CompleteLookbackResult, LookbackSource, LookbackSourceRef, ReflectOnLookbacksInput, ReflectOnLookbacksResult,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import { requireAgentPrincipal, requireRun, type AgentPrincipal, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { TrustService } from "../services/trust";

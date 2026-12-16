@@ -92,7 +92,7 @@ function main() {
       console.log(`skip ${name}: installed, but it does not claim coding yet`);
       continue;
     }
-    const dir = mkdtempSync(join(tmpdir(), "hos-coding-check-"));
+    const dir = mkdtempSync(join(tmpdir(), "flywheel-coding-check-"));
     try {
       git(dir, "init", "-q");
       git(dir, "config", "commit.gpgsign", "false");

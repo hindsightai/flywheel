@@ -1,4 +1,4 @@
-import { PUBLIC_MCP_SCOPES, type PublicMcpScope } from "@hindsight-os/shared";
+import { PUBLIC_MCP_SCOPES, type PublicMcpScope } from "@hindsightai/shared";
 import { z } from "zod";
 
 /**

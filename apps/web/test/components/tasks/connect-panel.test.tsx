@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { AggregatorAccount, ConnectTaskView } from "@hindsight-os/shared";
+import type { AggregatorAccount, ConnectTaskView } from "@hindsightai/shared";
 import { useRouter } from "@/i18n/navigation";
 import { accessRequest, api, company, ids, interaction, taskDetail } from "@test/fixtures";
 import { apiError, mockFetch, type MockRoute } from "@test/mock-fetch";

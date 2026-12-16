@@ -2,8 +2,8 @@
 
 import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
-import { Slug, slugify } from "@hindsight-os/shared";
-import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input } from "@hindsight-os/ui";
+import { Slug, slugify } from "@hindsightai/shared";
+import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input } from "@hindsightai/ui";
 import { useRouter } from "@/i18n/navigation";
 import { useCreateCompany } from "@/lib/api/companies";
 import { fieldErrors, isApiError } from "@/lib/api/client";

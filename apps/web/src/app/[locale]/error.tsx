@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { Button } from "@hindsight-os/ui";
+import { Button } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { PageContainer } from "@/components/app-shell";
 import { ErrorState } from "@/components/error-state";

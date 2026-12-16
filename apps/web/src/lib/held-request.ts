@@ -1,4 +1,4 @@
-import { heldTitleShape, type HeldRequestFacts } from "@hindsight-os/shared";
+import { heldTitleShape, type HeldRequestFacts } from "@hindsightai/shared";
 
 /** A translator scoped to `interactions.held`. */
 type HeldT = (key: string, values?: Record<string, string | number>) => string;

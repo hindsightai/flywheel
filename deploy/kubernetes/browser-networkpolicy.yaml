@@ -8,19 +8,19 @@
 # statement about the cluster's network, and the provider's Service Account has no business writing one. The
 # in-process URL guard (no loopback, no private ranges) stays as the second layer; this is the first.
 #
-# What it says. Every pod the provider makes for a browser carries the label `hindsight-os/browser-pool`
+# What it says. Every pod the provider makes for a browser carries the label `flywheel/browser-pool`
 # (`free` for a warm pod in a pool, `claimed` for one a session holds), and the policy selects on the label's
 # existence rather than its value, so it covers both. Such a pod may send traffic to two places only:
 #
 #   1. The cluster's DNS, so the browser can resolve the gateway's name. The selector below is the one kube-dns
 #      and CoreDNS both carry (`k8s-app: kube-dns` in `kube-system`); a cluster whose DNS is labelled otherwise
 #      changes that one block.
-#   2. Pods labelled `hindsight-os/role: egress-gateway`, which is where the company's egress proxy runs. Label
+#   2. Pods labelled `flywheel/role: egress-gateway`, which is where the company's egress proxy runs. Label
 #      your proxy's pods with it (a Squid, an Envoy, whatever answers the proxy URL set under Settings →
-#      Browsers), in this namespace or in one you label `hindsight-os/role: egress-gateway` as well, and the
+#      Browsers), in this namespace or in one you label `flywheel/role: egress-gateway` as well, and the
 #      browser can reach it and nothing else. Set the gateway's port on the rule if it is not 3128.
 #
-# And it may receive traffic from one place: pods labelled `hindsight-os/role: control-plane`, on 9222, which is
+# And it may receive traffic from one place: pods labelled `flywheel/role: control-plane`, on 9222, which is
 # the relay's port. Label the control plane's own pods with it so the API can open the relay session and the
 # DevTools socket; nothing else in the cluster can.
 #
@@ -31,11 +31,11 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: hindsight-browser-egress
+  name: flywheel-browser-egress
 spec:
   podSelector:
     matchExpressions:
-      - key: hindsight-os/browser-pool
+      - key: flywheel/browser-pool
         operator: Exists
   policyTypes:
     - Ingress
@@ -44,10 +44,10 @@ spec:
     - from:
         - podSelector:
             matchLabels:
-              hindsight-os/role: control-plane
+              flywheel/role: control-plane
         - namespaceSelector:
             matchLabels:
-              hindsight-os/role: control-plane
+              flywheel/role: control-plane
       ports:
         - protocol: TCP
           port: 9222
@@ -69,10 +69,10 @@ spec:
     - to:
         - podSelector:
             matchLabels:
-              hindsight-os/role: egress-gateway
+              flywheel/role: egress-gateway
         - namespaceSelector:
             matchLabels:
-              hindsight-os/role: egress-gateway
+              flywheel/role: egress-gateway
       ports:
         - protocol: TCP
           port: 3128

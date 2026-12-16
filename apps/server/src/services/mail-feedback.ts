@@ -12,8 +12,8 @@ import {
   taskInteractions,
   type Database,
   type Executor,
-} from "@hindsight-os/db";
-import { FeedbackContext, type FeedbackItem } from "@hindsight-os/shared";
+} from "@hindsightai/db";
+import { FeedbackContext, type FeedbackItem } from "@hindsightai/shared";
 import { ConflictError, NotFoundError } from "../errors";
 import type { TaskService } from "./tasks";
 

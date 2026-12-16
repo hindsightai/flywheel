@@ -1,6 +1,6 @@
 import { and, desc, eq, sql } from "drizzle-orm";
-import { ConfirmationPayload } from "@hindsight-os/shared";
-import { agentWakeupRequests, newId, requestThreads, supervisorActions, requestThreadSources, taskActivity, taskInteractions, tasks, users } from "@hindsight-os/db";
+import { ConfirmationPayload } from "@hindsightai/shared";
+import { agentWakeupRequests, newId, requestThreads, supervisorActions, requestThreadSources, taskActivity, taskInteractions, tasks, users } from "@hindsightai/db";
 import { boundAgent, createCompany, createTask, hireAgent, startRun } from "../support/fixtures";
 import { createMailboxService } from "../../src/services/mailbox";
 import { retryBlockedReviewHandoff } from "../../src/services/review-handoff-recovery-budget";

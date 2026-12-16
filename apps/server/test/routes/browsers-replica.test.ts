@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
-import { browserSessions, environmentLeases } from "@hindsight-os/db";
+import { browserSessions, environmentLeases } from "@hindsightai/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { LOCAL_BROWSER_IDENTITY, type TaskBrowser, type ToolConnection } from "@hindsight-os/shared";
+import { LOCAL_BROWSER_IDENTITY, type TaskBrowser, type ToolConnection } from "@hindsightai/shared";
 import type { BrowserLauncher, RelayFetch } from "../../src/services/browser-launcher";
 import { createLocalBrowserHost } from "../../src/services/browser-local";
 import type { CdpConnect, CdpEvent } from "../../src/services/cdp";
@@ -163,8 +163,8 @@ beforeAll(async () => {
   const hostTwo = createLocalBrowserHost({ log: createLogger("debug", sink), connect: second.connect });
   // One database, named once: the second context finds it made and migrated, and seeds it again, which is why
   // every test resets through the first and nothing is created before both exist.
-  one = await createTestContext({ publicUrl: "https://hos.test" }, { databaseSuffix: "browsersreplica", browserLocal: hostOne, browserRelayFetch: relayFetch });
-  two = await createTestContext({ publicUrl: "https://hos.test" }, { databaseSuffix: "browsersreplica", browserLocal: hostTwo, browserRelayFetch: relayFetch });
+  one = await createTestContext({ publicUrl: "https://flywheel.test" }, { databaseSuffix: "browsersreplica", browserLocal: hostOne, browserRelayFetch: relayFetch });
+  two = await createTestContext({ publicUrl: "https://flywheel.test" }, { databaseSuffix: "browsersreplica", browserLocal: hostTwo, browserRelayFetch: relayFetch });
 }, 120_000);
 afterAll(async () => {
   await two.close();
@@ -188,7 +188,7 @@ beforeEach(async () => {
   companyId = (await createCompany(one)).id;
   const res = await one.request("POST", `/api/v1/companies/${companyId}/connectors/${LOCAL_BROWSER_IDENTITY}/connect`, { method: "open" });
   if (res.status !== 200) throw new Error(`connect: ${res.status} ${await res.text()}`);
-  connection = ((await (await one.request("GET", `/api/v1/companies/${companyId}/tool-connections`)).json()).items as ToolConnection[]).find((row) => row.applicationKey === "hindsight_browser")!;
+  connection = ((await (await one.request("GET", `/api/v1/companies/${companyId}/tool-connections`)).json()).items as ToolConnection[]).find((row) => row.applicationKey === "flywheel_browser")!;
   agent = (await hireAgent(one, companyId, { role: "engineer", name: "Operator" })) as { id: string; apiKey: { token: string } };
   await one.request("PATCH", `/api/v1/companies/${companyId}/agents/${agent.id}/trust`, { extraClaims: ["tools:read", "tools:use"] });
   await aProfile(one, companyId, { key: "browsing", name: "Browsing", defaultAction: "allow" }, { bindTo: agent.id });
@@ -199,7 +199,7 @@ beforeEach(async () => {
   key = boundAgent(agent.apiKey.token, run.id);
 });
 
-const callThrough = async (ctx: TestContext, name: string, args: Record<string, unknown> = {}) => (await (await ctx.request("POST", `/api/v1/agents/me/tools/hindsight_browser__${name}/call`, { arguments: args }, key)).json()) as { status: string; message?: string; result: Record<string, unknown> | null };
+const callThrough = async (ctx: TestContext, name: string, args: Record<string, unknown> = {}) => (await (await ctx.request("POST", `/api/v1/agents/me/tools/flywheel_browser__${name}/call`, { arguments: args }, key)).json()) as { status: string; message?: string; result: Record<string, unknown> | null };
 const listThrough = async (ctx: TestContext): Promise<TaskBrowser[]> => (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}/browsers`)).json()).items;
 const endpointKey = (sessionId: string) => `BROWSER_SESSION_${sessionId.replace(/-/g, "").toUpperCase()}_ENDPOINT`;
 const sessionRow = async (id: string) => (await one.db.select().from(browserSessions).where(eq(browserSessions.id, id)))[0]!;

@@ -1,4 +1,4 @@
-import type { MemberRole } from "@hindsight-os/shared";
+import type { MemberRole } from "@hindsightai/shared";
 import type { createMailboxService } from "./mailbox";
 import { and, eq, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import {
@@ -11,7 +11,7 @@ import {
   tasks,
   userInboxAgentPolicies,
   type Database,
-} from "@hindsight-os/db";
+} from "@hindsightai/db";
 import {
   NEEDS_YOU_CODES,
   type Announcement,
@@ -20,7 +20,7 @@ import {
   type InboxAgentPolicy,
   type SidebarBadges,
   type UpdateInboxAgentPolicy,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import { findCompanyById } from "../repos/companies";
 import { archiveInboxTask, unarchiveInboxTask } from "../repos/inbox";
 import { NotFoundError } from "../errors";

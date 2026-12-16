@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
-import { agents, businessFunctions, documentAnnotations, newId, requestThreads, taskComments, tasks } from "@hindsight-os/db";
-import { TaskCreate, WORK_PRODUCT_DELIVERABLE_KEY, type Task } from "@hindsight-os/shared";
+import { agents, businessFunctions, documentAnnotations, newId, requestThreads, taskComments, tasks } from "@hindsightai/db";
+import { TaskCreate, WORK_PRODUCT_DELIVERABLE_KEY, type Task } from "@hindsightai/shared";
 import { deliverableBase, aWorkProduct, writeTestDeliverable, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { findDocumentByOwnerKey } from "../../src/repos/documents";
 import { createTestContext, type TestContext } from "../support/harness";

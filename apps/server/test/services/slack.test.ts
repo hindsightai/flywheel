@@ -51,7 +51,7 @@ describe("Slack's request signature", () => {
 
 describe("the install URL", () => {
   it("asks for the scopes a conversation needs and no history scope beyond DMs", () => {
-    const url = new URL(slackAuthorizationUrl({ clientId: "1234.5678", state: "abc", redirectUri: "https://hos.example/api/v1/chat/slack/callback" }));
+    const url = new URL(slackAuthorizationUrl({ clientId: "1234.5678", state: "abc", redirectUri: "https://flywheel.example/api/v1/chat/slack/callback" }));
     expect(url.origin + url.pathname).toBe("https://slack.com/oauth/v2/authorize");
     expect(url.searchParams.get("state")).toBe("abc");
     expect(url.searchParams.get("scope")?.split(",")).toEqual([...SLACK_INSTALL_SCOPES]);

@@ -1,7 +1,7 @@
 import { withEntry } from "../support/held-start";
 import { and, eq, inArray } from "drizzle-orm";
-import { agentSkills, businessFunctions, newId, pipelineStages, skills, stageChanges, tasks } from "@hindsight-os/db";
-import { findSolution } from "@hindsight-os/shared";
+import { agentSkills, businessFunctions, newId, pipelineStages, skills, stageChanges, tasks } from "@hindsightai/db";
+import { findSolution } from "@hindsightai/shared";
 import { createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

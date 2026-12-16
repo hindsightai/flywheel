@@ -17,7 +17,7 @@ const now = () => new Date((clock += 1000));
 /** An instance with a control-plane data directory, a pg0 data directory, and a config.json. */
 function instance(id: string, runner?: ManagedHindsight["runner"]): { paths: InstancePaths; config: ManagedConfig; userHome: string } {
   const userHome = join(home, `user-${id}`);
-  const paths = instancePaths(join(userHome, ".hindsight-os"), id);
+  const paths = instancePaths(join(userHome, ".flywheel"), id);
   const base = defaultConfig(id);
   const config: ManagedConfig = { ...base, hindsight: { ...base.hindsight, ...(runner ? { runner } : {}) } };
   writeConfig(paths, config);
@@ -31,7 +31,7 @@ function instance(id: string, runner?: ManagedHindsight["runner"]): { paths: Ins
 }
 
 test("pg0 keeps the memory service's data under ~/.pg0/instances/<name>", () => {
-  assert.equal(memoryDataDir(defaultConfig("default"), "/home/me"), "/home/me/.pg0/instances/hindsight-os-default");
+  assert.equal(memoryDataDir(defaultConfig("default"), "/home/me"), "/home/me/.pg0/instances/flywheel-default");
 });
 
 test("takeBackup copies both data directories and config.json, with a manifest that names the version and the time", async () => {
@@ -52,7 +52,7 @@ test("takeBackup copies both data directories and config.json, with a manifest t
 
 test("for the docker runner, takeBackup copies the volume through a container", async () => {
   const { paths, config, userHome } = instance("docker", "docker");
-  const volume = "hindsight-os-docker-memory";
+  const volume = "flywheel-docker-memory";
   const calls: string[] = [];
   const exec = fakeExec({
     [`docker run --rm -v ${volume}:/from busybox find /from -name postmaster.pid`]: { stdout: "" },

@@ -1,5 +1,5 @@
 import { screen, within } from "@testing-library/react";
-import type { DecisionList, DecisionRow } from "@hindsight-os/shared";
+import type { DecisionList, DecisionRow } from "@hindsightai/shared";
 import { company } from "@test/fixtures";
 import { renderWithProviders } from "@test/render";
 import { DecisionsList } from "../../../src/components/teams/decisions-from-results";

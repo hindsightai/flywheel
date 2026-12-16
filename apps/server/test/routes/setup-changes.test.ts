@@ -1,6 +1,6 @@
 import { eq, inArray } from "drizzle-orm";
-import { tasks, teams } from "@hindsight-os/db";
-import { TaskCreate, type SetupChangeList, type Task } from "@hindsight-os/shared";
+import { tasks, teams } from "@hindsightai/db";
+import { TaskCreate, type SetupChangeList, type Task } from "@hindsightai/shared";
 import { createBusinessFunction, createCompany, createTask, createTeam, hireAgent, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

@@ -1,12 +1,12 @@
 /**
- * Test slot modules. The slot tests name these exports in `HOS_<SLOT>_EXTENSION`, as a deployment names its own.
+ * Test slot modules. The slot tests name these exports in `FLYWHEEL_<SLOT>_EXTENSION`, as a deployment names its own.
  */
 import { eq } from "drizzle-orm";
-import { users, type Database } from "@hindsight-os/db";
-import type { IdentitySlot, MemorySlot, SlotContext, UsageRunEnd, UsageRunStart, UsageSlot } from "@hindsight-os/shared";
+import { users, type Database } from "@hindsightai/db";
+import type { IdentitySlot, MemorySlot, SlotContext, UsageRunEnd, UsageRunStart, UsageSlot } from "@hindsightai/shared";
 import { toUser } from "../../../src/repos/users";
 
-/** IDENTITY as a function: every request runs as the person whose email `HOS_IDENTITY_EMAIL` gives. */
+/** IDENTITY as a function: every request runs as the person whose email `FLYWHEEL_IDENTITY_EMAIL` gives. */
 export function secondPerson(context: SlotContext): IdentitySlot {
   const db = context.db as Database;
   return {
@@ -34,7 +34,7 @@ export function usageCalls(): UsageCalls {
   return store.__hosUsageCalls;
 }
 
-/** USAGE as a class: it refuses every run while `HOS_USAGE_REFUSE` is `1`, with `HOS_USAGE_STATUS` and `HOS_USAGE_MESSAGE`. */
+/** USAGE as a class: it refuses every run while `FLYWHEEL_USAGE_REFUSE` is `1`, with `FLYWHEEL_USAGE_STATUS` and `FLYWHEEL_USAGE_MESSAGE`. */
 export class RefusingUsage implements UsageSlot {
   constructor(private readonly context: SlotContext) {}
   provides = { billing: true };
@@ -48,7 +48,7 @@ export class RefusingUsage implements UsageSlot {
   }
 }
 
-/** MEMORY as an object: the bank id is `HOS_MEMORY_PREFIX`, the organization slug and the team slug, on the configured server. */
+/** MEMORY as an object: the bank id is `FLYWHEEL_MEMORY_PREFIX`, the organization slug and the team slug, on the configured server. */
 export function prefixedBanks(context: SlotContext): MemorySlot {
   return {
     async forOrganization(organization, team) {

@@ -1,7 +1,7 @@
 import { mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SOLUTIONS } from "@hindsight-os/shared";
+import { SOLUTIONS } from "@hindsightai/shared";
 import { describe, expect, it } from "vitest";
 import { allSolutionSkills, builtInOf, readSkillDirectory, readSkillsRoot, shippedSkills, solutionSkills } from "../src/catalog";
 
@@ -33,7 +33,7 @@ describe("the shipped skills", () => {
     for (const skill of shippedSkills()) for (const required of skill.frontmatter.requires) expect(names.has(required), `${skill.slug} requires ${required}`).toBe(true);
   });
 
-  /** Set 1: the skills that say how to use Hindsight OS. Every agent gets each one. */
+  /** Set 1: the skills that say how to use Flywheel. Every agent gets each one. */
   it("mark as built in the skills that every agent needs", () => {
     expect(builtInOf(shippedSkills).map((skill) => skill.slug)).toEqual(["asking-for-and-doing-a-review", "asking-the-person-to-answer-or-approve", "asking-the-person-to-connect-a-tool", "getting-stopped-work-moving-again", "handing-work-to-another-agent", "hiring-an-agent", "learning-from-results", "memory-protocol", "metrics-and-ledger", "starting-and-ending-a-task", "testing-two-values-of-a-choice", "writing-for-a-reader"]);
   });
@@ -71,7 +71,7 @@ describe("the shipped skills", () => {
   /** Run of 2026-11-30: the Editor asked the boss to run the media install, and the request gave no command. */
   it("teach the team to give the boss the command of the media install", () => {
     const body = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!.files[0]!.body;
-    expect(body).toContain("give the command `hindsight-os media install` in full");
+    expect(body).toContain("give the command `flywheel media install` in full");
     expect(body).toContain("set `needsPerson` to true");
   });
 
@@ -81,7 +81,7 @@ describe("the shipped skills", () => {
    */
   it("teach the Editor that only the final MP4 goes over with deliverable: true", () => {
     const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!;
-    expect(String(playbook.frontmatter.version)).toBe("53");
+    expect(String(playbook.frontmatter.version)).toBe("54");
     // Plan 2026-12-01, task 1.1: the method of the Build and Upload stages moved from the role files to the skills of those stages.
     const editor = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "designing-and-animating-a-video")!.files.find((file) => file.path === "building-the-video.md")!.body;
     expect(editor).toContain("Hand over the final MP4 with `hand_over`, its path in the shared directory and `deliverable: true`.");
@@ -927,7 +927,7 @@ describe("a solution's own skills", () => {
     expect(fileOf("references/role-producer.md")).toContain("Give the Researcher a task that asks for a `ranked-topics` document");
     const editor = fileOf("references/role-editor.md");
     expect(editor).toContain("## Samples for the boss");
-    for (const tool of ["hos-say --list-voices", "`imagegen`", "--no-voice", "hand_over"]) expect(editor, tool).toContain(tool);
+    for (const tool of ["flywheel-say --list-voices", "`imagegen`", "--no-voice", "hand_over"]) expect(editor, tool).toContain(tool);
     expect(fileOf("references/role-researcher.md")).toContain("When the Producer asks for topics, write a `ranked-topics` document on that task");
   });
 
@@ -1225,7 +1225,7 @@ describe("the catalog lines the boss's rules replaced", () => {
   /** Plan 2026-12-01, task 1.3: the other three stage skills get the same section, empty until the team writes it. */
   it.each([
     ["researching-a-video-topic", "3", "## Write the fact sheet", ["### How deep the research goes", "### The sources the channel trusts", "### How many claims a video carries"], "Do not pick how deep to go yourself."],
-    ["designing-and-animating-a-video", "16", "## The Build stage", ["### The look", "### The voice", "### The pace", "### The captions", "### The sound"], "Do not pick a look yourself."],
+    ["designing-and-animating-a-video", "17", "## The Build stage", ["### The look", "### The voice", "### The pace", "### The captions", "### The sound"], "Do not pick a look yourself."],
     ["uploading-a-video", "10", "## Upload as Private", ["### The title", "### The description", "### The thumbnail", "### When it goes public"], "Do not pick a time to go public yourself."],
   ] as const)("%s: leave the choices of the stage to the channel, in an empty section the team writes", (slug, version, next, headings, ask) => {
     const skill = solutionSkills("run-a-youtube-channel").find((candidate) => candidate.slug === slug)!;
@@ -1601,7 +1601,7 @@ describe("writing-a-page-that-ai-tools-quote", () => {
 });
 
 /**
- * Run three: the Hindsight OS cards summed up a pricing page. A good card opens with the buyer's decision and says
+ * Run three: the Flywheel cards summed up a pricing page. A good card opens with the buyer's decision and says
  * where we lose. The skill names the parts and their order. It holds no card an agent could copy.
  */
 describe("writing-and-checking-a-battlecard", () => {
@@ -1725,14 +1725,14 @@ describe("writing-for-a-reader", () => {
 
 describe("reading a skill directory", () => {
   it("refuses a directory whose name is not the frontmatter's name", () => {
-    const root = mkdtempSync(join(tmpdir(), "hos-skill-"));
+    const root = mkdtempSync(join(tmpdir(), "flywheel-skill-"));
     mkdirSync(join(root, "one-thing"));
     writeFileSync(join(root, "one-thing", "SKILL.md"), "---\nname: another-thing\ndescription: Mismatch.\n---\n\n# x\n");
     expect(() => readSkillDirectory(join(root, "one-thing"))).toThrow(/directory is "one-thing" but the frontmatter name is "another-thing"/);
   });
 
   it("puts SKILL.md first and the rest in path order, skipping hidden files", () => {
-    const root = mkdtempSync(join(tmpdir(), "hos-skill-"));
+    const root = mkdtempSync(join(tmpdir(), "flywheel-skill-"));
     const dir = join(root, "ordered");
     mkdirSync(join(dir, "references"), { recursive: true });
     writeFileSync(join(dir, "zeta.md"), "z");
@@ -1743,7 +1743,7 @@ describe("reading a skill directory", () => {
   });
 
   it("skips a directory with no SKILL.md when reading a root", () => {
-    const root = mkdtempSync(join(tmpdir(), "hos-skills-"));
+    const root = mkdtempSync(join(tmpdir(), "flywheel-skills-"));
     mkdirSync(join(root, "real"));
     mkdirSync(join(root, "not-a-skill"));
     writeFileSync(join(root, "real", "SKILL.md"), "---\nname: real\ndescription: Real.\n---\n\n# x\n");

@@ -1,4 +1,4 @@
-"""Manual, paid harness evaluation. No HOS endpoint or connector is used."""
+"""Manual, paid harness evaluation. No Flywheel endpoint or connector is used."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib

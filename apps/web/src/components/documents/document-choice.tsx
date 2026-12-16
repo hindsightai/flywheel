@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { PLAN_DOCUMENT } from "@hindsight-os/shared";
-import { Checkbox } from "@hindsight-os/ui";
+import { PLAN_DOCUMENT } from "@hindsightai/shared";
+import { Checkbox } from "@hindsightai/ui";
 import { ErrorState } from "@/components/error-state";
 import { useDocuments } from "@/lib/api/documents";
 import { formatCount } from "@/lib/format";

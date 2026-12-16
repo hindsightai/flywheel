@@ -8,8 +8,8 @@
 --
 -- This file deletes each "*" Allow row that 0098 wrote on a Composio connection. Each slug then keeps its default: a
 -- delete, a spend or a publish asks first, and each other slug runs. A row that a person set stays.
-DELETE FROM "hindsight_os"."tool_permissions" tp
-USING "hindsight_os"."tool_connections" c, "hindsight_os"."tool_applications" a
+DELETE FROM "flywheel"."tool_permissions" tp
+USING "flywheel"."tool_connections" c, "flywheel"."tool_applications" a
 WHERE c."id" = tp."connection_id"
   AND a."id" = c."application_id"
   AND a."key" = 'composio'

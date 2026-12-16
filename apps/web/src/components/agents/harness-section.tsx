@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { Agent, EnvironmentCheck } from "@hindsight-os/shared";
-import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, cn } from "@hindsight-os/ui";
+import type { Agent, EnvironmentCheck } from "@hindsightai/shared";
+import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, cn } from "@hindsightai/ui";
 import { useClearAgentError, usePatchAgent, useTestAgentEnvironment } from "@/lib/api/agents";
 import { useHarnesses } from "@/lib/api/harnesses";
 import { HarnessForm, type HarnessConfig } from "@/components/agents/harness-form";

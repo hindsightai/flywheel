@@ -112,7 +112,7 @@ export function memoryModelProblem(check: MemoryModelCheck, model: MemoryModel):
     case "refused":
       return `${label} refused the API key. Check the key and enter it again.`;
     case "status":
-      return `${where} answered ${check.status} when Hindsight OS asked for its models.`;
+      return `${where} answered ${check.status} when Flywheel asked for its models.`;
     case "no_models":
       return `${where} has no models. Pull one with \`ollama pull\`, then try again.`;
     case "no_model": {

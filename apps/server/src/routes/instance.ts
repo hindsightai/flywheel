@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, type z } from "@hono/zod-openapi";
-import type { Database } from "@hindsight-os/db";
+import type { Database } from "@hindsightai/db";
 import {
   CloudStackList,
   DatabaseBackup,
@@ -15,7 +15,7 @@ import {
   StartTaskDrain,
   TaskDrain,
   type SlotProvides,
-} from "@hindsight-os/shared";
+} from "@hindsightai/shared";
 import { requireInstanceAdmin, type CapabilityDeps } from "../auth/capabilities";
 import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";

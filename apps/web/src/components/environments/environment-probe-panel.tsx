@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { EnvironmentProbeResult } from "@hindsight-os/shared";
+import type { EnvironmentProbeResult } from "@hindsightai/shared";
 import { Disclosure } from "@/components/disclosure";
 
 /**

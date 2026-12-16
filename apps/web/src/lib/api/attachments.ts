@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Asset, Label, LabelList, TaskAttachment, TaskAttachmentList, type LabelCreate } from "@hindsight-os/shared";
+import { Asset, Label, LabelList, TaskAttachment, TaskAttachmentList, type LabelCreate } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";

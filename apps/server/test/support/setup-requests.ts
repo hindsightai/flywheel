@@ -1,5 +1,5 @@
 import { and, eq, inArray } from "drizzle-orm";
-import { taskInteractions, tasks } from "@hindsight-os/db";
+import { taskInteractions, tasks } from "@hindsightai/db";
 import type { TestContext } from "./harness";
 
 /**

@@ -27,7 +27,7 @@ export interface ReleaseCheck {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** `<instance>/release.json`. `childEnv` gives the server this path as HOS_RELEASE_FILE. */
+/** `<instance>/release.json`. `childEnv` gives the server this path as FLYWHEEL_RELEASE_FILE. */
 export function releaseFile(paths: InstancePaths): string {
   return join(paths.root, "release.json");
 }

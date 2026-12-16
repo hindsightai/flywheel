@@ -1,1 +1,1 @@
-ALTER TABLE "hindsight_os"."package_run_revisions" ADD COLUMN "input" jsonb;
+ALTER TABLE "flywheel"."package_run_revisions" ADD COLUMN "input" jsonb;

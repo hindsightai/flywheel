@@ -1,5 +1,5 @@
 import { and, desc, eq, type SQL } from "drizzle-orm";
-import { toolAuditEvents, type Executor } from "@hindsight-os/db";
+import { toolAuditEvents, type Executor } from "@hindsightai/db";
 
 export type ToolAuditEventRow = typeof toolAuditEvents.$inferSelect;
 export type NewToolAuditEventRow = typeof toolAuditEvents.$inferInsert;

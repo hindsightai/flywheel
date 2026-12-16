@@ -8,7 +8,7 @@
  *
  * It refuses a dirty tree. It reads the release notes of the new version from packages/cli/RELEASE_NOTES.md, and
  * refuses when that file has no section for it. It writes `version` and `releaseNotes` into packages/cli/package.json,
- * so `npm view` shows the notes before a download. It writes `hindsightOs.contractSince`: the newest release whose
+ * so `npm view` shows the notes before a download. It writes `flywheel.contractSince`: the newest release whose
  * migrations contract the schema. A migration added since the last release with a `-- contract:` first line makes it
  * this release. Otherwise the value of the previous release stays. `rollback --keep-data` refuses to go back to a
  * version older than it. The last release is the newest `v*` tag that HEAD contains, so each release must be on the
@@ -75,7 +75,7 @@ export function notesFor(file, version) {
 }
 
 /**
- * The text of package.json with the new version and notes. `contractSince` sets `hindsightOs.contractSince`, and null
+ * The text of package.json with the new version and notes. `contractSince` sets `flywheel.contractSince`, and null
  * removes it. Every other line stays as it was.
  */
 export function withRelease(text, version, notes, { contractSince = null } = {}) {
@@ -87,23 +87,23 @@ export function withRelease(text, version, notes, { contractSince = null } = {})
   const parsed = JSON.parse(result);
   if (parsed.version !== version) throw new Error(`package.json would hold version ${parsed.version}, not ${version}. Check its "version" line.`);
   if (JSON.stringify(parsed.releaseNotes) !== JSON.stringify(notes)) throw new Error("package.json would not hold the release notes. Check its \"releaseNotes\" line.");
-  if ((parsed.hindsightOs?.contractSince ?? null) !== contractSince) throw new Error(`package.json would not hold hindsightOs.contractSince ${contractSince}. Check its "hindsightOs" line.`);
+  if ((parsed.flywheel?.contractSince ?? null) !== contractSince) throw new Error(`package.json would not hold flywheel.contractSince ${contractSince}. Check its "flywheel" line.`);
   return result;
 }
 
-/** Sets or removes `contractSince` in the one-line `hindsightOs` object. The object keeps its order and its one line. */
+/** Sets or removes `contractSince` in the one-line `flywheel` object. The object keeps its order and its one line. */
 function withContractSince(text, contractSince) {
-  const line = /^( *)"hindsightOs": (\{.*\})(,?)$/m;
+  const line = /^( *)"flywheel": (\{.*\})(,?)$/m;
   const m = line.exec(text);
   if (!m) {
-    if (/^ *"hindsightOs": \{/m.test(text)) throw new Error("In package.json the hindsightOs object is not on one line. Put it on one line, and run the release again.");
-    if (contractSince) throw new Error('package.json has no "hindsightOs" line, so the release cannot record the last change to the schema');
+    if (/^ *"flywheel": \{/m.test(text)) throw new Error("In package.json the flywheel object is not on one line. Put it on one line, and run the release again.");
+    if (contractSince) throw new Error('package.json has no "flywheel" line, so the release cannot record the last change to the schema');
     return text;
   }
   const { contractSince: _old, ...rest } = JSON.parse(m[2]);
   const field = contractSince ? { ...rest, contractSince } : rest;
   const inline = `{ ${Object.entries(field).map(([key, value]) => `${JSON.stringify(key)}: ${JSON.stringify(value)}`).join(", ")} }`;
-  return text.replace(line, `${m[1]}"hindsightOs": ${inline}${m[3]}`);
+  return text.replace(line, `${m[1]}"flywheel": ${inline}${m[3]}`);
 }
 
 /**
@@ -112,7 +112,7 @@ function withContractSince(text, contractSince) {
  */
 export function contractSinceFor(previousPackage, version, contracts) {
   if (contracts) return version;
-  const since = previousPackage?.hindsightOs?.contractSince;
+  const since = previousPackage?.flywheel?.contractSince;
   return typeof since === "string" && since ? since : null;
 }
 
@@ -206,7 +206,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(1);
   }
   const contracting = contractingMigrations(addedMigrations(git, tag), (path) => readFileSync(join(root, path), "utf8"));
-  if (contracting.length > 0) console.log(`${version} contracts the schema in ${contracting.join(", ")}. \`hindsight-os rollback --keep-data\` refuses to go back from it to an older version.`);
+  if (contracting.length > 0) console.log(`${version} contracts the schema in ${contracting.join(", ")}. \`flywheel rollback --keep-data\` refuses to go back from it to an older version.`);
   const packageText = readFileSync(packageFile, "utf8");
   // The value comes from the last release, so a hand edit of package.json since then does not change it.
   const contractSince = contractSinceFor(taggedPackage(git, tag), version, contracting.length > 0);

@@ -25,7 +25,7 @@ import {
   type SkillCatalogBase,
   type Database,
   type Executor,
-} from "@hindsight-os/db";
+} from "@hindsightai/db";
 import type {
   Actor,
   AgentSkillList,
@@ -60,9 +60,9 @@ import type {
   TeamSkillRead,
   TeamSkillWritten,
   TenancySlot,
-} from "@hindsight-os/shared";
-import { type EffectiveDefinition, findSolution, START_FROM_NOTHING, type Solution } from "@hindsight-os/shared";
-import { packageCatalogSkill, shippedSkillByRef, builtInOf, parseSkillMarkdown, readSkillsRoot, solutionSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
+} from "@hindsightai/shared";
+import { type EffectiveDefinition, findSolution, START_FROM_NOTHING, type Solution } from "@hindsightai/shared";
+import { packageCatalogSkill, shippedSkillByRef, builtInOf, parseSkillMarkdown, readSkillsRoot, solutionSkills, type CatalogSkill } from "@hindsightai/skills-catalog";
 import { activePackage } from "./package-installations";
 import { join } from "node:path";
 import type { RequestActor } from "../auth/current-actor";

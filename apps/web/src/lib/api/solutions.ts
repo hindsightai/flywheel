@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { InstallPreview, Solution, SolutionInstantiated, SolutionSummaryList, type SolutionInstantiateInput } from "@hindsight-os/shared";
+import { InstallPreview, Solution, SolutionInstantiated, SolutionSummaryList, type SolutionInstantiateInput } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";

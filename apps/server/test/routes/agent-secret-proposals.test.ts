@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
-import { companySecretProposals } from "@hindsight-os/db";
-import { isNeedsYou, type BlockedReason } from "@hindsight-os/shared";
+import { companySecretProposals } from "@hindsightai/db";
+import { isNeedsYou, type BlockedReason } from "@hindsightai/shared";
 import { RUN_RESOLVED_CODES } from "../../src/services/governance-blockers";
 import { aConnectionAndAgent, anAgentOnATask, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { tasks, inboxSubjects } from "@hindsight-os/db";
+import { tasks, inboxSubjects } from "@hindsightai/db";
 
 /** Both the original direct chat and a subject conversation have a single recipient. */
 export const mailRecipient = sql<

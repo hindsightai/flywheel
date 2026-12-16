@@ -1,8 +1,8 @@
 import { and, asc, eq } from "drizzle-orm";
 import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
-import { aggregatorAccounts, newId, type Database } from "@hindsight-os/db";
-import { AGGREGATOR_PROVIDERS, type AggregatorAccount, type AggregatorAuthKind, type AggregatorMessageCode, type AggregatorProvider, type AggregatorStatus, type CompanySecretBindingCreate } from "@hindsight-os/shared";
+import { aggregatorAccounts, newId, type Database } from "@hindsightai/db";
+import { AGGREGATOR_PROVIDERS, type AggregatorAccount, type AggregatorAuthKind, type AggregatorMessageCode, type AggregatorProvider, type AggregatorStatus, type CompanySecretBindingCreate } from "@hindsightai/shared";
 import type { McpConnector } from "../mcp/client";
 import { NotFoundError, ValidationError } from "../errors";
 import { findCompanyById } from "../repos/companies";

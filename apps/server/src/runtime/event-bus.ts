@@ -1,12 +1,12 @@
 import { EventEmitter } from "node:events";
 import { and, eq, sql } from "drizzle-orm";
-import { runEvents, type Executor } from "@hindsight-os/db";
-import { RunEvent } from "@hindsight-os/shared";
+import { runEvents, type Executor } from "@hindsightai/db";
+import { RunEvent } from "@hindsightai/shared";
 import type postgres from "postgres";
 import type { Logger } from "../log";
 import { toRunEvent } from "../repos/run-events";
 
-const channel = "hos_run_events";
+const channel = "flywheel_run_events";
 interface Transport { db: Executor; sql: postgres.Sql; log: Logger }
 
 /** A writer in another process sends only a row reference. Even a large model response stays in Postgres. */

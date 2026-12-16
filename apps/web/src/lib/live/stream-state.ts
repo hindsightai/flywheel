@@ -1,4 +1,4 @@
-import type { OrganizationEvent } from "@hindsight-os/shared";
+import type { OrganizationEvent } from "@hindsightai/shared";
 
 /**
  * Whether the organization stream is open, and the listeners of its events.

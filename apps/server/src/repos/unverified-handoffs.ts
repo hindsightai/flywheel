@@ -1,4 +1,4 @@
-import { workProducts, type Executor } from "@hindsight-os/db";
+import { workProducts, type Executor } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { workOutcomeSql } from "./work-outcomes";
 import type { WorkProductRow } from "./work-products";

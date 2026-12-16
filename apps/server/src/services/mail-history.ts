@@ -14,8 +14,8 @@ import {
   tasks,
   rules,
   type Database,
-} from "@hindsight-os/db";
-import { can, type MemberRole, type MailReceipt } from "@hindsight-os/shared";
+} from "@hindsightai/db";
+import { can, type MemberRole, type MailReceipt } from "@hindsightai/shared";
 
 /** Read receipts from the decision itself, including decisions made outside Inbox. */
 export async function mailHistory(db: Database, companyId: string, userId: string, role: MemberRole): Promise<MailReceipt[]> {

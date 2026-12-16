@@ -26,12 +26,12 @@ export interface TestDriveDeps {
   say: (line: string) => void;
 }
 
-const freshDataDir = () => mkdtempSync(join(tmpdir(), "hindsight-os-test-drive-"));
+const freshDataDir = () => mkdtempSync(join(tmpdir(), "flywheel-test-drive-"));
 
 /** Everything a test drive would otherwise ask for, answered: a throwaway directory, a name, and the signed-in agent. */
 export function resolveTestDrive(o: TestDriveOptions, detected: { recommended: string | null }): { companyName: string; harness: string; dataDir: string } {
   const harness = o.harness ?? detected.recommended;
-  if (!harness) throw new Error("No coding agent on this computer is signed in, so there is nothing to run an agent on. Run `hindsight-os doctor` to see what each one needs, or name one with --harness.");
+  if (!harness) throw new Error("No coding agent on this computer is signed in, so there is nothing to run an agent on. Run `flywheel doctor` to see what each one needs, or name one with --harness.");
   return { companyName: o.companyName?.trim() || "Test Company", harness, dataDir: o.dataDir ?? freshDataDir() };
 }
 
@@ -69,10 +69,10 @@ export async function runTestDrive(o: TestDriveOptions, deps: TestDriveDeps): Pr
   const harnesses = (await deps.api("GET", `/api/v1/instance/harnesses?companyId=${company.id}`)) as { recommended: string | null; items: { kind: string; label?: string; status: string; adapter: boolean }[] };
   const picked = resolveTestDrive({ ...o, dataDir }, harnesses);
   const chosen = harnesses.items.find((h) => h.kind === picked.harness);
-  if (!chosen) throw new Error(`This instance cannot run an agent on ${picked.harness}. Run \`hindsight-os doctor\` to see what it can run.`);
-  if (!chosen.adapter) throw new Error(`${chosen.label ?? picked.harness} is on this computer, but agents cannot be run on it yet. Run \`hindsight-os doctor\` to see which ones they can.`);
+  if (!chosen) throw new Error(`This instance cannot run an agent on ${picked.harness}. Run \`flywheel doctor\` to see what it can run.`);
+  if (!chosen.adapter) throw new Error(`${chosen.label ?? picked.harness} is on this computer, but agents cannot be run on it yet. Run \`flywheel doctor\` to see which ones they can.`);
   if (chosen.status !== "ready") {
-    throw new Error(`${chosen.label ?? picked.harness} is ${chosen.status === "needs_login" ? "not signed in" : "installed, but did not answer the sign-in check"}. Run \`hindsight-os doctor\` for the one thing it needs.`);
+    throw new Error(`${chosen.label ?? picked.harness} is ${chosen.status === "needs_login" ? "not signed in" : "installed, but did not answer the sign-in check"}. Run \`flywheel doctor\` for the one thing it needs.`);
   }
   const agent = (await deps.api("POST", `/api/v1/companies/${company.id}/agents`, { role: "general", name: "Juno Hale", harness: { kind: picked.harness } })) as { name: string };
   deps.say(`Created ${pc.cyan(name)} with ${pc.cyan(agent.name)} on ${pc.cyan(picked.harness)}.`);
@@ -102,14 +102,14 @@ export function registerTestDriveCommand(program: Command): void {
     .option("--harness <kind>", "claude_local | codex_local (default: the one that is signed in)")
     .option("--no-browser", "do not open the browser")
     .action(async (opts: { dataDir?: string; companyName: string; harness?: string; browser: boolean }) => {
-      p.intro(pc.bgCyan(pc.black(" hindsight-os test-drive ")));
+      p.intro(pc.bgCyan(pc.black(" flywheel test-drive ")));
       // The data directory is decided once, here, so `onboard`, `start` and the API calls all read the same instance.
       const home = opts.dataDir ?? freshDataDir();
       await runTestDrive(
         { companyName: opts.companyName, harness: opts.harness, dataDir: home, browser: opts.browser },
         {
           // Every default, no questions, no service: nothing is registered to start at login by a test drive.
-          onboard: ({ home: dir }) => runOnboard({ instanceId: "default", yes: true, service: false, browser: false, start: false, env: { ...process.env, HOS_HOME: dir } }),
+          onboard: ({ home: dir }) => runOnboard({ instanceId: "default", yes: true, service: false, browser: false, start: false, env: { ...process.env, FLYWHEEL_HOME: dir } }),
           start: async ({ home: dir }) => {
             const paths = instancePaths(dir, "default");
             const config = readConfig(paths);
@@ -135,7 +135,7 @@ export function registerTestDriveCommand(program: Command): void {
           say: (line) => p.log.message(line),
         },
       );
-      p.outro(`Press Ctrl-C to stop. Remove it afterwards with: hindsight-os uninstall --purge --yes (HOS_HOME=${home})`);
+      p.outro(`Press Ctrl-C to stop. Remove it afterwards with: flywheel uninstall --purge --yes (FLYWHEEL_HOME=${home})`);
       // The supervisor started above keeps this process alive; Ctrl-C reaches it and shuts its children down in order.
       await new Promise(() => {});
     });

@@ -1,4 +1,4 @@
-import { WakeReason } from "@hindsight-os/shared";
+import { WakeReason } from "@hindsightai/shared";
 import { buildRunPrompt, type PromptInput } from "../../../src/runtime/prompt";
 import { allowed, FACTS, HEADINGS, IMPORTED, instruction, M, SERVER_VALUES } from "./allowed-text";
 import { outsideFences } from "./base";

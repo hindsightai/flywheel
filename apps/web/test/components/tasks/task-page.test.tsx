@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
-import type { TaskCost, TaskDetail } from "@hindsight-os/shared";
+import type { TaskCost, TaskDetail } from "@hindsightai/shared";
 import { useRouter } from "@/i18n/navigation";
 import { activity, agent, api, artifact, blocked, cmo, comment, company, documentDetail, documentRow, ids, inbox, interaction, liveRun, me, project, revision, run, runEvent, secondTask, task, taskCost, taskDetail, thread, writer } from "@test/fixtures";
 import { apiError, mockFetch, pendingFetch, type MockRoute } from "@test/mock-fetch";
@@ -1088,14 +1088,14 @@ describe("TaskPage", () => {
     });
 
     /** B15: a comment with no author is text the product wrote. It reads as the product, with the product's mark. */
-    it("signs a comment with no author as Hindsight OS, with the system mark", async () => {
+    it("signs a comment with no author as Flywheel, with the system mark", async () => {
       mockFetch([
         ...shared().filter((r) => !String(r.path).endsWith("/thread")),
         ...liveTask(),
         { path: `${base}/tasks/${ids.task1}/thread`, body: { items: [{ type: "comment", comment: comment({ author: null, body: "Setup is done." }) }] } },
       ]);
       open();
-      const entry = await screen.findByRole("article", { name: "Hindsight OS" });
+      const entry = await screen.findByRole("article", { name: "Flywheel" });
       expect(within(entry).getByTestId("system-mark")).toBeInTheDocument();
       expect(within(entry).queryByText("Someone")).not.toBeInTheDocument();
     });
@@ -1169,7 +1169,7 @@ describe("TaskPage", () => {
         ...shared().filter((r) => !String(r.path).endsWith("/runs")),
         ...liveTask(),
         { path: `${base}/tasks/${ids.task1}/runs`, body: { items: [run()], nextCursor: null } },
-        { path: new RegExp(`${base}/runs/${ids.run1}/events`), body: { items: [runEvent({ data: { text: "I read the brief first." } }), runEvent({ seq: 2, kind: "tool_use", data: { tool: "hos_get_task_context", input: {} } })], nextAfter: null } },
+        { path: new RegExp(`${base}/runs/${ids.run1}/events`), body: { items: [runEvent({ data: { text: "I read the brief first." } }), runEvent({ seq: 2, kind: "tool_use", data: { tool: "flywheel_get_task_context", input: {} } })], nextAfter: null } },
       ]);
       open();
       const line = await screen.findByRole("button", { name: /Worked/ });

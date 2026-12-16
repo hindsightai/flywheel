@@ -1,5 +1,5 @@
-import type { Executor } from "@hindsight-os/db";
-import type { ActKind, ApprovePayload, RequestEffect } from "@hindsight-os/shared";
+import type { Executor } from "@hindsightai/db";
+import type { ActKind, ApprovePayload, RequestEffect } from "@hindsightai/shared";
 import type { InteractionRow } from "../repos/interactions";
 import { findTask } from "../repos/tasks";
 import { actHold, ASKER_NO_LONGER_LEADS, cancelHold, creationHold, retireAskerLeads, retireHold } from "./held-acts";

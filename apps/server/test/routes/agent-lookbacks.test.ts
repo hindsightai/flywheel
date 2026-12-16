@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { createAgentMcpServer } from "@hindsight-os/agent-mcp";
-import { businessFunctions, documentAnnotations, documentAnnotationComments, documentReviewSubmissions, documentRevisions, newId, requestThreadMessages, requestThreadAttempts, requestThreads, skillVersions, skillFiles, skills, taskInteractions, tasks, teams, users, workProductLookbacks } from "@hindsight-os/db";
+import { createAgentMcpServer } from "@hindsightai/agent-mcp";
+import { businessFunctions, documentAnnotations, documentAnnotationComments, documentReviewSubmissions, documentRevisions, newId, requestThreadMessages, requestThreadAttempts, requestThreads, skillVersions, skillFiles, skills, taskInteractions, tasks, teams, users, workProductLookbacks } from "@hindsightai/db";
 import { and, eq } from "drizzle-orm";
 import { dispatchPendingLookbacks } from "../../src/services/work-product-lookbacks";
 import { setUpArticleStages } from "../support/article-stages";
@@ -26,7 +26,7 @@ async function review(title: string, observation?: string, existingStages?: Awai
   const agent = t.writer as { id: string; apiKey: { token: string } };
   const headers = boundAgent(agent.apiKey.token, run.id);
   const server = createAgentMcpServer({
-    apiUrl: "http://hos.test", apiKey: agent.apiKey.token, companyId: t.companyId, agentId: agent.id, runId: run.id, taskId,
+    apiUrl: "http://flywheel.test", apiKey: agent.apiKey.token, companyId: t.companyId, agentId: agent.id, runId: run.id, taskId,
   }, async (input, init) => t.ctx.app.request(String(input), init));
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await server.connect(serverSide);
@@ -46,7 +46,7 @@ it("requires all selected stages and keeps the function and team scope when the 
     async function deliverFinding(report: string, stageIds: string[]) {
       const prior = await review(report, report, stages);
       try {
-        const complete = await prior.client.callTool({ name: "hos_complete_lookback", arguments: {
+        const complete = await prior.client.callTool({ name: "flywheel_complete_lookback", arguments: {
           disposition: "finding", findings: [{ report, sourceRefs: [`task:${prior.openedTask!.id}`], stageIds }],
         } });
         expect(complete.isError).toBeFalsy();
@@ -69,7 +69,7 @@ it("requires all selected stages and keeps the function and team scope when the 
     await seedUnlinked(["kind:lookback", `team:${newId()}`, scope[2]!]);
     await seedUnlinked(["kind:archive", ...scope.slice(1)]);
     async function reflect(stageIds: string[]) {
-      const answer = await client.callTool({ name: "hos_reflect_on_lookbacks", arguments: { question: "Which revision did the Producer choose?", stageIds } });
+      const answer = await client.callTool({ name: "flywheel_reflect_on_lookbacks", arguments: { question: "Which revision did the Producer choose?", stageIds } });
       const blocks = answer.content as Array<{ text: string }>;
       return { isError: !!answer.isError, body: JSON.parse(blocks[0]!.text) };
     }
@@ -100,7 +100,7 @@ it("closes a clean screening locally when memory is unavailable, without sending
     expect(bypass.status).toBe(409);
     expect(await bypass.text()).toContain("complete_lookback");
     t.ctx.hindsight.setUnreachable("offline");
-    const result = await client.callTool({ name: "hos_complete_lookback", arguments: { disposition: "no_finding" } });
+    const result = await client.callTool({ name: "flywheel_complete_lookback", arguments: { disposition: "no_finding" } });
     expect(result.isError).toBeFalsy();
     const [receipt] = await t.ctx.db.select().from(workProductLookbacks);
     expect(receipt).toMatchObject({ disposition: "no_finding", retentionStatus: "none" });
@@ -126,7 +126,7 @@ it("accepts a source-backed finding only from the lead's assigned lookback", asy
       disposition: "finding", findings: [{ ...finding, sourceRefs: [`task:${ordinary.id}`] }],
     }, headers);
     expect(invented.ok).toBe(false);
-    const result = await client.callTool({ name: "hos_complete_lookback", arguments: { disposition: "finding", findings: [finding] } });
+    const result = await client.callTool({ name: "flywheel_complete_lookback", arguments: { disposition: "finding", findings: [finding] } });
     expect(result.isError).toBeFalsy();
     const [receipt] = await t.ctx.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.leadTaskId, taskId));
     expect(receipt).toMatchObject({ disposition: "finding", retentionStatus: "pending", findings: [{ sourceRefs: finding.sourceRefs, stageIds: finding.stageIds }] });
@@ -195,7 +195,7 @@ it("reads original messages and attempts only for the assigned product's public 
       }
     }
     const read = (sourceRef: string) => t.ctx.request("GET", "/api/v1/agents/me/lookback/source?sourceRef=" + encodeURIComponent(sourceRef), undefined, headers);
-    const result = await client.callTool({ name: "hos_read_lookback_source", arguments: { sourceRef: `thread:${threadId}` } });
+    const result = await client.callTool({ name: "flywheel_read_lookback_source", arguments: { sourceRef: `thread:${threadId}` } });
     expect(result.isError).toBeFalsy();
     const block = (result.content as Array<{ text: string }>)[0]!;
     expect(JSON.parse(block.text).content.messages).toMatchObject([
@@ -232,7 +232,7 @@ it("reads original messages and attempts only for the assigned product's public 
     expect(saved.status).toBe(200);
     expect((await saved.json()).content.files).toEqual([{ path: "SKILL.md", body: "Compare the story the viewer hears." }]);
 
-    await client.callTool({ name: "hos_complete_lookback", arguments: { disposition: "no_finding" } });
+    await client.callTool({ name: "flywheel_complete_lookback", arguments: { disposition: "no_finding" } });
     expect((await read(`thread:${threadId}`)).status).toBe(409);
   } finally {
     await client.close();

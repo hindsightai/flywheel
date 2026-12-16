@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { ChangeReason, StageHistoryItem } from "@hindsight-os/shared";
-import { Button } from "@hindsight-os/ui";
+import type { ChangeReason, StageHistoryItem } from "@hindsightai/shared";
+import { Button } from "@hindsightai/ui";
 import { EarlierAndNow } from "@/components/changes/earlier-and-now";
 import { SkillVersionActions, usePartCountsLine } from "@/components/skills/skill-version-actions";
 import { useMe } from "@/lib/api/me";

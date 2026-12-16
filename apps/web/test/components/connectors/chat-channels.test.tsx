@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { CHAT_ENDPOINT_STATUSES, CHAT_MESSAGE_CODES, CHAT_PROVIDERS, type ChatEndpoint } from "@hindsight-os/shared";
+import { CHAT_ENDPOINT_STATUSES, CHAT_MESSAGE_CODES, CHAT_PROVIDERS, type ChatEndpoint } from "@hindsightai/shared";
 import messages from "@/messages/en.json";
 import { agent as anAgent, api, company, ids, me } from "@test/fixtures";
 import { mockFetch, type MockRoute } from "@test/mock-fetch";
@@ -13,7 +13,7 @@ const endpoint = (over: Partial<ChatEndpoint> = {}): ChatEndpoint => ({
   id: ids.endpoint,
   provider: "slack",
   publicId: "abc123",
-  inboundUrl: "https://hos.example/api/v1/chat/slack/events/abc123",
+  inboundUrl: "https://flywheel.example/api/v1/chat/slack/events/abc123",
   status: "active",
   agentId: ids.cmo,
   agentName: "Ada",
@@ -101,8 +101,8 @@ describe("the channels on the Connectors page", () => {
    * card carries it. Slack and Telegram are told where to knock by the install itself, and theirs is not shown.
    */
   it("shows the inbound address for the two providers that need it pasted, and not for the two that do not", async () => {
-    open([endpoint({ provider: "teams", inboundUrl: "https://hos.example/api/v1/chat/teams/events/abc123", signingSecretKey: null })]);
-    expect(await screen.findByDisplayValue("https://hos.example/api/v1/chat/teams/events/abc123")).toBeInTheDocument();
+    open([endpoint({ provider: "teams", inboundUrl: "https://flywheel.example/api/v1/chat/teams/events/abc123", signingSecretKey: null })]);
+    expect(await screen.findByDisplayValue("https://flywheel.example/api/v1/chat/teams/events/abc123")).toBeInTheDocument();
   });
 
   it("does not show an address for a channel that registered its own", async () => {
@@ -225,7 +225,7 @@ describe("people in a channel nobody has linked", () => {
   it("names whoever has spoken here that nobody has vouched for", async () => {
     open([endpoint()], [], [principal()]);
     expect(await screen.findByText("Sam Rivera")).toBeInTheDocument();
-    expect(screen.getByText("1 person here is not linked to anyone in Hindsight")).toBeInTheDocument();
+    expect(screen.getByText("1 person here is not linked to anyone in Flywheel")).toBeInTheDocument();
   });
 
   /** Falls back through the names the provider actually gave us, rather than rendering a blank row. */
@@ -259,7 +259,7 @@ describe("people in a channel nobody has linked", () => {
   it("shows nothing at all when everyone who has spoken is linked", async () => {
     open([endpoint()], [], []);
     expect(await screen.findByText("Ada answers here")).toBeInTheDocument();
-    expect(screen.queryByText(/is not linked to anyone in Hindsight|are not linked to anyone in Hindsight/u)).not.toBeInTheDocument();
+    expect(screen.queryByText(/is not linked to anyone in Flywheel|are not linked to anyone in Flywheel/u)).not.toBeInTheDocument();
     expect(screen.queryByText("You are the only person this instance knows about, so you are the only one to link to for now.")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "This is me" })).not.toBeInTheDocument();
   });

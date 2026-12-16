@@ -9,7 +9,7 @@ const LIMIT = 5;
 const listeners = new Set<() => void>();
 const cache = new Map<string, RecentTask[]>();
 
-const key = (companyId: string) => `hos-recent:${companyId}`;
+const key = (companyId: string) => `flywheel-recent:${companyId}`;
 
 function read(companyId: string): RecentTask[] {
   const cached = cache.get(companyId);
@@ -41,7 +41,7 @@ export function rememberRecentTask(companyId: string, task: RecentTask): void {
 function subscribe(fn: () => void) {
   listeners.add(fn);
   const onStorage = (event: StorageEvent) => {
-    if (event.key?.startsWith("hos-recent:")) {
+    if (event.key?.startsWith("flywheel-recent:")) {
       cache.clear();
       fn();
     }

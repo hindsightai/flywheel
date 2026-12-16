@@ -52,7 +52,7 @@ async function until(predicate: () => boolean | Promise<boolean>, timeoutMs = 50
 describe("a browser on an ssh host", () => {
   it("holds one ssh per session with a loopback forward to the remote DevTools port, and the DevTools line is the endpoint", async () => {
     const s = fakeSsh();
-    const launcher = createSshBrowserLauncher({ config: { host: "build.internal", user: "hos", port: 2222 }, credentials: {}, spawn: s.spawn });
+    const launcher = createSshBrowserLauncher({ config: { host: "build.internal", user: "flywheel", port: 2222 }, credentials: {}, spawn: s.spawn });
     expect(launcher.kind).toBe("ssh");
     const launching = launcher.launch({ sessionId: "sess-1", width: 1280, height: 800 });
     await new Promise((r) => setImmediate(r));
@@ -70,7 +70,7 @@ describe("a browser on an ssh host", () => {
       "-o", "PermitLocalCommand=no",
       "-p", "2222",
       "-L", `127.0.0.1:${localPort}:127.0.0.1:${remotePort}`,
-      "hos@build.internal",
+      "flywheel@build.internal",
       "--",
     ]);
     // The remote script starts a headless Chromium on the port we chose, with the flags every Chromium gets.
@@ -79,7 +79,7 @@ describe("a browser on an ssh host", () => {
     expect(script).toContain("'--headless=new'");
     expect(script).toContain("'--window-size=1280,800'");
     expect(script).toContain("'--no-first-run'");
-    // Only the ssh client's own environment crosses into the client process: no database URL, no HOS_* of ours.
+    // Only the ssh client's own environment crosses into the client process: no database URL, no FLYWHEEL_* of ours.
     expect(Object.keys(call.env).every((k) => ["PATH", "HOME", "USER", "LOGNAME", "SSH_AUTH_SOCK", "TMPDIR", "LANG", "LC_ALL", "TERM"].includes(k))).toBe(true);
 
     s.children[0]!.ready(remotePort, "abc-123");
@@ -164,7 +164,7 @@ describe("a browser on an ssh host", () => {
   it("a kept profile lives under the login's home and is not removed; a proxy and a path the operator set are honoured", () => {
     const script = remoteBrowserScript({ candidates: ["/opt/chrome/chrome"], remotePort: 41234, width: 1280, height: 800, proxyServer: "http://proxy.test:3128", profileId: "linkedin/main" });
     expect(script).toContain(`for c in '/opt/chrome/chrome'; do`);
-    expect(script).toContain(`D="$HOME"/.hindsight-os/browsers/profiles/'linkedin_main' && mkdir -p "$D"`);
+    expect(script).toContain(`D="$HOME"/.flywheel/browsers/profiles/'linkedin_main' && mkdir -p "$D"`);
     expect(script).not.toContain("rm -rf");
     expect(script).not.toContain("cat >/dev/null");
     expect(script).toContain("'--proxy-server=http://proxy.test:3128'");

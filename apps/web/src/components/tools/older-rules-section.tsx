@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { toolDisplayName, type ToolPolicy } from "@hindsight-os/shared";
-import { Button } from "@hindsight-os/ui";
+import { toolDisplayName, type ToolPolicy } from "@hindsightai/shared";
+import { Button } from "@hindsightai/ui";
 import { useCompany } from "@/components/company-context";
 import { useTeams } from "@/lib/api/teams";
 import { isLimit, type PolicyNames } from "@/lib/tool-policies";

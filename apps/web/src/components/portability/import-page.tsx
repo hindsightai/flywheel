@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { BUNDLE_SCHEMA, CompanyBundle, type ImportPlan, type ImportPreview, type ImportRequest, type ImportResult } from "@hindsight-os/shared";
-import { Badge, Button, Card, CardContent, Input, Textarea } from "@hindsight-os/ui";
+import { BundleSchema, CompanyBundle, type ImportPlan, type ImportPreview, type ImportRequest, type ImportResult } from "@hindsightai/shared";
+import { Badge, Button, Card, CardContent, Input, Textarea } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
@@ -37,7 +37,7 @@ export function ImportPage() {
   const request = (): ImportRequest | null => {
     try {
       const data = JSON.parse(text);
-      if (data?.schema !== BUNDLE_SCHEMA) {
+      if (!BundleSchema.safeParse(data?.schema).success) {
         setParseError(t("notBundle"));
         return null;
       }

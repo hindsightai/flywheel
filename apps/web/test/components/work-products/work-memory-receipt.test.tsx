@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { manualPublicationEvidence, type WorkMemorySettings, type WorkProductDetail } from "@hindsight-os/shared";
+import { manualPublicationEvidence, type WorkMemorySettings, type WorkProductDetail } from "@hindsightai/shared";
 import { api, company, ids, me } from "@test/fixtures";
 import { renderWithProviders } from "@test/render";
 import { mockFetch } from "@test/mock-fetch";

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { diffIndices } from "node-diff3";
-import { RoutineSchedule, type FeedbackEditCitation, type RecordFeedbackDecision } from "@hindsight-os/shared";
+import { RoutineSchedule, type FeedbackEditCitation, type RecordFeedbackDecision } from "@hindsightai/shared";
 
 export type Effect = RecordFeedbackDecision["changes"][number]["effect"];
 export interface FileBody {

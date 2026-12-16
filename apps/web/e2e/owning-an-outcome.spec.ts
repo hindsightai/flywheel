@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
-import { slugify } from "@hindsight-os/shared";
+import { slugify } from "@hindsightai/shared";
 import { openNeedsAction } from "./inbox";
 import { endEveryRun, liveRunOf } from "./live-run";
 
@@ -8,7 +8,7 @@ import { endEveryRun, liveRunOf } from "./live-run";
 // and the next goal is active at once. The lead schedules work, and the work starts at its time. The team page
 // shows the north star, the goals, the hypotheses and the decisions. The lead calls the agent API with its own key
 // and a live run.
-const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
+const apiUrl = `http://localhost:${process.env.FLYWHEEL_E2E_SERVER_PORT ?? "4810"}`;
 const stamp = Date.now().toString(36);
 const name = `E2E outcome ${stamp}`;
 const company = { name, slug: slugify(name) };
@@ -72,7 +72,7 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule and de
   const closeWakes = async () => {
     for (const id of wakeTaskIds.splice(0)) await json(request_.patch(`${apiUrl}/api/v1/companies/${companyId}/tasks/${id}`, { data: { status: "done" } }));
   };
-  const asLead = async () => ({ Authorization: `Bearer ${lead.apiKey.token}`, "x-hos-run-id": await liveRunOf({ request: request_, apiUrl, companyId, agentId: lead.id, sleepMs: SLEEP_MS, wake: wakeLead }) });
+  const asLead = async () => ({ Authorization: `Bearer ${lead.apiKey.token}`, "x-flywheel-run-id": await liveRunOf({ request: request_, apiUrl, companyId, agentId: lead.id, sleepMs: SLEEP_MS, wake: wakeLead }) });
   const propose = async (body: Record<string, unknown>) =>
     request_.post(`${apiUrl}/api/v1/agents/me/goals`, { headers: await asLead(), data: { businessFunctionId: functionId, hypothesisId, measureKey: "readers", startValue: 0, shape: "linear", approach: "Two long pages each week.", reason: "Long pages test the hypothesis.", ...body } });
   // The request context of the first hook. Each test reuses it for the agent's calls.
@@ -136,7 +136,7 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule and de
     await expect(reviews).toHaveValue("2");
     await reviews.fill("3");
     await pacing.getByRole("button", { name: "Save" }).click();
-    await expect(page.getByText(`Hindsight OS saved the pacing of ${fnName}.`)).toBeVisible();
+    await expect(page.getByText(`Flywheel saved the pacing of ${fnName}.`)).toBeVisible();
     await page.reload();
     await expect(page.getByRole("region", { name: `Pacing of ${fnName}` }).getByRole("spinbutton", { name: "Days the team plans ahead" })).toHaveValue("10");
     await expect(page.getByRole("region", { name: `Pacing of ${fnName}` }).getByRole("spinbutton", { name: "Times a week the lead reviews the strategy" })).toHaveValue("3");

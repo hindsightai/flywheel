@@ -1,6 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
-import { taskCheckouts, tasks, type Executor } from "@hindsight-os/db";
-import type { TaskCheckout } from "@hindsight-os/shared";
+import { taskCheckouts, tasks, type Executor } from "@hindsightai/db";
+import type { TaskCheckout } from "@hindsightai/shared";
 import { findRunById } from "./runs";
 
 export type CheckoutRow = typeof taskCheckouts.$inferSelect;

@@ -1,1 +1,1 @@
-ALTER TABLE "hindsight_os"."north_stars" ADD COLUMN "confirmed_by_user_id" uuid;
+ALTER TABLE "flywheel"."north_stars" ADD COLUMN "confirmed_by_user_id" uuid;

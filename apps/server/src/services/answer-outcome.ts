@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, notInArray, sql } from "drizzle-orm";
-import { agents, runs, taskActivity, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
-import { SYSTEM_ACTOR, type AnswerOutcome, type AnswerOutcomeWait } from "@hindsight-os/shared";
+import { agents, runs, taskActivity, taskInteractions, tasks, type Executor } from "@hindsightai/db";
+import { SYSTEM_ACTOR, type AnswerOutcome, type AnswerOutcomeWait } from "@hindsightai/shared";
 import { NotFoundError } from "../errors";
 import { findFunction } from "../repos/business-functions";
 import * as interactionRepo from "../repos/interactions";

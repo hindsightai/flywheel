@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { SERVER_HELD_ACTS, readsAsPermission, toolDisplayName, type ActKind, type BusinessFunction, type Rule, type RuleChange, type RuleCreateInput, type RuleSetting, type RuleTool } from "@hindsight-os/shared";
-import { Badge, Button, Input, Label, RadioGroup, RadioGroupItem, SectionLabel, Textarea, cn } from "@hindsight-os/ui";
+import { SERVER_HELD_ACTS, readsAsPermission, toolDisplayName, type ActKind, type BusinessFunction, type Rule, type RuleChange, type RuleCreateInput, type RuleSetting, type RuleTool } from "@hindsightai/shared";
+import { Badge, Button, Input, Label, RadioGroup, RadioGroupItem, SectionLabel, Textarea, cn } from "@hindsightai/ui";
 import { useApiErrorMessage } from "@/lib/api/errors";
 import { rulesQuery, useAcceptRule, useChangeRule, useCreateRule, useRemoveRule, useRuleHistory } from "@/lib/api/rules";
 import { usePipelines } from "@/lib/api/pipelines";
@@ -525,7 +525,7 @@ function ToolsPageLink({ className }: { className?: string }) {
 
 /**
  * What the rule does, as two cards: ask the person first, or guidance the agents follow. Each card says in one line
- * what Hindsight OS does. "Ask me first" then shows the acts Hindsight OS stops. Guidance needs no field: the
+ * what Flywheel does. "Ask me first" then shows the acts Flywheel stops. Guidance needs no field: the
  * sentence is the whole rule. Below the cards, a line links to the Tools page, where a tool is set to Allow.
  */
 function EffectFields({ idBase, draft, onChange, focusOnOpen = false }: { idBase: string; draft: EffectDraft; onChange: (draft: EffectDraft) => void; focusOnOpen?: boolean }) {
@@ -603,7 +603,7 @@ function useWrittenText(draft: EffectDraft): string {
 }
 
 /**
- * The rule's sentence. `written` is true while the sentence is the one Hindsight OS wrote, so the field says so. A
+ * The rule's sentence. `written` is true while the sentence is the one Flywheel wrote, so the field says so. A
  * sentence that gives permission under "Ask me first" gets a hint that points to the Tools page.
  */
 function RuleSentence({ id, text, onChange, choice, written }: { id: string; text: string; onChange: (text: string) => void; choice: EffectChoice | null; written: boolean }) {
@@ -776,7 +776,7 @@ function ChangeRuleForm({ rule, functions, onDone }: { rule: Rule; functions: re
 
 /**
  * The person adds a rule. The person first chooses what the rule does, then the fields that choice needs, then the
- * sentence. For "Ask me first", Hindsight OS writes the sentence from the act until the person types in it. After that, the sentence is the person's and the form never writes over it. No choice is made
+ * sentence. For "Ask me first", Flywheel writes the sentence from the act until the person types in it. After that, the sentence is the person's and the form never writes over it. No choice is made
  * for the person. A team with one business function names it. Only two or more need a select.
  */
 function AddRuleForm({ functions, onDone }: { functions: readonly BusinessFunction[]; onDone: () => void }) {

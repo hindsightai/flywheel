@@ -1,12 +1,12 @@
 import type { StageMoves } from "./stage-moves";
 import { unverifiedLegacyHandoff } from "../repos/unverified-handoffs";
-import { tasks, workProducts } from "@hindsight-os/db";
+import { tasks, workProducts } from "@hindsightai/db";
 import { and, eq } from "drizzle-orm";
 import { deliveryAuthorization } from "./rule-holds";
 import { findWorkProduct } from "../repos/work-products";
-import type { Tx } from "@hindsight-os/db";
+import type { Tx } from "@hindsightai/db";
 import type { GettingStartedService } from "./getting-started";
-import type { Actor, RequestEffect, RequestEffectState } from "@hindsight-os/shared";
+import type { Actor, RequestEffect, RequestEffectState } from "@hindsightai/shared";
 import { ConflictError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent, updateAgent } from "../repos/agents";

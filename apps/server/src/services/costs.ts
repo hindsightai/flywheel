@@ -1,5 +1,5 @@
-import { newId, type Database, type Executor } from "@hindsight-os/db";
-import { priceUsage, utcWindow, type Actor, type BudgetScopeKind, type CostBreakdown, type CostBreakdownBy, type CostEvent, type CostEventCreate, type CostSummary, type TaskCost } from "@hindsight-os/shared";
+import { newId, type Database, type Executor } from "@hindsightai/db";
+import { priceUsage, utcWindow, type Actor, type BudgetScopeKind, type CostBreakdown, type CostBreakdownBy, type CostEvent, type CostEventCreate, type CostSummary, type TaskCost } from "@hindsightai/shared";
 import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import * as repo from "../repos/cost-events";

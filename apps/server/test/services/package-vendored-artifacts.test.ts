@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buffer } from "node:stream/consumers";
 import { eq } from "drizzle-orm";
-import { packageInstallationRevisions, packageProvisioningIntents, packageReleases, packageVendoredChunks } from "@hindsight-os/db";
-import { readPackage, shippedPackage } from "@hindsight-os/skills-catalog";
-import { SYSTEM_ACTOR } from "@hindsight-os/shared";
+import { packageInstallationRevisions, packageProvisioningIntents, packageReleases, packageVendoredChunks } from "@hindsightai/db";
+import { readPackage, shippedPackage } from "@hindsightai/skills-catalog";
+import { SYSTEM_ACTOR } from "@hindsightai/shared";
 import { openArchivedArtifact } from "../../src/services/package-vendored-artifacts";
 import { localTarget } from "../../src/services/package-local-target";
 import { provisionIntent } from "../../src/services/package-provisioning";
@@ -17,7 +17,7 @@ import { createCompany } from "../support/fixtures";
 
 let ctx: TestContext, root: string;
 beforeAll(async () => { ctx = await createTestContext({}, { databaseSuffix: "vendoredbytes" }); }, 120_000);
-beforeEach(async () => { await ctx.reset(); root = await mkdtemp(join(tmpdir(),"hos-release-bytes-")); });
+beforeEach(async () => { await ctx.reset(); root = await mkdtemp(join(tmpdir(),"flywheel-release-bytes-")); });
 afterEach(() => rm(root, {recursive:true,force:true}));
 afterAll(() => ctx.close());
 

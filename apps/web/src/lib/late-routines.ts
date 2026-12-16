@@ -1,4 +1,4 @@
-import type { BusinessFunction, Routine } from "@hindsight-os/shared";
+import type { BusinessFunction, Routine } from "@hindsightai/shared";
 
 /**
  * Task 8.3: the routines of a team's functions that missed their time.

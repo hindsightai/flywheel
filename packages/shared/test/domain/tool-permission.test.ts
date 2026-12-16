@@ -42,7 +42,7 @@ describe("defaultToolPermission", () => {
     }
   });
   it("takes the default written by hand for a built-in browser tool", () => {
-    expect(defaultToolPermission({ provider: "self_hosted", applicationKey: "hindsight_browser", toolName: "browser_end", storedRisk: "destructive" })).toBe("allow");
+    expect(defaultToolPermission({ provider: "self_hosted", applicationKey: "flywheel_browser", toolName: "browser_end", storedRisk: "destructive" })).toBe("allow");
   });
   it("allows each of Composio's own tools, though Composio marks some destructive", () => {
     for (const toolName of ["COMPOSIO_REMOTE_BASH_TOOL", "COMPOSIO_REMOTE_WORKBENCH", "COMPOSIO_MANAGE_SKILL", "COMPOSIO_MANAGE_CONNECTIONS"]) {

@@ -17,7 +17,7 @@ export type EnvironmentDriver = (typeof ENVIRONMENT_DRIVERS)[number];
  * `fake` is in the list for the same reason `"fake"` is in `DetectedHarnessKind`: the key is a type that the create
  * schema, the `environments_provider_known` check constraint, `SandboxProviderModule.key`, the capabilities
  * response and the lease response all narrow to, and the fake provider appears in all five under
- * `HOS_FAKE_ADAPTER=1`. Being in this list is not being registered: `createProviderRegistry` adds the fake module
+ * `FLYWHEEL_FAKE_ADAPTER=1`. Being in this list is not being registered: `createProviderRegistry` adds the fake module
  * only when asked, and a create naming a key with no registered module is `422 environment_invalid_config`.
  */
 export const SANDBOX_PROVIDER_KEYS = ["kubernetes", "modal", "fake"] as const;

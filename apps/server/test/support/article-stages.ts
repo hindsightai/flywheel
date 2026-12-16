@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
-import { agentWakeupRequests, deliverableTypes, taskActivity, taskComments, tasks as tasksTable } from "@hindsight-os/db";
-import type { PipelineStageCreate } from "@hindsight-os/shared";
+import { agentWakeupRequests, deliverableTypes, taskActivity, taskComments, tasks as tasksTable } from "@hindsightai/db";
+import type { PipelineStageCreate } from "@hindsightai/shared";
 import { aWrittenNextTask, aWrittenTask as aTaskWrittenFor, FIRST_TASK, createBusinessFunction, createCompany, createTeam, hireAgent } from "./fixtures";
 import { createTestContext, type TestContext } from "./harness";
 import * as stageGraph from "../../src/services/stage-graph";

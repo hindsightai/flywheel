@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CompanyExport, CompanyExportList, ExportPreview, FidelityReport, ImportJobList, ImportPreview, ImportResult, type ExportRequest, type ImportRequest } from "@hindsight-os/shared";
+import { CompanyExport, CompanyExportList, ExportPreview, FidelityReport, ImportJobList, ImportPreview, ImportResult, type ExportRequest, type ImportRequest } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";

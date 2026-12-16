@@ -1,4 +1,4 @@
-import { PACING_DEFAULTS, type BusinessFunction, type Solution, type SolutionSummary } from "@hindsight-os/shared";
+import { PACING_DEFAULTS, type BusinessFunction, type Solution, type SolutionSummary } from "@hindsightai/shared";
 import { api, company, ids } from "@test/fixtures";
 import type { MockRoute } from "@test/mock-fetch";
 

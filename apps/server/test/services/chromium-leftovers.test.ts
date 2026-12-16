@@ -8,8 +8,8 @@ import { killLeftovers, killProcess, listProcesses, ownBrowserFolderOf, userData
  * Part E, Task E5: the guard. The server kills only a Chromium main process whose command line names a folder under
  * its own browser folder. Every other process stays, whatever its command line says.
  */
-const BROWSERS = "/home/hos/.hindsight-os/default/browsers";
-const MAC = "/home/hos/.hindsight-os/default/browsers/chrome/mac/131/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
+const BROWSERS = "/home/flywheel/.flywheel/default/browsers";
+const MAC = "/home/flywheel/.flywheel/default/browsers/chrome/mac/131/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
 const chrome = (dir: string, extra = "") => `${MAC} --headless=new --remote-debugging-port=0 --user-data-dir=${dir} --window-size=1280,800${extra} about:blank`;
 
 it("reads the parent pid and command independently of the process start date", async () => {

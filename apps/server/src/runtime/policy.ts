@@ -1,4 +1,4 @@
-import { DEFAULT_HEARTBEAT_POLICY, HeartbeatPolicy } from "@hindsight-os/shared";
+import { DEFAULT_HEARTBEAT_POLICY, HeartbeatPolicy } from "@hindsightai/shared";
 export { utcDayWindow } from "../db/dates";
 
 /** Stored JSON may predate a field or carry garbage; a row never fails to load because of its policy. */

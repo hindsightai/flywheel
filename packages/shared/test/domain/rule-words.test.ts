@@ -13,7 +13,7 @@ describe("readsAsPermission", () => {
     "You can commit to a new branch without asking.",
   ])("reads %s as a permission", (text) => expect(readsAsPermission(text)).toBe(true));
   it.each([
-    "Ask me before you delete anything outside Hindsight OS.",
+    "Ask me before you delete anything outside Flywheel.",
     "Never merge into main without asking me.",
     "The team may not publish on a weekend.",
     "Hold every article for my approval before it goes out.",

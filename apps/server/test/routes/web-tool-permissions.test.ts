@@ -1,5 +1,5 @@
 import { asc, eq } from "drizzle-orm";
-import { agents, businessFunctions, toolAuditEvents, webToolPermissions } from "@hindsight-os/db";
+import { agents, businessFunctions, toolAuditEvents, webToolPermissions } from "@hindsightai/db";
 import { createBusinessFunction, createCompany, createProject, createTask, createTeam, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -49,7 +49,7 @@ async function anOrganization() {
     await ctx.runtime.wakes.enqueue(null, { companyId: company.id, agentId, taskId: task.id, reason: "assigned", detail: "web tools", requestedBy: null });
     await ctx.runtime.tick();
     await ctx.runtime.drain();
-    const call = ctx.fakeAdapter.calls.find(({ env }) => env.HOS_AGENT_ID === agentId && env.HOS_TASK_ID === task.id);
+    const call = ctx.fakeAdapter.calls.find(({ env }) => env.FLYWHEEL_AGENT_ID === agentId && env.FLYWHEEL_TASK_ID === task.id);
     expect(call, `the adapter ran task ${task.id} for agent ${agentId}`).toBeDefined();
     return call!.webTools;
   };

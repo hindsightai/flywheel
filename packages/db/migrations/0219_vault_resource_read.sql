@@ -1,1 +1,1 @@
-ALTER TABLE "hindsight_os"."company_secret_bindings" ADD COLUMN "resource_read" jsonb;
+ALTER TABLE "flywheel"."company_secret_bindings" ADD COLUMN "resource_read" jsonb;

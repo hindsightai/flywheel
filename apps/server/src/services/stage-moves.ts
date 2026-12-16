@@ -1,12 +1,12 @@
 import { assertOwnerRelease } from "./owner-release";
-import { verifiesAfterHandoff } from "@hindsight-os/shared";
+import { verifiesAfterHandoff } from "@hindsightai/shared";
 import { refreshWorkMemoryWithin } from "./work-product-memory";
 import { captureLookbackWithin } from "./work-product-lookbacks";
 import { retireStageReminders } from "../repos/wakes";
 import { withdrawReviewsForWorkProduct } from "../repos/request-reviews";
-import { toolInvocations, artifacts, tasks as taskTable, workProducts as workProductsTable, type Executor } from "@hindsight-os/db";
+import { toolInvocations, artifacts, tasks as taskTable, workProducts as workProductsTable, type Executor } from "@hindsightai/db";
 import { pilotStoppedWithin, type GettingStartedService } from "./getting-started";
-import { SYSTEM_ACTOR, type Actor, type Task } from "@hindsight-os/shared";
+import { SYSTEM_ACTOR, type Actor, type Task } from "@hindsightai/shared";
 import { and, desc, eq, gte, inArray } from "drizzle-orm";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";

@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { SortedNote } from "@hindsight-os/shared";
+import type { SortedNote } from "@hindsightai/shared";
 import { Link } from "@/i18n/navigation";
 import { ReasonCard } from "@/components/changes/reason-card";
 import { useCompany } from "@/components/company-context";

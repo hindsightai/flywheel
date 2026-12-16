@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { DashboardLayout, FunctionDashboardLifecycle, BusinessFunctionPlan, CommitmentSlotDay, DecisionList, FunctionProgress } from "@hindsight-os/shared";
+import { DashboardLayout, FunctionDashboardLifecycle, BusinessFunctionPlan, CommitmentSlotDay, DecisionList, FunctionProgress } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
 

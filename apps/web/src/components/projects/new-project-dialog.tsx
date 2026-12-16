@@ -3,8 +3,8 @@
 import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { deriveTaskKey, slugify, TaskKey, type Actor, type Company } from "@hindsight-os/shared";
-import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Textarea } from "@hindsight-os/ui";
+import { deriveTaskKey, slugify, TaskKey, type Actor, type Company } from "@hindsightai/shared";
+import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Textarea } from "@hindsightai/ui";
 import { useAgents } from "@/lib/api/agents";
 import { fieldErrors, isApiError } from "@/lib/api/client";
 import { useMe } from "@/lib/api/me";

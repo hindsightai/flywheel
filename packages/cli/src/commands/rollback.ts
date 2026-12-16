@@ -24,7 +24,7 @@ export interface RollbackOptions {
   keepDatabase?: boolean | undefined;
   /** Go back with the data as it is now. Refused when a release after the previous version contracted the schema. */
   keepData?: boolean | undefined;
-  /** The shell command that starts Hindsight OS, for a machine with no service manager. */
+  /** The shell command that starts Flywheel, for a machine with no service manager. */
   restartCommand?: string | undefined;
 }
 
@@ -55,23 +55,23 @@ const RELEASE_VERSION = /^\d+\.\d+\.\d+(-next\.\d+)?$/;
 
 /**
  * The newest release, up to and including `version`, whose migrations contract the schema. A version older than it
- * cannot read the database. The release script writes it as `hindsightOs.contractSince`. `since` is null when no
+ * cannot read the database. The release script writes it as `flywheel.contractSince`. `since` is null when no
  * release ever did. `unknown` says why there is no answer: the package.json cannot be read, or the value is not a
  * version. Then `--keep-data` refuses, and the rollback with the backup still runs.
  */
 export function contractSince(paths: InstancePaths, version: string): { since: string | null } | { unknown: string } {
   const file = join(paths.home, "lib", version, "package.json");
-  const manifest = installedPackage(paths, version) as { hindsightOs?: { contractSince?: unknown } } | null;
+  const manifest = installedPackage(paths, version) as { flywheel?: { contractSince?: unknown } } | null;
   if (!manifest) return { unknown: `${file} cannot be read` };
-  const since = manifest.hindsightOs?.contractSince;
+  const since = manifest.flywheel?.contractSince;
   if (since === undefined) return { since: null };
-  if (typeof since !== "string" || !RELEASE_VERSION.test(since)) return { unknown: `hindsightOs.contractSince in ${file} is not a version` };
+  if (typeof since !== "string" || !RELEASE_VERSION.test(since)) return { unknown: `flywheel.contractSince in ${file} is not a version` };
   return { since };
 }
 
 function configOf(paths: InstancePaths): InstanceConfig {
   const config = readConfig(paths);
-  if (!config) throw new Error(`There is no ${paths.config}. Run \`hindsight-os onboard\` first.`);
+  if (!config) throw new Error(`There is no ${paths.config}. Run \`flywheel onboard\` first.`);
   return config;
 }
 
@@ -114,11 +114,11 @@ export async function runRollback(options: RollbackOptions, given: UpdateDeps = 
   const current = manifest?.version ?? VERSION;
   const previous = manifest?.previous;
   if (!previous) {
-    say(`There is no version to go back to. Hindsight OS ${current} is the only version that update installed here.`);
+    say(`There is no version to go back to. Flywheel ${current} is the only version that update installed here.`);
     return { rolledBack: false };
   }
   if (compareVersions(previous, current) > 0) {
-    say(`The version before this one is ${previous}, which is newer than ${current}. To install it, run ${pc.cyan("hindsight-os update")}.`);
+    say(`The version before this one is ${previous}, which is newer than ${current}. To install it, run ${pc.cyan("flywheel update")}.`);
     return { rolledBack: false };
   }
   const backup = listBackups(paths).find((b) => b.version === previous);
@@ -164,7 +164,7 @@ export async function runRollback(options: RollbackOptions, given: UpdateDeps = 
   const manager = await managerFor(paths, deps, exec);
   const status = manager ? await manager.status() : null;
   if (!manager || !status?.installed) {
-    if ((deps.supervisorRunning ?? (() => readPid(paths) !== null))()) throw new Error("Hindsight OS runs in a terminal. Stop it, then run the rollback again.");
+    if ((deps.supervisorRunning ?? (() => readPid(paths) !== null))()) throw new Error("Flywheel runs in a terminal. Stop it, then run the rollback again.");
     // The current data is kept first, as `swapVersion` keeps it.
     await takeBackup(paths, config, current, { ...ctx.backup, announce: (dir) => say(`Backing up your data to ${dir}`) });
     await restoreBackup(paths, config, backup, ctx.backup);
@@ -174,7 +174,7 @@ export async function runRollback(options: RollbackOptions, given: UpdateDeps = 
     const restored = readConfig(paths);
     // The version is in place, so a browser failure only gets a line.
     if (restored) await replaceBrowser(ctx, previous, restored).catch((err: unknown) => say(err instanceof Error ? err.message : String(err)));
-    say(`Hindsight OS ${previous} is installed, with your data from ${formatTakenAt(backup.takenAt)}. To run it: ${pc.cyan("hindsight-os start")}.`);
+    say(`Flywheel ${previous} is installed, with your data from ${formatTakenAt(backup.takenAt)}. To run it: ${pc.cyan("flywheel start")}.`);
     return { rolledBack: true };
   }
 
@@ -229,12 +229,12 @@ async function keepDataRollback(options: RollbackOptions, deps: UpdateDeps, o: {
   const manager = await managerFor(paths, deps, exec);
   const status = manager ? await manager.status() : null;
   if (!manager || !status?.installed) {
-    if ((deps.supervisorRunning ?? (() => readPid(paths) !== null))()) throw new Error("Hindsight OS runs in a terminal. Stop it, then run the rollback again.");
+    if ((deps.supervisorRunning ?? (() => readPid(paths) !== null))()) throw new Error("Flywheel runs in a terminal. Stop it, then run the rollback again.");
     writeConfig(paths, configForTo);
     activateManagedCli(paths, previous, { previous: null });
     // The version is in place, so a browser failure only gets a line.
     await replaceBrowser(ctx, previous, configForTo).catch((err: unknown) => say(err instanceof Error ? err.message : String(err)));
-    say(`Hindsight OS ${previous} is installed, and your data stays as it is now. To run it: ${pc.cyan("hindsight-os start")}.`);
+    say(`Flywheel ${previous} is installed, and your data stays as it is now. To run it: ${pc.cyan("flywheel start")}.`);
     return { rolledBack: true };
   }
 

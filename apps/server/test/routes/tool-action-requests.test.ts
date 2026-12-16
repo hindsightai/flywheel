@@ -1,8 +1,8 @@
 import { eq, sql } from "drizzle-orm";
-import { agents, businessFunctions, connectionGrants, newId, rules, taskInteractions, tasks, toolActionRequests, toolAuditEvents, toolCatalogEntries, toolConnections, toolInvocations, toolPermissions, toolPolicies } from "@hindsight-os/db";
+import { agents, businessFunctions, connectionGrants, newId, rules, taskInteractions, tasks, toolActionRequests, toolAuditEvents, toolCatalogEntries, toolConnections, toolInvocations, toolPermissions, toolPolicies } from "@hindsightai/db";
 import { vi } from "vitest";
 import * as rulesRepo from "../../src/repos/rules";
-import { RULE_CANNOT_ALLOW_A_TOOL, STANDARD_GUARDRAILS, isNeedsYou, type BlockedReason, type RuleList, type WaitingQueue } from "@hindsight-os/shared";
+import { RULE_CANNOT_ALLOW_A_TOOL, STANDARD_GUARDRAILS, isNeedsYou, type BlockedReason, type RuleList, type WaitingQueue } from "@hindsightai/shared";
 import { RUN_RESOLVED_CODES } from "../../src/services/governance-blockers";
 import { NO_TOOL_CALL, TEAM_HAS_NO_FUNCTION, TOOLS_ARE_NAMED, TOOLS_NOT_READABLE, offerableToolName } from "../../src/services/tool-action-requests";
 import { TOOL_SETTING_BLOCKS } from "../../src/services/rules";
@@ -63,7 +63,7 @@ describe("a call that needs the boss", () => {
     expect(own.title.endsWith(` wants to create page in ${connection.name}`)).toBe(true);
     expect(request.title).toBe(own.title);
     // The agent alone knows why it made the call. The hold result tells it to explain on the request's task.
-    expect(held.message).toContain(`Now post one comment on task ${own.identifier} with hos_add_comment, taskId ${own.id}.`);
+    expect(held.message).toContain(`Now post one comment on task ${own.identifier} with flywheel_add_comment, taskId ${own.id}.`);
     expect(held.message).toContain("the boss is not technical");
     // Waiting on you carries the facts, so the web writes the title of an old request in words too.
     const queue = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/waiting`)).json()) as { groups: Array<{ questions: Array<{ held: unknown }> }> };
@@ -318,7 +318,7 @@ describe("a rule holds an outside act", () => {
    * The delete guardrail as a team had it before 0098 dropped it. No new team gets it. These tests write it beside the
    * guardrails, to show that such a row holds nothing and that no card quotes it.
    */
-  const DELETE_OUTSIDE = { text: "Ask me before you delete or overwrite anything outside Hindsight OS.", act: "delete_outside" as const };
+  const DELETE_OUTSIDE = { text: "Ask me before you delete or overwrite anything outside Flywheel.", act: "delete_outside" as const };
 
   /** A catalog with a write tool, a read tool and a destructive tool. The profile lets the agent call all three. */
   const aFunction = (companyId: string, teamId: string, slug = "docs") =>
@@ -450,7 +450,7 @@ describe("a rule holds an outside act", () => {
     expect(first.message).not.toContain(DELETE_OUTSIDE.text);
     const { request: held, task: own } = await theHeldRequest(company.id);
     // A permission hold tells the agent to explain its call on the request's task too.
-    expect(first.message).toContain(`Now post one comment on task ${own.identifier} with hos_add_comment, taskId ${own.id}.`);
+    expect(first.message).toContain(`Now post one comment on task ${own.identifier} with flywheel_add_comment, taskId ${own.id}.`);
     expect(held.payload).not.toHaveProperty("ruleId");
     expect(held.payload).toMatchObject({ call: { ruleAct: null, permission: { permission: "ask", source: "person" } } });
     // A person who ticks "Allow without asking next time" sets the tool to Allow for the team, with no trust policy.
@@ -554,7 +554,7 @@ describe("a rule holds an outside act", () => {
     const hold = ruleOf("delete_outside");
     const listed = ((await (await ctx.request("GET", `/api/v1/companies/${company.id}/rules`)).json()) as RuleList).items.find((rule) => rule.id === hold.id)!;
     expect(listed.offers).toEqual([]);
-    const changed = await ctx.request("PATCH", `/api/v1/companies/${company.id}/rules/${hold.id}`, { text: "Ask me before any page is deleted outside Hindsight OS." });
+    const changed = await ctx.request("PATCH", `/api/v1/companies/${company.id}/rules/${hold.id}`, { text: "Ask me before any page is deleted outside Flywheel." });
     expect(changed.status, await changed.clone().text()).toBe(200);
     const body = (await changed.json()) as { id: string; offers: unknown[] };
     expect(body.offers).toEqual([]);

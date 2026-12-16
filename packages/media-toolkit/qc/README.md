@@ -198,7 +198,7 @@ wipe's clip or painted over by a later layer still counts; look at the frame (`q
 
 ## Where it runs
 
-`hindsight-os media install` installs what qc needs: `rsvg-convert`, a venv
+`flywheel media install` installs what qc needs: `rsvg-convert`, a venv
 with `faster-whisper svgelements pillow numpy`, and the faster-whisper model
 `small.en`. It sets `QC_VENV` to the venv and `QC_ASR_MODEL` to the model
 folder. `qc.py` re-runs itself under `$QC_VENV` (default `/opt/qc-venv`) when

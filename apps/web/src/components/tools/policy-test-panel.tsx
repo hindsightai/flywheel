@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { toolDisplayName, type Agent, type ToolPolicy, type ToolPolicyTestResult, type ToolProfile } from "@hindsight-os/shared";
-import { Badge, Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsight-os/ui";
+import { toolDisplayName, type Agent, type ToolPolicy, type ToolPolicyTestResult, type ToolProfile } from "@hindsightai/shared";
+import { Badge, Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsightai/ui";
 import { useTestToolPolicies, useToolsForAgent } from "@/lib/api/tool-access";
 
 const DECISION_TONE = { allow: "success", deny: "destructive", require_approval: "warning", rate_limited: "warning" } as const;

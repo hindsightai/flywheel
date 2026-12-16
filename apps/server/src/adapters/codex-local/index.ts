@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import type { EnvironmentCheck, RunBilling } from "@hindsight-os/shared";
+import type { EnvironmentCheck, RunBilling } from "@hindsightai/shared";
 import type { AdapterExecutionContext, AdapterModule } from "../contract";
 import { failed, probeTimedOut, summarizeChecks } from "../contract";
 import { resolveOnPath } from "../process";
@@ -23,7 +23,7 @@ const DEFAULT_PROBE_TIMEOUT_MS = 15_000;
  */
 export const BILLING_PROBE_TIMEOUT_MS = 2_000;
 
-/** The allowlisted part of the user's shell environment (so ~/.codex and its login are used untouched; never the server's own HOS_*), plus the run's identity. */
+/** The allowlisted part of the user's shell environment (so ~/.codex and its login are used untouched; never the server's own FLYWHEEL_*), plus the run's identity. */
 export function buildCodexEnv(parent: NodeJS.ProcessEnv, runEnv: Record<string, string>): Record<string, string> {
   return childEnvironment(runEnv, parent);
 }

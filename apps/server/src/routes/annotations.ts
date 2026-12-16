@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AnnotationCommentCreate, DocumentAnnotation, DocumentAnnotationCreate, DocumentAnnotationList, DocumentAnnotationPatch } from "@hindsight-os/shared";
+import { AnnotationCommentCreate, DocumentAnnotation, DocumentAnnotationCreate, DocumentAnnotationList, DocumentAnnotationPatch } from "@hindsightai/shared";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import type { Context } from "hono";
 import { actingMember, type CapabilityDeps } from "../auth/capabilities";

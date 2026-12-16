@@ -1,4 +1,4 @@
-import { newId, rules } from "@hindsight-os/db";
+import { newId, rules } from "@hindsightai/db";
 import { createBusinessFunctionWithNoGuardrails, createCompany, createTeam } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { listActiveRules } from "../../src/repos/rules";

@@ -3,7 +3,7 @@
  *
  * This is a convenience of one browser, so a read or a write that fails leaves the rail on the first team.
  */
-const key = (organizationSlug: string) => `hos-last-team:${organizationSlug}`;
+const key = (organizationSlug: string) => `flywheel-last-team:${organizationSlug}`;
 
 export function readLastTeam(organizationSlug: string): string | null {
   try {

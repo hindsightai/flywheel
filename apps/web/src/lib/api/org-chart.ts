@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { OrgChart } from "@hindsight-os/shared";
+import { OrgChart } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
 

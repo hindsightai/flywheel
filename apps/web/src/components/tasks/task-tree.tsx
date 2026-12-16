@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
-import type { Task } from "@hindsight-os/shared";
+import type { Task } from "@hindsightai/shared";
 import { TaskRow, type RowState } from "@/components/tasks/task-rows";
 
 interface Node {

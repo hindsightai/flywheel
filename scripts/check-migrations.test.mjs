@@ -47,7 +47,7 @@ test("every migration in the repository is applicable", () => {
 
 // The rule that keeps a schema usable by the version before it.
 
-const T = '"hindsight_os"."tasks"';
+const T = '"flywheel"."tasks"';
 
 /** Each change the previous version cannot run against, in the shape drizzle-kit writes it. */
 const unsafe = {
@@ -57,30 +57,30 @@ const unsafe = {
   "RENAME COLUMN": `ALTER TABLE ${T} RENAME COLUMN "stage" TO "phase";`,
   "RENAME without COLUMN": `ALTER TABLE ${T} RENAME "stage" TO "phase";`,
   "ALTER TABLE ... RENAME TO": `ALTER TABLE ${T} RENAME TO "jobs";`,
-  "RENAME VALUE": `ALTER TYPE "hindsight_os"."task_status" RENAME VALUE 'done' TO 'finished';`,
+  "RENAME VALUE": `ALTER TYPE "flywheel"."task_status" RENAME VALUE 'done' TO 'finished';`,
   "ALTER COLUMN ... TYPE": `ALTER TABLE ${T} ALTER COLUMN "kind" SET DATA TYPE text;`,
   "ALTER ... TYPE without COLUMN": `ALTER TABLE ${T} ALTER "kind" TYPE text;`,
   "SET NOT NULL": `ALTER TABLE ${T} ALTER COLUMN "owner" SET NOT NULL;`,
   "ADD COLUMN ... NOT NULL": `ALTER TABLE ${T} ADD COLUMN "owner" text NOT NULL;`,
   "ADD ... NOT NULL without COLUMN": `ALTER TABLE ${T} ADD "owner" text NOT NULL;`,
   "ADD COLUMN ... PRIMARY KEY": `ALTER TABLE ${T} ADD COLUMN "key" text PRIMARY KEY;`,
-  "NOT NULL with ON DELETE SET DEFAULT": `ALTER TABLE ${T} ADD COLUMN "owner" text NOT NULL REFERENCES "hindsight_os"."users"("id") ON DELETE SET DEFAULT;`,
-  "ADD VALUE": `ALTER TYPE "hindsight_os"."task_status" ADD VALUE 'parked';`,
+  "NOT NULL with ON DELETE SET DEFAULT": `ALTER TABLE ${T} ADD COLUMN "owner" text NOT NULL REFERENCES "flywheel"."users"("id") ON DELETE SET DEFAULT;`,
+  "ADD VALUE": `ALTER TYPE "flywheel"."task_status" ADD VALUE 'parked';`,
   "DROP DEFAULT": `ALTER TABLE ${T} ALTER COLUMN "owner" DROP DEFAULT;`,
-  "DROP INDEX": `DROP INDEX "hindsight_os"."tasks_owner_idx";`,
+  "DROP INDEX": `DROP INDEX "flywheel"."tasks_owner_idx";`,
   "DROP CONSTRAINT": `ALTER TABLE ${T} DROP CONSTRAINT "tasks_owner_fk";`,
   "ADD CONSTRAINT ... UNIQUE": `ALTER TABLE ${T} ADD CONSTRAINT "tasks_key_unique" UNIQUE("key");`,
   "ADD CONSTRAINT ... CHECK": `ALTER TABLE ${T} ADD CONSTRAINT "tasks_n_check" CHECK ("n" > 0);`,
-  "ADD CONSTRAINT ... FOREIGN KEY": `ALTER TABLE ${T} ADD CONSTRAINT "tasks_owner_fk" FOREIGN KEY ("owner") REFERENCES "hindsight_os"."users"("id") ON DELETE cascade ON UPDATE no action;`,
+  "ADD CONSTRAINT ... FOREIGN KEY": `ALTER TABLE ${T} ADD CONSTRAINT "tasks_owner_fk" FOREIGN KEY ("owner") REFERENCES "flywheel"."users"("id") ON DELETE cascade ON UPDATE no action;`,
   "ADD CONSTRAINT ... PRIMARY KEY": `ALTER TABLE ${T} ADD CONSTRAINT "tasks_pk" PRIMARY KEY("id");`,
   "ADD UNIQUE": `ALTER TABLE ${T} ADD UNIQUE ("key");`,
   "ADD EXCLUDE": `ALTER TABLE ${T} ADD EXCLUDE USING gist ("span" WITH &&);`,
   "CREATE UNIQUE INDEX": `CREATE UNIQUE INDEX "tasks_key_idx" ON ${T} USING btree ("key");`,
-  "DROP TYPE": `DROP TYPE "hindsight_os"."task_status";`,
-  "DROP VIEW": `DROP VIEW "hindsight_os"."open_tasks";`,
-  "DROP MATERIALIZED VIEW": `DROP MATERIALIZED VIEW "hindsight_os"."open_tasks";`,
-  "DROP FUNCTION": `DROP FUNCTION "hindsight_os"."touch"();`,
-  "DROP SEQUENCE": `DROP SEQUENCE "hindsight_os"."task_number";`,
+  "DROP TYPE": `DROP TYPE "flywheel"."task_status";`,
+  "DROP VIEW": `DROP VIEW "flywheel"."open_tasks";`,
+  "DROP MATERIALIZED VIEW": `DROP MATERIALIZED VIEW "flywheel"."open_tasks";`,
+  "DROP FUNCTION": `DROP FUNCTION "flywheel"."touch"();`,
+  "DROP SEQUENCE": `DROP SEQUENCE "flywheel"."task_number";`,
   "DROP SCHEMA": `DROP SCHEMA "old" CASCADE;`,
   "SET SCHEMA": `ALTER TABLE ${T} SET SCHEMA "archive";`,
   TRUNCATE: `TRUNCATE ${T};`,
@@ -88,7 +88,7 @@ const unsafe = {
 
 for (const [name, statement] of Object.entries(unsafe)) {
   test(`${name} fails with the file name and the statement`, () => {
-    const sql = `CREATE TABLE "hindsight_os"."a" ("b" text);${B}\n${statement}`;
+    const sql = `CREATE TABLE "flywheel"."a" ("b" text);${B}\n${statement}`;
     const problems = migrationProblems("0056_change.sql", sql);
     assert.equal(problems.length, 1, problems.join("\n"));
     assert.ok(problems[0].startsWith("0056_change.sql: "), problems[0]);
@@ -123,15 +123,15 @@ test("text inside a string does not trip the rule, and a semicolon inside it doe
 
 test("additive changes pass", () => {
   for (const statement of [
-    `CREATE TABLE "hindsight_os"."jobs" ("id" text PRIMARY KEY NOT NULL, "n" integer NOT NULL, CONSTRAINT "jobs_n_unique" UNIQUE("n"));`,
+    `CREATE TABLE "flywheel"."jobs" ("id" text PRIMARY KEY NOT NULL, "n" integer NOT NULL, CONSTRAINT "jobs_n_unique" UNIQUE("n"));`,
     `ALTER TABLE ${T} ADD COLUMN "phase" text;`,
     `ALTER TABLE ${T} ADD COLUMN "missing_reads" integer DEFAULT 0 NOT NULL;`,
     `ALTER TABLE ${T} ADD COLUMN "ready" boolean NOT NULL DEFAULT false;`,
-    `ALTER TABLE ${T} ADD COLUMN "owner" text REFERENCES "hindsight_os"."users"("id") ON DELETE SET NULL;`,
+    `ALTER TABLE ${T} ADD COLUMN "owner" text REFERENCES "flywheel"."users"("id") ON DELETE SET NULL;`,
     `CREATE INDEX "tasks_owner_idx" ON ${T} USING btree ("owner");`,
-    `ALTER INDEX "hindsight_os"."tasks_owner_idx" RENAME TO "tasks_owner_index";`,
+    `ALTER INDEX "flywheel"."tasks_owner_idx" RENAME TO "tasks_owner_index";`,
     `ALTER TABLE ${T} RENAME CONSTRAINT "tasks_owner_fk" TO "tasks_owner_fkey";`,
-    `CREATE TYPE "hindsight_os"."mood" AS ENUM('calm', 'busy');`,
+    `CREATE TYPE "flywheel"."mood" AS ENUM('calm', 'busy');`,
     `ALTER TABLE ${T} ALTER COLUMN "owner" DROP NOT NULL;`,
     `ALTER TABLE ${T} ALTER COLUMN "owner" SET DEFAULT 'nobody';`,
     `ALTER TABLE ${T} ENABLE ROW LEVEL SECURITY;`,
@@ -142,16 +142,16 @@ test("additive changes pass", () => {
 
 test("a constraint or a unique index on a table the file creates passes, because the previous version never writes it", () => {
   const sql = [
-    `CREATE TABLE "hindsight_os"."hits" ("id" uuid PRIMARY KEY NOT NULL, "company_id" uuid NOT NULL, "kind" text NOT NULL);`,
-    `ALTER TABLE "hindsight_os"."hits" ADD CONSTRAINT "hits_company_fk" FOREIGN KEY ("company_id") REFERENCES "hindsight_os"."companies"("id") ON DELETE cascade ON UPDATE no action;`,
-    `CREATE UNIQUE INDEX "hits_claim_uq" ON "hindsight_os"."hits" USING btree ("company_id") WHERE kind = 'claimed';`,
+    `CREATE TABLE "flywheel"."hits" ("id" uuid PRIMARY KEY NOT NULL, "company_id" uuid NOT NULL, "kind" text NOT NULL);`,
+    `ALTER TABLE "flywheel"."hits" ADD CONSTRAINT "hits_company_fk" FOREIGN KEY ("company_id") REFERENCES "flywheel"."companies"("id") ON DELETE cascade ON UPDATE no action;`,
+    `CREATE UNIQUE INDEX "hits_claim_uq" ON "flywheel"."hits" USING btree ("company_id") WHERE kind = 'claimed';`,
   ].join(`${B}\n`);
   assert.deepEqual(migrationProblems("0056_change.sql", sql), []);
 });
 
 test("a constraint or a unique index on a table that the file does not create still fails", () => {
   const sql = [
-    `CREATE TABLE "hindsight_os"."hits" ("id" uuid PRIMARY KEY NOT NULL);`,
+    `CREATE TABLE "flywheel"."hits" ("id" uuid PRIMARY KEY NOT NULL);`,
     `ALTER TABLE ${T} ADD CONSTRAINT "tasks_key_unique" UNIQUE("key");`,
     `CREATE UNIQUE INDEX "tasks_key_idx" ON ${T} USING btree ("key");`,
   ].join(`${B}\n`);
@@ -168,7 +168,7 @@ test("a table created with IF NOT EXISTS can exist already, so a unique index or
 });
 
 test("a table the file creates still fails a change that is not a constraint or a unique index", () => {
-  const sql = `CREATE TABLE "hindsight_os"."hits" ("id" uuid PRIMARY KEY NOT NULL);${B}\nALTER TABLE "hindsight_os"."hits" ADD COLUMN "kind" text NOT NULL;`;
+  const sql = `CREATE TABLE "flywheel"."hits" ("id" uuid PRIMARY KEY NOT NULL);${B}\nALTER TABLE "flywheel"."hits" ADD COLUMN "kind" text NOT NULL;`;
   assert.equal(migrationProblems("0056_change.sql", sql).length, 1);
 });
 
@@ -211,7 +211,7 @@ test("the rule finds the old files that would break the version before them", ()
 });
 
 test("a nullable column that a later release adds passes, the shape of 0056", () => {
-  assert.deepEqual(migrationProblems("0056_acknowledged_version.sql", `ALTER TABLE "hindsight_os"."instance_settings" ADD COLUMN "acknowledged_version" text;`), []);
+  assert.deepEqual(migrationProblems("0056_acknowledged_version.sql", `ALTER TABLE "flywheel"."instance_settings" ADD COLUMN "acknowledged_version" text;`), []);
 });
 
 test("every migration in the repository keeps the schema usable by the version before it", () => {
@@ -229,10 +229,10 @@ test("unique observation identities exempt old writes only when the guard is a n
 });
 
 test("rebuilding a unique index must preserve its previous keys and predicate for rows written with the default", () => {
-  const facts = '"hindsight_os"."facts"';
+  const facts = '"flywheel"."facts"';
   const name = '"facts_work_product_measure_read_at_unique"';
   const old = `CREATE UNIQUE INDEX ${name} ON ${facts} USING btree ("work_product_id","measure_id","read_at") WHERE ${facts}."work_product_id" IS NOT NULL`;
-  const prefix = `DROP INDEX "hindsight_os".${name}; ALTER TABLE ${facts} ADD COLUMN "revision" integer DEFAULT 1 NOT NULL;`;
+  const prefix = `DROP INDEX "flywheel".${name}; ALTER TABLE ${facts} ADD COLUMN "revision" integer DEFAULT 1 NOT NULL;`;
   const create = `${old} AND ${facts}."revision" = 1;`;
   assert.deepEqual(migrationProblems("0173_check.sql", prefix + create), []);
   for (const modified of [create.replace('"measure_id",',''), create.replace('IS NOT NULL','IS NULL'), create.replace('= 1','= 2'), '']) {

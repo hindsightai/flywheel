@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { MeResponse, can, type Capability } from "@hindsight-os/shared";
+import { MeResponse, can, type Capability } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
 

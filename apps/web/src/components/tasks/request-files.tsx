@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { RequestAttachment } from "@hindsight-os/shared";
+import type { RequestAttachment } from "@hindsightai/shared";
 import { useArtifact } from "@/lib/api/artifacts";
 import { useDocument } from "@/lib/api/documents";
 import { isApiError } from "@/lib/api/client";

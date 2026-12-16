@@ -1,8 +1,8 @@
 import { functionDefinition } from "../repos/function-definition";
-import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
+import catalogue from "@hindsightai/shared/connectors/catalogue.json" with { type: "json" };
 import { and, eq, ne, sql } from "drizzle-orm";
-import { agents, browserSettings, businessFunctions, tasks, type Executor } from "@hindsight-os/db";
-import { findKind } from "@hindsight-os/shared";
+import { agents, browserSettings, businessFunctions, tasks, type Executor } from "@hindsightai/db";
+import { findKind } from "@hindsightai/shared";
 import { functionIdOfAgent, functionIdOfTask } from "./function-of-task";
 
 /** Null denotes an organization-level browser. Every function uses the profile of its owning team. */

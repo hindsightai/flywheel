@@ -3,8 +3,8 @@
 import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { Routine, RoutineSkill, Skill } from "@hindsight-os/shared";
-import { Button, Checkbox, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, DialogTrigger, Input } from "@hindsight-os/ui";
+import type { Routine, RoutineSkill, Skill } from "@hindsightai/shared";
+import { Button, Checkbox, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, DialogTrigger, Input } from "@hindsightai/ui";
 import { useCompany } from "@/components/company-context";
 import { ErrorState } from "@/components/error-state";
 import { Markdown } from "@/components/markdown";

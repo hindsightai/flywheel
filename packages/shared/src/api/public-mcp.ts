@@ -2,7 +2,7 @@ import { z } from "zod";
 import { Id } from "../domain/slug";
 
 /**
- * The inbound public MCP server: someone outside this company points their assistant at Hindsight OS itself.
+ * The inbound public MCP server: someone outside this company points their assistant at Flywheel itself.
  *
  * This is the mirror of `tool-access.ts`'s gateway. The gateway is *outbound* — us as a client of a company's
  * tools, speaking as one of its agents. This is *inbound* — us as the MCP server, and the thing on the other end

@@ -1,7 +1,7 @@
 import { fork, type ChildProcess } from "node:child_process";
 import { createInterface } from "node:readline";
-import { encode, isNotification, isRequest, isResponse, parseLine, WORKER_TO_HOST, type HostToWorkerMethod, type RpcMessage, type WorkerToHostMethod } from "@hindsight-os/plugin-sdk";
-import type { Capability, PluginManifest } from "@hindsight-os/plugin-sdk";
+import { encode, isNotification, isRequest, isResponse, parseLine, WORKER_TO_HOST, type HostToWorkerMethod, type RpcMessage, type WorkerToHostMethod } from "@hindsightai/plugin-sdk";
+import type { Capability, PluginManifest } from "@hindsightai/plugin-sdk";
 import type { Logger } from "../log";
 
 /**
@@ -82,7 +82,7 @@ export function startWorker(options: WorkerOptions): PluginWorker {
   const child: ChildProcess = fork(options.entrypoint, [], {
     cwd: options.pluginDir,
     stdio: ["pipe", "pipe", "pipe", "ipc"],
-    env: { PATH: process.env.PATH ?? "", HOME: options.pluginDir, NODE_ENV: process.env.NODE_ENV ?? "production", HOS_PLUGIN_ID: manifest.id, HOS_PLUGIN_DIR: options.pluginDir, LANG: "C.UTF-8" },
+    env: { PATH: process.env.PATH ?? "", HOME: options.pluginDir, NODE_ENV: process.env.NODE_ENV ?? "production", FLYWHEEL_PLUGIN_ID: manifest.id, FLYWHEEL_PLUGIN_DIR: options.pluginDir, LANG: "C.UTF-8" },
     execArgv: ["--disallow-code-generation-from-strings"],
   });
   let running = true;

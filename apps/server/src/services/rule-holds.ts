@@ -1,11 +1,11 @@
 import { isDeepStrictEqual } from "node:util";
 import { assertDeliveryMaterial, deliveryScopeForProduct, requiresScopedDeliveryReceipt } from "./delivery-scope";
 import { and, desc, eq, exists, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
-import { artifacts, businessFunctions, deliverableTypes, newId, pipelineStages, requestThreadAttempts, requestThreadMessages, taskInteractions, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
-import { type RequestEffect, heldRequestTitle, pacingOf, SERVER_HELD_ACTS, SYSTEM_ACTOR, type ActKind, type Actor, type HoldDecision, type Rule, type RuleOffer, type ToolRiskLevel } from "@hindsight-os/shared";
+import { artifacts, businessFunctions, deliverableTypes, newId, pipelineStages, requestThreadAttempts, requestThreadMessages, taskInteractions, tasks, workProducts, type Database, type Executor } from "@hindsightai/db";
+import { type RequestEffect, heldRequestTitle, pacingOf, SERVER_HELD_ACTS, SYSTEM_ACTOR, type ActKind, type Actor, type HoldDecision, type Rule, type RuleOffer, type ToolRiskLevel } from "@hindsightai/shared";
 import { findWorkProduct, terminalStagePredicate } from "../repos/work-products";
 import { findRequestThreadBySource, getOpenRequestAttempt } from "../repos/request-threads";
-import type { ReviewOffer, ApprovePayload, TaskInteraction } from "@hindsight-os/shared";
+import type { ReviewOffer, ApprovePayload, TaskInteraction } from "@hindsightai/shared";
 import type { RuleService } from "./rules";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError } from "../errors";

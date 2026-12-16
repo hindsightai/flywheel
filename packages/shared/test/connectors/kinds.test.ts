@@ -43,7 +43,7 @@ describe("the connector kinds", () => {
   it("gives narration a free voice on this machine first, and four paid voices with ElevenLabs recommended", () => {
     const voice = findKind("voice")!;
     expect(voice.label).toBe("Narration voice");
-    expect(voice.onThisMachine).toEqual({ name: "Kokoro voice on this machine", command: "hos-say", job: "Reads a script aloud at no cost. The media install puts it on this machine, and it needs no account." });
+    expect(voice.onThisMachine).toEqual({ name: "Kokoro voice on this machine", command: "flywheel-say", job: "Reads a script aloud at no cost. The media install puts it on this machine, and it needs no account." });
     expect(voice.tools.map((tool) => tool.identity)).toEqual(["elevenlabs", "gemini", "openai", "googlecloudtexttospeech"]);
     expect(voice.recommended).toBe("elevenlabs");
   });

@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { loginHolds } from "./saved-login-answers";
 import { reportAt } from "./browser-report-evidence";
-import { matchesRequiredAccount, type AccessNeed, type ToolRiskLevel } from "@hindsight-os/shared";
+import { matchesRequiredAccount, type AccessNeed, type ToolRiskLevel } from "@hindsightai/shared";
 import { and, desc, eq, gte, inArray } from "drizzle-orm";
-import { requestThreadAttempts, toolCallEvents, toolInvocations, type Executor } from "@hindsight-os/db";
+import { requestThreadAttempts, toolCallEvents, toolInvocations, type Executor } from "@hindsightai/db";
 import { ConflictError } from "../errors";
 
 const identifier = z.string().trim().min(1).max(240);
@@ -26,7 +26,7 @@ const embeddedRead = z.object({
 
 export function accessObservation(result: unknown, risk: ToolRiskLevel, applicationKey?: string): Observation | null {
   const envelope = z.object({ isError: z.literal(false).optional(), _meta: z.object({
-    "hindsight-os/access-observation": Observation.extend({ allowed: z.boolean().optional(), succeeded: z.boolean().optional() }),
+    "flywheel/access-observation": Observation.extend({ allowed: z.boolean().optional(), succeeded: z.boolean().optional() }),
   }) }).safeParse(result);
   if (!envelope.success) {
     if (!applicationKey || risk !== "read") return null;
@@ -37,7 +37,7 @@ export function accessObservation(result: unknown, risk: ToolRiskLevel, applicat
     if (!parsed || parsed.username || parsed.password || parsed.search || parsed.hash || (text === undefined && blob === undefined)) return null;
     return { service: applicationKey, resourceId: uri, operation: "read", kind: "read", embeddedResource: true };
   }
-  const { allowed, succeeded, ...observation } = envelope.data._meta["hindsight-os/access-observation"];
+  const { allowed, succeeded, ...observation } = envelope.data._meta["flywheel/access-observation"];
   if (observation.kind === "denied") {
     return risk === "read" && observation.denial && (observation.operation === "read" || observation.permissionTool) ? observation : null;
   }

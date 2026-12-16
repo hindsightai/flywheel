@@ -1,6 +1,6 @@
 import { and, desc, eq, gte, inArray, isNotNull, isNull, notInArray, or, sql } from "drizzle-orm";
-import { businessFunctions, decisions, deliverableTypes, newId, pipelineStages, pipelineTransitions, pipelines, skills, tasks, workProducts, type Database } from "@hindsight-os/db";
-import { PERSON_NOTES_PAGE, type AgentStageAdd, type AgentStageRemove, type AgentStageUpdate, type PersonNote, type PersonNoteList, type PersonNotesQuery, type PipelineStagePatch, type StageDefinition, type StageDefinitionList, type TeamRuleList } from "@hindsight-os/shared";
+import { businessFunctions, decisions, deliverableTypes, newId, pipelineStages, pipelineTransitions, pipelines, skills, tasks, workProducts, type Database } from "@hindsightai/db";
+import { PERSON_NOTES_PAGE, type AgentStageAdd, type AgentStageRemove, type AgentStageUpdate, type PersonNote, type PersonNoteList, type PersonNotesQuery, type PipelineStagePatch, type StageDefinition, type StageDefinitionList, type TeamRuleList } from "@hindsightai/shared";
 import type { AgentPrincipal } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
@@ -239,9 +239,9 @@ export function createTeamSetupService(deps: TeamSetupDeps) {
               eq(decisions.companyId, p.companyId),
               eq(decisions.decision, "d1"),
               isNotNull(decisions.subjectRef),
-              before ? sql`(${decisions.createdAt}, ${decisions.id}) < (select c.created_at, c.id from hindsight_os.decisions c where c.id = ${before})` : undefined,
+              before ? sql`(${decisions.createdAt}, ${decisions.id}) < (select c.created_at, c.id from flywheel.decisions c where c.id = ${before})` : undefined,
               // A note that the server sorts 2 times has 2 rows. The newest row is the answer.
-              sql`not exists (select 1 from hindsight_os.decisions n where n.company_id = ${decisions.companyId} and n.decision = 'd1' and n.subject_ref = ${decisions.subjectRef} and (n.created_at, n.id) > (${decisions.createdAt}, ${decisions.id}))`,
+              sql`not exists (select 1 from flywheel.decisions n where n.company_id = ${decisions.companyId} and n.decision = 'd1' and n.subject_ref = ${decisions.subjectRef} and (n.created_at, n.id) > (${decisions.createdAt}, ${decisions.id}))`,
             ),
           )
           .orderBy(desc(decisions.createdAt), desc(decisions.id))

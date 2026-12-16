@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { ActivityHub, AgentActionList, AgentActionQuery, CompanyNote, RunTaskIds, Timeline, TimelineEntry } from "@hindsight-os/shared";
+import { ActivityHub, AgentActionList, AgentActionQuery, CompanyNote, RunTaskIds, Timeline, TimelineEntry } from "@hindsightai/shared";
 import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { ActivityService } from "../services/activity";

@@ -3,8 +3,8 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { TOOL_PERMISSIONS, WEB_TOOL_PERMISSIONS, type HindsightOsActSetting, type HindsightOsGroup, type ToolPermission, type ToolPermissionConnection, type ToolPermissionSetting, type ToolPermissionWriteResult, type WebToolSetting } from "@hindsight-os/shared";
-import { Badge, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, cn } from "@hindsight-os/ui";
+import { TOOL_PERMISSIONS, WEB_TOOL_PERMISSIONS, type FlywheelActSetting, type FlywheelGroup, type ToolPermission, type ToolPermissionConnection, type ToolPermissionSetting, type ToolPermissionWriteResult, type WebToolSetting } from "@hindsightai/shared";
+import { Badge, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, cn } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useApiErrorMessage } from "@/lib/api/errors";
 import { queryKeys } from "@/lib/api/keys";
@@ -79,7 +79,7 @@ const focusChoice = (group: HTMLDivElement | null) =>
  *
  * Each page starts with the group of the web tools, which every agent has and no connection holds.
  *
- * Task C2: a team's page ends with the group "Hindsight OS", Hindsight OS's own acts. `rulesHref` is the team's Rules
+ * Task C2: a team's page ends with the group "Flywheel", Flywheel's own acts. `rulesHref` is the team's Rules
  * page, where the outside acts stay.
  */
 export function PermissionTable({ businessFunctionId, rulesHref }: { businessFunctionId: string | null; rulesHref?: string }) {
@@ -113,7 +113,7 @@ export function PermissionTable({ businessFunctionId, rulesHref }: { businessFun
       {items.map((connection) => (
         <ConnectionGroup key={connection.connectionId} connection={connection} businessFunctionId={businessFunctionId} canChange={canChange} />
       ))}
-      {businessFunctionId && list.data.hindsightOs ? <HindsightOsGroupTable group={list.data.hindsightOs} businessFunctionId={businessFunctionId} canChange={canChangeRules} rulesHref={rulesHref ?? `/c/${company.slug}/settings#rules`} /> : null}
+      {businessFunctionId && list.data.flywheel ? <FlywheelGroupTable group={list.data.flywheel} businessFunctionId={businessFunctionId} canChange={canChangeRules} rulesHref={rulesHref ?? `/c/${company.slug}/settings#rules`} /> : null}
       {!canChange ? <p className="text-[12px] text-muted-foreground">{t("readOnly")}</p> : null}
     </div>
   );
@@ -221,41 +221,41 @@ export function WebToolRow({ tool, businessFunctionId, canChange }: { tool: WebT
 }
 
 /**
- * Task C2: Hindsight OS's own acts. The team's standard guardrail backs each row. Ask me first means the guardrail is
- * active, and Allow means the person removed it. There is no Off: an act inside Hindsight OS cannot be refused here.
+ * Task C2: Flywheel's own acts. The team's standard guardrail backs each row. Ask me first means the guardrail is
+ * active, and Allow means the person removed it. There is no Off: an act inside Flywheel cannot be refused here.
  *
  * Each change goes through the rules routes. Allow drops each rule of the team that holds the act. Ask me first
  * restores the team's removed guardrail, or writes the guardrail's sentence again when the team has none. The outside
  * acts stay on the Rules page, and the group ends with one line that links there.
  */
-function HindsightOsGroupTable({ group, businessFunctionId, canChange, rulesHref }: { group: HindsightOsGroup; businessFunctionId: string; canChange: boolean; rulesHref: string }) {
+function FlywheelGroupTable({ group, businessFunctionId, canChange, rulesHref }: { group: FlywheelGroup; businessFunctionId: string; canChange: boolean; rulesHref: string }) {
   const t = useTranslations("tools.permissions");
   return (
-    <section className={CARD} aria-labelledby={`hindsight-os-${businessFunctionId}`} data-testid="hindsight-os-group">
+    <section className={CARD} aria-labelledby={`flywheel-${businessFunctionId}`} data-testid="flywheel-group">
       <header className="flex flex-col gap-0.5 px-4 py-2.5">
-        <h3 id={`hindsight-os-${businessFunctionId}`} className="text-[13px] font-semibold text-foreground">
+        <h3 id={`flywheel-${businessFunctionId}`} className="text-[13px] font-semibold text-foreground">
           {group.name}
         </h3>
-        <p className="text-[12px] leading-[17px] text-muted-foreground">{t("hindsightOs.lead")}</p>
+        <p className="text-[12px] leading-[17px] text-muted-foreground">{t("flywheel.lead")}</p>
       </header>
       {group.acts.map((act) => (
         <ActRow key={act.act} act={act} businessFunctionId={businessFunctionId} canChange={canChange} rulesHref={rulesHref} />
       ))}
-      <p className="border-t border-border px-4 py-2.5 text-[12px] leading-[17px] text-muted-foreground" data-testid="hindsight-os-outside">
-        {t("hindsightOs.outside")}{" "}
+      <p className="border-t border-border px-4 py-2.5 text-[12px] leading-[17px] text-muted-foreground" data-testid="flywheel-outside">
+        {t("flywheel.outside")}{" "}
         <Link href={rulesHref} className="text-primary hover:underline">
-          {t("hindsightOs.openRules")}
+          {t("flywheel.openRules")}
         </Link>
       </p>
     </section>
   );
 }
 
-/** The permissions an act of Hindsight OS offers, in the order of the tool menu. */
+/** The permissions an act of Flywheel offers, in the order of the tool menu. */
 const ACT_PERMISSIONS = ["allow", "ask"] as const;
 
-/** One act of Hindsight OS: what it is, the guardrail that backs it, and Ask me first or Allow. */
-export function ActRow({ act, businessFunctionId, canChange, rulesHref }: { act: HindsightOsActSetting; businessFunctionId: string; canChange: boolean; rulesHref: string }) {
+/** One act of Flywheel: what it is, the guardrail that backs it, and Ask me first or Allow. */
+export function ActRow({ act, businessFunctionId, canChange, rulesHref }: { act: FlywheelActSetting; businessFunctionId: string; canChange: boolean; rulesHref: string }) {
   const editor = useContext(TeamEditorScope);
   const company = useCompany();
   const t = useTranslations("tools.permissions");
@@ -298,18 +298,18 @@ export function ActRow({ act, businessFunctionId, canChange, rulesHref }: { act:
   };
 
   return (
-    <div className={ROW} data-testid="hindsight-os-row" data-act={act.act}>
+    <div className={ROW} data-testid="flywheel-row" data-act={act.act}>
       <div className="min-w-0">
         <p className="text-[13px] font-medium leading-[19px] text-foreground">{phrase}</p>
-        <p className="text-[12px] leading-[17px] text-muted-foreground">{t("hindsightOs.backedBy", { rule: act.text })}</p>
+        <p className="text-[12px] leading-[17px] text-muted-foreground">{t("flywheel.backedBy", { rule: act.text })}</p>
         {editor && act.holdingRuleIds[0] && <Link className="text-xs text-primary hover:underline" href={act.scope === "everyTeam" ? `/c/${company.slug}/settings#rules` : `${rulesHref}#rule-${act.holdingRuleIds[0]}`}>{t("viewSetting")}</Link>}
       </div>
       <div className="flex flex-col items-start gap-x-3 gap-y-1 sm:flex-row sm:items-center sm:justify-end">
         {act.scope === "everyTeam" ? (
           <p className="text-[12px] text-muted-foreground" data-testid="asks-for-every-team">
-            <span className="font-medium text-foreground">{t("hindsightOs.everyTeam")}</span>{" "}
+            <span className="font-medium text-foreground">{t("flywheel.everyTeam")}</span>{" "}
             <Link href={`/c/${company.slug}/settings#rules`} className="text-primary hover:underline">
-              {t("hindsightOs.changeForEveryTeam")}
+              {t("flywheel.changeForEveryTeam")}
             </Link>
           </p>
         ) : (
@@ -337,7 +337,7 @@ export function ActRow({ act, businessFunctionId, canChange, rulesHref }: { act:
             )}
             {ownRule ? (
               <Link href={`${rulesHref}#rule-${ownRule}`} className="text-[12px] text-primary hover:underline">
-                {t("hindsightOs.yourRule")}
+                {t("flywheel.yourRule")}
               </Link>
             ) : act.permission === "ask" ? (
               <span className="text-[12px] text-muted-foreground">{t("default")}</span>
@@ -356,7 +356,7 @@ export function ActRow({ act, businessFunctionId, canChange, rulesHref }: { act:
       </div>
       {ownRule ? (
         <p className="text-[12px] leading-[17px] text-muted-foreground sm:col-span-2" data-testid="own-rule-asks">
-          {t("hindsightOs.ownRuleAsks")}
+          {t("flywheel.ownRuleAsks")}
         </p>
       ) : null}
       {create.error || remove.error || restore.error ? (

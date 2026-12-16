@@ -1,6 +1,6 @@
 import { and, desc, eq, isNull } from "drizzle-orm";
-import { agentApiKeys, agents, type Executor } from "@hindsight-os/db";
-import type { AgentApiKey } from "@hindsight-os/shared";
+import { agentApiKeys, agents, type Executor } from "@hindsightai/db";
+import type { AgentApiKey } from "@hindsightai/shared";
 import type { AgentRow } from "./agents";
 
 export type AgentApiKeyRow = typeof agentApiKeys.$inferSelect;

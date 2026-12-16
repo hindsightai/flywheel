@@ -1,4 +1,4 @@
-import { BusinessFunction, WorkMemorySettings, exportWorkMemoryPreset, importWorkMemoryPreset } from "@hindsight-os/shared";
+import { BusinessFunction, WorkMemorySettings, exportWorkMemoryPreset, importWorkMemoryPreset } from "@hindsightai/shared";
 import { createBusinessFunction, createCompany, createTeam } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 

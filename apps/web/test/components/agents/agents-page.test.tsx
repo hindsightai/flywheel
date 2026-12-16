@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
-import type { Agent } from "@hindsight-os/shared";
+import type { Agent } from "@hindsightai/shared";
 import { agent, api, blocked, cmo, company, harnessList, hired, ids, orgChart, writer } from "@test/fixtures";
 import { apiError, mockFetch, pendingFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";

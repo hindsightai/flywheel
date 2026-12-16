@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { agents, businessFunctions, type Executor } from "@hindsight-os/db";
+import { agents, businessFunctions, type Executor } from "@hindsightai/db";
 import type { RequestActor } from "../auth/current-actor";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { leadOfFunction } from "../repos/function-of-task";

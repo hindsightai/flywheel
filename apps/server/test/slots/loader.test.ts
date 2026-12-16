@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import type { User } from "@hindsight-os/shared";
+import type { User } from "@hindsightai/shared";
 import { silentLog } from "../support/harness";
 import { defaultSlots } from "../../src/slots/defaults";
 import { loadSlots, SlotLoadError } from "../../src/slots/loader";
@@ -12,7 +12,7 @@ const load = (env: Record<string, string>) => loadSlots({ env, context: { db: nu
 describe("loadSlots", () => {
   it("uses every default when no variable is set", async () => {
     const { slots, provides } = await load({});
-    expect(await slots.IDENTITY.identify(new Request("http://hos.test/"))).toBe(boss);
+    expect(await slots.IDENTITY.identify(new Request("http://flywheel.test/"))).toBe(boss);
     const organization = { id: "o1", slug: "acme", hindsightBankId: null };
     expect(await slots.TENANCY.organizations(boss, [organization])).toEqual([organization]);
     expect(await slots.TENANCY.role(boss, organization)).toBe("owner");
@@ -21,7 +21,7 @@ describe("loadSlots", () => {
     const team = { id: "t1", slug: "video", hindsightBankId: null };
     expect(await slots.MEMORY.forOrganization(organization, team)).toEqual({ url: "http://hs.test", apiKey: "key-1", bankId: expect.stringMatching(/^hos2-acme-video-[A-Za-z0-9_-]{8}$/) });
     expect(await slots.MEMORY.forOrganization(organization, { ...team, hindsightBankId: "stored-bank" })).toMatchObject({ bankId: "stored-bank" });
-    expect(await slots.HTTP.handle(new Request("http://hos.test/api/v1/ext/x"))).toBeNull();
+    expect(await slots.HTTP.handle(new Request("http://flywheel.test/api/v1/ext/x"))).toBeNull();
     expect(provides).toEqual({ signIn: false, organizationSwitch: false, members: false, billing: false });
   });
 
@@ -37,11 +37,11 @@ describe("loadSlots", () => {
     expect(long.bankId.length).toBeLessThanOrEqual(63);
     expect(second.bankId).not.toBe(first.bankId);
     expect((await memory.forOrganization({ ...org, slug: "renamed" }, { ...team, slug: "new-name", hindsightBankId: first.bankId })).bankId).toBe(first.bankId);
-    expect((await memory.forOrganization(org, { ...team, hindsightBankId: "hos-my-organization-video-team" })).bankId).toBe("hos-my-organization-video-team");
+    expect((await memory.forOrganization(org, { ...team, hindsightBankId: "flywheel-my-organization-video-team" })).bankId).toBe("flywheel-my-organization-video-team");
   });
 
   it("loads the export that a variable names, and gives it the other variables of its slot as config", async () => {
-    const { slots, provides } = await load({ HOS_USAGE_EXTENSION: `${fixtures}#RefusingUsage`, HOS_USAGE_REFUSE: "1", HOS_USAGE_MESSAGE: "Your credits ran out.", HOS_USAGE_STATUS: "402", HOS_IDENTITY_REFUSE: "0" });
+    const { slots, provides } = await load({ FLYWHEEL_USAGE_EXTENSION: `${fixtures}#RefusingUsage`, FLYWHEEL_USAGE_REFUSE: "1", FLYWHEEL_USAGE_MESSAGE: "Your credits ran out.", FLYWHEEL_USAGE_STATUS: "402", FLYWHEEL_IDENTITY_REFUSE: "0" });
     expect(await slots.USAGE.beforeRun({ organizationId: "o1", agentId: "a1", taskId: null, reason: "manual" })).toEqual({ allow: false, status: 402, message: "Your credits ran out." });
     // The other slots stay their defaults.
     expect(await slots.TENANCY.mayCreate(boss)).toBe(true);
@@ -49,20 +49,20 @@ describe("loadSlots", () => {
   });
 
   it("stops boot with a sentence that names the variable when the module cannot load", async () => {
-    const failure = load({ HOS_IDENTITY_EXTENSION: "/nowhere/no-such-module.js#Identity" });
+    const failure = load({ FLYWHEEL_IDENTITY_EXTENSION: "/nowhere/no-such-module.js#Identity" });
     await expect(failure).rejects.toBeInstanceOf(SlotLoadError);
-    await expect(failure).rejects.toThrow(/^HOS_IDENTITY_EXTENSION names the module "\/nowhere\/no-such-module\.js", and the server cannot load it: /);
+    await expect(failure).rejects.toThrow(/^FLYWHEEL_IDENTITY_EXTENSION names the module "\/nowhere\/no-such-module\.js", and the server cannot load it: /);
   });
 
   it("stops boot when the variable names no export", async () => {
-    await expect(load({ HOS_IDENTITY_EXTENSION: fixtures })).rejects.toThrow('HOS_IDENTITY_EXTENSION must be "<module>#<export>". It is "' + fixtures + '".');
+    await expect(load({ FLYWHEEL_IDENTITY_EXTENSION: fixtures })).rejects.toThrow('FLYWHEEL_IDENTITY_EXTENSION must be "<module>#<export>". It is "' + fixtures + '".');
   });
 
   it("stops boot when the module has no such export", async () => {
-    await expect(load({ HOS_IDENTITY_EXTENSION: `${fixtures}#nobody` })).rejects.toThrow(`HOS_IDENTITY_EXTENSION names the export "nobody", and the module "${fixtures}" has no such export.`);
+    await expect(load({ FLYWHEEL_IDENTITY_EXTENSION: `${fixtures}#nobody` })).rejects.toThrow(`FLYWHEEL_IDENTITY_EXTENSION names the export "nobody", and the module "${fixtures}" has no such export.`);
   });
 
   it("stops boot when the export is not the slot", async () => {
-    await expect(load({ HOS_IDENTITY_EXTENSION: `${fixtures}#notASlot` })).rejects.toThrow(`HOS_IDENTITY_EXTENSION names "notASlot". The IDENTITY slot needs the methods identify, and the export does not have identify.`);
+    await expect(load({ FLYWHEEL_IDENTITY_EXTENSION: `${fixtures}#notASlot` })).rejects.toThrow(`FLYWHEEL_IDENTITY_EXTENSION names "notASlot". The IDENTITY slot needs the methods identify, and the export does not have identify.`);
   });
 });
