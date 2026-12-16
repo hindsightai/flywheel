@@ -1,13 +1,12 @@
 import { and, asc, eq, gte, inArray, isNull } from "drizzle-orm";
 import { rules, tasks, teams, type Database } from "@hindsight-os/db";
-import { ApprovePayload, heldRequestFacts, interactionHoldsTask, type InteractionKind, type WaitingGroup, type WaitingQuestion, type WaitingQueue, type WaitingReads, type WaitingRule, type WaitingSignIn } from "@hindsight-os/shared";
+import { ApprovePayload, heldRequestFacts, interactionHoldsTask, isOptionalInteraction, type InteractionKind, type WaitingGroup, type WaitingQuestion, type WaitingQueue, type WaitingReads, type WaitingRule, type WaitingSignIn } from "@hindsight-os/shared";
 import { NotFoundError } from "../errors";
 import { listPendingAccessRequests } from "../repos/access-requests";
 import { listAgents } from "../repos/agents";
 import { listFunctions } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
 import { listChangeRequestedTaskIds, listPendingInteractions } from "../repos/interactions";
-import { isOptionalRequest } from "./setup";
 import { offerCountsOf, withLiveOffers, withOffer } from "./rule-holds";
 
 export interface WaitingServiceDeps {
@@ -60,7 +59,7 @@ export function createWaitingService(deps: WaitingServiceDeps) {
   /** Every pending request, by the function of its task, oldest first. */
   async function requests(companyId: string, now: Date): Promise<Map<string | null, WaitingQuestion[]>> {
     const byFunction = new Map<string | null, WaitingQuestion[]>();
-    const pending = (await listPendingInteractions(db, companyId)).filter((row) => !isOptionalRequest(row.payload));
+    const pending = (await listPendingInteractions(db, companyId)).filter((row) => !isOptionalInteraction(row.payload));
     if (pending.length === 0) return byFunction;
     const agentName = new Map((await listAgents(db, companyId)).map((agent) => [agent.id, agent.name]));
     // One read for every task the queue names. A queue of thirteen must not be thirteen round trips.

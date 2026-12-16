@@ -79,6 +79,24 @@ describe("waiting on you", () => {
     expect(group?.questions[0]?.ageSeconds).toBeGreaterThanOrEqual(0);
   });
 
+  it("only puts the required copy of a question in the dashboard queue, including after the optional task closes", async () => {
+    const fn = await makeFunction("Research", "research");
+    const first = await anAgentOnATask(fn.id, "Gather examples");
+    const second = await anAgentOnATask(fn.id, "Decide the example");
+    const title = "Which example should we use?";
+    await ctx.services.interactions.ask(companyId, first.agent.id, first.task.id, null, {
+      kind: "questions", title,
+      payload: { blocksTask: false, questions: [{ id: "example", prompt: title, selectionMode: "single", required: true, options: [], allowOther: true }] },
+    });
+    const required = await askOne(second.agent.id, second.task.id, title);
+    const ids = async () => (await queue()).groups.flatMap(group => group.questions.map(question => question.id));
+    expect(await ids()).toEqual([required.id]);
+    expect((await ctx.request("PATCH", `${base()}/tasks/${first.task.id}`, { status: "done" })).status).toBe(200);
+    expect(await ids()).toEqual([required.id]);
+    expect((await ctx.request("POST", `${base()}/interactions/${required.id}/respond`, { answers: [{ questionId: "who", optionIds: [], otherText: "Use the survey" }] })).status).toBe(200);
+    expect(await ids()).toEqual([]);
+  });
+
   it("reads the age from when the request last became pending", async () => {
     const fn = await makeFunction("Watch competitors", "watch-competitors");
     const { agent, task } = await anAgentOnATask(fn.id);

@@ -1,7 +1,7 @@
 import type { ConversationList } from "@hindsight-os/shared";
 import type { createRequestThreadReads, RequestThreadActor } from "../repos/request-threads";
 import type { createMailThreads } from "./mail-threads";
-import { can, type Capability, type MemberRole } from "@hindsight-os/shared";
+import { can, isOptionalInteraction, type Capability, type MemberRole } from "@hindsight-os/shared";
 import { accessRequests, runs, tasks, type Database } from "@hindsight-os/db";
 import { and, eq, sql } from "drizzle-orm";
 import { mailVisibleTo } from "../repos/mail-recipient";
@@ -35,7 +35,7 @@ export function projectMailbox(inbox: Inbox, waiting: WaitingQueue, verifying: S
   for (const decision of inbox.decisions) {
     if (
       decision.kind === "access_request" ||
-      (decision.kind === "question" && (decision.interaction.payload.blocksTask === false || decision.interaction.payload.optional === true))
+      (decision.kind === "question" && isOptionalInteraction(decision.interaction.payload))
     )
       continue;
     if (decision.kind === "question" && decision.interaction.payload.setup === true && verifying.has(decision.task.id)) continue;

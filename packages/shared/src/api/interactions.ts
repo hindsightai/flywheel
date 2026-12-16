@@ -608,5 +608,10 @@ export function interactionHoldsTask(payload: Readonly<Record<string, unknown>> 
   return payload?.blocksTask !== false;
 }
 
+/** Optional feedback can carry a question, but answering it is never owed by the owner. */
+export function isOptionalInteraction(payload: Readonly<Record<string, unknown>>): boolean {
+  return payload.optional === true || !interactionHoldsTask(payload) || Boolean(payload.feedback);
+}
+
 export const TaskInteractionList = z.object({ items: z.array(TaskInteraction) }).meta({ id: "TaskInteractionList" });
 export type TaskInteractionList = z.infer<typeof TaskInteractionList>;

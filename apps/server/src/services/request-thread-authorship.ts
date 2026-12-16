@@ -1,4 +1,4 @@
-import { reviewDecisionLabel } from "@hindsight-os/shared";
+import { isOptionalInteraction, reviewDecisionLabel } from "@hindsight-os/shared";
 import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
 import { agents, documentRevisions, requestDecisionDeliveries, requestThreadAttachments, requestThreadAttempts, requestThreadMessages, requestThreadSources, requestThreads, tasks, teams, type Executor, type Tx } from "@hindsight-os/db";
@@ -354,7 +354,7 @@ export function interactionRequestActions(interaction: TaskInteraction): Request
         ];
     }
   })();
-  return actions.map((action) => ({ ...action, ...(payload.optional === true || payload.blocksTask === false || payload.feedback ? { optional: true } : {}) }));
+  return actions.map((action) => ({ ...action, ...(isOptionalInteraction(payload) ? { optional: true } : {}) }));
 }
 
 /** The original requester owns the reply after reassignment. Use the current assignee or the function lead if the requester is unavailable. */
