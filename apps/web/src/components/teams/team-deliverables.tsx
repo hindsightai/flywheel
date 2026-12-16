@@ -7,6 +7,7 @@ import { useTranslations } from "next-intl";
 import type { WorkProductListItem } from "@hindsight-os/shared";
 import { cn, RelativeTime, SectionLabel } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
+import { formatCalendarDay, formatDay } from "@/lib/format";
 import { DeliveryStatus } from "@/components/work-products/delivery-status";
 import { usePreviewMedia } from "@/components/work-products/sent-out-card";
 import { DeliverableMedia } from "@/components/teams/deliverable-media";
@@ -80,7 +81,9 @@ function DeliverableCard({ slug, companyId, item, children }: { slug: string; co
         <span className={cn(item.flags.waitingOnYou && "font-medium text-warning-text")}>
           {review ? decision("awaitingVersion", { version: review.revisionNumber }) : item.flags.waitingOnYou ? t("waitsOnYou") : <DeliveryStatus item={item} fallback={item.stage?.name} />}
         </span>
-        <RelativeTime at={outcome?.completedAt ?? outcome?.scheduledFor ?? outcome?.handedOverAt ?? item.updatedAt} ago />
+        {outcome?.publicationTimePrecision === "day" && outcome.completedAt ? formatCalendarDay(outcome.completedAt.slice(0, 10))
+          : outcome?.publicationTimePrecision === "observed_by" && outcome.completedAt ? t("confirmedByDate", { date: formatDay(outcome.completedAt) })
+          : <RelativeTime at={outcome?.completedAt ?? outcome?.scheduledFor ?? outcome?.handedOverAt ?? item.updatedAt} ago />}
       </p>
       {children}
     </li>

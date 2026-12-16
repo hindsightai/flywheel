@@ -24,6 +24,8 @@ export function workOutcomeSql(workId: SQLWrapper = sql`"hindsight_os"."work_pro
         when result.status = 'draft_uploaded' and not facts.publication then (attempt.delivery_verification->>'verifiedAt')::timestamptz
         when result.status = 'completed' then coalesce(e.observed_at,w.closed_at,w.sent_out_at)
         when result.status = 'handed_over' and not facts.publication then facts.handed_at end)`)},
+      'publicationTimePrecision', case when result.status = 'published'
+        then coalesce(e.source_record->>'publicationTimePrecision', 'instant') end,
       'confirmedAt', case when result.status in ('published','completed') then ${utc(sql`coalesce(e.recorded_at,legacy.recorded_at)`)} end,
       'confirmedBy', case when result.status in ('published','completed') then coalesce(e.actor_id,legacy.author_id) end,
       'externalReference', case when result.status = 'draft_uploaded' then attempt.delivery_verification->>'remoteReference'

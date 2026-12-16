@@ -74,6 +74,8 @@ export const WorkOutcome = z.object({
   handedOverAt: z.iso.datetime().nullable(),
   scheduledFor: z.iso.datetime({ offset: true }).nullable(),
   completedAt: z.iso.datetime().nullable(),
+  /** A day is a reported calendar date; observed_by dates the owner's report when the release itself is undated. */
+  publicationTimePrecision: z.enum(["instant", "day", "observed_by"]).nullable().optional(),
   confirmedAt: z.iso.datetime().nullable(),
   confirmedBy: Id.nullable(),
   externalReference: z.string().nullable(),
@@ -89,6 +91,16 @@ export const ConfirmPublication = z.strictObject({
   externalReference: z.string().trim().min(1).max(2000).optional(),
 });
 export type ConfirmPublication = z.infer<typeof ConfirmPublication>;
+
+/** The lead relays the owner's report and supplies the date and public location they checked. */
+export const ReconcilePublication = ConfirmPublication.extend({
+  ownerTurnId: Id,
+  workLinkTurnId: Id.optional(),
+  publishedAt: z.union([z.iso.datetime({ offset: true }), z.iso.date()]).optional(),
+  externalReference: z.url({ protocol: /^https?$/ }).max(2000),
+  dateSource: z.string().trim().min(1).max(500),
+});
+export type ReconcilePublication = z.infer<typeof ReconcilePublication>;
 
 export const WorkProductListItem = z
   .object({

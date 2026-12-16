@@ -1,3 +1,4 @@
+import { leadMayRecordPublication, ownerPublicationReport } from "./owner-publication-report";
 import { productBaselines } from "../repos/owner-decision-baselines";
 import { assertProtectedSelection } from "./owner-review-view";
 import { readWorkOutcome } from "../repos/work-outcomes";
@@ -15,7 +16,7 @@ import { findDeliveryApproval } from "../repos/interactions";
 import { visibleDocumentReview } from "../repos/request-reviews";
 import type { RequestThreadActor } from "../repos/request-threads";
 import { stageVisits } from "./stage-visits";
-import { can, verifiesAfterHandoff, type ConfirmPublication, Id, WorkProductHistoryOutcome, WORK_PRODUCT_DELIVERABLE_KEY, type WorkProductHistoryQuery, type WorkProductHistoryPage, type Actor, type DeliverableField, type DeliverableMedia, type WorkProductCreate, type WorkProductDetail, type WorkProductFact, type WorkProductListItem, type WorkProductListQuery, type WorkProductMove, type WorkProductPatch, type WorkProductStop } from "@hindsight-os/shared";
+import { can, verifiesAfterHandoff, type ConfirmPublication, type ReconcilePublication, type TenancySlot, Id, WorkProductHistoryOutcome, WORK_PRODUCT_DELIVERABLE_KEY, type WorkProductHistoryQuery, type WorkProductHistoryPage, type Actor, type DeliverableField, type DeliverableMedia, type WorkProductCreate, type WorkProductDetail, type WorkProductFact, type WorkProductListItem, type WorkProductListQuery, type WorkProductMove, type WorkProductPatch, type WorkProductStop } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { toBlockedReason } from "../db/blocked";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
@@ -58,6 +59,8 @@ function historyPosition(companyId: string, query: WorkProductHistoryQuery) {
 }
 
 interface WorkProductServiceDeps {
+  tenancy: TenancySlot;
+  webUrl: string;
   documents: Pick<DocumentService, "upsertWithin">;
   db: Database;
   log: Logger;
@@ -285,52 +288,89 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
   /** A person's or an agent's write through the company routes. The source says which. */
   const sourceOf = (by: RequestActor): WorkProductSource => (by.kind === "agent" ? "agent" : by.kind === "system" ? "routine" : "person");
 
-  const service = {
-    async confirmPublication(companyId: string, id: string, input: ConfirmPublication, actor: RequestActor) {
-      if (actor.kind !== "user") throw new ForbiddenError("A person must confirm publication.");
-      return deps.db.transaction(async tx => {
-        await lockCompany(tx, companyId);
-        const work = await repo.findWorkProduct(tx, companyId, id, { lock: true });
-        if (!work) throw new NotFoundError("Work product unavailable.");
-        const policy = await currentCompletionEvidence(tx, companyId, work);
-        const outcome = await readWorkOutcome(tx, companyId, id);
-        if (!policy || !verifiesAfterHandoff(policy.definition) || !outcome?.handedOverAt || work.stopReason ||
-            !work.approvedRevisionId || work.approvedRevisionId !== input.revisionId ||
-            work.deliveryAuthorization?.revisionId !== input.revisionId) {
-          throw new ConflictError("Confirm the revision handed over under this publication policy.");
+  async function recordPublication(companyId: string, id: string, by:
+    | { kind: "operator"; actor: RequestActor; input: ConfirmPublication }
+    | { kind: "lead"; agentId: string; taskId: string; runId: string; input: ReconcilePublication }) {
+    const { input } = by;
+    const actor: RequestActor = by.kind === "lead" ? { kind: "agent", id: by.agentId, runId: by.runId } : by.actor;
+    if (by.kind === "operator" && actor.kind !== "user") throw new ForbiddenError("A person must confirm publication.");
+    return deps.db.transaction(async tx => {
+      await lockCompany(tx, companyId);
+      const work = await repo.findWorkProduct(tx, companyId, id, { lock: true });
+      if (!work) throw new NotFoundError("Work product unavailable.");
+      const policy = await currentCompletionEvidence(tx, companyId, work);
+      const outcome = await readWorkOutcome(tx, companyId, id);
+      if (!policy || !verifiesAfterHandoff(policy.definition) || !outcome?.handedOverAt || work.stopReason ||
+          !work.approvedRevisionId || work.approvedRevisionId !== input.revisionId ||
+          work.deliveryAuthorization?.revisionId !== input.revisionId) {
+        throw new ConflictError("Confirm the revision handed over under this publication policy.");
+      }
+      const scope = work.deliveryAuthorization.scope;
+      if (by.kind === "lead") {
+        if (!leadMayRecordPublication(policy.definition) ||
+            (scope && (scope.operation !== "manual_handoff" || scope.actor !== "owner" || scope.method !== "manual"))) {
+          throw new ForbiddenError("This delivery policy requires direct confirmation from the owner.");
         }
-        const publishedAt = new Date(input.publishedAt);
-        if (publishedAt > now()) throw new ValidationError("Publication time is in the future.");
-        if (policy.observation && policy.accepted) {
-          const prior = policy.observation;
-          if (prior.revisionId !== input.revisionId || prior.observedAt.getTime() !== publishedAt.getTime() ||
-              prior.values.externalReference !== input.externalReference)
-            throw new ConflictError("Publication was already confirmed with different details.");
-          return detailWithin(tx, companyId, id);
-        }
-        const receipt = await deps.documents.upsertWithin(tx, companyId, {
-          ownerKind: "work_product", ownerId: id, key: "publication-receipt", title: "Confirmed publication",
-          body: JSON.stringify({ ...input, kind: "publication", workProductId: id }),
-        }, actor);
-        const observation = await recordPersonEvidenceWithin(tx, {
-          companyId, actorId: actor.id, workProductId: id, sourceDocumentRevisionId: receipt.row.currentRevisionId!,
-          input: {
-            evidenceType: policy.evidenceType, revisionId: input.revisionId, observedAt: input.publishedAt,
-            values: { ...policy.definition.boundValues, ...policy.definition.acceptedValues, revisionId: input.revisionId,
-              ...(input.externalReference && { externalReference: input.externalReference }) },
-            idempotencyKey: `publication:${work.finalPolicyId}:${input.revisionId}`,
-          },
-        });
-        await repo.insertWorkProductActivity(tx, {
-          companyId, workProductId: id, kind: "outcome_confirmed", actor, observationId: observation.observationId,
-          note: "Confirmed publication of the delivered revision.",
-        });
-        await recountFunctionWithin(tx, log, companyId, work.businessFunctionId);
-        await captureLookbackWithin(tx, work);
-        await refreshWorkMemoryWithin(tx, id);
-        await deps.moves.recordResultWithin(tx, work, null, { observationId: observation.observationId });
+        const live = new URL(by.input.externalReference);
+        if (live.username || live.password || (live.origin === new URL(deps.webUrl).origin && /^\/c\/[^/]+\/work\//.test(live.pathname)))
+          throw new ValidationError("Give the public release URL you checked.");
+      }
+      const owner = by.kind === "lead" ? await ownerPublicationReport(tx, deps.tenancy, deps.webUrl, {
+        companyId, workProductId: id, functionId: work.businessFunctionId, workLinkTurnId: by.input.workLinkTurnId, agentId: by.agentId,
+        taskId: by.taskId, ownerTurnId: by.input.ownerTurnId, handedOverAt: outcome.handedOverAt,
+      }) : null;
+      const publicationTimePrecision = input.publishedAt ? (input.publishedAt.length === 10 ? "day" : "instant") : "observed_by";
+      const observedAt = input.publishedAt ?? owner?.reportedAt.toISOString();
+      if (!observedAt) throw new ValidationError("Publication time is required.");
+      const publishedAt = new Date(observedAt);
+      const source = by.kind === "lead" && owner ? {
+        kind: "owner_publication_report", ownerTurnId: owner.turnId, workLinkTurnId: owner.workLinkTurnId, ownerId: owner.ownerId, reportedAt: owner.reportedAt.toISOString(),
+        publicationTimePrecision, recordedBy: by.agentId, runId: by.runId, taskId: by.taskId, dateSource: by.input.dateSource,
+      } : undefined;
+      if (owner && publishedAt > owner.reportedAt) throw new ValidationError("The publication must precede the owner’s report.");
+      if (publishedAt > now()) throw new ValidationError("Publication time is in the future.");
+      if (policy.observation && policy.accepted) {
+        const prior = policy.observation;
+        const sameSource = !source || (source.publicationTimePrecision === prior.sourceRecord?.publicationTimePrecision &&
+          source.ownerTurnId === prior.sourceRecord?.ownerTurnId && source.workLinkTurnId === prior.sourceRecord?.workLinkTurnId &&
+          source.dateSource === prior.sourceRecord?.dateSource);
+        if (prior.revisionId !== input.revisionId || prior.observedAt.getTime() !== publishedAt.getTime() ||
+            prior.values.externalReference !== input.externalReference || !sameSource)
+          throw new ConflictError("Publication was already confirmed with different details.");
         return detailWithin(tx, companyId, id);
+      }
+      const receipt = await deps.documents.upsertWithin(tx, companyId, {
+        ownerKind: "work_product", ownerId: id, key: "publication-receipt", title: "Confirmed publication",
+        body: JSON.stringify({ revisionId: input.revisionId, publishedAt: input.publishedAt, externalReference: input.externalReference, source, kind: "publication", workProductId: id }),
+      }, actor);
+      const observation = await recordPersonEvidenceWithin(tx, {
+        companyId, actorId: actor.id, ...(source && { ownerReport: source }), workProductId: id, sourceDocumentRevisionId: receipt.row.currentRevisionId!,
+        input: {
+          evidenceType: policy.evidenceType, revisionId: input.revisionId, observedAt: publishedAt.toISOString(),
+          ...(by.kind === "lead" && { observedUrl: by.input.externalReference, note: by.input.dateSource }),
+          values: { ...policy.definition.boundValues, ...policy.definition.acceptedValues, revisionId: input.revisionId,
+            ...(input.externalReference && { externalReference: input.externalReference }) },
+          idempotencyKey: `publication:${work.finalPolicyId}:${input.revisionId}`,
+        },
       });
+      await repo.insertWorkProductActivity(tx, {
+        companyId, workProductId: id, kind: "outcome_confirmed", actor, observationId: observation.observationId,
+        note: source ? "The team lead recorded the published revision after checking the public release and the owner’s conversation." : "Confirmed publication of the delivered revision.",
+      });
+      await recountFunctionWithin(tx, log, companyId, work.businessFunctionId);
+      await captureLookbackWithin(tx, work);
+      await refreshWorkMemoryWithin(tx, id);
+      await deps.moves.recordResultWithin(tx, work, null, { observationId: observation.observationId, ...(source && { publicationTimePrecision }) });
+      return detailWithin(tx, companyId, id);
+    });
+  }
+
+  const service = {
+    confirmPublication(companyId: string, id: string, input: ConfirmPublication, actor: RequestActor) {
+      return recordPublication(companyId, id, { kind: "operator", actor, input });
+    },
+    reconcilePublication(companyId: string, id: string, input: ReconcilePublication, agent: { agentId: string; runId: string; taskId: string }) {
+      return recordPublication(companyId, id, { kind: "lead", ...agent, input });
     },
 
     /** The Work page: work products with their type, stage, task counts, who works on one now, flags and newest facts. */

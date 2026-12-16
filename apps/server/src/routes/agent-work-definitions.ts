@@ -1,7 +1,9 @@
+import type { WorkProductService } from "../services/work-products";
+import { ForbiddenError } from "../errors";
 import { changeWorkDefinition } from "../services/work-definitions";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import type { Database } from "@hindsight-os/db";
-import { ChangeWorkDefinition, ConfigureEvidence, Id, RecordWorkEvidence } from "@hindsight-os/shared";
+import { ChangeWorkDefinition, ConfigureEvidence, Id, ReconcilePublication, WorkProductDetail, RecordWorkEvidence } from "@hindsight-os/shared";
 import { createActorResolver, requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { TaskService } from "../services/tasks";
@@ -11,9 +13,24 @@ import { requireLeadWhenAgent } from "../services/team-lead";
 import { CompanyScopedIdParam, IdParam } from "./params";
 import { errorResponse } from "./responses";
 
-export function agentWorkDefinitionRoutes(deps: { db: Database; principal: PrincipalResolver; tasks: TaskService; trust: TrustService }) {
+export function agentWorkDefinitionRoutes(deps: { db: Database; workProducts: WorkProductService; principal: PrincipalResolver; tasks: TaskService; trust: TrustService }) {
   const actorOf = createActorResolver(deps.principal);
   const app = new OpenAPIHono<AppEnv>();
+  app.openapi(createRoute({
+    method: "post", path: "/api/v1/agents/me/work-products/{id}/reconcile-publication",
+    tags: ["Agent (work products)"], summary: "Record publication from the owner's report to the function lead",
+    request: { params: IdParam, body: { required: true, content: { "application/json": { schema: ReconcilePublication } } } },
+    responses: {
+      200: { description: "Reconciled work product", content: { "application/json": { schema: WorkProductDetail } } },
+      403: errorResponse("Owner report or lead assignment unavailable"), 409: errorResponse("Revision or policy mismatch"),
+    },
+  }), async c => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    if (!p.taskId) throw new ForbiddenError("Record the owner's report from their conversation.");
+    await deps.trust.assertInsideBoundary(p, { taskId: p.taskId });
+    return c.json(await deps.workProducts.reconcilePublication(p.companyId, c.req.valid("param").id, c.req.valid("json"),
+      { agentId: p.agentId, runId: p.runId, taskId: p.taskId }), 200);
+  });
   app.openapi(
     createRoute({
       method: "post",

@@ -39,6 +39,7 @@ const COMPANY: Record<string, string> = {
   read_lookback_source: "Read a lookback source",
   complete_lookback: "Completed a work product lookback",
   reflect_on_lookbacks: "Searched earlier lookbacks",
+  reconcile_publication: "Recorded a published revision",
   record_work_product_evidence: "Recorded final-stage evidence",
   configure_work_product_evidence: "Configured final-stage evidence",
   manage_work_definition: "Reviewed the work type definition",

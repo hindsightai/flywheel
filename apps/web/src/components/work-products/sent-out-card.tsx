@@ -5,7 +5,7 @@ import type { BusinessFunction, WorkProductListItem } from "@hindsight-os/shared
 import { Badge, cn } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useArtifact } from "@/lib/api/artifacts";
-import { formatDay, formatMeasureValue } from "@/lib/format";
+import { formatCalendarDay, formatDay, formatMeasureValue } from "@/lib/format";
 import { usePlatform } from "@/lib/team-work";
 import { useCompany } from "@/components/company-context";
 import { summaryOf } from "@/components/teams/deliverable-card";
@@ -77,7 +77,9 @@ export function SentOutCard({ slug, item, fn, index = 0 }: { slug: string; item:
           ) : (
             <span className="truncate text-[11px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">{item.type.label}</span>
           )}
-          {item.outcome?.completedAt ? <span className="shrink-0 text-[11px] text-muted-foreground">{t("sentOutOn", { date: formatDay(item.outcome.completedAt) })}</span> : null}
+          {item.outcome?.completedAt ? <span className="shrink-0 text-[11px] text-muted-foreground">{t(item.outcome.publicationTimePrecision === "observed_by" ? "confirmedByDate" : "sentOutOn", {
+            date: item.outcome.publicationTimePrecision === "day" ? formatCalendarDay(item.outcome.completedAt.slice(0, 10)) : formatDay(item.outcome.completedAt),
+          })}</span> : null}
         </div>
         <h3 className="line-clamp-2 min-w-0 break-words text-[14px] font-medium leading-snug text-foreground">
           <Link href={workProductPath(slug, item.id)} className="after:absolute after:inset-0 hover:underline">

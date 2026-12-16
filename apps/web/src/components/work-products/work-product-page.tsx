@@ -207,7 +207,9 @@ function NowBox({ item, slug }: { item: WorkProductDetail; slug: string }) {
     const outcome = item.outcome;
     line = <DeliveryStatus item={item} fallback={item.stage?.name} />;
     const at = outcome.completedAt ?? outcome.scheduledFor ?? outcome.handedOverAt;
-    detail = at && formatDateTime(at);
+    if (at && outcome.publicationTimePrecision === "day") detail = formatCalendarDay(at.slice(0, 10));
+    else if (at && outcome.publicationTimePrecision === "observed_by") detail = t("confirmedByDate", { date: formatDateTime(at) });
+    else detail = at && formatDateTime(at);
   } else if (item.sentOutAt) {
     line = t("now.out", { date: formatDay(item.sentOutAt) });
   } else if (item.closedAt && item.stopReason !== null) {
@@ -364,13 +366,17 @@ function EvidenceHistory({ item }: { item: WorkProductDetail }) {
   if (!item.evidenceHistory?.length) return null;
   return <section className="space-y-2 rounded-lg border border-border bg-card p-4">
     <h3 className="text-sm font-semibold">{t("deliveryEvidence")}</h3>
-    {item.evidenceHistory.map(row => <details className="text-sm" id={`evidence-${row.id}`} key={row.id}>
-      <summary>{formatDateTime(row.observedAt)} · {Object.values(row.target).map(String).join(" / ")}</summary>
+    {item.evidenceHistory.map(row => {
+      const precision = item.completionEvidence?.observationId === row.id ? item.outcome?.publicationTimePrecision : null;
+      const date = precision === "day" ? formatCalendarDay(row.observedAt.slice(0, 10))
+        : precision === "observed_by" ? t("confirmedByDate", { date: formatDateTime(row.observedAt) }) : formatDateTime(row.observedAt);
+      return <details className="text-sm" id={`evidence-${row.id}`} key={row.id}>
+      <summary>{date} · {Object.values(row.target).map(String).join(" / ")}</summary>
       <dl className="my-2 grid grid-cols-[auto_1fr] gap-x-3">
         {Object.entries(row.values).map(([name, value]) => <div key={name} className="contents"><dt>{name}</dt><dd>{String(value)}</dd></div>)}
       </dl>
       {row.note && <p>{row.note}</p>}
-    </details>)}
+    </details>; })}
   </section>;
 }
 

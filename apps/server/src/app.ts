@@ -498,7 +498,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const gettingStartedRef: { current: GettingStartedService | null } = { current: null };
   const stageMoves = createStageMoves({ log: deps.log, holds: holdsRef, tasks, wakes, runs, gettingStarted: gettingStartedRef });
   const documents = createDocumentService({ db: deps.db, log: deps.log, banks });
-  const workProducts = createWorkProductService({ db: deps.db, log: deps.log, moves: stageMoves, documents });
+  const workProducts = createWorkProductService({ db: deps.db, log: deps.log, moves: stageMoves, documents, tenancy: slots.TENANCY, webUrl: config.webUrl });
   Object.assign(stageMovesRef, { afterTaskDoneWithin: stageMoves.afterTaskDoneWithin, sendBackWithin: stageMoves.sendBackWithin, askForNextTaskOfTaskWithin: stageMoves.askForNextTaskOfTaskWithin });
   tasksRef.current = tasks;
   /**
@@ -1114,7 +1114,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", businessFunctionRoutes({ capabilities: { db: deps.db, principal, tenancy: slots.TENANCY }, businessFunctions, progress, decisions, functionRemoval, currentActor, principal }));
   app.route("/", factRoutes({ facts, currentActor, principal }));
   app.route("/", dashboardLayoutRoutes(deps.db, principal));
-  app.route("/", agentWorkDefinitionRoutes({ db: deps.db, principal, tasks, trust }));
+  app.route("/", agentWorkDefinitionRoutes({ db: deps.db, principal, tasks, trust, workProducts }));
   app.route("/", similarWorkRoutes(deps.db, principal, trust, services.documents, services.similarWork, services.workMemorySettings, { tenancy: slots.TENANCY, tasks: services.tasks, stages: services.stageMoves }));
   app.route("/", feedbackDecisionRoutes(principal, trust, services.feedbackDecisions));
   app.route("/", agentLookbackRoutes({ principal, trust, lookbacks: services.lookbackReports, readSource: (p, ref) => readLookbackSource(deps.db, p, ref) }));

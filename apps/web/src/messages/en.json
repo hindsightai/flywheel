@@ -4596,6 +4596,7 @@
     "allActivity": "All activity",
     "thisWeek": "This week",
     "deliverables": {
+      "confirmedByDate": "Confirmed by {date}",
       "title": "What the team made",
       "all": "All published work",
       "inStage": "In {stage}. Nothing to watch yet.",
@@ -4919,6 +4920,7 @@
     "nothingToLookAt": "This team has no gallery",
     "nothingToLookAtDetail": "No function here reviews its output and sends it out. Open the board to see the team's work.",
     "publishedColumn": "Published",
+    "confirmedByDate": "Confirmed by {date}",
     "sentOutOn": "Published {date}",
     "types": "Work product types"
   },
@@ -5592,6 +5594,7 @@
     "draft_uploaded": "Draft uploaded"
   },
   "workProduct": {
+    "confirmedByDate": "Confirmed by {date}",
     "receipt": {
       "payment": "Confirm bank settlement",
       "publication": "Confirm publication",

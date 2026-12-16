@@ -1,3 +1,4 @@
+import { leadMayRecordPublication } from "./owner-publication-report";
 import { createHash } from "node:crypto";
 import {
   businessFunctions,
@@ -241,7 +242,9 @@ export async function disposition(tx: Executor, ctx: Context) {
         ? { definition: imported.definition, observation: imported.observation } : decision;
       const verified = !!proof && (terminal?.outcome !== "published" || ctx.outcome.status === "published") &&
         (!requirements?.receiptKind || (proof.definition.receipt?.kind === requirements.receiptKind &&
-          proof.definition.reporter === "person" && proof.observation.reporter === "person" && !!proof.observation.sourceDocumentRevisionId)) &&
+          proof.definition.reporter === "person" && !!proof.observation.sourceDocumentRevisionId &&
+          (proof.observation.reporter === "person" || (proof.observation.reporter === "team_lead" &&
+            leadMayRecordPublication(proof.definition) && proof.observation.sourceRecord?.kind === "owner_publication_report")))) &&
         (!requirements?.browserOrigin || proof.definition.browserOrigin === requirements.browserOrigin) &&
         (!requirements?.approvedRevision || (!!work.sentOutAt && !!work.approvedRevisionId && proof.observation.revisionId === work.approvedRevisionId)) &&
         Object.entries(requirements?.acceptedValues ?? {}).every(([k,v]) => proof.observation.values[k] === v);

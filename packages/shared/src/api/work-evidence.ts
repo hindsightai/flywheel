@@ -79,7 +79,7 @@ export const EvidenceDefinition = z
     }).optional(),
     receipt: z
       .discriminatedUnion("kind", [
-        z.strictObject({ kind: z.literal("publication"), afterHandoff: z.literal(true).optional() }),
+        z.strictObject({ kind: z.literal("publication"), afterHandoff: z.literal(true).optional(), recordedBy: z.enum(["owner", "owner_or_lead"]).optional() }),
         z.strictObject({ kind: z.literal("bank_settlement"), settledOnField: fieldName }),
       ])
       .optional(),
@@ -169,7 +169,7 @@ export const ConfigureEvidence = z.strictObject({
 /** Versioned evidence for a destination where the team hands the final copy to a person to publish. */
 export const manualPublicationEvidence: EvidenceDefinition = {
   reporter: "person",
-  receipt: { kind: "publication", afterHandoff: true },
+  receipt: { kind: "publication", afterHandoff: true, recordedBy: "owner_or_lead" },
   requireApproval: true,
   fields: [
     { name: "revisionId", kind: "text", required: true },

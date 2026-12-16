@@ -6,7 +6,7 @@ import { api, artifact, company, documentDetail, documentRow, ids, me, revision 
 import { mockFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 import { approvalId, deliverableTaskId, sendOutRequest, teamRoutes, videoArtifact } from "@/components/teams/test-fixtures";
-import { workProductDetail, workProductIds, workTask } from "../../../src/components/work-products/test-fixtures";
+import { publishedOutcome, workProductDetail, workProductIds, workTask } from "../../../src/components/work-products/test-fixtures";
 import { WorkProductPage } from "../../../src/components/work-products/work-product-page";
 
 const detailPath = api(`/companies/${ids.company}/work-products/${workProductIds.first}`);
@@ -61,6 +61,16 @@ describe("WorkProductPage", () => {
     expect(await screen.findByTestId("stage-bar")).toHaveTextContent("Publication unconfirmed");
     expect(screen.getByTestId("task-groups")).toHaveTextContent("Publication unconfirmed");
     expect(screen.queryByText(/\bPublished\b/i)).toBeNull();
+  });
+
+  it.each(["day", "observed_by"] as const)("labels a release with %s time precision", async precision => {
+    const base = workProductDetail();
+    render({ ...base, workingNow: null, tasks: { ...base.tasks, items: [] }, outcome: {
+      ...publishedOutcome("2026-06-02T00:00:00.000Z"), publicationTimePrecision: precision,
+    } });
+    const now = await screen.findByTestId("now-box");
+    expect(now).toHaveTextContent(precision === "observed_by" ? "Confirmed by" : "2 Jun");
+    if (precision === "day") expect(now).not.toHaveTextContent("12:00");
   });
 
   it("shows the verified draft destination and keeps the release distinct", async () => {

@@ -314,10 +314,10 @@ export async function recordWorkProductEvidence(
   });
 }
 
-/** Called only by the authenticated receipt route, on the transaction which wrote the source. */
+/** Write a receipt from its authenticated author on the transaction that verified its source. */
 export async function recordPersonEvidenceWithin(
   tx: Tx,
-  args: { companyId: string; actorId: string; sourceDocumentRevisionId: string; workProductId: string; input: RecordWorkEvidence },
+  args: { companyId: string; actorId: string; ownerReport?: { recordedBy: string; ownerTurnId: string; runId: string; taskId: string }; sourceDocumentRevisionId: string; workProductId: string; input: RecordWorkEvidence },
 ) {
   const { companyId, actorId, sourceDocumentRevisionId, workProductId, input } = args;
   const wp = await findWorkProduct(tx, companyId, workProductId, { lock: true });
@@ -336,7 +336,7 @@ export async function recordPersonEvidenceWithin(
         eq(documents.companyId, companyId),
         eq(documentRevisions.id, sourceDocumentRevisionId),
         eq(documents.currentRevisionId, sourceDocumentRevisionId),
-        eq(documentRevisions.authorKind, "user"),
+        eq(documentRevisions.authorKind, args.ownerReport ? "agent" : "user"),
         eq(documentRevisions.authorId, actorId),
       ),
     );
@@ -389,7 +389,8 @@ export async function recordPersonEvidenceWithin(
     workProductId,
     policyId: policy.policyId,
     actorId,
-    reporter: "person",
+    reporter: args.ownerReport ? "team_lead" : "person",
+    ...(args.ownerReport && { sourceRecord: args.ownerReport, runId: args.ownerReport.runId, taskId: args.ownerReport.taskId, observedUrl: input.observedUrl ?? null }),
     sourceDocumentRevisionId,
     revisionId: input.revisionId ?? null,
     observedAt: new Date(input.observedAt),

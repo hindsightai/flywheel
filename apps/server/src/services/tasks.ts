@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { taskRequiresReview, withdrawReviewsForTask } from "../repos/request-reviews";
 import { agentWakeupRequests, decisions, taskNamespaces, workProductLookbacks, newId, runs, taskActivity, taskComments, tasks as taskRows, type Database, type Executor, type Tx } from "@hindsight-os/db";
@@ -1141,6 +1142,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     await record(tx, companyId, id, actor, {
       kind: "created",
       data: { identifier, status: input.status, priority: input.priority, assignee: assigneeActor, projectId: input.projectId,
+        ...(extra.mailSubject && actor?.kind === "user" ? { mailSubjectHash: createHash("sha256").update(input.title).digest("hex") } : {}),
         ...(extra.plannedRoutineId ? { plannedRoutineId: extra.plannedRoutineId } : {}), ...(linked ? { workProductId: linked.id, workProductStageId: linked.stageId } : {}) },
     });
     for (const blockerId of new Set(extra.blockedByTaskIds)) {
