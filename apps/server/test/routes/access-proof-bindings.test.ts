@@ -1,4 +1,5 @@
 import { and, eq } from "drizzle-orm";
+import { createRequestThread } from "../../src/repos/request-threads";
 import { accessRequests, browserIdentities, browserSettings, newId, toolCallEvents, toolCatalogEntries, toolConnections, toolInvocations } from "@hindsight-os/db";
 import { aGrantedCatalog, boundAgent, createCompany, createTask, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -70,7 +71,7 @@ it.each([
   ["googleanalytics", "https://analytics.google.com", "articles.example", "unknown"],
 ])("accepts a %s browser read only with the authorized saved identity and exact origin", async (service, origin, resourceId, status) => {
   const identityId = newId();
-  const { company, agent, task, run, connection, path, currentAttemptId, verify } =
+  const { company, agent, task, run, connection, request, path, currentAttemptId, verify } =
     await askFor(service, resourceId, "browser_read", "local_browser", service === "googleanalytics" ? [] : [origin], identityId);
   await ctx.db.update(toolConnections).set({ config: { url: "hindsight://browser" } }).where(eq(toolConnections.id, connection.id));
   await ctx.db.insert(browserIdentities).values({ id: identityId, companyId: company.id, connectionId: connection.id, name: "buyer",
@@ -78,6 +79,18 @@ it.each([
     device: { userAgent: "test", width: 1280, height: 800, timezone: "UTC", locale: "en-US" } });
   await ctx.db.insert(browserSettings).values({ companyId: company.id, connectionId: connection.id, allowedProfileIds: [identityId] });
   await ctx.request("POST", path + "/reply", { expectedAttemptId: currentAttemptId, deliveryKey: newId(), body: "Use the existing sign-in" });
+  const [original] = await ctx.db.select().from(accessRequests).where(eq(accessRequests.id, request.id));
+  const duplicateId = newId();
+  await ctx.db.insert(accessRequests).values({ ...original!, id: duplicateId, account: "Legacy account name", origins: [origin] });
+  const duplicate = await createRequestThread(ctx.db, { companyId: company.id, subject: "Historical login", ownerAgentId: agent.id,
+    teamId: original!.teamId, readCapability: "company:read", sourceTaskId: task.id,
+    source: { kind: "access_request", id: duplicateId }, attempt: { actions: [] },
+    message: { deliveryKey: newId(), body: "Check the login", sender: { kind: "agent", id: agent.id, team: null, role: "Analyst" } } });
+  const duplicatePath = `/api/v1/companies/${company.id}/mailbox/conversations/${duplicate.id}`;
+  const duplicateThread = await (await ctx.request("GET", duplicatePath)).json();
+  expect((await ctx.request("POST", duplicatePath + "/reply", {
+    expectedAttemptId: duplicateThread.currentAttemptId, deliveryKey: newId(), body: "Use the existing account",
+  })).status).toBe(200);
   const [entry] = await ctx.db.select().from(toolCatalogEntries).where(and(eq(toolCatalogEntries.connectionId, connection.id), eq(toolCatalogEntries.toolName, "browser_read")));
   const proof = async (service: string) => {
     const id = newId();
@@ -94,4 +107,6 @@ it.each([
   await ctx.db.update(browserSettings).set({ allowedProfileIds: [identityId] }).where(eq(browserSettings.connectionId, connection.id));
   const result = await verify(currentAttemptId, receipt);
   expect(await result.json()).toMatchObject({ status: "connected", lastCheck: { identityId, observationRef: receipt } });
+  const [repaired] = await ctx.db.select().from(accessRequests).where(eq(accessRequests.id, duplicateId));
+  expect(repaired).toMatchObject({ status: "connected", lastCheck: { identityId, observationRef: receipt } });
 });
