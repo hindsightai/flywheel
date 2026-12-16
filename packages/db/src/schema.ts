@@ -5997,6 +5997,22 @@ export const requestReviewObligations = hos.table(
   ],
 );
 
+/** Agent transmissions can reuse an existing attempt without appending a notification-bearing message. */
+export const requestDecisionDeliveries = hos.table("request_decision_deliveries", {
+  companyId: companyId(),
+  deliveryKey: uuid("delivery_key").notNull(),
+  threadId: uuid("thread_id").notNull(),
+  agentId: uuid("agent_id").notNull(),
+  interactionId: uuid("interaction_id").notNull(),
+  attemptId: uuid("attempt_id"),
+  fingerprint: text("fingerprint").notNull(),
+  coverEdit: jsonb("cover_edit").$type<{ previousSubject: string; previousBody: string; subject: string; body: string }>(),
+  createdAt: createdAt(),
+}, t => [
+  primaryKey({ columns: [t.companyId, t.deliveryKey] }),
+  foreignKey({ columns: [t.companyId, t.threadId], foreignColumns: [requestThreads.companyId, requestThreads.id], name: "request_delivery_thread_fk" }).onDelete("cascade"),
+]);
+
 export const requestThreadCommands = hos.table(
   "request_thread_commands",
   {
