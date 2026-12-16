@@ -1,8 +1,9 @@
+import { productBaselines } from "./owner-decision-baselines";
 import { functionDefinition } from "../repos/function-definition";
 import { workTypeVersions } from "@hindsight-os/db";
 import { and, asc, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { agents, businessFunctions, deliverableTypes, documentRevisions, documents, kpis, measures, pipelineStages, pipelineTransitions, pipelines, routineRuns, routines, skills, taskInteractions, tasks, teams, users, workProductActivity, workProducts, type Executor } from "@hindsight-os/db";
-import { declaredTypesOf, WORK_PRODUCT_DELIVERABLE_KEY, type DeliverableField, type MeasureUnit, type Solution } from "@hindsight-os/shared";
+import { declaredTypesOf, WORK_PRODUCT_DELIVERABLE_KEY, type DeliverableField, type MeasureUnit, type Solution, type StageReview } from "@hindsight-os/shared";
 import { wipCapOfFunction } from "./business-functions";
 import { counterFor } from "./facts";
 import { listActiveRules } from "./rules";
@@ -192,6 +193,7 @@ export function writtenTaskRefusal(current: string, nextStages: number, next: { 
 /** The work product a task is one step of, for the prompt. */
 /** The stage that a task was opened for, as a run reads it: its key, its owner, its description and the slug of its skill. */
 export interface TaskStage {
+  review?: StageReview | null;
   key: string;
   name: string;
   owner: string | null;
@@ -224,6 +226,7 @@ export async function skillOfTask(db: Executor, companyId: string, taskId: strin
 }
 
 export interface WorkProductOfTask {
+  ownerDecisions?: { id: string; threadId: string; scope: string; approved: string }[];
   definitionVersion:number;
   definitionReason:string;
   id: string;
@@ -277,7 +280,7 @@ export async function workProductOfTask(db: Executor, companyId: string, taskId:
     .limit(1);
   if (!row) return null;
   const stages = row.pipelineId
-    ? await db.select({ id: pipelineStages.id, key: pipelineStages.key, name: pipelineStages.name, description: pipelineStages.description, isTerminal: pipelineStages.isTerminal, owner: agents.name, skill: skills.slug, skillId: pipelineStages.skillId }).from(pipelineStages).leftJoin(agents, eq(agents.id, pipelineStages.ownerAgentId)).leftJoin(skills, and(eq(skills.id, pipelineStages.skillId), eq(skills.companyId, companyId))).where(eq(pipelineStages.pipelineId, row.pipelineId)).orderBy(asc(pipelineStages.position), asc(pipelineStages.key))
+    ? await db.select({ id: pipelineStages.id, key: pipelineStages.key, name: pipelineStages.name, description: pipelineStages.description, review: pipelineStages.review, isTerminal: pipelineStages.isTerminal, owner: agents.name, skill: skills.slug, skillId: pipelineStages.skillId }).from(pipelineStages).leftJoin(agents, eq(agents.id, pipelineStages.ownerAgentId)).leftJoin(skills, and(eq(skills.id, pipelineStages.skillId), eq(skills.companyId, companyId))).where(eq(pipelineStages.pipelineId, row.pipelineId)).orderBy(asc(pipelineStages.position), asc(pipelineStages.key))
     : [];
   const edges = row.pipelineId ? await db.select({ fromStageId: pipelineTransitions.fromStageId, toStageId: pipelineTransitions.toStageId }).from(pipelineTransitions).where(eq(pipelineTransitions.pipelineId, row.pipelineId)) : [];
   const at = stages.findIndex((stage) => stage.id === row.stageId);
@@ -363,11 +366,12 @@ export async function workProductOfTask(db: Executor, companyId: string, taskId:
     sendsOut: row.isDeliverable,
     fields: row.fields as Record<string, unknown>,
     stage: nameOf(row.stageId),
-    taskStage: taskStage ? { key: taskStage.key, name: taskStage.name, owner: taskStage.owner ?? null, description: taskStage.description, skill: taskStage.skill ?? null } : null,
+    taskStage: taskStage ? { ...(taskStage.review && { review: taskStage.review }), key: taskStage.key, name: taskStage.name, owner: taskStage.owner ?? null, description: taskStage.description, skill: taskStage.skill ?? null } : null,
     stages: stages.map((stage) => ({ name: stage.name, owner: stage.owner ?? null })),
     done,
     resolution: row.resolution,
     deliverable: deliverable ? { version: deliverable.version, note: deliverable.note, writer: actorName(deliverable.authorKind, deliverable.authorId), writtenOn: dayOf(deliverable.createdAt) } : null,
+    ownerDecisions: (await productBaselines(db, companyId, row.id)).map(({ id, threadId, scope, approved }) => ({ id, threadId, scope, approved })),
     approved: approved?.at ? { version: approved.version, on: dayOf(approved.at) } : null,
     moves: moveRows.reverse().map((move) => ({ kind: move.kind as "sent_back" | "moved", on: dayOf(move.createdAt), by: actorName(move.actorKind, move.actorId), from: stageOfMove(move.fromStageId), to: stageOfMove(move.toStageId), note: move.note ?? "" })),
     nextStageSkills,

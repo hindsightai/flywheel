@@ -1,3 +1,4 @@
+import { assertOwnerRelease } from "./owner-release";
 import { verifiesAfterHandoff } from "@hindsight-os/shared";
 import { refreshWorkMemoryWithin } from "./work-product-memory";
 import { captureLookbackWithin } from "./work-product-lookbacks";
@@ -177,6 +178,7 @@ export function createStageMoves(deps: StageMoveDeps) {
 
   /** The work product is out. A PRODUCES type is sent out and reaches `first_published`. A TRACKS type is closed. */
   async function goOut(tx: Executor, workProduct: repo.WorkProductRow, type: DeliverableTypeRow, stage: repo.StageRow, by: RequestActor | null, taskId: string | null): Promise<WorkProductOutcome> {
+    await assertOwnerRelease(tx, workProduct);
     if (type.isDeliverable) {
       const selected = await deliveryAuthorization(tx, workProduct);
       if (workProduct.approvedRevisionId && workProduct.approvedRevisionId !== selected.revisionId) {
@@ -297,6 +299,7 @@ export function createStageMoves(deps: StageMoveDeps) {
    * commit with the move. A count that fails does not fail the move.
    */
   async function moveTo(tx: Executor, workProduct: repo.WorkProductRow, type: DeliverableTypeRow, graph: Graph, to: repo.StageRow, backward: boolean, by: RequestActor | null, note: string | null, taskId: string | null, given: WrittenStageTask | null): Promise<WorkProductOutcome> {
+    if (!backward) await assertOwnerRelease(tx, workProduct);
     const moved = await repo.updateWorkProduct(tx, workProduct.companyId, workProduct.id, { stageId: to.id, enteredStageAt: now(), finalPolicyId: null });
     if (!moved) throw new NotFoundError("Work product not found", { workProductId: workProduct.id });
     await repo.insertWorkProductActivity(tx, { companyId: workProduct.companyId, workProductId: workProduct.id, kind: backward ? "sent_back" : "moved", fromStageId: workProduct.stageId, toStageId: to.id, actor: actorOf(by), taskId, note });

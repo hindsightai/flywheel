@@ -1,3 +1,5 @@
+import { productBaselines } from "../repos/owner-decision-baselines";
+import { assertProtectedSelection } from "./owner-review-view";
 import { and, desc, eq } from "drizzle-orm";
 import { documentReviewSubmissions, newId, pipelines, routines, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import {
@@ -279,6 +281,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
       .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, input.ownerId))).for("update");
     await requireLockedCompany(tx, companyId);
     const found = await repo.findDocumentByOwnerKey(tx, companyId, input.ownerKind, input.ownerId, input.key);
+    if (canonical && actor.kind === "agent") assertProtectedSelection(await productBaselines(tx, companyId, input.ownerId), { body: input.body });
     if (canonical) await assertDeliverableBase(tx, found?.currentRevisionId ?? null, options.baseRevisionId);
     if (!found) return { row: await createWithin(tx, companyId, input, actor, options), revised: true };
     const doc = await repo.lockDocument(tx, companyId, found.id);
@@ -320,6 +323,8 @@ export function createDocumentService(deps: DocumentServiceDeps) {
       if (doc.ownerKind === "work_product" && doc.key === WORK_PRODUCT_DELIVERABLE_KEY) await assertDeliverableBase(tx, doc.currentRevisionId, options.baseRevisionId);
       const before = (doc.currentRevisionId ? await repo.findRevisionById(tx, companyId, doc.currentRevisionId) : null)?.body ?? "";
       const body = typeof next === "string" ? next : next(before);
+      if (actor.kind === "agent" && doc.ownerKind === "work_product" && doc.key === WORK_PRODUCT_DELIVERABLE_KEY)
+        assertProtectedSelection(await productBaselines(tx, companyId, doc.ownerId), { body });
       assertWithinLimit(doc, body, { actor, before: before.length });
       const revisionNumber = (await repo.maxRevisionNumber(tx, doc.id)) + 1;
       const revision = await repo.insertRevision(tx, {

@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
-  accessRequests, agents, artifacts, assets, browserIdentities, budgetIncidents, businessFunctions, companySecretProposals, documents, documentRevisions, documentReviewSubmissions, newId, rules, runs, taskComments, requestThreadAttachments, requestThreadAttempts, requestThreadMessages,
+  accessRequests, agents, artifacts, assets, browserIdentities, budgetIncidents, businessFunctions, companySecretProposals, pipelineStages, documents, documentRevisions, documentReviewSubmissions, newId, rules, runs, taskComments, requestThreadAttachments, requestThreadAttempts, requestThreadMessages,
   requestThreadReaders, requestThreadSources, requestThreads, taskActivity, taskAttachments, taskInboxArchives, taskInboxDismissals, taskInteractions, tasks, teams, type Database, type Executor, type Tx,
 } from "@hindsight-os/db";
 import {
-  ApprovalSubject, ReviewedDocumentRevision, can, capabilitiesFor, CheckboxPayload, NEEDS_YOU_CODES, QuestionsPayload, RequestAttachments, type MemberRole, type RequestMessageSender, type RequestThreadAction,
+  ApprovalSubject, reviewDecisionLabel, type ApprovePayload, ReviewedDocumentRevision, can, capabilitiesFor, CheckboxPayload, NEEDS_YOU_CODES, QuestionsPayload, RequestAttachments, type MemberRole, type RequestMessageSender, type RequestThreadAction,
   type RequestReviewEvidence, type RequestAttemptStatus, type RequestThreadAttachment, type RequestThreadDetail, type RequestThreadSummary,
 } from "@hindsight-os/shared";
 import { alias } from "drizzle-orm/pg-core";
@@ -395,6 +395,15 @@ export function createRequestThreadReads(db: Database) {
           .leftJoin(documents, and(eq(documents.companyId, requestThreadMessages.companyId), eq(documents.id, documentRevisions.documentId)))
           .where(and(eq(requestThreadMessages.companyId, actor.companyId), eq(requestThreadMessages.threadId, id)))
           .orderBy(asc(requestThreadMessages.sequence));
+        // Old decisions may carry only a revision number as their button label.
+        // Only an operation or transition frozen on that decision can name its consequence.
+        const moveIds = messages.flatMap(({ interaction, review }) => {
+          const effect = (interaction?.payload as ApprovePayload | undefined)?.effect;
+          return review && effect?.kind === "send_out" && effect.move ? [effect.move.toStageId] : [];
+        });
+        const names = new Map(moveIds.length ? (await tx.select({ id: pipelineStages.id, name: pipelineStages.name })
+          .from(pipelineStages).where(and(eq(pipelineStages.companyId, actor.companyId), inArray(pipelineStages.id, moveIds))))
+          .map(stage => [stage.id, stage.name] as const) : []);
         const receipts = await receiptDocuments(tx, actor.companyId, id,
           messages.flatMap(message => message.receipt?.reviewSubmissionId ? [message.receipt.reviewSubmissionId] : []));
         const byMessage = new Map<string, RequestThreadAttachment[]>();
@@ -422,6 +431,14 @@ export function createRequestThreadReads(db: Database) {
           ...result.summary, supportsReviewFeedback: true, source: result.source, interaction: interaction ? toTaskInteraction(interaction) : null, currentAttemptId: result.currentAttemptId, actions: result.actions,
           messages: messages.map(({ sharedDocument, reviewedDocument, review, markdown, documentTitle, interaction: source, ...message }, index) => {
             const attachments = byMessage.get(message.id) ?? [];
+            let authorizationLabel = review?.authorizationLabel;
+            if (review && /^Approve revision \d+$/.test(authorizationLabel ?? "")) {
+              const payload = source?.payload as ApprovePayload | undefined;
+              const effect = payload?.effect;
+              const destination = effect?.kind === "send_out" && effect.move && names.get(effect.move.toStageId);
+              authorizationLabel = effect?.kind === "send_out" && effect.scope ? reviewDecisionLabel(payload!) ?? "Approve this version"
+                : destination ? `Approve for ${destination}` : "Approve this version";
+            }
             const subject = source?.kind === "approve" && !review ? ApprovalSubject.safeParse(source.payload.subject).data : null;
             const document = message.receipt?.reviewSubmissionId ? receipts.get(message.receipt.reviewSubmissionId) : reviewedDocument && markdown !== null
               ? { ...reviewedDocument, body: markdown, previousBody: null, decisionVersion: reviewedDocument.revisionId }
@@ -432,7 +449,7 @@ export function createRequestThreadReads(db: Database) {
               ...message, ...(sharedDocument && { sharedDocument }), ...(document ? { document } : {}),
               attempt: message.attempt && result.inactiveAttemptId === message.attempt.id
               ? { ...message.attempt, status: "cancelled" as const, outcome: "closed" } : message.attempt,
-              review: review ? { ...review, title: documentTitle, markdown } : null, createdAt: message.createdAt.toISOString(), attachments,
+              review: review ? { ...review, authorizationLabel: authorizationLabel ?? review.authorizationLabel, ownerView: review.ownerView ?? { primary: review.material === "preview" ? "preview" : review.assetId && attachments.some(file => file.assetId === review.assetId) ? "asset" : "document" }, title: documentTitle, markdown } : null, createdAt: message.createdAt.toISOString(), attachments,
               examples: examples[index]?.flatMap(({ artifactId, label }) => {
                 const artifact = artifactsById.get(artifactId);
                 const file = artifact?.assetId ? attachments.find(({ assetId }) => assetId === artifact.assetId) : undefined;
@@ -509,7 +526,7 @@ export async function getOpenRequestAttempt(tx: Executor, threadId: string) {
 
 /** A source can still owe structured input after its conversation turn closed. */
 export async function assertRequestAttemptOpenForSource(tx: Executor, companyId: string, source: NewRequestThread["source"], shownAttemptId?: string | null) {
-  const [latest, previous] = await tx.select({ id: requestThreadAttempts.id, threadId: requestThreadAttempts.threadId, status: requestThreadAttempts.status, outcome: requestThreadAttempts.outcome })
+  const [latest, previous] = await tx.select({ review: requestThreadAttempts.review, id: requestThreadAttempts.id, threadId: requestThreadAttempts.threadId, status: requestThreadAttempts.status, outcome: requestThreadAttempts.outcome })
     .from(requestThreadAttempts)
     .innerJoin(requestThreadMessages, eq(requestThreadMessages.id, requestThreadAttempts.messageId))
     .where(and(eq(requestThreadMessages.companyId, companyId), eq(requestThreadAttempts.sourceKind, source.kind),

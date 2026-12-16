@@ -1,3 +1,4 @@
+import { OwnerDecisionBaseline } from "./owner-decision";
 import { DocumentReviewSubmit } from "./document-review";
 import { SharedMessageDocument } from "./request-message";
 import { ReviewPreviewUrl } from "./request-message";
@@ -112,11 +113,17 @@ export const RequestReviewEvidence = z.object({
   title: z.string().optional(),
   authorizationLabel: z.string().optional(),
   material: z.enum(["preview", "revision"]).optional(),
+  ownerView: z.object({
+    primary: z.enum(["asset", "document", "preview", "selection"]),
+    sections: z.array(z.object({ heading: z.string(), markdown: z.string() })).optional(),
+    fields: z.array(z.object({ name: z.string(), value: z.string(), valueType: z.enum(["string", "number", "boolean", "object"]).optional() })).optional(),
+  }).optional(),
   previewUrl: ReviewPreviewUrl.nullable(),
 });
 export type RequestReviewEvidence = z.infer<typeof RequestReviewEvidence>;
 
 export const DecisionReceipt = z.object({
+  baseline: OwnerDecisionBaseline.optional(),
   reviewSubmissionId: z.uuid().optional(),
   attemptId: z.uuid(),
   kind: z.enum(["selection", "approval", "refusal", "revision_request", "feedback"]),

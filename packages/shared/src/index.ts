@@ -16,6 +16,7 @@ export * from "./api/attachments";
 export * from "./api/artifacts";
 export * from "./api/status-cards";
 export * from "./api/stages";
+export * from "./api/owner-decision";
 export * from "./api/work-products";
 export * from "./api/teams";
 export * from "./api/removal";

@@ -1,3 +1,4 @@
+import { assertOwnerRelease } from "./owner-release";
 import { isDeepStrictEqual } from "node:util";
 import { artifacts, browserIdentities, browserSettings, businessFunctions, deliverableTypes, documentRevisions, evidenceTypes, evidenceTypeVersions, finalStagePolicies, pipelineStages, tasks, toolApplications, toolCatalogEntries, toolConnections, type Executor } from "@hindsight-os/db";
 import { verifiesAfterHandoff, type DeliveryScope, type EvidenceDefinition } from "@hindsight-os/shared";
@@ -89,6 +90,7 @@ export async function deliveryScopeForProduct(db: Executor, work: WorkProductRow
 }
 
 export async function assertDeliveryMaterial(db: Executor, work: WorkProductRow, revisionId: string, scope: DeliveryScope) {
+  await assertOwnerRelease(db, work);
   const [policy] = await db.select({ definition: evidenceTypeVersions.definition }).from(finalStagePolicies)
     .innerJoin(evidenceTypeVersions, eq(evidenceTypeVersions.id, finalStagePolicies.evidenceVersionId))
     .where(and(eq(finalStagePolicies.companyId, work.companyId), eq(finalStagePolicies.id, scope.policyId)));

@@ -24,7 +24,17 @@ export type IntakeField = z.infer<typeof IntakeField>;
 export const StageReview = z.object({
   material: z.enum(["revision", "preview"]),
   authorizationLabel: z.string().trim().min(1).max(80),
-});
+  /** References resolved and frozen when the owner is asked to review. */
+  ownerView: z.discriminatedUnion("primary", [
+    z.object({ primary: z.literal("asset") }),
+    z.object({ primary: z.literal("document") }),
+    z.object({
+      primary: z.literal("selection"),
+      headings: z.array(z.string().trim().min(1).max(200)).max(30).default([]),
+      fields: z.array(z.string().trim().min(1).max(120)).max(30).default([]),
+    }).refine(view => view.headings.length + view.fields.length > 0, "Select at least one field or heading"),
+  ]).optional(),
+}).refine(review => review.material !== "preview" || !review.ownerView, "A preview is already the primary material");
 export type StageReview = z.infer<typeof StageReview>;
 
 export const PipelineStage = z

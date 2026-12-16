@@ -1,3 +1,4 @@
+import { productBaselines } from "../repos/owner-decision-baselines";
 import {
   businessFunctions,
   deliverableTypes,
@@ -351,6 +352,9 @@ export async function lookbackEvidence(
     if (shown.length < lines.length) shown.push(`${lines.length - shown.length} more. Read the work-product source for the full index.`);
     if (shown.length) facts.push([label, shown]);
   }
+  const baselines = await productBaselines(tx, companyId, workProductId);
+  list("Accepted owner decisions", baselines.map(item =>
+    `${ref("inbox", item.id, "mailbox/conversations/" + item.threadId)} ${item.scope}: ${summary(item.approved)}${item.supersedes ? " (amends " + item.supersedes + ")" : ""}`));
   facts.push(
     ["Work product", `${work.title} (${ref("work_product", workProductId, `work-products/${workProductId}`)})`],
     ["Outcome", `${receipt.terminalOutcome} at ${receipt.closedAt.toISOString()} ${summary(work.stopReason)}`.trim()],
