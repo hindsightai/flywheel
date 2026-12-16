@@ -1,3 +1,4 @@
+import type { AssignedRead } from "./settle-assigned-access-read";
 import type { TaskService, TaskHoldSeam } from "./tasks";
 import { claimDeliveryCall, recordDeliveryBlocker, resolveDeliveryExecutionTask, verifyDeliveryResult } from "./delivery-calls";
 import { and, eq } from "drizzle-orm";
@@ -88,6 +89,7 @@ export interface ToolInvocationsDeps {
   secrets: Pick<SecretsService, "resolveForTool">;
   /** Where a `require_approval` decision goes. Filled in by `app.ts` once both services exist. */
   approvals: ToolApprovalSeam;
+  settleAssignedRead?: (read: AssignedRead) => Promise<void>;
 }
 
 /** Everything steps 4–6 need, whether they run now or after the operator says yes. */
@@ -360,6 +362,10 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
     const observation = accessObservation(result, t.riskLevel, t.applicationKey);
     await step("upstream_finished", { resultBytes, latencyMs, ...(observation && { accessObservation: observation }),
       ...(session?.oauthGeneration && { oauthGeneration: session.oauthGeneration }) });
+    if (observation?.kind === "read" && t.agentId && t.runId && deps.settleAssignedRead) {
+      await deps.settleAssignedRead({ companyId: t.companyId, agentId: t.agentId, runId: t.runId, invocationId: t.invocationId,
+        resourceId: observation.resourceId }).catch(() => deps.log.error("Failed to settle assigned access read", { invocationId: t.invocationId }));
+    }
     await audit({ companyId: t.companyId, type: "call_completed", outcome: "success", ...actor, connectionId: t.connectionId, toolName: t.name, invocationId: t.invocationId, details: { latencyMs, resultBytes } });
     // One thread entry per call that changed something outside this company, so a person reading the task can see
     // what the agent actually did. A read writes none: the thread is a record of work, not a log of queries.

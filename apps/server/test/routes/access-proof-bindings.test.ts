@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { createRequestThread } from "../../src/repos/request-threads";
-import { accessRequests, browserIdentities, browserSettings, newId, toolCallEvents, toolCatalogEntries, toolConnections, toolInvocations } from "@hindsight-os/db";
+import { accessRequests, agentWakeupRequests, runs, browserIdentities, browserSettings, newId, toolCallEvents, toolCatalogEntries, toolConnections, toolInvocations } from "@hindsight-os/db";
 import { aGrantedCatalog, boundAgent, createCompany, createTask, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -109,4 +109,31 @@ it.each([
   expect(await result.json()).toMatchObject({ status: "connected", lastCheck: { identityId, observationRef: receipt } });
   const [repaired] = await ctx.db.select().from(accessRequests).where(eq(accessRequests.id, duplicateId));
   expect(repaired).toMatchObject({ status: "connected", lastCheck: { identityId, observationRef: receipt } });
+});
+
+it("settles the assigned resource read once even when the verifier omits or retries its report", async () => {
+  const resourceId = "ledger://supplier/12";
+  const { company, key, agent, connection, request, currentAttemptId, path } = await askFor("supplier", resourceId, "read", "mcp_generated");
+  await ctx.services.accessRequests.noteCustomConnection(company.id, ctx.operator.id, { requestId: request.id, expectedAttemptId: currentAttemptId }, connection.id);
+  const row = async () => (await ctx.db.select().from(accessRequests).where(eq(accessRequests.id, request.id)))[0]!;
+  const handoffId = (await row()).handoff!.id;
+  const call = async (headers: Record<string, string>, uri: string) => {
+    ctx.fakeMcp.answer("read", { content: [{ type: "resource", resource: { uri, text: "" } }] });
+    return (await (await ctx.request("POST", "/api/v1/agents/me/tools/mcp_generated__read/call", { arguments: {} }, headers)).json()).invocationId;
+  };
+  await call(key, resourceId);
+  expect((await row()).status).toBe("pending");
+  const [wake] = await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.agentId, agent.id), eq(agentWakeupRequests.reason, "question_answered")));
+  const run = await startRun(ctx, company.id, agent.id, null);
+  await ctx.db.update(runs).set({ wakeId: wake!.id }).where(eq(runs.id, run.id));
+  const assigned = boundAgent(agent.apiKey.token, run.id);
+  await call(assigned, "ledger://supplier/13");
+  expect((await row()).status).toBe("pending");
+  const observationRef = await call(assigned, resourceId);
+  expect(await row()).toMatchObject({ status: "connected", lastCheck: { observationRef, assignmentId: handoffId } });
+  const retry = await ctx.request("POST", `/api/v1/agents/me/access-requests/${request.id}/verify`,
+    { status: "verified", observed: resourceId, operation: "read", evidence: "Checked", observationRef, handoffId }, assigned);
+  expect(retry.status, await retry.clone().text()).toBe(200);
+  const thread = await (await ctx.request("GET", path)).json();
+  expect(thread.messages.filter((message: { body: string }) => message.body.includes("I verified access to"))).toHaveLength(1);
 });
