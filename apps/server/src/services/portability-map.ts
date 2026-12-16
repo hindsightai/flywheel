@@ -122,6 +122,7 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   /** The outcome the function works toward. Part of its definition, so it travels. */
   north_stars: "exported",
   /** A connect that waits for its aggregator. An hour of state; it does not travel. */
+  custom_mcp_drafts: "runtime",
   pending_connects: "runtime",
   // Team content travels through its existing records. Target IDs, grants and deployment history are instance-local.
   package_account_bindings: "secret",

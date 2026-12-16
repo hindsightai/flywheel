@@ -6340,3 +6340,13 @@ export const slackInboxDeliveries = hos.table("slack_inbox_deliveries", {
   slackTs: text("slack_ts"), nextAt: tz("next_at").notNull().defaultNow(), attempts: integer("attempts").notNull().default(0),
   status: text("status"), createdAt: createdAt(),
 }, t => [unique("slack_inbox_message_uq").on(t.mirrorId, t.messageId), index("slack_inbox_ready_idx").on(t.state, t.nextAt)]);
+
+/** In-flight, administrator-owned HTTP MCP setup. The sealed payload includes temporary credentials. */
+export const customMcpDrafts = hos.table("custom_mcp_drafts", {
+  id: uuid("id").primaryKey(),
+  companyId: uuid("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  payload: text("payload").notNull(),
+  stateHash: text("state_hash").unique(),
+  expiresAt: tz("expires_at").notNull(),
+}, (t) => [index("custom_mcp_drafts_expiry_idx").on(t.expiresAt)]);
