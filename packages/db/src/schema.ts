@@ -4677,6 +4677,7 @@ export const accessRequests = hos.table(
     account: text("account").notNull(),
     target: jsonb("target").$type<AccessRequestTarget>(),
     lastCheck: jsonb("last_check").$type<AccessResourceCheck>(),
+    verificationBlock: jsonb("verification_block").$type<{ attemptId: string; reason: "check_incomplete" | "verifier_unavailable"; generation: string }>(),
     handoff: jsonb("handoff").$type<{
       selectedResource?: { resourceId: string; name: string };
       registeredService?: string;

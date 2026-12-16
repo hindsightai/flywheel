@@ -1,0 +1,1 @@
+ALTER TABLE "hindsight_os"."access_requests" ADD COLUMN "verification_block" jsonb;
