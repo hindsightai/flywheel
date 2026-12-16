@@ -72,6 +72,7 @@ export function resolveDashboardPreset(available: DashboardAvailable, preset?: D
           pageSize: slot.pageSize,
           showPreview: slot.showPreview,
           previewOnly: slot.previewOnly,
+          ...(slot.cardLink && { cardLink: slot.cardLink }),
           columns: columns.slice(0, 32),
           description: slot.description,
           emptyText: slot.emptyText,

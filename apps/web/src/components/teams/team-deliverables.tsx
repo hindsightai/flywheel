@@ -4,7 +4,7 @@ import { FileText } from "lucide-react";
 import { useWorkProduct } from "@/lib/api/work-products";
 import { summaryOf } from "./deliverable-card";
 import { useTranslations } from "next-intl";
-import type { WorkProductListItem } from "@hindsight-os/shared";
+import type { DashboardWidget, WorkProductListItem } from "@hindsight-os/shared";
 import { cn, RelativeTime, SectionLabel } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { formatCalendarDay, formatDay } from "@/lib/format";
@@ -12,6 +12,19 @@ import { DeliveryStatus } from "@/components/work-products/delivery-status";
 import { usePreviewMedia } from "@/components/work-products/sent-out-card";
 import { DeliverableMedia } from "@/components/teams/deliverable-media";
 import { workProductPath } from "@/components/work-products/part-of-chip";
+
+type CardLink = Extract<DashboardWidget, { kind: "inventory" }>["cardLink"];
+
+function publishedHref(item: WorkProductListItem, cardLink: CardLink) {
+  const outcome = item.outcome;
+  if (cardLink !== "published_work" || outcome?.status !== "published" || !outcome.externalReference) return null;
+  try {
+    const url = new URL(outcome.externalReference);
+    return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password ? url.href : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * What the team makes, as the object on the screen: one card per work product, its video or picture playing in the
@@ -23,7 +36,7 @@ import { workProductPath } from "@/components/work-products/part-of-chip";
  * A card plays the file the newest version names (`preview.mediaArtifactId`), and nothing else. On 2026-11-22 a 10 s
  * working clip, attached after the final of Short 6, played as the work (MYORGA-818).
  */
-export function TeamDeliverables({ slug, companyId, items, allHref, title, fields, emptyText }: { slug: string; companyId: string; items: readonly WorkProductListItem[]; allHref: string; title?: string; fields?: ((item: WorkProductListItem) => React.ReactNode) | undefined; emptyText?: string | undefined }) {
+export function TeamDeliverables({ slug, companyId, items, allHref, title, fields, emptyText, cardLink }: { slug: string; companyId: string; items: readonly WorkProductListItem[]; allHref: string; cardLink?: CardLink; title?: string; fields?: ((item: WorkProductListItem) => React.ReactNode) | undefined; emptyText?: string | undefined }) {
   const t = useTranslations("teams.deliverables");
   if (items.length === 0) return emptyText ? <p className="text-sm text-muted-foreground">{emptyText}</p> : null;
   return (
@@ -36,7 +49,7 @@ export function TeamDeliverables({ slug, companyId, items, allHref, title, field
       </div>
       <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
         {items.map((item) => (
-          <DeliverableCard key={item.id} slug={slug} companyId={companyId} item={item}>{fields?.(item)}</DeliverableCard>
+          <DeliverableCard key={item.id} slug={slug} companyId={companyId} item={item} cardLink={cardLink}>{fields?.(item)}</DeliverableCard>
         ))}
       </ul>
     </section>
@@ -44,12 +57,13 @@ export function TeamDeliverables({ slug, companyId, items, allHref, title, field
 }
 
 /** One card: the file the work product's newest version names, its title, and where it is. */
-function DeliverableCard({ slug, companyId, item, children }: { slug: string; companyId: string; item: WorkProductListItem; children?: React.ReactNode }) {
+function DeliverableCard({ slug, companyId, item, children, cardLink }: { cardLink?: CardLink; slug: string; companyId: string; item: WorkProductListItem; children?: React.ReactNode }) {
   const t = useTranslations("teams.deliverables");
   const outcome = item.outcome;
   const artifact = usePreviewMedia(companyId, item.preview);
   const preview = item.preview;
-  const documentTile = Boolean(preview?.text.trim() || preview?.title || item.flags.waitingOnYou);
+  const publicHref = publishedHref(item, cardLink);
+  const documentTile = Boolean(publicHref || preview?.text.trim() || preview?.title || item.flags.waitingOnYou);
   const detail = useWorkProduct(companyId, !artifact && item.flags.waitingOnYou ? item.id : "");
   const review = detail.data?.pendingDocumentReview;
   const decision = useTranslations("workProduct.decision");
@@ -57,16 +71,18 @@ function DeliverableCard({ slug, companyId, item, children }: { slug: string; co
   const heading = preview?.text.trimStart().match(/^#{1,6}[ \t]+([^\n]+)/)?.[1]?.trim();
   return (
     <li data-testid="deliverable-card" className="flex min-w-0 flex-col gap-2">
-      {artifact ? (
+      {publicHref && artifact?.asset?.contentType?.startsWith("image/") ? (
+        <a href={publicHref} aria-label={item.title}><DeliverableMedia artifact={artifact} className="aspect-[9/16] bg-black" /></a>
+      ) : artifact ? (
         <DeliverableMedia artifact={artifact} className="aspect-[9/16] bg-black" />
       ) : documentTile ? (
-        <Link href={review ? `/c/${slug}/inbox?view=all&item=${review.threadId}` : workHref}
+        <Link href={publicHref ?? (review ? `/c/${slug}/inbox?view=all&item=${review.threadId}` : workHref)}
           className="relative block aspect-[9/16] w-full overflow-hidden rounded-lg border border-border bg-muted/40 hover:border-primary">
           <span className="absolute inset-0 flex min-w-0 flex-col items-start justify-center gap-2 overflow-hidden p-3 sm:p-4">
             <FileText aria-hidden className="size-5 shrink-0 text-muted-foreground" />
             <span className="line-clamp-1 text-xs text-muted-foreground">{item.stage?.name ?? item.type.label}</span>
             <span className="line-clamp-3 break-words text-sm font-medium leading-snug">{heading || preview?.title || summaryOf(preview?.text ?? "") || item.title}</span>
-            {review && <span className="text-xs font-medium text-primary">{decision("openReview")}</span>}
+            {review && !publicHref && <span className="text-xs font-medium text-primary">{decision("openReview")}</span>}
           </span>
         </Link>
       ) : (
@@ -74,7 +90,7 @@ function DeliverableCard({ slug, companyId, item, children }: { slug: string; co
           {item.stage ? t("inStage", { stage: item.stage.name }) : t("noFile")}
         </Link>
       )}
-      <Link href={workHref} title={item.title} className="line-clamp-2 text-[13px] font-medium leading-snug text-foreground hover:underline">
+      <Link href={publicHref ?? workHref} title={item.title} className="line-clamp-2 text-[13px] font-medium leading-snug text-foreground hover:underline">
         {item.title}
       </Link>
       <p className="flex flex-wrap items-center gap-x-2 text-[12px] text-muted-foreground">
@@ -85,6 +101,7 @@ function DeliverableCard({ slug, companyId, item, children }: { slug: string; co
           : outcome?.publicationTimePrecision === "observed_by" && outcome.completedAt ? t("confirmedByDate", { date: formatDay(outcome.completedAt) })
           : <RelativeTime at={outcome?.completedAt ?? outcome?.scheduledFor ?? outcome?.handedOverAt ?? item.updatedAt} ago />}
       </p>
+      {publicHref && <Link href={workHref} className="text-xs text-muted-foreground hover:underline">{t("workDetails")}</Link>}
       {children}
     </li>
   );

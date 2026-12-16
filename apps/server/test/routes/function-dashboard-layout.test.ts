@@ -113,7 +113,7 @@ it("reads, edits and reloads a custom dashboard through the lead's MCP session",
         w.kind === "trend"
           ? { ...w, chart: "line" as const }
           : w.kind === "inventory" && w.id === inventory.id
-            ? { ...w, columns: [{ kind: "field" as const, key: "term" }] }
+            ? { ...w, view: "cards" as const, cardLink: "published_work" as const, columns: [{ kind: "field" as const, key: "term" }] }
             : w,
       ),
       sections: [{ ...definition.sections[0]!, widgetIds: [...definition.sections[0]!.widgetIds].reverse() }],

@@ -166,6 +166,7 @@ function InventoryCards(props: Props) {
         slug={company.slug}
         companyId={company.id}
         items={rows}
+        cardLink={widget.cardLink}
         title={widget.title}
         emptyText={widget.emptyText ?? (widget.previewOnly ? undefined : t("noInventory"))}
         allHref={allHref}

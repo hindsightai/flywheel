@@ -651,6 +651,24 @@ describe("TeamDashboard with a gallery in the saved layout", () => {
     expect(screen.queryByText(/Internal revision notes/)).toBeNull();
   });
 
+  it.each([
+    ["article", "published", "https://example.substack.com/p/first", true],
+    ["report", "published", "https://research.example.org/report", true],
+    ["report", "draft_uploaded", "https://research.example.org/draft", false],
+    ["report", "published", "javascript:alert(1)", false],
+    ["report", "published", null, false],
+  ] as const)("links a %s card for %s with reference %s to its available destination", (type, status, reference, external) => {
+    const item = workProductItem({ title: "Issue one", type: { ...openLego().type, key: type, label: type },
+      outcome: { ...sentFord().outcome!, status, externalReference: reference },
+      preview: { title: "Read issue one", text: "", mediaArtifactId: null, by: null } });
+    renderWithProviders(<TeamDeliverables cardLink="published_work" companyId={ids.company} slug="acme" items={[item]} allHref="/all" />, { company: company() });
+    const card = within(screen.getByTestId("deliverable-card"));
+    const internal = `/c/acme/work/${item.id}`;
+    expect(card.getByRole("link", { name: "Issue one" })).toHaveAttribute("href", external ? reference : internal);
+    expect(card.getByRole("link", { name: /Read issue one/i })).toHaveAttribute("href", external ? reference : internal);
+    if (external) expect(card.getByRole("link", { name: "Work details" })).toHaveAttribute("href", internal);
+  });
+
   it("shows a custom team's current document before it has a cover or a review", () => {
     const item = workProductItem({ title: "Quarterly report", function: { id: functionIds.shorts, slug: "research", name: "Research" },
       type: { ...openLego().type, key: "report", label: "Report", deliverableMedia: "file" },

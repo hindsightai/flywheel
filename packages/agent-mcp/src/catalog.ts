@@ -758,7 +758,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
   }),
   define({
     name: "update_dashboard_layout", title: "Update the function dashboard",
-    description: "As the function lead, replace the dashboard definition returned by read_dashboard_layout. Bind widgets to available references, order their IDs in sections, and give the expected revision and reason.",
+    description: "As the function lead, replace the dashboard definition returned by read_dashboard_layout. Bind widgets to available references, order their IDs in sections, and give the expected revision and reason. Inventory widgets support view=cards and cardLink=published_work to open the recorded publication URL when available.",
     input: { businessFunctionId: Id, ...ReplaceDashboardLayout.shape }, claims: [], sideEffect: "write",
     call: ({businessFunctionId,...body},api,env) => api("PUT",company(env,`/business-functions/${businessFunctionId}/dashboard-layout`),body),
   }),

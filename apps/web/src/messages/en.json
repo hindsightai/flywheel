@@ -4648,6 +4648,7 @@
       "all": "All published work",
       "inStage": "In {stage}. Nothing to watch yet.",
       "noFile": "Nothing to watch yet.",
+      "workDetails": "Work details",
       "waitsOnYou": "Waits on you",
       "published": "Published"
     },
