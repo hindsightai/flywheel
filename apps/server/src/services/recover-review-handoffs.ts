@@ -35,18 +35,21 @@ export async function recoverReviewHandoffs(db: Database, wakes: Pick<WakeServic
       const handoff = thread.handoff!;
       const [locked] = await tx.select({ id: requestThreads.id }).from(requestThreads).where(and(
         eq(requestThreads.id, thread.id), eq(requestThreads.ownerAgentId, thread.ownerAgentId!),
-        sql`${requestThreads.handoff}->>'ownerMessageId' = ${message.id}`, notExists(recent), notExists(busy),
+        sql`${requestThreads.handoff}->>'ownerMessageId' = ${message.id}`,
       )).for("update", { skipLocked: true });
       if (!locked) continue;
-      const [prior] = await tx.select({ id: agentWakeupRequests.id }).from(agentWakeupRequests).where(and(
-        eq(agentWakeupRequests.companyId, thread.companyId), eq(agentWakeupRequests.agentId, thread.ownerAgentId!),
-        sql`${agentWakeupRequests.payload}->'requestThreadReplies' @> ${JSON.stringify([{ messageId: message.id }])}::jsonb`))
-        .orderBy(desc(agentWakeupRequests.createdAt)).limit(1);
+      // A poll that began before another recovery committed can still acquire the thread lock.
+      // Check its wake and run in a fresh statement while holding that lock.
+      const lastWake = tx.select({ id: agentWakeupRequests.id }).from(agentWakeupRequests)
+        .where(matchingWake).orderBy(desc(agentWakeupRequests.createdAt), desc(agentWakeupRequests.id)).limit(1);
+      const [eligible] = await tx.select({ priorWakeId: sql<string | null>`(${lastWake})` }).from(requestThreads)
+        .where(and(eq(requestThreads.id, thread.id), notExists(recent), notExists(busy)));
+      if (!eligible) continue;
       const taskId = reworkTask && reworkTask !== task?.id ? reworkTask :
         task && task.assigneeId === thread.ownerAgentId && !["cancelled", "done"].includes(task.status) ? task.id : null;
       await wakes.enqueue(tx, {
         companyId: thread.companyId, agentId: thread.ownerAgentId!, taskId, reason: "question_answered",
-        detail: `review-handoff:${message.id}:${prior?.id ?? "initial"}`, requestedBy: null,
+        detail: `review-handoff:${message.id}:${eligible.priorWakeId ?? "initial"}`, requestedBy: null,
         payload: { requestThreadReplies: [{ threadId: thread.id, subject: thread.subject, sourceTaskId: thread.sourceTaskId,
           messageId: message.id, attemptId: attempt.id, intent: handoff.intent, body: message.body, ...(handoff.documentReview && { documentReview: handoff.documentReview }),
           interactionId: attempt.sourceId, workProductId: attempt.review?.workProductId, documentId: attempt.reviewedDocument?.documentId,

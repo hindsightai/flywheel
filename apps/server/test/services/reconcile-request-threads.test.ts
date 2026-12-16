@@ -3,6 +3,7 @@ import { ConfirmationPayload } from "@hindsight-os/shared";
 import { agentWakeupRequests, newId, requestThreadSources, taskActivity, taskInteractions, tasks, users } from "@hindsight-os/db";
 import { boundAgent, createCompany, createTask, hireAgent, startRun } from "../support/fixtures";
 import { createMailboxService } from "../../src/services/mailbox";
+import { recoverReviewHandoffs } from "../../src/services/recover-review-handoffs";
 import { createRequestThreadReconciler } from "../../src/services/reconcile-request-threads";
 import { silentLog, createTestContext, type TestContext } from "../support/harness";
 
@@ -257,11 +258,42 @@ it("resumes a review handoff after an acknowledgment and task completion without
   await ctx.db.update(agentWakeupRequests).set({ status: "done", resolvedAt: new Date() }).where(eq(agentWakeupRequests.agentId, agent.id));
   await ctx.db.update(tasks).set({ status: "done" }).where(eq(tasks.id, task.id));
   const later = new Date(Date.now() + 20 * 60_000);
-  await Promise.all([ctx.services.requestThreadMutations.retryDeliveries(later), ctx.services.requestThreadMutations.retryDeliveries(later)]);
-  const recovered = await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.agentId, agent.id),
-    sql`${agentWakeupRequests.idempotencyKey} like '%review-handoff:%'`));
+  // Hold the first transaction after it inserts the recovery wake. A second worker sees
+  // the handoff as eligible until commit, and must skip the claim that the first holds.
+  let inserted!: () => void;
+  let release!: () => void;
+  const wakeInserted = new Promise<void>(resolve => { inserted = resolve; });
+  const mayCommit = new Promise<void>(resolve => { release = resolve; });
+  const firstWorker = recoverReviewHandoffs(ctx.db, {
+    async enqueue(tx, input) {
+      const result = await ctx.services.wakes.enqueue(tx, input);
+      inserted();
+      await mayCommit;
+      return result;
+    },
+  }, later);
+  try {
+    await Promise.race([wakeInserted, firstWorker]);
+    await recoverReviewHandoffs(ctx.db, ctx.services.wakes, later);
+  } finally {
+    release();
+    await firstWorker;
+  }
+  const recoveryWakes = () => ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.agentId, agent.id),
+    sql`${agentWakeupRequests.idempotencyKey} like '%review-handoff:%'`)).orderBy(agentWakeupRequests.createdAt, agentWakeupRequests.id);
+  const recovered = await recoveryWakes();
   expect(recovered).toHaveLength(1);
   expect(recovered[0]).toMatchObject({ taskId: null, payload: { requestThreadReplies: [{ threadId, attemptId, messageId, revisionId, intent: "question" }] } });
+  // A pending recovery stays booked no matter how long another poll waits.
+  const nextPoll = new Date(later.getTime() + 30 * 60_000);
+  await ctx.services.requestThreadMutations.retryDeliveries(nextPoll);
+  expect(await recoveryWakes()).toHaveLength(1);
+  // A completed recovery permits one later retry, keyed to the recovery it replaces.
+  await ctx.db.update(agentWakeupRequests).set({ status: "done", resolvedAt: later }).where(eq(agentWakeupRequests.id, recovered[0]!.id));
+  await Promise.all(Array.from({ length: 4 }, () => ctx.services.requestThreadMutations.retryDeliveries(nextPoll)));
+  const retried = await recoveryWakes();
+  expect(retried).toHaveLength(2);
+  expect(retried[1]).toMatchObject({ status: "pending", idempotencyKey: expect.stringContaining(`review-handoff:${messageId}:${recovered[0]!.id}`) });
   expect(await detail()).toMatchObject({ currentAttemptId: null, needsAction: false });
   await ctx.services.interactions.withdraw(company.id, request.id, agent.id, "This proposal was withdrawn.");
   const closed = await detail();
