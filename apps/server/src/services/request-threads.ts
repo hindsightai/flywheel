@@ -10,10 +10,10 @@ import {
 import { and, asc, eq, lte } from "drizzle-orm";
 import { retryOnLockConflict } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
-import { appendRequestMessage, documentDecisionVersion, findRequestThread, getOpenRequestAttempt, requestSourceIsActive, type RequestThreadActor } from "../repos/request-threads";
+import { appendRequestMessage, documentDecisionVersion, findRequestThread, getOpenRequestAttempt, requestContextForSource, requestSourceIsActive, type RequestThreadActor } from "../repos/request-threads";
 import { recordReviewHandoff } from "../repos/request-reviews";
 import { isRequestFeedbackOpen } from "../repos/request-feedback";
-import { lockAccessRequest } from "../repos/access-requests";
+import { lockAccessRequest, updateAccessRequest } from "../repos/access-requests";
 import { resolveRequestOwner } from "./request-thread-authorship";
 import { findTask } from "../repos/tasks";
 import { DELIVERY_MAX_ATTEMPTS, DELIVERY_RETRY_AFTER_MS, type InteractionService } from "./interactions";
@@ -41,15 +41,33 @@ export function createRequestThreadService(
     const task = thread.sourceTaskId ? await findTask(tx, thread.companyId, thread.sourceTaskId) : null;
     const owned = !fallback && task?.assigneeKind === "agent" && task.assigneeId === owner.id && task.status !== "cancelled" &&
       task.status !== "scheduled" && !waitsForStage(task);
-    const [pending] = intent && attemptId ? await tx.select({ review: requestThreadAttempts.review,
-      document: requestThreadAttempts.reviewedDocument, sourceId: requestThreadAttempts.sourceId }).from(requestThreadAttempts)
+    const [pending] = attemptId ? await tx.select({ review: requestThreadAttempts.review,
+      document: requestThreadAttempts.reviewedDocument, sourceKind: requestThreadAttempts.sourceKind, sourceId: requestThreadAttempts.sourceId }).from(requestThreadAttempts)
       .where(and(eq(requestThreadAttempts.threadId, thread.id), eq(requestThreadAttempts.id, attemptId))) : [];
+    const access = pending?.sourceKind === "access_request" && pending.sourceId
+      ? await lockAccessRequest(tx, thread.companyId, pending.sourceId) : null;
+    const check = access?.lastCheck;
+    let verification = access?.handoff;
+    // A reply can return the existing account for another check. It never grants a different account.
+    if (access?.status === "pending" && access.target && check && attemptId && by.kind === "user" && !verification?.ready) {
+      const current = await requestContextForSource(tx, thread.companyId, { kind: "access_request", id: access.id });
+      if (current?.attemptId === attemptId && current.attemptOutcome === "reply_received") {
+        verification = { id: messageId, attemptId, connectionId: check.connectionId, userId: by.id, ready: true,
+          ...(check.identityId ? { identityId: check.identityId } : {}),
+          ...(check.accountId && check.service ? { connector: { identity: check.service, provider: "composio", accountId: check.accountId, alias: "" } } : {}) };
+        await updateAccessRequest(tx, access.id, { handoff: verification });
+      }
+    }
     const wake = await wakes.enqueue(tx, {
-      companyId: thread.companyId, agentId: owner.id, taskId: owned ? task.id : null,
+      companyId: thread.companyId, agentId: owner.id, taskId: owned && !(access && task.status === "done") ? task.id : null,
       reason: "question_answered", detail: `request-thread-reply:${messageId}:${generation}`, requestedBy: by,
       payload: {
+        ...(access?.status === "pending" && access.target && verification?.ready && verification.attemptId === attemptId
+          ? { accessVerifications: [{ requestId: access.id, threadId: thread.id, handoffId: verification.id, target: access.target,
+            connectionId: verification.connectionId, identityId: verification.identityId, connector: verification.connector }] } : {}),
         requestThreadReplies: [{ threadId: thread.id, subject: thread.subject, messageId, attemptId, sourceTaskId: thread.sourceTaskId, body, revisionId, ...(intent && { intent }), ...(documentReview && { documentReview }),
-          ...(pending && { interactionId: pending.sourceId, workProductId: pending.review?.workProductId, documentId: pending.document?.documentId }) }],
+          ...(access?.status === "pending" && { accessRequestId: access.id }),
+          ...(intent && pending && { interactionId: pending.sourceId, workProductId: pending.review?.workProductId, documentId: pending.document?.documentId }) }],
         ...(owned && task.status === "done" ? { answeredAfterDone: true } : {}),
       },
     });

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { and, eq, isNull } from "drizzle-orm";
 import {
-  accessRequests, accessRequestDependents,
+  accessRequests, accessRequestDependents, agentWakeupRequests, runs,
   connectorAppSnapshots,
   toolApplications,
   browserIdentities,
@@ -40,7 +40,7 @@ import {
 import { actorPair } from "../db/actors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import * as repo from "../repos/access-requests";
-import { browserScopeOfTask, entryInstalledBefore, loginInScope } from "../repos/browser-scope";
+import { browserScopeOfCaller, entryInstalledBefore, loginInScope } from "../repos/browser-scope";
 import { functionIdOfTask } from "../repos/function-of-task";
 import { findCompanyById, lockCompany } from "../repos/companies";
 import { assertRequestAttemptOpenForSource, closeRequestAttemptForSource, findRequestThreadBySource, getOpenRequestAttempt, requestContextForSource } from "../repos/request-threads";
@@ -336,7 +336,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, functionId)))
           .limit(1)
       : [];
-    const scope = await browserScopeOfTask(executor, companyId, taskId);
+    const scope = await browserScopeOfCaller(executor, companyId, { taskId, agentId: run?.agentId });
     if (!scope) return { account, shownAs: null, scope, functionId };
     const scopedAccount = `${account} [${scope}]`;
     if (!fn || !functionId) return { functionId, account: scopedAccount, shownAs: account, scope, legacyAccounts: [account] };
@@ -438,6 +438,22 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       throw new ConflictError("This access request has moved to another turn");
     }
     return context;
+  }
+
+  async function requireVerifier(executor: Executor, context: Awaited<ReturnType<typeof requestContextForSource>>,
+    companyId: string, id: string, agentId: string, taskId: string | null, runId: string | null | undefined, handoffId: string) {
+    if (!context || context.ownerAgentId !== agentId) throw new NotFoundError("Access request not found");
+    if (!taskId || context.sourceTaskId !== taskId) {
+      const [wake] = runId ? await executor.select({ payload: agentWakeupRequests.payload }).from(runs)
+        .innerJoin(agentWakeupRequests, eq(runs.wakeId, agentWakeupRequests.id))
+        .where(and(eq(runs.companyId, companyId), eq(runs.id, runId), eq(runs.agentId, agentId),
+          eq(agentWakeupRequests.companyId, companyId), eq(agentWakeupRequests.agentId, agentId),
+          eq(agentWakeupRequests.reason, "question_answered"))) : [];
+      const checks = wake?.payload.accessVerifications;
+      if (!Array.isArray(checks) || !checks.some(check => check?.requestId === id &&
+        check.threadId === context.threadId && check.handoffId === handoffId))
+        throw new NotFoundError("Access request not found");
+    }
   }
 
   async function readyForVerification(tx: Executor, row: repo.AccessRequestRow, handoff: NonNullable<repo.AccessRequestRow["handoff"]>, by: Actor) {
@@ -697,13 +713,21 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       return insertWithin(tx, companyId, input, by, answers, asked, scoped);
     },
 
-    /** Everything this company has asked for and where each stands, oldest first. */
-    async list(companyId: string): Promise<AccessRequest[]> {
+    async list(companyId: string, caller: { agentId: string; taskId: string | null }): Promise<AccessRequest[]> {
       await requireCompany(companyId);
-      return Promise.all((await repo.listAccessRequests(db, companyId)).map(async row => {
+      const scope = await browserScopeOfCaller(db, companyId, caller);
+      const requests = (await repo.listAccessRequests(db, companyId)).filter(row => !row.teamId || row.teamId === scope);
+      const visible = await Promise.all(requests.map(async row => {
+        const thread = await findRequestThreadBySource(db, companyId, accessSource(row.id));
+        const source = thread?.sourceTaskId ?? row.taskId ?? (row.sourceRunId ? (await findRun(db, companyId, row.sourceRunId))?.taskId : null);
+        const [task] = source ? await db.select({ recipient: mailRecipient }).from(tasks)
+          .where(and(eq(tasks.companyId, companyId), eq(tasks.id, source))) : [];
+        if ((thread?.recipientUserId || task?.recipient) && (!source || source !== caller.taskId)) return null;
         const context = row.status === "pending" ? await requestContextForSource(db, companyId, accessSource(row.id)) : undefined;
-        return { ...repo.toAccessRequest(row), ...(receivedReply(row, context) ? { replyReceived: true } : {}) };
+        return { ...repo.toAccessRequest(row), ...(thread ? { requestThreadId: thread.id } : {}),
+          ...(receivedReply(row, context) ? { replyReceived: true } : {}) };
       }));
+      return visible.filter(row => row !== null);
     },
 
     /** What the inbox and the Chief's desk read: the asks nobody has answered. */
@@ -963,14 +987,28 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       });
     },
 
-    async verify(companyId: string, id: string, agentId: string, taskId: string | null, input: AccessRequestVerification) {
+    async verify(companyId: string, id: string, agentId: string, taskId: string | null, input: AccessRequestVerification, runId?: string | null) {
+      if (input.status === "verified") {
+        const current = await repo.findAccessRequest(db, companyId, id);
+        const handoff = current?.handoff;
+        if (handoff?.connector && handoff.ready && handoff.id === input.handoffId && current?.status === "pending") {
+          const context = await requestContextForSource(db, companyId, accessSource(id));
+          await requireVerifier(db, context, companyId, id, agentId, taskId, runId, input.handoffId);
+          const { provider, identity, accountId } = handoff.connector;
+          const connection = await deps.connectorConnect.aggregatorConnection(companyId, provider);
+          if (connection?.id !== handoff.connectionId) throw new ConflictError("The checked connection has changed");
+          const status = await deps.connectorConnect.status(companyId, handoff.userId, identity, provider);
+          if (!status.accounts.some(account => account.id === accountId && account.status === "ACTIVE")) {
+            throw new ConflictError("The checked account is no longer authorized");
+          }
+        }
+      }
       return db.transaction(async (tx) => {
         await lockCompany(tx, companyId);
         const row = await repo.lockAccessRequest(tx, companyId, id);
         const context = row && await requestContextForSource(tx, companyId, accessSource(id));
-        if (!row?.target || !context || context.ownerAgentId !== agentId || !taskId || context.sourceTaskId !== taskId) {
-          throw new NotFoundError("Access request not found");
-        }
+        if (!row?.target || !context) throw new NotFoundError("Access request not found");
+        await requireVerifier(tx, context, companyId, id, agentId, taskId, runId, input.handoffId);
         const handoff = row.handoff;
         if (row.status !== "pending" || !handoff?.ready || handoff.id !== input.handoffId ||
           handoff.attemptId !== context.attemptId || await getOpenRequestAttempt(tx, context.threadId)) {

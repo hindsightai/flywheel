@@ -817,6 +817,36 @@ it("separates reading a resource from changing it", async () => {
   expect((await (await view(company.id)).json()).items).toHaveLength(2);
 });
 
+it("hands an ordinary reply back with the request and previously checked connection", async () => {
+  const { company, agent, token } = await anAgentWhoMayAsk();
+  const task = await createTask(ctx, company.id, { title: "Read ledger", assignee: { kind: "agent", id: agent.id } });
+  const key = boundAgent(token, (await startRun(ctx, company.id, agent.id, task.id)).id);
+  const connectionId = await aConnectionNamed(company.id, "Supplier", "https://ledger.example");
+  const response = await ctx.request("POST", "/api/v1/agents/me/access-requests", {
+    identity: "supplier", account: "Ledger", target: { resourceId: "ledger-a", name: "Ledger A" },
+    checked: { connectionId, observed: "ledger-b", evidence: "Saw only Ledger B" },
+    purpose: "Read balances", draft: { subject: "Access to Ledger A", body: "I need to read the balances", deliveryKey: newId() },
+  }, key);
+  const request = await response.json();
+  const path = `/api/v1/companies/${company.id}/mailbox/conversations/${request.requestThreadId}`;
+  const thread = await (await ctx.request("GET", path)).json();
+  await ctx.db.update(tasks).set({ status: "done" }).where(eq(tasks.id, task.id));
+  const reply = await ctx.request("POST", path + "/reply", { deliveryKey: newId(), expectedAttemptId: thread.currentAttemptId, body: "I enabled access. Try now." });
+  expect(reply.status).toBe(200);
+  const [stored] = await ctx.db.select().from(accessRequests).where(eq(accessRequests.id, request.id));
+  expect(stored).toMatchObject({ status: "pending", handoff: { ready: true, connectionId, attemptId: thread.currentAttemptId } });
+  const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, agent.id));
+  const wake = wakes.find(w => Array.isArray(w.payload.accessVerifications) && w.payload.accessVerifications.some(v => v.requestId === request.id));
+  expect(wake).toMatchObject({ taskId: null });
+  const verificationRun = await startRun(ctx, company.id, agent.id, null);
+  const report = () => ctx.request("POST", `/api/v1/agents/me/access-requests/${request.id}/verify`, {
+    handoffId: stored!.handoff!.id, status: "mismatch", observed: "ledger-b", evidence: "Ledger A remains unavailable.",
+  }, boundAgent(token, verificationRun.id));
+  expect((await report()).status).toBe(404);
+  await ctx.db.update(runs).set({ wakeId: wake!.id }).where(eq(runs.id, verificationRun.id));
+  expect((await report()).status).toBe(200);
+});
+
 it("keeps two checked accounts separate for the same requested property", async () => {
   const { company, agent, token } = await anAgentWhoMayAsk();
   const task = await createTask(ctx, company.id, { title: "Inspect the research archive", assignee: { kind: "agent", id: agent.id } });
@@ -1029,6 +1059,10 @@ it.each(["regular connector", "pending setup"])("accepts only the Composio accou
     expect(next.lastCheck).toMatchObject({ accountId: "ca_123", observed: "other-property", connectionId });
     expect(next.handoff).toMatchObject({ ready: true, connector: { accountId: "ca_123" } });
     expect((await recheck()).status).toBe(409);
+    status.mockResolvedValue({ ...baseResult, status: "connected", accounts: [] });
+    expect((await verify(next.handoff!.id, "verified", target.resourceId)).status).toBe(409);
+    expect((await result()).status).toBe("pending");
+    authorizationStatus(alias!);
     expect((await verify(next.handoff!.id, "verified", target.resourceId)).status).toBe(200);
     expect(await result()).toMatchObject({ status: "connected", connectionId });
   } finally {
@@ -1058,6 +1092,11 @@ it("keeps a shared saved-login notice visible to a reader outside a private hand
   await ctx.db.update(accessRequests).set({
     handoff: { id: newId(), attemptId: newId(), userId: recipient, connectionId, identityId, ready: true },
   }).where(eq(accessRequests.id, access!.id));
+
+  const unrelated = await hireAgent(ctx, company.id, { role: "general", name: "Ledger clerk" }) as { id: string; apiKey: { token: string } };
+  await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${unrelated.id}/trust`, { extraClaims: ["tools:request"] });
+  const inventory = await (await mine(unrelated.apiKey.token)).json();
+  expect(inventory.items.map((item: AccessRequest) => item.id)).not.toContain(access!.id);
 
   const separate = { companyId: company.id, userId: guest, role: "owner" as const };
   const view = await ctx.services.mailboxConversations.list(separate);

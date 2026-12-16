@@ -128,13 +128,13 @@ export function accessRequestRoutes(deps: AccessRequestRouteDeps) {
     const p = await requireAgentPrincipal(deps.principal, c);
     await deps.trust.requireClaims(p, ["tools:request"]);
     if (p.taskId) await deps.trust.assertInsideBoundary?.(p, { taskId: p.taskId });
-    return c.json(await deps.accessRequests.verify(p.companyId, c.req.valid("param").id, p.agentId, p.taskId, c.req.valid("json")), 200);
+    return c.json(await deps.accessRequests.verify(p.companyId, c.req.valid("param").id, p.agentId, p.taskId, c.req.valid("json"), p.runId), 200);
   });
 
   app.openapi(mineRoute, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);
     await deps.trust.requireClaims(p, ["tools:request"]);
-    return c.json({ items: await deps.accessRequests.list(p.companyId) }, 200);
+    return c.json({ items: await deps.accessRequests.list(p.companyId, { agentId: p.agentId, taskId: p.taskId }) }, 200);
   });
 
   app.openapi(listRoute, async (c) => {
