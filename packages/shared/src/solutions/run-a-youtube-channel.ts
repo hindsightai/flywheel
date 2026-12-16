@@ -333,6 +333,7 @@ export const RUN_A_YOUTUBE_CHANNEL = Solution.parse({
       "name": "Build",
       "description": "Voices, images, animation and the render. The Reviewer watches it, then the Producer.",
       "review": {
+        "decisionScope": "exact_material",
         "material": "revision",
         "authorizationLabel": "Approve cut for upload",
         "ownerView": {

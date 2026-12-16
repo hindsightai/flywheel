@@ -239,6 +239,7 @@ steps:
     skill: designing-and-animating-a-video
     review:
       material: revision
+      decisionScope: exact_material
       authorizationLabel: Approve cut for upload
       ownerView:
         primary: asset
