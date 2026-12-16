@@ -36,6 +36,11 @@ describe("the stage of a task in the prompt", () => {
     ]);
   });
 
+  it("prints the effective review declaration as a fact on the stage that owns it", () => {
+    const stage = { ...workProduct().taskStage!, review: { material: "revision" as const, authorizationLabel: "Accept proof for printing" } };
+    expect(stageOf(workProduct({ taskStage: stage }), [])).toContain('- Owner checkpoint: request_review, scope product_checkpoint, material revision, approval "Accept proof for printing".');
+  });
+
   it("gives the slug only, for a harness that reads no files", () => {
     expect(stageOf(workProduct(), [skill()])).toContain("- Skill of this stage: drafting-a-page.");
   });

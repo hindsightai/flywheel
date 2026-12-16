@@ -88,6 +88,10 @@ export const FACTS: RegExp[] = [
   line(`- ${M}`),
   // title.ts
   line(`Task page: ${V}`),
+  // Accepted decisions and the declared owner checkpoint.
+  fixed("Accepted owner decisions (full text and protected values in read_deliverable):"),
+  line(`- ${M}: ${V} \\(baselineId ${M}, threadId ${M}\\)\\.`),
+  line(`- Owner checkpoint: request_review, scope product_checkpoint, material ${M}, approval ${V}\\.`),
   // plan.ts, charter.ts
   line(`- You lead ${V}\\. businessFunctionId ${V}\\.`),
   line(`- The lead of ${V} owns the plan\\.`),

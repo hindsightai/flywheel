@@ -24,9 +24,8 @@ export function stageSection(input: PromptInput): string[] {
   const lines = ["", "## Your stage", `- Stage: ${JSON.stringify(oneLine(stage.name))}, key ${JSON.stringify(stage.key)}. ${stage.owner ? `Owner: ${oneLine(stage.owner)}.` : "No owner."}`];
   if (oneLine(stage.description) !== "") lines.push(`- Description: ${oneLine(stage.description)}`);
   if (stage.review) {
-    lines.push(`- The owner checkpoint uses request_review on this task with the current ${stage.review.material}. The approval permits: ${oneLine(stage.review.authorizationLabel)}. Use this checkpoint once, including when the stage instructions also ask for owner review.`);
+    lines.push(`- Owner checkpoint: request_review, scope product_checkpoint, material ${stage.review.material}, approval ${JSON.stringify(oneLine(stage.review.authorizationLabel))}.`);
   }
-  if (!stage.review) lines.push("- When this stage requires the owner to approve the product itself, submit its pinned revision with request_review and scope.kind product_checkpoint. Describe the decision and changes in the cover note. Keep the work in its revision. Use request_approval for a separate decision about direction.");
   const skill = input.skills.find((one) => one.ofStage);
   if (skill) lines.push(`- Skill of this stage: ${skill.slug}.${skill.path ? ` File: ${skill.path}` : ""}`);
   else if (stage.skill) lines.push(`- Skill of this stage: ${stage.skill}. It is turned off, so this run does not have it.`);

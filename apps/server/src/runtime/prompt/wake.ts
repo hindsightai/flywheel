@@ -150,7 +150,7 @@ export function wakeSection(input: PromptInput): string[] {
       if (reply.interactionId) lines.push(`Original approval interaction: ${String(reply.interactionId)}.`);
       if (reply.workProductId || reply.documentId) lines.push(`Reviewed ${reply.workProductId ? "work product" : "document"}: ${String(reply.workProductId ?? reply.documentId)}.`);
       if (reply.revisionId) lines.push(`Version the owner reviewed: ${String(reply.revisionId)}.`);
-      if (reply.documentReview && reply.interactionId) lines.push(`Call read_document_review with interactionId ${String(reply.interactionId)} for the owner’s edited version and anchored comments.`);
+      if (reply.documentReview && reply.interactionId) lines.push(`Owner edits and anchored comments are available through read_document_review with interactionId ${String(reply.interactionId)}.`);
       if (reply.intent === "feedback") lines.push(OWNER_FEEDBACK_DIRECTIONS);
       lines.push("A progress message leaves the decision with you. When the work is ready, return the answer or change summary and decision together using the original structured request tool, or reviewOffer for a held completion.",
         `Include threadId ${String(reply.threadId)}, expectedAttemptId ${String(reply.attemptId)}, and expectedOwnerMessageId ${String(reply.messageId)} in the draft. Use the latest owner's message if further replies arrived.`,
