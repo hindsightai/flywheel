@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ConnectorKindKey } from "../connectors/kinds";
 import { Id } from "../domain/slug";
+import { SecretKey } from "./secrets";
 import { AggregatorProvider } from "./aggregators";
 
 /**
@@ -448,11 +449,13 @@ export type ConnectorAppSyncState = z.infer<typeof ConnectorAppSyncState>;
 
 export const CustomMcpDraftCreate = z.object({
   url: z.string().url().max(4096),
+  bank: z.object({ id: z.string().trim().min(1).max(180).regex(/^[a-zA-Z0-9_:.-]+$/).refine(id => id !== "." && id !== ".."), protocol: z.enum(["mcp", "rest"]) }).optional(),
   accessRequest: AccessConnectBinding.optional(),
 });
 export const CustomMcpDraftResult = z.object({ draftId: Id, origin: z.string(), callbackUrl: z.string() });
 export const CustomMcpCredential = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("none") }),
+  z.object({ kind: z.literal("saved_bearer"), key: SecretKey }),
   z.object({ kind: z.literal("bearer"), value: z.string().min(1).max(8192).regex(/^[^\r\n]+$/) }),
   z.object({ kind: z.literal("header"), headerName: z.string().regex(/^[A-Za-z][A-Za-z0-9-]{0,63}$/), value: z.string().min(1).max(8192).regex(/^[^\r\n]+$/) }),
 ]);
@@ -467,7 +470,7 @@ export const CustomMcpProbeResult = z.object({
 });
 export const CustomMcpOAuth = z.object({ confirmPublicResource: z.boolean().optional(), clientId: z.string().min(1).max(1024).optional(), clientSecret: z.string().min(1).max(4096).optional() });
 export const CustomMcpOAuthResult = z.object({ authorizationUrl: z.string() });
-export const CustomMcpSave = z.object({ name: z.string().trim().min(1).max(120), operations: z.array(z.string().min(1).max(128)).min(1).max(1024), confirmShared: z.literal(true) });
+export const CustomMcpSave = z.object({ requestingTeamId: Id.optional(), name: z.string().trim().min(1).max(120), operations: z.array(z.string().min(1).max(128)).min(1).max(1024), confirmShared: z.literal(true) });
 export const CustomMcpSaveResult = z.object({ connectionId: Id });
 export type CustomMcpDraftResult = z.infer<typeof CustomMcpDraftResult>;
 export type CustomMcpProbeResult = z.infer<typeof CustomMcpProbeResult>;

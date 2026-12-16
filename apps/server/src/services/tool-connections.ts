@@ -1,6 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
-import { toolConnections, newId, type Database, type Tx } from "@hindsight-os/db";
-import { classifyRisk, type Actor, type ConnectionGrant, type ConnectionGrantCreate, type ConnectionGrantDelegationCreate, type ToolApplication, type ToolApplicationCreate, type ToolCatalogEntry, type ToolCatalogEntryStatus, type ToolCatalogRefresh, type ToolConnection, type ToolConnectionCreate, type ToolConnectionPatch, type ToolRiskLevel } from "@hindsight-os/shared";
+import { connectorScopes, connectorScopeTeams, toolConnections, newId, type Database, type Tx } from "@hindsight-os/db";
+import { connectorIdentity, classifyRisk, type Actor, type ConnectionGrant, type ConnectionGrantCreate, type ConnectionGrantDelegationCreate, type ToolApplication, type ToolApplicationCreate, type ToolCatalogEntry, type ToolCatalogEntryStatus, type ToolCatalogRefresh, type ToolConnection, type ToolConnectionCreate, type ToolConnectionPatch, type ToolRiskLevel } from "@hindsight-os/shared";
 import { toolVersionHash } from "../crypto/tool-hashes";
 import { ConflictError, DomainError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -268,14 +268,14 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
   const service = {
     /** Publish exactly the previewed account and operations in the same transaction as its vault bindings. */
     async installCustomMcp(tx: Tx, companyId: string, input: {
-      id: string; generation: string; previousGeneration?: string | undefined; name: string; origin: string; issuerOrigin?: string | undefined; oauthResource?: string | undefined; userId: string;
+      teamId?: string | undefined; bank?: { id: string; protocol: "mcp" | "rest" } | undefined; id: string; generation: string; previousGeneration?: string | undefined; name: string; origin: string; issuerOrigin?: string | undefined; oauthResource?: string | undefined; userId: string;
       authKind: "api_key" | "oauth" | "none"; credentialKeys: string[]; tools: McpToolDescriptor[];
     }) {
       const existingName = await connections.findConnectionByName(tx, companyId, input.name);
       if (existingName && existingName.id !== input.id) throw new ConflictError("An account already uses this name");
       const key = "mcp_" + input.id.replaceAll("-", "");
       const now = new Date();
-      const config = { url: input.origin, customMcp: true, selectedOperations: input.tools.map(tool => tool.name), ...(input.issuerOrigin ? { issuerOrigin: input.issuerOrigin } : {}), ...(input.authKind === "oauth" ? { oauthGeneration: input.generation, oauthResource: input.oauthResource } : {}) };
+      const config = { url: input.origin, customMcp: true, ...(input.bank && { bank: input.bank }), selectedOperations: input.tools.map(tool => tool.name), ...(input.issuerOrigin ? { issuerOrigin: input.issuerOrigin } : {}), ...(input.authKind === "oauth" ? { oauthGeneration: input.generation, oauthResource: input.oauthResource } : {}) };
       const account = { name: input.name, config, health: "healthy", healthCheckedAt: now, catalogRefreshedAt: now };
       const connectionId = input.id;
       if (input.previousGeneration) {
@@ -286,6 +286,11 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
         // Tool names are unique organization-wide, including tools from two accounts on the same endpoint.
         const application = await applications.insertApplication(tx, { id: newId(), companyId, key, name: input.name, type: "mcp_http" });
         await connections.insertConnection(tx, { id: connectionId, companyId, applicationId: application.id, transport: "mcp_http", authKind: input.authKind, credentialKeys: input.credentialKeys, enabled: true, status: "active", ...account });
+      }
+      if (input.teamId) {
+        const identity = connectorIdentity(key);
+        await tx.insert(connectorScopes).values({ companyId, connectionId, identity, scope: "teams" });
+        await tx.insert(connectorScopeTeams).values({ companyId, connectionId, identity, teamId: input.teamId });
       }
       const priorTools = await catalog.listEntries(tx, companyId, { connectionId, status: "all" });
       const byName = new Map(priorTools.map(tool => [tool.toolName, tool]));

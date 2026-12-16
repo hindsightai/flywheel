@@ -27,7 +27,10 @@ export function customMcpRoutes(service: CustomMcpService, caps: CapabilityDeps,
   });
   app.openapi(createRoute({ method: "post", path: draft + "/probe", tags, request: { params, body: body(CustomMcpProbe) }, responses: ok(CustomMcpProbeResult) }), async c => {
     const { companyId, draftId } = c.req.valid("param");
-    return c.json(await service.probe(companyId, await admin(c, companyId), draftId, c.req.valid("json").credential), 200);
+    const userId = await admin(c, companyId);
+    const { credential } = c.req.valid("json");
+    if (credential?.kind === "saved_bearer") await requireCapability(caps, c, companyId, "secrets:write");
+    return c.json(await service.probe(companyId, userId, draftId, credential), 200);
   });
   app.openapi(createRoute({ method: "post", path: draft + "/oauth", tags, request: { params, body: body(CustomMcpOAuth) }, responses: ok(CustomMcpOAuthResult) }), async c => {
     const { companyId, draftId } = c.req.valid("param");

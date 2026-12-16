@@ -45,6 +45,9 @@ export function classifyAccessRequest(db: Database, reuse: ReuseAccessReceipt) {
         !isDeepStrictEqual(row.target.requiredAccount ?? null, input.target.requiredAccount ?? null))) {
         throw new ConflictError("This request already identifies a different scope or required account");
       }
+      if (row.target?.serviceOrigin && input.target.serviceOrigin && row.target.serviceOrigin !== input.target.serviceOrigin) {
+        throw new ConflictError("This request already identifies a different service origin");
+      }
       const connectionId = input.target.requiredAccount?.connectionId;
       if (connectionId) {
         const [account] = await tx.select({ id: toolConnections.id }).from(toolConnections)
@@ -52,7 +55,7 @@ export function classifyAccessRequest(db: Database, reuse: ReuseAccessReceipt) {
         if (!account) throw new NotFoundError("Connection not found");
       }
       const description = row.target?.operationDescription ?? legacyDescription;
-      const target = { ...input.target, name: row.target?.name ?? input.target.name, ...(description && { operationDescription: description }) };
+      const target = { ...input.target, ...(row.target?.serviceOrigin && { serviceOrigin: row.target.serviceOrigin }), name: row.target?.name ?? input.target.name, ...(description && { operationDescription: description }) };
       const updated = await updateAccessRequest(tx, id, { identity: input.identity, target });
       const reused = updated && await reuse(tx, updated, false);
       const result = reused ? await lockAccessRequest(tx, companyId, id) : updated;

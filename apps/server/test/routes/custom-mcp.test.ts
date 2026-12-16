@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { defaultConnector } from "../../src/mcp/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createCompany } from "../support/fixtures";
+import { boundAgent, createCompany, createTask, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -81,6 +81,10 @@ describe("Streamable HTTP custom setup", () => {
         res.end(JSON.stringify(value));
       };
       seen.push({ path, auth: req.headers.authorization, method: req.method });
+      const bankRpc = path === "/mcp/coding-agent%3A%3Atest/";
+      const bankRest = path === "/v1/default/banks/coding-agent%3A%3Atest/memories/recall";
+      if ((bankRpc || bankRest) && req.headers.authorization !== "Bearer bank-read") return respond(401, {});
+      if (bankRest) return respond(200, JSON.parse(raw).query === "denied" ? { error: "denied", results: [] } : { results: [] });
       if (path === "/redirect") {
         res.writeHead(307, { Location: "http://localhost:" + new URL(origin).port + "/unexpected" });
         return res.end();
@@ -108,6 +112,11 @@ describe("Streamable HTTP custom setup", () => {
         res.setHeader("WWW-Authenticate", 'Bearer error="insufficient_scope", scope="ledger.detail"');
         return respond(403, {});
       }
+      if (bankRpc && rpc.method === "tools/list") return respond(200, { jsonrpc: "2.0", id: rpc.id, result: { tools: [
+        { name: "recall", inputSchema: { type: "object" } }, { name: "retain", inputSchema: { type: "object" } },
+      ] } });
+      if (bankRpc && rpc.method === "tools/call") return respond(200, { jsonrpc: "2.0", id: rpc.id, result: { content: [{ type: "text",
+        text: JSON.stringify(rpc.params.arguments.query === "denied" ? { results: [], error: "denied" } : { results: [] }) }] } });
       const result = rpc.method === "initialize" ? { protocolVersion: rpc.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "Fixture", version: "1" } } :
         { tools: [{ name: "read_ledger", description: "Read a ledger", inputSchema: { type: "object" } }] };
       return respond(200, { jsonrpc: "2.0", id: rpc.id, result });
@@ -125,6 +134,35 @@ describe("Streamable HTTP custom setup", () => {
     server?.closeAllConnections();
     if (server) await new Promise<void>(resolve => server.close(() => resolve()));
     await actual?.close();
+  });
+  it.each(["rest", "mcp"])("uses the saved key and pinned bank for setup and later research over %s", async protocol => {
+    await actual.services.secrets.put(org, "HINDSIGHT_DEV_KEY", "bank-read");
+    const created = await post("", { url: origin, bank: { id: "coding-agent::test", protocol } });
+    expect(created.status).toBe(200);
+    const { draftId } = await created.json();
+    const probe = await post("/" + draftId + "/probe", { credential: { kind: "saved_bearer", key: "HINDSIGHT_DEV_KEY" } });
+    expect(await probe.json()).toMatchObject({ status: "discovered", tools: [{ name: "recall" }] });
+    const save = await post("/" + draftId + "/save", { name: "Bank over " + protocol, operations: ["recall"], confirmShared: true });
+    expect(save.status, await save.clone().text()).toBe(200);
+    const { connectionId } = await save.json();
+    const agent = await hireAgent(actual, org, { role: "researcher", name: "Bank researcher " + protocol });
+    const trust = await actual.request("PATCH", `/api/v1/companies/${org}/agents/${agent.id}/trust`, { extraClaims: ["tools:read", "tools:use"] });
+    expect(trust.status).toBe(200);
+    const task = await createTask(actual, org, { title: "Look up prior decisions", assigneeKind: "agent", assigneeId: agent.id });
+    const run = await startRun(actual, org, agent.id, task.id);
+    const [entry] = await actual.services.toolConnections.listCatalog(org, connectionId);
+    const research = await actual.request("POST", `/api/v1/agents/me/tools/${entry!.name}/call`, { arguments: { query: "What decisions did we make?" } }, boundAgent(agent.apiKey.token, run.id));
+    expect(await research.json()).toMatchObject({ status: "ok" });
+    const { values } = await actual.services.secrets.resolveForTool({ companyId: org, connectionId, agentId: agent.id, runId: run.id, taskId: task.id });
+    expect(values.bearerToken).toBe("bank-read");
+    const session = await actual.services.toolConnections.openCallSession(org, connectionId, values);
+    try {
+      expect(await session.callTool("recall", { query: "What changed?" })).toMatchObject({ _meta: {
+        "hindsight-os/access-observation": { service: "hindsight", resourceId: "coding-agent::test", operation: "read" },
+      } });
+      await expect(session.callTool("recall", { query: "denied" })).rejects.toThrow();
+      await expect(session.callTool("recall", { query: "ok", bank_id: "other" })).rejects.toThrow();
+    } finally { await session.close(); }
   });
   it("uses named headers only for the reviewed origin, refuses redirects, and distinguishes a missing credential", async () => {
     const actualKey = await draft("/key");

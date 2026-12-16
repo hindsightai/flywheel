@@ -1,5 +1,6 @@
+import { lockCompany } from "../repos/companies";
 import { sql } from "drizzle-orm";
-import { newId, type Database, type Executor } from "@hindsight-os/db";
+import { newId, type Database, type Tx, type Executor } from "@hindsight-os/db";
 import {
   decideToolAccess,
   type ToolAccessSnapshot,
@@ -183,11 +184,18 @@ export function createToolProfilesService(deps: ToolProfilesDeps) {
      * deletes it has deleted it. Nothing here weakens the decision engine — the reviewed-agent fence, the
      * policies and the grants all still run, and this only stops the rulebook being empty.
      */
-    async ensureDefault(companyId: string): Promise<void> {
-      if ((await profiles.listProfiles(db, companyId)).length > 0) return;
-      const profile = await service.create(companyId, { key: "default", name: "Everything connected", description: "Every tool on every connection this organization has granted. Narrow it by adding rules, or replace it.", defaultAction: "allow" });
-      await service.bind(companyId, profile.id, { targetType: "company", targetId: null, priority: 100 });
-      deps.log.info("seeded the default tool profile", { companyId, profileId: profile.id });
+    async ensureDefault(companyId: string, existingTx?: Tx): Promise<void> {
+      const seed = async (tx: Tx) => {
+        await lockCompany(tx, companyId, "no key update");
+        if ((await profiles.listProfiles(tx, companyId)).length) return;
+        const profile = await profiles.insertProfile(tx, { id: newId(), companyId, key: "default", name: "Everything connected",
+          description: "Every tool on every connection this organization has granted. Narrow it by adding rules, or replace it.",
+          defaultAction: "allow", status: "active" });
+        await profiles.insertBinding(tx, { id: newId(), companyId, profileId: profile.id, targetType: "company", targetId: null, priority: 100 });
+        deps.log.info("seeded the default tool profile", { companyId, profileId: profile.id });
+      };
+      if (existingTx) await seed(existingTx);
+      else await db.transaction(seed);
     },
 
     async get(companyId: string, id: string): Promise<ToolProfileDetail> {

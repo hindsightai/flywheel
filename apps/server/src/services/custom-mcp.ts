@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { and, eq, gt, lte } from "drizzle-orm";
-import { customMcpDrafts, toolConnections, newId, type Database, type SecretBox, type Tx } from "@hindsight-os/db";
+import { accessRequests, customMcpDrafts, toolConnections, newId, type Database, type SecretBox, type Tx } from "@hindsight-os/db";
 import { type AccessConnectBinding, type CustomMcpDraftCreate, type CustomMcpCredential, type CustomMcpOAuth, type CustomMcpProbeResult, type CustomMcpSave } from "@hindsight-os/shared";
 import type { z } from "zod";
 import { auth, discoverAuthorizationServerMetadata, discoverOAuthProtectedResourceMetadata, extractWWWAuthenticateParams } from "@modelcontextprotocol/sdk/client/auth.js";
@@ -11,10 +11,12 @@ import type { McpConnector, McpToolDescriptor } from "../mcp/client";
 import { createAggregatorOAuthProvider, newOAuthState } from "./aggregator-oauth";
 import { connectionOAuthKeys, connectionOAuthStore } from "./connector-direct";
 import type { SecretsService } from "./secrets";
+import type { ToolProfilesService } from "./tool-profiles";
 import type { ToolConnectionsService } from "./tool-connections";
 
 type Credential = z.infer<typeof CustomMcpCredential>;
 type Draft = {
+  bank?: z.infer<typeof CustomMcpDraftCreate>["bank"];
   url: string; binding?: AccessConnectBinding | undefined; credential?: Credential | undefined;
   reconnect?: { id: string; generation: string; scope?: string };
   tools?: McpToolDescriptor[]; issuerOrigin?: string; metadataUrl?: string; scope?: string; publicResource?: string;
@@ -27,7 +29,7 @@ const unavailable = () => new NotFoundError("No current setup draft");
 export const customMcpCallbackPath = "/api/v1/connectors/custom-mcp/oauth/callback";
 
 function headers(credential?: Credential): Record<string, string> {
-  if (!credential || credential.kind === "none") return {};
+  if (!credential || credential.kind === "none" || credential.kind === "saved_bearer") return {};
   if (credential.kind === "bearer") return { "headers.Authorization": "Bearer " + credential.value };
   try { verifyCredentialHeader(credential.headerName); } catch { throw new ValidationError("Choose a service credential header"); }
   return { ["headers." + credential.headerName]: credential.value };
@@ -57,6 +59,7 @@ function oauthProvider(draft: Draft, redirectUri: string, state: string, redirec
 
 export function createCustomMcpService(deps: {
   db: Database; box: SecretBox | null; publicUrl: string; connector: McpConnector; oauthAuth?: typeof auth | undefined;
+  profiles: Pick<ToolProfilesService, "ensureDefault">;
   secrets: Pick<SecretsService, "put" | "bind" | "readValue" | "bindings">; connections: Pick<ToolConnectionsService, "installCustomMcp">;
 }) {
   const callbackUrl = deps.publicUrl.replace(/\/+$/, "") + customMcpCallbackPath;
@@ -91,7 +94,7 @@ export function createCustomMcpService(deps: {
       const url = binding && await deps.secrets.readValue(companyId, binding.key);
       if (!url || customMcpDestination(url).url.origin !== row.config.url) throw new ConflictError("The reviewed endpoint is unavailable");
       const id = newId();
-      const draft: Draft = { url, reconnect: { id: connectionId, generation: row.config.oauthGeneration } };
+      const draft: Draft = { url, ...(row.config.bank ? { bank: row.config.bank as NonNullable<Draft["bank"]> } : {}), reconnect: { id: connectionId, generation: row.config.oauthGeneration } };
       const challenge = row.config.scopeChallenge;
       if (challenge && typeof challenge === "object" && "scope" in challenge && typeof challenge.scope === "string") draft.reconnect!.scope = challenge.scope;
       if (typeof row.config.oauthResource === "string") draft.publicResource = row.config.oauthResource;
@@ -107,7 +110,19 @@ export function createCustomMcpService(deps: {
       try { url = customMcpDestination(input.url).url; } catch { throw new ValidationError("Enter an allowed HTTP MCP endpoint"); }
       const id = newId();
       await deps.db.delete(table).where(lte(table.expiresAt, new Date()));
-      const draft: Draft = { url: url.href, binding: input.accessRequest };
+      if (input.bank) {
+        if (url.search || url.hash) throw new ValidationError("Enter the API base URL without a query or fragment");
+        const base = url.pathname.replace(/\/+$/, "");
+        const id = encodeURIComponent(input.bank.id);
+        if (input.bank.protocol === "rest") {
+          url.pathname = base + "/v1/default/banks/" + id + "/memories/recall";
+        } else {
+          const explicit = base.match(/^(.*)\/mcp(?:\/([^/]+))?$/);
+          if (explicit?.[2] && explicit[2] !== id && explicit[2] !== input.bank.id) throw new ValidationError("The MCP URL points to a different bank");
+          url.pathname = (explicit ? explicit[1] : base) + "/mcp/" + id + "/";
+        }
+      }
+      const draft: Draft = { url: url.href, binding: input.accessRequest, bank: input.bank };
       await deps.db.insert(table).values({ id, companyId, userId, payload: box().seal(JSON.stringify(draft), aad(companyId, userId, id)), expiresAt: new Date(Date.now() + 15 * 60_000) });
       return { draftId: id, origin: url.origin, callbackUrl };
     },
@@ -130,12 +145,19 @@ export function createCustomMcpService(deps: {
         const origins = [endpoint.origin, ...(draft.issuerOrigin && draft.tokens ? [draft.issuerOrigin] : [])];
         const fetchFn = customMcpFetch(origins, signal, response => {
           if (response.status === 401 || response.status === 403) challenge = response;
-        });
+        }, !!draft.bank);
+        const credentialHeaders = headers(draft.credential);
+        if (draft.credential?.kind === "saved_bearer") {
+          const value = await deps.secrets.readValue(companyId, draft.credential.key, tx);
+          if (!value) throw new ValidationError("The selected organization secret is unavailable");
+          credentialHeaders.bearerToken = value;
+        }
         let session;
         try {
-          session = await deps.connector({ transport: "mcp_http", config: { url: endpoint.origin, customMcp: true }, credentials: { url: draft.url, ...headers(draft.credential) },
+          session = await deps.connector({ transport: "mcp_http", config: { url: endpoint.origin, customMcp: true, bank: draft.bank }, credentials: { url: draft.url, ...credentialHeaders },
             authProvider: draft.tokens ? oauthProvider(draft, callbackUrl, "") : undefined, fetch: fetchFn, signal });
           const tools = await session.listTools();
+          if (draft.bank) await session.callTool("recall", { query: "Verify read access to this bank." });
           if (tools.length > 1024 || tools.some(t => !/^[\w.-]{1,128}$/.test(t.name)) || new Set(tools.map(t => t.name)).size !== tools.length || JSON.stringify(tools).length > 4_000_000) return { status: "unsupported", tools: [] };
           if (!draft.tokens && draft.reconnect?.scope && draft.issuerOrigin && draft.publicResource) {
             draft.scope = draft.reconnect.scope;
@@ -224,24 +246,35 @@ export function createCustomMcpService(deps: {
     },
     async save(companyId: string, userId: string, id: string, input: z.infer<typeof CustomMcpSave>, handoff: (binding: AccessConnectBinding, connectionId: string, tx: Tx) => Promise<unknown>) {
       return withDraft(companyId, userId, id, async (draft, tx) => {
+        await deps.profiles.ensureDefault(companyId, tx);
+        if (input.requestingTeamId) {
+          if (!draft.bank || !draft.binding || draft.reconnect) throw new ValidationError("Select a bank from the team’s current access request");
+          const [request] = await tx.select().from(accessRequests).where(and(eq(accessRequests.companyId, companyId), eq(accessRequests.id, draft.binding.requestId)));
+          if (!request || request.teamId !== input.requestingTeamId || request.identity !== "hindsight" ||
+            request.target?.resourceId !== draft.bank.id) throw new ConflictError("The team or requested bank changed");
+        }
         const selected = new Set(input.operations);
         const tools = draft.tools?.filter(tool => selected.has(tool.name));
         if (!tools || !tools.length || tools.length !== selected.size) throw new ConflictError("Check and select the operations this account offers");
         const credentials = { url: draft.url, ...headers(draft.credential) };
+        const savedKey = draft.credential?.kind === "saved_bearer" ? draft.credential.key : undefined;
         const bindings = Object.entries(credentials).map(([path, value], i) => ({ path, value, key: "MCP_" + id.replaceAll("-", "").toUpperCase() + "_" + i }));
         if (draft.reconnect && (!draft.tokens || !draft.client)) throw new ConflictError("Sign in again before reconnecting the account");
         const connectionId = await deps.connections.installCustomMcp(tx, companyId, { id: draft.reconnect?.id ?? id, generation: id, previousGeneration: draft.reconnect?.generation, name: input.name, origin: new URL(draft.url).origin, issuerOrigin: draft.issuerOrigin, oauthResource: draft.publicResource, userId,
-          authKind: draft.tokens ? "oauth" : draft.credential && draft.credential.kind !== "none" ? "api_key" : "none", credentialKeys: bindings.map(b => b.key), tools });
+          teamId: input.requestingTeamId, bank: draft.bank, authKind: draft.tokens ? "oauth" : draft.credential && draft.credential.kind !== "none" ? "api_key" : "none", credentialKeys: [...bindings.map(b => b.key), ...(savedKey ? [savedKey] : [])], tools });
         for (const binding of draft.reconnect ? [] : bindings) {
           await deps.secrets.put(companyId, binding.key, binding.value, tx);
           await deps.secrets.bind(companyId, { key: binding.key, scope: "company", targetType: "tool_connection", targetId: connectionId, configPath: binding.path, versionSelector: "latest", required: true, label: "Custom MCP account" }, { kind: "user", id: userId }, tx);
+        }
+        if (savedKey) {
+          await deps.secrets.bind(companyId, { key: savedKey, scope: "company", targetType: "tool_connection", targetId: connectionId, configPath: "bearerToken", versionSelector: "latest", required: true, label: "Custom MCP account" }, { kind: "user", id: userId }, tx);
         }
         if (draft.tokens && draft.client) {
           const keys = connectionOAuthKeys(oauthKeyId(connectionId, id));
           await deps.secrets.put(companyId, keys.client, JSON.stringify(draft.client), tx);
           await deps.secrets.put(companyId, keys.tokens, JSON.stringify(draft.tokens), tx);
         }
-        if (draft.binding) await handoff(draft.binding, connectionId, tx);
+        if (draft.binding && await handoff(draft.binding, connectionId, tx) === false) throw new ConflictError("The access request changed. Reopen it before adding this connection.");
         await tx.delete(table).where(eq(table.id, id));
         return { connectionId };
       });

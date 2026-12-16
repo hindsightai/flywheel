@@ -1,3 +1,4 @@
+import { bankSetupHints } from "./bank-setup-hints";
 import { accessRequests, requestThreadAttempts, tasks, toolCallEvents, toolInvocations, type Tx } from "@hindsight-os/db";
 import { and, asc, eq, gte, isNull, ne, sql } from "drizzle-orm";
 import { lockAccessRequest, type AccessRequestRow } from "../repos/access-requests";
@@ -44,10 +45,12 @@ export function createAccessReceiptReuse(
     const [attempt] = await tx.select({ closedAt: requestThreadAttempts.closedAt }).from(requestThreadAttempts)
       .where(eq(requestThreadAttempts.id, context.attemptId));
     if (!attempt?.closedAt) return null;
+    const supplied = pending.identity === "hindsight" ? await bankSetupHints(tx, pending.companyId, thread.id, pending.target.resourceId) : undefined;
+    const expectedOrigin = supplied?.endpoint ?? pending.target.serviceOrigin;
     for (const match of candidates) {
       const check = match.lastCheck;
       const required = pending.target.requiredAccount;
-      if (check?.status !== "verified" || !check.observationRef || check.service !== pending.identity ||
+      if ((expectedOrigin && check?.serviceOrigin !== expectedOrigin) || check?.status !== "verified" || !check.observationRef || check.service !== pending.identity ||
         (check.scope ?? "resource") !== (pending.target.scope ?? "resource") ||
         (pending.target.scope !== "account" && check.observed !== pending.target.resourceId) || check.operation !== pending.target.operation ||
         (required?.connectionId && required.connectionId !== check.connectionId) || (required?.accountId && required.accountId !== check.accountId) ||
@@ -74,10 +77,10 @@ export function createAccessReceiptReuse(
         if (!bank || !event || event.data.teamId !== agent.teamId || event.data.providerFingerprint !== bank.providerFingerprint ||
           bank.bankId !== pending.target.resourceId) continue;
       }
+      if (dryRun) return match.id;
       await apply(tx, pending, check, agent.id, thread.id, context.attemptId, match.id);
       return match.id;
     }
-      if (dryRun) return match.id;
     return null;
   };
 

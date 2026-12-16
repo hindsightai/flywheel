@@ -59,6 +59,7 @@ export function AccessRequestsList({ companyId, slug, compact = false, connectio
     <ul className="grid gap-2">{team.map(request => <li key={request.id}>
       {request.requestThreadId ? <Link className="underline" href={`/c/${slug}/inbox?view=all&item=${request.requestThreadId}`}>{request.account}</Link> : request.account}
       <p className="text-sm text-muted-foreground">{text(request.verificationBlocked ? "teamCheckBlocked" : request.verifying ? "teamVerifying" : "teamReceivedReply")}</p>
+      {request.identity === "hindsight" && <CustomRequestSetup companyId={companyId} request={request} />}
       {canEdit && request.expectedAttemptId && <Button size="sm" variant="ghost" disabled={decline.isPending}
         onClick={() => decline.mutate({ id: request.id, expectedAttemptId: request.expectedAttemptId })}>{t("decline")}</Button>}
     </li>)}</ul>
@@ -172,20 +173,21 @@ export function RequestRow({ companyId, slug, request, readOnly = false, team }:
         </div>}
         {!check && request.seenInBrowser ? <p className="mt-1 text-[13px] leading-[19px] text-foreground">{t("seen", { seen: request.seenInBrowser })}</p> : null}
       </div>
-      {request.retryRequired ? <AccessCheckRetry key={request.expectedAttemptId} companyId={companyId} request={request} /> : readOnly ? null : request.replyReceived ? <p role="status">{mailbox("accessReplyReceived")}</p> : check && !request.verifying ? <CustomRequestSetup companyId={companyId} request={request} /> : request.target
+      {request.retryRequired ? <AccessCheckRetry key={request.expectedAttemptId} companyId={companyId} request={request} /> : readOnly ? null : request.replyReceived ? <><p role="status">{mailbox("accessReplyReceived")}</p><CustomRequestSetup companyId={companyId} request={request} /></> : check && !request.verifying ? <CustomRequestSetup companyId={companyId} request={request} /> : request.target
         ? <AccessRequestControls companyId={companyId} slug={slug} request={request} />
         : <CatalogAccessControls companyId={companyId} slug={slug} request={request} />}
     </li>
   );
 }
 
-function CustomRequestSetup({ companyId, request }: { companyId: string; request: AccessRequest }) {
+export function CustomRequestSetup({ companyId, request }: { companyId: string; request: AccessRequest }) {
   const canRegister = useCan(companyId, "connections:configure");
   const ways = request.ways;
   const hasWay = ways && ("tools" in ways ? ways.tools.some(tool => tool.ways.length > 0) : ways.ways.length > 0);
-  if (!canRegister || !request.expectedAttemptId || request.verifying || request.replyReceived || request.retryRequired ||
-    request.sameLogin || request.origins.length || hasWay) return null;
-  return <CustomMcpSetup companyId={companyId} accessRequest={{ requestId: request.id, expectedAttemptId: request.expectedAttemptId }} />;
+  const bank = request.identity === "hindsight" && request.target?.scope !== "account" ? request.target?.resourceId : undefined;
+  if (!canRegister || request.status !== "pending" || !request.expectedAttemptId || request.verifying ||
+    (!bank && (request.replyReceived || request.retryRequired || request.sameLogin || request.origins.length || hasWay))) return null;
+  return <CustomMcpSetup companyId={companyId} initialBank={bank} requestingTeamId={request.teamId} bankSetup={request.bankSetup ?? (request.target?.serviceOrigin ? { endpoint: request.target.serviceOrigin } : undefined)} accessRequest={{ requestId: request.id, expectedAttemptId: request.expectedAttemptId }} />;
 }
 
 export function AccessRequestControls({

@@ -1309,7 +1309,7 @@ it.each([false, true])("settles an empty authorized resource read once and rejec
   expect(thread.messages.filter((message: { body: string }) => message.body.includes("I verified access to"))).toHaveLength(1);
 });
 
-it("checks a newly built team's existing empty Hindsight bank without installing a connector", async () => {
+it.each([false, true])("checks a new team’s bank and respects an explicitly different Hindsight endpoint (%s)", async explicitEndpoint => {
   const { createTeam } = await import("../support/fixtures");
   const { agents, teams } = await import("@hindsight-os/db");
   const { company, agent, token } = await anAgentWhoMayAsk();
@@ -1329,11 +1329,18 @@ it("checks a newly built team's existing empty Hindsight bank without installing
   const request = await ask.json();
   const path = `/api/v1/companies/${company.id}/mailbox/conversations/${request.requestThreadId}`;
   const { currentAttemptId } = await (await ctx.request("GET", path)).json();
-  await ctx.request("POST", path + "/reply", { deliveryKey: newId(), expectedAttemptId: currentAttemptId, body: "You should have access now." });
+  await ctx.request("POST", path + "/reply", { deliveryKey: newId(), expectedAttemptId: currentAttemptId, body: explicitEndpoint ? `Read ${bankId} on https://dev.example using DEV_BANK_KEY.` : "You should have access now." });
   const report = () => ctx.request("POST", `/api/v1/agents/me/access-requests/${request.id}/verify`, {
     handoffId: currentAttemptId, source: "team_memory", status: "verified", operation: "read", observed: bankId, evidence: "Check the current bank",
   }, key);
   const before = ctx.hindsight.calls.length;
+  if (explicitEndpoint) {
+    const list = await (await ctx.request("GET", `/api/v1/companies/${company.id}/access-requests`)).json();
+    expect(list.items.find((item: { id: string }) => item.id === request.id)?.bankSetup).toMatchObject({ endpoint: "https://dev.example", secretKey: "DEV_BANK_KEY" });
+    expect((await report()).status).toBe(409);
+    expect(ctx.hindsight.calls).toHaveLength(before);
+    return;
+  }
   expect(await (await report()).json()).toMatchObject({ status: "connected", connectionId: null,
     lastCheck: { service: "hindsight", observed: bankId, observationRef: expect.any(String) } });
   expect((await report()).status).toBe(200);

@@ -1,5 +1,6 @@
 "use client";
 
+import { CustomRequestSetup } from "../connectors/access-requests-list";
 import { createPortal } from "react-dom";
 import { CornerUpLeft, Link2 } from "lucide-react";
 import { ReviewActions, useReviewFeedback } from "./review-feedback";
@@ -351,6 +352,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
       {access?.verificationBlocked && <p role="status" className="text-sm text-muted-foreground">{t("verificationBlocked")}</p>}
       {!access?.verificationBlocked && access?.replyReceived && <p role="status" className="text-sm text-muted-foreground">{t("accessReplyReceived")}</p>}
       {!access?.verificationBlocked && access?.verifying && <p className="text-sm text-muted-foreground">{t("verifyingAccess")}</p>}
+      {access?.replyReceived && access.identity === "hindsight" && <CustomRequestSetup companyId={company.id} request={access} />}
       {readerChanged && <div className="grid justify-items-start gap-2">
         <p role="status" className="text-sm text-muted-foreground">{t("documentChanged")}</p>
         {workReview && <Button type="button" variant="outline" size="sm" onClick={() => setReader(hasDocument ? activeKey : null)}>{t("reviewCurrentVersion")}</Button>}

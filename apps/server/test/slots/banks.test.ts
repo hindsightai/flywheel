@@ -11,7 +11,7 @@ describe("createOrganizationBanks", () => {
     const client = createFakeHindsight();
     const memory: MemorySlot = { forOrganization: async (o, t) => ({ url: "http://hs.test", apiKey: "k", bankId: `hos-${o.slug}-${t.slug}` }) };
     const banks = createOrganizationBanks({ memory, client, url: "http://hs.test", apiKey: "k", fake: false, connect: () => { throw new Error("no other server"); } });
-    expect(await banks.for(acme, video)).toEqual({ hindsight: client, bankId: "hos-acme-video", providerFingerprint: expect.stringMatching(/^[a-f0-9]{64}$/) });
+    expect(await banks.for(acme, video)).toEqual({ hindsight: client, bankId: "hos-acme-video", serviceOrigin: "http://hs.test", providerFingerprint: expect.stringMatching(/^[a-f0-9]{64}$/) });
   });
 
   it("builds one client for each other server and key, and keeps it", async () => {

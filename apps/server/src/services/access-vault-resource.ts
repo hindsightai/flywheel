@@ -20,10 +20,11 @@ function field(body: unknown, path: string): unknown {
 
 export async function readAgentVaultResource(tx: Executor, deps: VaultResourceAccess, input: {
   companyId: string; agentId: string; runId: string | null | undefined; taskId: string | null; teamId: string | null;
-  bindingId: string; service: string; resourceId: string; requiredAccount?: AccessNeed["requiredAccount"];
+  bindingId: string; serviceOrigin?: string | undefined; service: string; resourceId: string; requiredAccount?: AccessNeed["requiredAccount"];
 }) {
   const grant = await deps.secrets.resolveAgentResourceRead(tx, input, false);
   const declaration = grant.declaration;
+  if (input.serviceOrigin && new URL(declaration.url).origin !== input.serviceOrigin) throw new ConflictError("Use the resource binding for the supplied service");
   const accountId = declaration.accountId ?? input.bindingId;
   if (!grant.value || declaration.serviceRef !== input.service || declaration.resourceId !== input.resourceId ||
     !matchesRequiredAccount(input.requiredAccount, { accountId, connectionId: null })) {
@@ -63,5 +64,5 @@ export async function readAgentVaultResource(tx: Executor, deps: VaultResourceAc
     accountId, identityId: undefined, scope: "resource" as const };
   await insertCallEvent(tx, { companyId: input.companyId, invocationId: invocation.id, seq: 1, kind: "upstream_finished",
     data: { accessObservation: proof, bindingId: input.bindingId, bindingVersion: grant.version } });
-  return { proof, invocation, checkedAt, connectionId: null, bindingId: input.bindingId, bindingVersion: grant.version };
+  return { serviceOrigin: new URL(declaration.url).origin, proof, invocation, checkedAt, connectionId: null, bindingId: input.bindingId, bindingVersion: grant.version };
 }

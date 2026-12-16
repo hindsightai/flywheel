@@ -474,7 +474,6 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
       const entry = await findEntryWithApplication(tx, input.companyId, call.catalogEntryId);
       if (!entry?.connectionEnabled || entry.row.status !== "active" || entry.row.versionHash !== call.catalogVersionHash) return false;
       if (entry.applicationKey === "composio" && !input.verifiedProviderAccount) return false;
-      if (input.unboundService && input.unboundService !== entry.applicationKey && input.unboundService !== entry.row.connectionId) return false;
       const allowed = await deps.toolProfiles.effectiveTools(input.companyId, input.agentId);
       if (!allowed.some(tool => tool.id === entry.row.id)) return false;
       const scope = await scopeOfCall(tx, input.companyId, input);
@@ -487,6 +486,11 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
       const [currentAccount] = await tx.select({ config: toolConnections.config, authKind: toolConnections.authKind }).from(toolConnections)
         .where(and(eq(toolConnections.companyId, input.companyId), eq(toolConnections.id, call.connectionId), eq(toolConnections.enabled, true))).for("share");
       if (!currentAccount) return false;
+      if (input.unboundService && input.unboundService !== entry.applicationKey && input.unboundService !== entry.row.connectionId) {
+        const bank = currentAccount.config.bank;
+        if (input.unboundService !== "hindsight" || !currentAccount.config.customMcp || !bank || typeof bank !== "object" ||
+          !("id" in bank) || entry.row.toolName !== "recall" || bank.id !== (upstream?.data.accessObservation as { resourceId?: string } | undefined)?.resourceId) return false;
+      }
       if (currentAccount.config.customMcp === true && currentAccount.authKind === "oauth" &&
         (typeof currentAccount.config.oauthGeneration !== "string" || currentAccount.config.oauthGeneration !== upstream?.data.oauthGeneration)) return false;
       const observed = upstream?.data.accessObservation as

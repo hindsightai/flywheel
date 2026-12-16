@@ -1,3 +1,5 @@
+import { ResourceAccessDenied } from "./resource-access-denied";
+import { BankConnection, bankQuestion, bankRecallTool, bankResult } from "./bank-recall";
 import { customMcpFetch } from "./destination";
 import type { BrowserDelivery } from "../services/delivery-calls";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -77,6 +79,7 @@ export function remoteUrl(config: Record<string, unknown>, credentials: Record<s
 }
 
 export const defaultConnector: McpConnector = async (input) => {
+  const bank = input.config.customMcp === true && input.config.bank ? BankConnection.parse(input.config.bank) : null;
   const client = new Client({ name: "hindsight-os", version: "0.0.0" }, { capabilities: {} });
   if (input.transport === "local_stdio") {
     if (!input.command) throw new Error("A local tool server needs a command template");
@@ -91,6 +94,10 @@ export const defaultConnector: McpConnector = async (input) => {
     await client.connect(new StdioClientTransport({ command: input.command.command, args: input.command.args, env }));
   } else {
     const url = remoteUrl(input.config, input.credentials);
+    if (bank) {
+      const suffix = bank.protocol === "mcp" ? "/mcp/" + encodeURIComponent(bank.id) + "/" : "/v1/default/banks/" + encodeURIComponent(bank.id) + "/memories/recall";
+      if (!url.pathname.endsWith(suffix) || url.search || url.hash) throw new Error("The stored endpoint does not match the configured bank");
+    }
     // `config.headers` is for the headers a server needs that are not credentials — the acting user an Arcade
     // gateway resolves its authorizations against, say. They sit in config because config is read back by every
     // page that lists connections and so may never hold a secret; a resolved credential at the same name wins,
@@ -99,6 +106,7 @@ export const defaultConnector: McpConnector = async (input) => {
     const configured = input.config.headers;
     if (configured && typeof configured === "object") for (const [name, value] of Object.entries(configured as Record<string, unknown>)) if (typeof value === "string") headers[name] = value;
     for (const [path, value] of Object.entries(input.credentials)) if (path.startsWith("headers.")) headers[path.slice("headers.".length)] = value;
+    if (input.credentials.bearerToken) headers.Authorization = "Bearer " + input.credentials.bearerToken;
     // The SDK's `StreamableHTTPClientTransport` declares `sessionId: string | undefined` where `Transport`
     // declares it optional; under `exactOptionalPropertyTypes` those are different types, and that mismatch is
     // the whole of what this cast says.
@@ -111,8 +119,24 @@ export const defaultConnector: McpConnector = async (input) => {
       if (rpc.method !== "tools/call" || typeof rpc.params?.name !== "string") return;
       await input.onScopeChallenge(rpc.params.name, scope);
       throw new Error("The account needs additional consent for this operation");
-    }) : undefined;
+    }, !!bank) : undefined;
     const fetchFn = input.fetch ?? guarded;
+    if (bank?.protocol === "rest") {
+      return {
+        listTools: async () => [bankRecallTool],
+        async callTool(name, args) {
+          const query = bankQuestion(name, args);
+          const reply = await fetchFn!(url, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ query, budget: "low" }) });
+          if (!reply.ok) {
+            await reply.body?.cancel();
+            if (reply.status === 401 || reply.status === 403) throw new ResourceAccessDenied("hindsight", bank.id, reply.status);
+            throw new Error("The bank refused the recall operation");
+          }
+          return bankResult(bank.id, await reply.json());
+        },
+        close: async () => {},
+      };
+    }
     const transport = new StreamableHTTPClientTransport(url, { ...(fetchFn ? { fetch: fetchFn } : {}), requestInit: { headers }, ...(input.authProvider ? { authProvider: input.authProvider } : {}) });
     try {
       await client.connect(transport as unknown as Parameters<typeof client.connect>[0]);
@@ -136,6 +160,10 @@ export const defaultConnector: McpConnector = async (input) => {
           tools.push(...more.tools);
           cursor = more.nextCursor;
         }
+        if (bank) {
+          if (!tools.some(tool => tool.name === "recall")) throw new Error("This endpoint does not offer bank recall");
+          return [bankRecallTool];
+        }
         return tools.map(t => ({
           name: t.name, description: t.description ?? "", inputSchema: (t.inputSchema ?? {}) as Record<string, unknown>,
           annotations: t.annotations as McpToolDescriptor["annotations"],
@@ -146,7 +174,10 @@ export const defaultConnector: McpConnector = async (input) => {
       }
     },
     async callTool(name, args) {
-      try { return await client.callTool({ name, arguments: args }); } catch (error) {
+      try {
+        if (bank) return bankResult(bank.id, await client.callTool({ name: "recall", arguments: { query: bankQuestion(name, args) } }));
+        return await client.callTool({ name, arguments: args });
+      } catch (error) {
         if (input.config.customMcp === true) throw new Error("The custom MCP operation failed");
         throw error;
       }

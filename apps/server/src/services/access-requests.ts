@@ -1,3 +1,4 @@
+import { bankSetupHints } from "./bank-setup-hints";
 import { createAccessReceiptReuse } from "./access-request-shared-receipts";
 import { classifyAccessRequest } from "./access-request-classification";
 import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
@@ -183,11 +184,11 @@ function normalizeNeed(input: AskInput): AskInput {
   const resourceId = need.resource.kind === "resource" ? need.resource.id : need.serviceRef;
   const target = input.target;
   if ((input.identity && input.identity !== need.serviceRef) || (target && (target.resourceId !== resourceId ||
-    (target.operation && target.operation !== need.operation) || (target.scope && target.scope !== need.resource.kind) ||
+    (target.serviceOrigin && target.serviceOrigin !== need.serviceOrigin) || (target.operation && target.operation !== need.operation) || (target.scope && target.scope !== need.resource.kind) ||
     (target.requiredAccount && !isDeepStrictEqual(target.requiredAccount, need.requiredAccount)))))
     throw new ValidationError("The supplied target and access need disagree");
   return { ...input, identity: need.serviceRef, target: { name: target?.name ?? input.account, resourceId, operation: need.operation,
-    scope: need.resource.kind, ...(need.requiredAccount && { requiredAccount: need.requiredAccount }) } };
+    scope: need.resource.kind, ...(need.serviceOrigin && { serviceOrigin: need.serviceOrigin }), ...(need.requiredAccount && { requiredAccount: need.requiredAccount }) } };
 }
 
 /**
@@ -276,9 +277,9 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     executor: Executor,
     companyId: string,
     connectionId: string,
-  ): Promise<{ id: string; name: string; enabled: boolean }> {
+  ) {
     const [row] = await executor
-      .select({ id: toolConnections.id, name: toolConnections.name, enabled: toolConnections.enabled })
+      .select({ id: toolConnections.id, name: toolConnections.name, enabled: toolConnections.enabled, config: toolConnections.config })
       .from(toolConnections)
       .where(
         and(
@@ -576,7 +577,9 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     const context = await requestContextForSource(db, row.companyId, accessSource(row.id));
     const open = context?.attemptStatus === "open";
     const connector = row.handoff?.connector;
-    return { ...request, ways,
+    const bankSetup = context && row.status === "pending" && row.identity === "hindsight" && row.target?.resourceId
+      ? await bankSetupHints(db, row.companyId, context.threadId, row.target.resourceId) : undefined;
+    return { ...request, ways, ...(bankSetup && { bankSetup }),
       ...(row.status === "pending" && context && row.verificationBlock?.attemptId === context.attemptId && { verificationBlocked: true }),
       ...(open && context.attemptOutcome === "retry_required" ? { retryRequired: true } : {}),
       ...(receivedReply(row, context) ? { replyReceived: true } : {}),
@@ -644,12 +647,12 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       const login = (await savedLogins(tx, match.companyId)).find(row => row.id === check.identityId);
       if (!login || login.connectionId !== check.connectionId || !login.allowedProfileIds?.includes(login.id) ||
         !loginHolds(login) || !loginInScope(login, match.teamId)) return false;
-    }
-    const bound = match.handoff;
-    if (!bound?.connector?.accountId) return true;
       if (browserRead && (!check.observedService || !login.origins.some(origin => originOf(origin) === check.observedService) ||
         !browserCheckOrigins(pending).some(origin => originOf(origin) === check.observedService) ||
         await providerOfConnection(tx, pending.companyId, login.connectionId) !== "self_hosted")) return false;
+    }
+    const bound = match.handoff;
+    if (!bound?.connector?.accountId) return true;
     const { accountId, identity, provider } = bound.connector;
     if (accountId !== check.accountId || identity !== check.service || bound.connectionId !== check.connectionId) return false;
     // A provider outage defers this duplicate to its own check without undoing the original verified read.
@@ -1098,7 +1101,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         if (row.handoff?.ready && row.handoff.attemptId === binding.expectedAttemptId) {
           return row.handoff.connectionId === connectionId && row.handoff.userId === userId;
         }
-        if (!(await getOpenRequestAttempt(tx, context.threadId))) return false;
+        if (!receivedReply(row, context) && !(await getOpenRequestAttempt(tx, context.threadId))) return false;
         const connection = await requireConnection(tx, companyId, connectionId);
         if (!connection.enabled) return false;
         await readyForVerification(tx, row, { id: newId(), attemptId: binding.expectedAttemptId,
@@ -1221,13 +1224,16 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         if (input.source && (scope !== "resource" || !currentReply || input.status !== "verified" || input.observationRef ||
           row.target.operation !== "read" || input.operation !== "read" || !row.identity))
           throw new ConflictError("This request needs a different resource check");
+        const suppliedBank = row.identity === "hindsight"
+          ? await bankSetupHints(tx, companyId, context.threadId, row.target.resourceId) : undefined;
+        const expectedOrigin = suppliedBank?.endpoint ?? row.target.serviceOrigin;
         let observation;
         if (input.source === "vault" && input.bindingId && row.identity) {
           observation = await readAgentVaultResource(tx, deps, { companyId, agentId, runId, taskId, teamId: row.teamId,
-            service: row.identity, resourceId: row.target.resourceId, bindingId: input.bindingId, requiredAccount });
+            service: row.identity, resourceId: row.target.resourceId, bindingId: input.bindingId, requiredAccount, serviceOrigin: expectedOrigin });
         } else if (input.source === "team_memory") {
           if (requiredAccount || row.identity !== "hindsight") throw new ConflictError("This request needs a different resource check");
-          observation = await readAssignedTeamBank(tx, deps, { companyId, agentId, runId, taskId, teamId: row.teamId, resourceId: row.target.resourceId });
+          observation = await readAssignedTeamBank(tx, deps, { companyId, agentId, runId, taskId, teamId: row.teamId, resourceId: row.target.resourceId, serviceOrigin: expectedOrigin });
         } else if (input.status === "verified" || input.observationRef) {
           observation = await observationForCheck(tx, {
             companyId, agentId, runId, attemptId: context.attemptId, observationRef: input.observationRef,
@@ -1235,6 +1241,17 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
             scope, requiredAccount, denied, registeredService: bound?.registeredService, origins: browserCheckOrigins(row), service: row.identity,
             operation: row.target.operation ?? input.operation ?? "read", resourceId: input.observed,
           });
+        }
+        let serviceOrigin: string | undefined;
+        if (observation && (row.identity === "hindsight" || expectedOrigin)) {
+          if ("serviceOrigin" in observation) serviceOrigin = observation.serviceOrigin;
+          else if (observation.connectionId) {
+            const connection = await requireConnection(tx, companyId, observation.connectionId);
+            if (observation.proof.identityId && observation.invocation.toolName.endsWith("__browser_read") &&
+              await providerOfConnection(tx, companyId, connection.id) === "self_hosted") serviceOrigin = URL.parse(observation.proof.service)?.origin;
+            else if (typeof connection.config.url === "string") serviceOrigin = URL.parse(connection.config.url)?.origin;
+          }
+          if (expectedOrigin && serviceOrigin !== expectedOrigin) throw new ConflictError("Check the requested resource on the server supplied by its owner");
         }
         const sameConnection = !!assignment && !!observation && observation.connectionId === assignment.connectionId;
         const handoff = bound ?? {
@@ -1269,7 +1286,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         await repo.updateAccessRequest(tx, id, { lastCheck: {
           ...(input.operation ? { operation: input.operation } : {}),
           checkedAt: (observation?.checkedAt ?? new Date()).toISOString(), status: input.status, observed: input.observed, evidence,
-          ...(bound?.registeredService && { registeredService: bound.registeredService }),
+          ...(bound?.registeredService && { registeredService: bound.registeredService }), ...(serviceOrigin && { serviceOrigin }),
           ...(observation && { assignmentId: input.handoffId, operation: observation.proof.operation, observationRef: observation.invocation.id,
             scope: "scope" in observation.proof ? observation.proof.scope ?? "resource" : "resource",
             service: bound?.registeredService ?? (nativeBrowserRead ? row.identity ?? observation.proof.service : observation.proof.service),

@@ -58,7 +58,7 @@ export function boundedResponse(response: Response) {
   return new Response(bounded, { status: response.status, statusText: response.statusText, headers: response.headers });
 }
 
-export function customMcpFetch(origins: readonly string[], signal?: AbortSignal, observe?: (response: Response, init: RequestInit) => void | Promise<void>) {
+export function customMcpFetch(origins: readonly string[], signal?: AbortSignal, observe?: (response: Response, init: RequestInit) => void | Promise<void>, fixedResource = false) {
   return async (raw: string | URL, init: RequestInit = {}) => {
     let next = new URL(raw);
     const [resourceOrigin, issuerOrigin] = origins;
@@ -79,7 +79,7 @@ export function customMcpFetch(origins: readonly string[], signal?: AbortSignal,
       if (response.status >= 300 && response.status < 400) {
         await response.body?.cancel();
         const location = response.headers.get("location");
-        if (!location) throw new Error("Invalid redirect");
+        if (fixedResource || !location) throw new Error("Invalid redirect");
         const redirect = new URL(location, next);
         if (redirect.origin !== next.origin || (init.method === "POST" && ![307, 308].includes(response.status))) throw new Error("The destination redirect was refused");
         next = redirect;

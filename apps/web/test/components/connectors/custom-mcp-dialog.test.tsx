@@ -1,6 +1,6 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { api, company, ids } from "@test/fixtures";
+import { api, company, ids, me } from "@test/fixtures";
 import { mockFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 import { CustomMcpSetup } from "@/components/connectors/custom-mcp-dialog";
@@ -76,4 +76,28 @@ it("identifies the sign-in provider and scopes before starting consent", async (
   await user.click(signIn);
   expect(await screen.findByRole("link", { name: "Open provider sign-in" })).toHaveAttribute("href", "https://login.example/authorize");
   expect(calls.find(call => call.url.endsWith("/oauth"))?.body).toMatchObject({ clientId: "ledger-client", confirmPublicResource: true });
+});
+
+it("connects the supplied Hindsight bank from a request with an existing organization key", async () => {
+  const base = api(`/companies/${ids.company}/connectors/custom-mcp/drafts`);
+  const calls = mockFetch([
+    { method: "GET", path: api("/me"), body: me() },
+    { method: "GET", path: api(`/companies/${ids.company}/secrets`), body: { items: [] } },
+    { method: "POST", path: base, body: { draftId: ids.connection, origin: "https://dev.example", callbackUrl: "https://os.example/callback" } },
+    { method: "POST", path: base + "/" + ids.connection + "/probe", body: { status: "discovered", tools: [{ name: "recall", description: "Search" }] } },
+    { method: "POST", path: base + "/" + ids.connection + "/save", body: { connectionId: ids.connection } },
+  ]);
+  const user = userEvent.setup();
+  renderWithProviders(<CustomMcpSetup companyId={ids.company} requestingTeamId={ids.other} initialBank="coding-agent::test"
+    bankSetup={{ endpoint: "https://dev.example", secretKey: "DEV_BANK_KEY" }} accessRequest={{ requestId: ids.accessRequest, expectedAttemptId: ids.task1 }} />, { company: company() });
+  await user.click(screen.getByRole("button", { name: "Add custom connection" }));
+  expect(screen.getByLabelText("Hindsight API base URL")).toHaveValue("https://dev.example");
+  expect(screen.getByLabelText("Bank ID")).toHaveValue("coding-agent::test");
+  await user.click(screen.getByRole("button", { name: "Check server" }));
+  expect(await screen.findByRole("checkbox", { name: /recall/ })).toBeChecked();
+  expect(calls.find(c => c.url.endsWith("/probe"))?.body).toEqual({ credential: { kind: "saved_bearer", key: "DEV_BANK_KEY" } });
+  await user.click(screen.getByRole("checkbox", { name: "Allow the requesting team to read this bank" }));
+  await user.click(screen.getByRole("button", { name: "Add connection" }));
+  expect(await screen.findByRole("status")).toHaveTextContent("Connection added");
+  expect(calls.find(c => c.url.endsWith("/save"))?.body).toMatchObject({ requestingTeamId: ids.other, operations: ["recall"] });
 });

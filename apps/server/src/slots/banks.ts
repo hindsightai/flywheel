@@ -8,6 +8,7 @@ export interface OrganizationBank {
   bankId: string;
   /** A credential rotation can select a different tenant even on the same server. */
   providerFingerprint: string;
+  serviceOrigin?: string;
 }
 
 /** Every service asks this for a team's bank and client. Nothing else derives a bank id. */
@@ -41,14 +42,14 @@ export function createOrganizationBanks(options: OrganizationBanksOptions): Orga
       const providerFingerprint = createHash("sha256")
         .update(JSON.stringify([options.fake ? "fake" : "hindsight", new URL(target.url).href.replace(/\/+$/, ""), target.apiKey || null]))
         .digest("hex");
-      if (options.fake) return { hindsight: options.client, bankId: target.bankId, providerFingerprint };
+      if (options.fake) return { hindsight: options.client, bankId: target.bankId, providerFingerprint, serviceOrigin: new URL(target.url).origin };
       const k = key(target.url, target.apiKey);
       let client = clients.get(k);
       if (!client) {
         client = connect(target.url, target.apiKey);
         clients.set(k, client);
       }
-      return { hindsight: client, bankId: target.bankId, providerFingerprint };
+      return { hindsight: client, bankId: target.bankId, providerFingerprint, serviceOrigin: new URL(target.url).origin };
     },
   };
 }

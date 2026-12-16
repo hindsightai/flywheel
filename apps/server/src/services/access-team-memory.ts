@@ -16,7 +16,7 @@ export type TeamMemoryAccess = {
 /** Recall against the installed team memory slot. The caller cannot choose an endpoint, a key or another team's bank. */
 export async function readAssignedTeamBank(tx: Executor, deps: TeamMemoryAccess, input: {
   companyId: string; agentId: string; runId: string | null | undefined; taskId: string | null;
-  teamId: string | null; resourceId: string;
+  teamId: string | null; resourceId: string; serviceOrigin?: string | undefined;
 }) {
   const { companyId, agentId, runId, resourceId } = input;
   if (!runId || await deps.trust.sourceTrustFor(tx, companyId, agentId, runId))
@@ -28,6 +28,7 @@ export async function readAssignedTeamBank(tx: Executor, deps: TeamMemoryAccess,
   const company = team && await findCompanyById(tx, companyId);
   const target = company && await deps.teamBanks.existing(company, team.id);
   if (!target || target.bankId !== resourceId) throw new ConflictError("The requested bank is outside this team's current memory binding");
+  if (input.serviceOrigin && target.serviceOrigin !== input.serviceOrigin) throw new ConflictError("Read the requested bank on the server supplied by its owner");
   const startedAt = new Date();
   await target.hindsight.recallDocuments({ bankId: resourceId, query: "access verification", tags: [`team:${team.id}`], maxTokens: 1 },
     AbortSignal.timeout(5000));
@@ -41,5 +42,5 @@ export async function readAssignedTeamBank(tx: Executor, deps: TeamMemoryAccess,
   const proof = { kind: "read" as const, service: "hindsight", resourceId, operation: "read", identityId: undefined, accountId: undefined };
   await insertCallEvent(tx, { companyId, invocationId: invocation.id, kind: "upstream_finished", seq: 1,
     data: { accessObservation: proof, teamId: team.id, providerFingerprint: target.providerFingerprint } });
-  return { proof, invocation, checkedAt, connectionId: null };
+  return { serviceOrigin: target.serviceOrigin, proof, invocation, checkedAt, connectionId: null };
 }
