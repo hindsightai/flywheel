@@ -60,7 +60,7 @@ import { providerOf, providerOfConnection } from "./browsers";
 import { applicationKeyOf } from "./connection-reach";
 import type { ConnectorConnectService } from "./connector-connect";
 import type { ConnectorDirectService } from "./connector-direct";
-import { loginAnswers, loginHolds, originOf } from "./saved-login-answers";
+import { browserCheckOrigins, loginAnswers, loginHolds, originOf } from "./saved-login-answers";
 import type { SetupService } from "./setup";
 import type { TaskService } from "./tasks";
 import type { GovernanceBlockers } from "./governance-blockers";
@@ -638,7 +638,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     return matched;
   }
 
-  const sharedReceipts = createAccessReceiptReuse(deps, async (tx, match) => {
+  const sharedReceipts = createAccessReceiptReuse(deps, async (tx, match, pending, browserRead) => {
     const check = match.lastCheck!;
     if (check.identityId) {
       const login = (await savedLogins(tx, match.companyId)).find(row => row.id === check.identityId);
@@ -647,6 +647,9 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     }
     const bound = match.handoff;
     if (!bound?.connector?.accountId) return true;
+      if (browserRead && (!check.observedService || !login.origins.some(origin => originOf(origin) === check.observedService) ||
+        !browserCheckOrigins(pending).some(origin => originOf(origin) === check.observedService) ||
+        await providerOfConnection(tx, pending.companyId, login.connectionId) !== "self_hosted")) return false;
     const { accountId, identity, provider } = bound.connector;
     if (accountId !== check.accountId || identity !== check.service || bound.connectionId !== check.connectionId) return false;
     // A provider outage defers this duplicate to its own check without undoing the original verified read.
@@ -1204,14 +1207,16 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         }
         const scope = row.target.scope ?? "resource";
         const requiredAccount = row.target.requiredAccount;
-        const checkDifferentAccount = input.status === "mismatch" && !!requiredAccount && !!input.observationRef;
-        if (scope === "resource" && !checkDifferentAccount && (input.status === "verified") !== (input.observed === row.target.resourceId)) {
+        const denied = input.status === "mismatch";
+        if (denied && (!input.observationRef || !row.target.operation || input.observed !== row.target.resourceId ||
+          (!assignment && !requiredAccount))) throw new ConflictError("An owner action requires a scoped denial from the requested access path");
+        if (scope === "resource" && input.observed !== row.target.resourceId) {
           throw new ValidationError("Report whether the observed resource matches the requested resource");
         }
         const currentReply = receivedReply(row, context);
         // A reported credential is a hint. A completed sign-in is a specific handoff to verify.
         const allowAlternative = currentReply && !!row.identity && !!row.target.operation && !!(input.observationRef || input.source);
-        const bound = allowAlternative ? null : assignment;
+        const bound = allowAlternative && !denied ? null : assignment;
         if ((input.source === "vault") !== !!input.bindingId) throw new ValidationError("Name the approved binding for a vault read");
         if (input.source && (scope !== "resource" || !currentReply || input.status !== "verified" || input.observationRef ||
           row.target.operation !== "read" || input.operation !== "read" || !row.identity))
@@ -1227,7 +1232,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           observation = await observationForCheck(tx, {
             companyId, agentId, runId, attemptId: context.attemptId, observationRef: input.observationRef,
             connectionId: bound?.connectionId, identityId: bound?.identityId, accountId: bound?.connector?.accountId,
-            ...(input.status === "verified" && { scope, requiredAccount }), registeredService: bound?.registeredService, origins: row.origins, service: row.identity,
+            scope, requiredAccount, denied, registeredService: bound?.registeredService, origins: browserCheckOrigins(row), service: row.identity,
             operation: row.target.operation ?? input.operation ?? "read", resourceId: input.observed,
           });
         }
@@ -1245,22 +1250,21 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           if (!status.accounts.some(account => account.id === accountId && account.status === "ACTIVE"))
             throw new ConflictError("The checked account is no longer authorized");
         }
-        if (checkDifferentAccount && observation && input.observed === row.target.resourceId &&
-          matchesRequiredAccount(requiredAccount, { ...observation.proof, connectionId: observation.connectionId }))
-          throw new ValidationError("The observed resource and account match the requested need");
         if (!bound && input.status === "verified" && !row.identity) {
           throw new ConflictError("Check the declared service using an authorized account");
         }
         const observedService = observation?.proof.service;
         const nativeBrowserRead = !!observation?.connectionId && !!observation.proof.identityId &&
-          row.origins.some(origin => URL.parse(origin)?.origin === observation.proof.service) &&
+          browserCheckOrigins(row).some(origin => URL.parse(origin)?.origin === observation.proof.service) &&
           observation.invocation.toolName.endsWith("__browser_read") &&
           await providerOfConnection(tx, companyId, observation.connectionId) === "self_hosted";
         if (!input.source && observation && !await deps.toolInvocations.canUseObservation({
           companyId, agentId, taskId: context.sourceTaskId, runId: runId ?? null, invocationId: observation.invocation.id, unboundService: bound || sameConnection || nativeBrowserRead ? null : row.identity,
           verifiedProviderAccount: !!handoff.connector,
         }, tx)) throw new ConflictError("The tool or credential used for this check is no longer authorized");
-        const evidence = observation ? `The ${observation.invocation.toolName} call demonstrated ${observation.proof.operation} access.` : input.evidence;
+        const denial = observation && "denial" in observation.proof ? observation.proof.denial : undefined;
+        const denialEvidence = denial === "reauthorization_required" ? "The service requires this account to sign in again." : "The service denied the requested permission for this resource.";
+        const evidence = denied ? denialEvidence : observation ? `The ${observation.invocation.toolName} call demonstrated ${observation.proof.operation} access.` : input.evidence;
         const by: Actor = { kind: "agent", id: agentId };
         await repo.updateAccessRequest(tx, id, { lastCheck: {
           ...(input.operation ? { operation: input.operation } : {}),
@@ -1269,7 +1273,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           ...(observation && { assignmentId: input.handoffId, operation: observation.proof.operation, observationRef: observation.invocation.id,
             scope: "scope" in observation.proof ? observation.proof.scope ?? "resource" : "resource",
             service: bound?.registeredService ?? (nativeBrowserRead ? row.identity ?? observation.proof.service : observation.proof.service),
-            ...(bound?.registeredService && { observedService: observation.proof.service }),
+            ...((bound?.registeredService || nativeBrowserRead) && { observedService: observation.proof.service }),
             ...("bindingVersion" in observation && { bindingId: observation.bindingId, bindingVersion: observation.bindingVersion }),
             ...(observation.proof.accountId && { accountId: observation.proof.accountId }),
             ...(observation.proof.identityId && { identityId: observation.proof.identityId }) }),
@@ -1301,12 +1305,12 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           await sharedReceipts.share(tx, updated!);
           return { ...repo.toAccessRequest(updated!), requestThreadId: context.threadId };
         }
-        const observed = `I reached ${input.observed}. ${input.evidence}`;
+        const observed = denialEvidence;
         const updated = await repo.updateAccessRequest(tx, id, { handoff: null, identityId: handoff.identityId ?? null, seenInBrowser: observed.slice(0, 600) });
         const request = repo.toAccessRequest(updated!);
         await publishAuthoredRequest(tx, { companyId, agentId, taskId }, {
           threadId: context.threadId, deliveryKey: handoff.id, subject: context.subject,
-          body: `${observed} Please connect the account with access to ${row.target.name} (${row.target.resourceId}).`,
+          body: `${observed} ${denial === "reauthorization_required" ? "Reconnect the requested account" : "Grant the requested account access"} to ${row.target.name} (${row.target.resourceId}).`,
         }, { source: accessSource(id), actions: accessRequestActions(request), input });
         return { ...request, requestThreadId: context.threadId };
       });

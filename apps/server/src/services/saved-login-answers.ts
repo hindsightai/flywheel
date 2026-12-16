@@ -47,3 +47,10 @@ export function loginAnswers(login: { id: string; origins: readonly string[] }, 
   const site = wanted.identity ? SIGN_IN_SITE.get(wanted.identity) : undefined;
   return site !== undefined && held.has(site);
 }
+
+/** Older requests can pin the exact saved identity while omitting the sign-in URL. Use the declared service origin in that case. */
+export function browserCheckOrigins(request: { origins: string[]; identity: string | null; target: { requiredAccount?: { identityId?: string | undefined } | undefined } | null }) {
+  if (request.origins.length || !request.target?.requiredAccount?.identityId || !request.identity) return request.origins;
+  const serviceOrigin = SIGN_IN_SITE.get(request.identity);
+  return serviceOrigin ? [serviceOrigin] : [];
+}

@@ -774,14 +774,14 @@ it("keeps a targeted access request pending until its owner verifies the request
   }, credentials)).status).toBe(409);
 });
 
-async function targetedAsk(options: Record<string, unknown> = {}) {
+async function targetedAsk(options: Record<string, unknown> = {}, operation?: string) {
   const { company, agent, token } = await anAgentWhoMayAsk();
   const task = await createTask(ctx, company.id, {
     title: "Publish to Gopher", assignee: { kind: "agent", id: agent.id }, status: "in_progress",
   });
   const run = await startRun(ctx, company.id, agent.id, task.id);
   const permissions = boundAgent(token, run.id);
-  const target = { resourceId: "@gopher8556", name: "Gopher" };
+  const target = { resourceId: "@gopher8556", name: "Gopher", ...(operation && { operation }) };
   const response = await ctx.request("POST", "/api/v1/agents/me/access-requests", {
     ...STUDIO, target, ...options,
     draft: { subject: "Connect Gopher", body: "Please sign in to Gopher.", deliveryKey: newId() },
@@ -792,8 +792,8 @@ async function targetedAsk(options: Record<string, unknown> = {}) {
   const thread = () => ctx.request("GET", threadPath).then((result) => result.json());
   const accessPath = `/api/v1/companies/${company.id}/access-requests/${request.id}`;
   const result = () => ctx.db.select().from(accessRequests).where(eq(accessRequests.id, request.id)).then((rows) => rows[0]!);
-  const verify = (handoffId: string, status: "verified" | "mismatch", observed: string) =>
-    ctx.request("POST", `/api/v1/agents/me/access-requests/${request.id}/verify`, { handoffId, status, observed, evidence: `Studio showed ${observed}.` }, permissions);
+  const verify = (handoffId: string, status: "verified" | "mismatch", observed: string, observationRef?: string) =>
+    ctx.request("POST", `/api/v1/agents/me/access-requests/${request.id}/verify`, { handoffId, status, observed, operation, observationRef, evidence: `Studio showed ${observed}.` }, permissions);
   return { company, agent, task, run, target, request, thread, accessPath, result, verify };
 }
 
@@ -938,7 +938,7 @@ it("hands an ordinary reply back with the request and previously checked connect
   }, boundAgent(token, verificationRun.id));
   expect((await report()).status).toBe(404);
   await ctx.db.update(runs).set({ wakeId: wake!.id }).where(eq(runs.id, verificationRun.id));
-  expect((await report()).status).toBe(200);
+  expect((await report()).status).toBe(409);
 });
 
 it("keeps two checked accounts separate for the same requested property", async () => {
@@ -968,18 +968,20 @@ it("keeps two checked accounts separate for the same requested property", async 
 });
 
 async function captureResourceRead(companyId: string, connectionId: string, run: { id: string }, agentId: string,
-  observation: { resourceId: string; service: string; identityId?: string; accountId?: string }) {
+  observation: { resourceId: string; service: string; identityId?: string; accountId?: string }, denied = false) {
   const entryId = newId();
-  await ctx.db.insert(toolCatalogEntries).values({ id: entryId, companyId, connectionId, name: "test__read", toolName: "read", versionHash: "v1" });
+  const method = denied ? "authorize" : "read";
+  await ctx.db.insert(toolCatalogEntries).values({ id: entryId, companyId, connectionId, name: "test__" + method, toolName: method, versionHash: "v1" });
   const invocationId = newId();
   await ctx.db.insert(toolInvocations).values({ id: invocationId, companyId, connectionId, catalogEntryId: entryId, runId: run.id, agentId,
-    status: "succeeded", toolName: "test__read", argumentsHash: "fixture", catalogVersionHash: "v1", startedAt: new Date(), completedAt: new Date() });
+    status: "succeeded", toolName: "test__" + method, argumentsHash: "fixture", catalogVersionHash: "v1", startedAt: new Date(), completedAt: new Date() });
   await ctx.db.insert(toolCallEvents).values({ id: newId(), companyId, invocationId, seq: 1, kind: "upstream_finished",
-    data: { accessObservation: { ...observation, kind: "read", operation: "read" } } });
+    data: { accessObservation: { ...observation, ...(denied ? { kind: "denied", denial: "resource_permission_required" } : { kind: "read" }), operation: "read" } } });
+  return invocationId;
 }
 
 it("ignores an old browser callback after resuming and reopens the same thread after a mismatch", async () => {
-  const ask = await targetedAsk();
+  const ask = await targetedAsk({}, "read");
   const { company, task, agent, target, thread, accessPath, result, verify } = ask;
   const connectionId = await aConnectionNamed(company.id, "Browser", "hindsight://browser");
   const firstBrowserId = newId();
@@ -1038,16 +1040,20 @@ it("ignores an old browser callback after resuming and reopens the same thread a
       handoffId, status: "verified", observed: target.resourceId, evidence: "Reported the channel ID.",
     }, asAgent(other.apiKey.token))).status).toBe(404);
     expect((await verify(handoffId, "verified", "@wrong")).status).toBe(400);
-    expect((await verify(handoffId, "mismatch", "@wrong")).status).toBe(200);
+    expect((await verify(handoffId, "mismatch", "@wrong")).status).toBe(409);
+    const denial = await captureResourceRead(company.id, connectionId, ask.run, agent.id,
+      { resourceId: target.resourceId, service: "https://studio.youtube.com", identityId: original.identityId }, true);
+    vi.spyOn(ctx.services.toolInvocations, "canUseObservation").mockResolvedValueOnce(true);
+    expect((await verify(handoffId, "mismatch", target.resourceId, denial)).status).toBe(200);
 
     const reviewed = await ctx.request("GET", `/api/v1/companies/${company.id}/access-requests`).then(response => response.json());
     expect(reviewed.items.find((item: AccessRequest) => item.id === ask.request.id)).toMatchObject({
-      status: "pending", lastCheck: { connectionId, identityId: original.identityId, observed: "@wrong", checkedAt: expect.any(String) },
+      status: "pending", lastCheck: { connectionId, identityId: original.identityId, observed: target.resourceId, checkedAt: expect.any(String) },
     });
     const retry = await thread();
     expect(retry.currentAttemptId).toEqual(expect.any(String));
     expect(retry.currentAttemptId).not.toBe(currentAttemptId);
-    expect(JSON.stringify(retry)).toContain("I reached @wrong");
+    expect(JSON.stringify(retry)).toContain("The service denied the requested permission");
     expect((await mailbox()).needsActionCount).toBe(1);
     expect((await start(currentAttemptId)).status).toBe(409);
     expect((await decide(company.id, ask.request.id, { status: "declined", expectedAttemptId: currentAttemptId })).status).toBe(409);
@@ -1105,7 +1111,7 @@ it("hands the exact saved login to the verifying agent", async () => {
 });
 
 it.each(["regular connector", "pending setup"])("accepts only the Composio account started for the active request through %s", async (flow) => {
-  const { company, request, thread, result, verify, target, agent, run } = await targetedAsk({ identity: "youtube", origins: [] });
+  const { company, request, thread, result, verify, target, agent, run } = await targetedAsk({ identity: "youtube", origins: [] }, "read");
   const connectionId = await aConnectionNamed(company.id, "Composio", "https://example.com/mcp");
   const [connection] = (await ctx.services.toolConnections.listConnections(company.id)).filter((row) => row.id === connectionId);
   const provider = vi.spyOn(ctx.services.connectorConnect, "aggregatorConnection").mockResolvedValue(connection);
@@ -1156,7 +1162,11 @@ it.each(["regular connector", "pending setup"])("accepts only the Composio accou
     expect(callback.status).toBe(200);
     const ready = await result();
     expect(ready).toMatchObject({ status: "pending", connectionId: null, handoff: { ready: true, connector: { accountId: "ca_123" } } });
-    expect((await verify(ready.handoff!.id, "mismatch", "other-property")).status).toBe(200);
+    expect((await verify(ready.handoff!.id, "mismatch", "other-property")).status).toBe(409);
+    const denial = await captureResourceRead(company.id, connectionId, run, agent.id,
+      { resourceId: target.resourceId, service: "youtube", accountId: "ca_123" }, true);
+    vi.spyOn(ctx.services.toolInvocations, "canUseObservation").mockResolvedValueOnce(true);
+    expect((await verify(ready.handoff!.id, "mismatch", target.resourceId, denial)).status).toBe(200);
     const retryAttempt = (await thread()).currentAttemptId;
     const recheck = () => ctx.request("POST", `/api/v1/companies/${company.id}/access-requests/${request.id}/recheck`, { expectedAttemptId: retryAttempt });
     status.mockResolvedValue({ ...baseResult, status: "connected", accounts: [{ id: "different-account", alias: alias!, status: "ACTIVE", isDefault: true }] });
@@ -1164,7 +1174,7 @@ it.each(["regular connector", "pending setup"])("accepts only the Composio accou
     authorizationStatus(alias!);
     expect((await recheck()).status).toBe(200);
     const next = await result();
-    expect(next.lastCheck).toMatchObject({ accountId: "ca_123", observed: "other-property", connectionId });
+    expect(next.lastCheck).toMatchObject({ accountId: "ca_123", observed: target.resourceId, connectionId });
     expect(next.handoff).toMatchObject({ ready: true, connector: { accountId: "ca_123" } });
     expect((await recheck()).status).toBe(409);
     status.mockResolvedValue({ ...baseResult, status: "connected", accounts: [] });
@@ -1330,7 +1340,7 @@ it("checks a newly built team's existing empty Hindsight bank without installing
   expect(ctx.hindsight.calls.slice(before)).toEqual([{ operation: "recallDocuments", bankId }]);
 });
 
-it("reopens an answered request with no sign-in connection when its verifier reports missing access", async () => {
+it("keeps an answered request with the team when the verifier has only a prose mismatch", async () => {
   const { company, agent, run, request, thread, result } = await targetedAsk({ identity: "supplier" });
   const { currentAttemptId } = await thread();
   const path = `/api/v1/companies/${company.id}/mailbox/conversations/${request.requestThreadId}`;
@@ -1338,9 +1348,9 @@ it("reopens an answered request with no sign-in connection when its verifier rep
   const report = await ctx.request("POST", `/api/v1/agents/me/access-requests/${request.id}/verify`, {
     handoffId: currentAttemptId, status: "mismatch", observed: "Permission denied", evidence: "The service denied the requested resource.",
   }, boundAgent(agent.apiKey.token, run.id));
-  expect(report.status).toBe(200);
-  expect(await result()).toMatchObject({ status: "pending", lastCheck: { status: "mismatch", connectionId: null } });
-  expect((await thread()).currentAttemptId).not.toBe(currentAttemptId);
+  expect(report.status).toBe(409);
+  expect(await result()).toMatchObject({ status: "pending" });
+  expect((await thread()).currentAttemptId).toBeNull();
 });
 
 it("requires the team's current write grant as well as the service's read-only permission probe", async () => {

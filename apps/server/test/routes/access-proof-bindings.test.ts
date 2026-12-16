@@ -26,12 +26,12 @@ it.each(["Private ledger", "Different public label"])("isolates a threadless pri
   expect(await publicAsk.text()).not.toContain(legacy!.id);
 });
 
-async function askFor(service: string, resourceId: string, tool: string, applicationKey: string, origins: string[] = []) {
+async function askFor(service: string, resourceId: string, tool: string, applicationKey: string, origins: string[] = [], pinnedLogin?: string) {
   const world = await aGrantedCatalog(ctx, [tool], { applicationKey, include: tool });
   const { company, agent, key } = world;
   await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, { extraClaims: ["tools:request", "tools:read", "tools:use"] });
   const request = await (await ctx.request("POST", "/api/v1/agents/me/access-requests", {
-    identity: service, account: service, purpose: "Read supplier balances", origins, target: { resourceId, name: "Supplier", operation: "read" },
+    identity: service, account: service, purpose: "Read supplier balances", origins, target: { resourceId, name: "Supplier", operation: "read", ...(pinnedLogin && { requiredAccount: { identityId: pinnedLogin } }) },
     draft: { subject: "Read account", body: "Check existing access", deliveryKey: newId() },
   }, key)).json();
   const path = `/api/v1/companies/${company.id}/mailbox/conversations/${request.requestThreadId}`;
@@ -51,7 +51,11 @@ it("accepts embedded resources on the administrator-linked custom connection and
     return (await (await ctx.request("POST", "/api/v1/agents/me/tools/mcp_generated__read/call", { arguments: {} }, key)).json()).invocationId;
   };
   const wrong = await call({ _meta: { "hindsight-os/access-observation": { kind: "read", resourceId: "other", operation: "read", service: "supplier", accountId: "operator" } } });
-  expect((await verify((await handoff()).id, wrong, "other", "mismatch")).status).toBe(200);
+  expect((await verify((await handoff()).id, wrong, "other", "mismatch")).status).toBe(409);
+  const denial = await call({ _meta: { "hindsight-os/access-observation": { kind: "denied", denial: "resource_permission_required", resourceId, operation: "read", service: "supplier" } } });
+  expect((await verify((await handoff()).id, denial)).status).toBe(409);
+  const missing = await verify((await handoff()).id, denial, resourceId, "mismatch");
+  expect(missing.status, await missing.clone().text()).toBe(200);
   const retry = await (await ctx.request("GET", path)).json();
   const rechecked = await ctx.request("POST", `/api/v1/companies/${company.id}/access-requests/${request.id}/recheck`, { expectedAttemptId: retry.currentAttemptId });
   expect(rechecked.status, await rechecked.clone().text()).toBe(200);
@@ -65,10 +69,10 @@ it.each([
   ["supplier", "https://ledger.example", "https://ledger.example/supplier/12", "signed_in"],
   ["googleanalytics", "https://analytics.google.com", "articles.example", "unknown"],
 ])("accepts a %s browser read only with the authorized saved identity and exact origin", async (service, origin, resourceId, status) => {
-  const { company, agent, task, run, connection, path, currentAttemptId, verify } =
-    await askFor(service, resourceId, "browser_read", "local_browser", [origin]);
-  await ctx.db.update(toolConnections).set({ config: { url: "hindsight://browser" } }).where(eq(toolConnections.id, connection.id));
   const identityId = newId();
+  const { company, agent, task, run, connection, path, currentAttemptId, verify } =
+    await askFor(service, resourceId, "browser_read", "local_browser", service === "googleanalytics" ? [] : [origin], identityId);
+  await ctx.db.update(toolConnections).set({ config: { url: "hindsight://browser" } }).where(eq(toolConnections.id, connection.id));
   await ctx.db.insert(browserIdentities).values({ id: identityId, companyId: company.id, connectionId: connection.id, name: "buyer",
     origins: [origin], checkUrl: origin, status: status as "unknown" | "signed_in", hasState: true, lastSavedAt: new Date(),
     device: { userAgent: "test", width: 1280, height: 800, timezone: "UTC", locale: "en-US" } });

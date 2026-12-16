@@ -21,7 +21,7 @@ export type ReuseAccessReceipt = (tx: Tx, pending: AccessRequestRow, dryRun: boo
 /** Only a verifier-generated receipt may stand for another request. Recheck the recipient's own grant on apply. */
 export function createAccessReceiptReuse(
   deps: TeamMemoryAccess & { toolInvocations: Pick<ToolInvocationsService, "canUseObservation"> },
-  accountStillAuthorized: (tx: Tx, match: AccessRequestRow) => Promise<boolean>,
+  accountStillAuthorized: (tx: Tx, match: AccessRequestRow, pending: AccessRequestRow, browserRead: boolean) => Promise<boolean>,
   apply: (tx: Tx, row: AccessRequestRow, check: NonNullable<AccessRequestRow["lastCheck"]>, agentId: string,
     threadId: string, attemptId: string, sourceId: string) => Promise<void>,
 ) {
@@ -59,11 +59,11 @@ export function createAccessReceiptReuse(
         eq(toolInvocations.id, check.observationRef), eq(toolInvocations.agentId, agent.id), eq(toolInvocations.status, "succeeded"),
         check.connectionId ? eq(toolInvocations.connectionId, check.connectionId) : isNull(toolInvocations.connectionId), gte(toolInvocations.startedAt, attempt.closedAt)));
       if (!read) continue;
-      if (dryRun) return match.id;
       if (check.connectionId) {
-        if (!await accountStillAuthorized(tx, match)) continue;
+        const browserRead = !!check.identityId && read.toolName.endsWith("__browser_read");
+        if (!await accountStillAuthorized(tx, match, pending, browserRead)) continue;
         if (!await deps.toolInvocations.canUseObservation({ companyId: pending.companyId, agentId: agent.id, taskId: thread.sourceTaskId,
-          runId: null, invocationId: read.id, verifiedProviderAccount: !!match.handoff?.connector?.accountId, unboundService: match.handoff ? null : pending.identity })) continue;
+          runId: null, invocationId: read.id, verifiedProviderAccount: !!match.handoff?.connector?.accountId, unboundService: match.handoff || browserRead ? null : pending.identity })) continue;
       } else {
         if (read.toolName !== "team_memory.recall" || check.accountId || check.identityId || !agent.teamId || (pending.teamId && pending.teamId !== agent.teamId) || check.service !== "hindsight" || check.operation !== "read" ||
           await deps.trust.sourceTrustFor(tx, pending.companyId, agent.id, null)) continue;
@@ -77,6 +77,7 @@ export function createAccessReceiptReuse(
       await apply(tx, pending, check, agent.id, thread.id, context.attemptId, match.id);
       return match.id;
     }
+      if (dryRun) return match.id;
     return null;
   };
 

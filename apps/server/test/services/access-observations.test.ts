@@ -36,3 +36,12 @@ it("records an embedded MCP resource read including empty content, and ignores a
   });
   expect(accessObservation({ content: [{ type: "resource_link", uri: resource.uri }] }, "read", "supplier")).toBeNull();
 });
+
+it("only accepts a typed scoped denial from a non-mutating probe", () => {
+  const read = { ...input, kind: "denied", denial: "resource_permission_required" };
+  expect(accessObservation(answer(read), "read")).toEqual(read);
+  expect(accessObservation(answer({ ...read, denial: "network_timeout" }), "read")).toBeNull();
+  expect(accessObservation(answer({ ...read, kind: "read" }), "read")).toBeNull();
+  expect(accessObservation(answer({ ...read, operation: "write" }), "read")).toBeNull();
+  expect(accessObservation(answer({ ...read, operation: "write", permissionTool: "ledger__update" }), "write")).toBeNull();
+});

@@ -2,14 +2,15 @@ import { z } from "zod";
 import { loginHolds } from "./saved-login-answers";
 import { reportAt } from "./browser-report-evidence";
 import { matchesRequiredAccount, type AccessNeed, type ToolRiskLevel } from "@hindsight-os/shared";
-import { and, desc, eq, gte } from "drizzle-orm";
+import { and, desc, eq, gte, inArray } from "drizzle-orm";
 import { requestThreadAttempts, toolCallEvents, toolInvocations, type Executor } from "@hindsight-os/db";
 import { ConflictError } from "../errors";
 
 const identifier = z.string().trim().min(1).max(240);
 const Observation = z.object({
   service: identifier, resourceId: identifier, operation: identifier,
-  kind: z.enum(["read", "permission", "operation"]),
+  kind: z.enum(["read", "permission", "operation", "denied"]),
+  denial: z.enum(["resource_permission_required", "reauthorization_required"]).optional(),
   scope: z.enum(["account", "resource"]).optional(), identityId: z.uuid().optional(), accountId: identifier.optional(), permissionTool: identifier.optional(),
 });
 const RecordedObservation = Observation.extend({ embeddedResource: z.literal(true).optional() });
@@ -37,6 +38,10 @@ export function accessObservation(result: unknown, risk: ToolRiskLevel, applicat
     return { service: applicationKey, resourceId: uri, operation: "read", kind: "read", embeddedResource: true };
   }
   const { allowed, succeeded, ...observation } = envelope.data._meta["hindsight-os/access-observation"];
+  if (observation.kind === "denied") {
+    return risk === "read" && observation.denial && (observation.operation === "read" || observation.permissionTool) ? observation : null;
+  }
+  if (observation.denial) return null;
   if (observation.kind === "permission" && (allowed !== true || !observation.permissionTool)) return null;
   if (observation.kind === "operation" && (succeeded !== true || observation.operation === "read")) return null;
   if (observation.kind === "operation" ? risk === "read" : risk !== "read") return null;
@@ -67,7 +72,7 @@ export async function observationForCheck(tx: Executor, check: {
   companyId: string; agentId: string; runId: string | null | undefined; attemptId: string; observationRef?: string | undefined;
   connectionId?: string | undefined; identityId?: string | undefined; accountId?: string | undefined;
   scope?: "account" | "resource" | undefined; requiredAccount?: AccessNeed["requiredAccount"];
-  registeredService?: string | undefined; origins: readonly string[]; service: string | null; operation: string; resourceId: string;
+  denied?: boolean; registeredService?: string | undefined; origins: readonly string[]; service: string | null; operation: string; resourceId: string;
 }) {
   if (!check.runId) throw new ConflictError("Read the resource in the verification run first");
   const [attempt] = await tx.select({ closedAt: requestThreadAttempts.closedAt }).from(requestThreadAttempts)
@@ -77,7 +82,7 @@ export async function observationForCheck(tx: Executor, check: {
     .innerJoin(toolCallEvents, and(eq(toolCallEvents.invocationId, toolInvocations.id), eq(toolCallEvents.companyId, check.companyId),
       eq(toolCallEvents.kind, "upstream_finished")))
     .where(and(eq(toolInvocations.companyId, check.companyId), eq(toolInvocations.agentId, check.agentId),
-      eq(toolInvocations.runId, check.runId), eq(toolInvocations.status, "succeeded"), gte(toolInvocations.startedAt, attempt.closedAt),
+      eq(toolInvocations.runId, check.runId), check.denied ? inArray(toolInvocations.status, ["succeeded", "failed"]) : eq(toolInvocations.status, "succeeded"), gte(toolInvocations.startedAt, attempt.closedAt),
       check.connectionId ? eq(toolInvocations.connectionId, check.connectionId) : undefined,
       check.observationRef ? eq(toolInvocations.id, check.observationRef) : undefined))
     .orderBy(desc(toolInvocations.completedAt));
@@ -85,6 +90,7 @@ export async function observationForCheck(tx: Executor, check: {
     const observed = RecordedObservation.safeParse(data.accessObservation);
     if (!observed.success || !invocation.connectionId || !invocation.catalogEntryId || !invocation.completedAt) continue;
     const proof = observed.data;
+    if ((proof.kind === "denied") !== !!check.denied || (check.denied && !proof.denial)) continue;
     if (check.scope && (proof.scope ?? "resource") !== check.scope) continue;
     if (!matchesRequiredAccount(check.requiredAccount, { ...proof, connectionId: invocation.connectionId })) continue;
     const sameLoginOrigin = !!proof.identityId && check.origins.some(origin => URL.parse(origin)?.origin === proof.service);

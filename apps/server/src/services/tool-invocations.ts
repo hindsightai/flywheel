@@ -7,6 +7,7 @@ import { explainHoldInstruction, toolEffect } from "@hindsight-os/shared";
 import { canonicalArgumentsHash } from "../crypto/tool-hashes";
 import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
+import { ResourceAccessDenied } from "../mcp/resource-access-denied";
 import type { McpSession } from "../mcp/client";
 import { insertActivity } from "../repos/task-activity";
 import { insertAuditEvent, listAuditEvents, type NewToolAuditEventRow, type ToolAuditEventRow } from "../repos/tool-audit-events";
@@ -323,6 +324,10 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
       const reasonText = timedOut ? "The tool did not answer in time." : sanitizeFailure(error instanceof Error ? error.message : String(error));
       const latencyMs = Date.now() - startedAt.getTime();
       await finish({ status: "failed", errorCode, latencyMs });
+      // Failed research calls remain failed. A scoped upstream denial can still explain a real owner action.
+      if (error instanceof ResourceAccessDenied && t.riskLevel === "read") {
+        await step("upstream_finished", { accessObservation: error.observation(), ...(session?.oauthGeneration && { oauthGeneration: session.oauthGeneration }) });
+      }
       await step("failed", { errorCode, reason: reasonText, latencyMs });
       await audit({ companyId: t.companyId, type: "call_failed", outcome: "failure", ...actor, connectionId: t.connectionId, toolName: t.name, invocationId: t.invocationId, reasonCode: errorCode, details: { reason: reasonText, latencyMs } });
       deps.log.warn("tool call failed", { companyId: t.companyId, invocationId: t.invocationId, toolName: t.name, errorCode });
@@ -485,8 +490,8 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
       if (currentAccount.config.customMcp === true && currentAccount.authKind === "oauth" &&
         (typeof currentAccount.config.oauthGeneration !== "string" || currentAccount.config.oauthGeneration !== upstream?.data.oauthGeneration)) return false;
       const observed = upstream?.data.accessObservation as
-        { kind?: string; permissionTool?: string } | undefined;
-      if (observed?.kind === "permission") {
+        { kind?: string; permissionTool?: string; operation?: string } | undefined;
+      if (observed?.kind === "permission" || (observed?.kind === "denied" && observed.operation !== "read")) {
         const action = observed.permissionTool && await findEntryByNameWithApplication(tx, input.companyId, observed.permissionTool);
         if (!action || action.row.connectionId !== call.connectionId || action.row.status !== "active" ||
           action.row.riskLevel === "read" || !allowed.some(tool => tool.id === action.row.id)) return false;
