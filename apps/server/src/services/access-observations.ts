@@ -8,7 +8,7 @@ const identifier = z.string().trim().min(1).max(240);
 const Observation = z.object({
   service: identifier, resourceId: identifier, operation: identifier,
   kind: z.enum(["read", "permission", "operation"]),
-  identityId: z.uuid().optional(), accountId: identifier.optional(),
+  identityId: z.uuid().optional(), accountId: identifier.optional(), permissionTool: identifier.optional(),
 });
 type Observation = z.infer<typeof Observation>;
 
@@ -34,7 +34,7 @@ export function accessObservation(result: unknown, risk: ToolRiskLevel, applicat
     return { service: applicationKey, resourceId: uri, operation: "read", kind: "read" };
   }
   const { allowed, succeeded, ...observation } = envelope.data._meta["hindsight-os/access-observation"];
-  if (observation.kind === "permission" && allowed !== true) return null;
+  if (observation.kind === "permission" && (allowed !== true || !observation.permissionTool)) return null;
   if (observation.kind === "operation" && (succeeded !== true || observation.operation === "read")) return null;
   if (observation.kind === "operation" ? risk === "read" : risk !== "read") return null;
   if (observation.kind === "read" && observation.operation !== "read") return null;

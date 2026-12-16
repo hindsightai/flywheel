@@ -10,7 +10,7 @@ it("ignores prose, arguments echoed in content, errors and mismatched operation 
     expect(accessObservation(result, "read")).toBeNull();
 });
 it("accepts a non-mutating permission probe for write access and an existing operation receipt", () => {
-  const probe = { ...input, kind: "permission", operation: "write" };
+  const probe = { ...input, kind: "permission", operation: "write", permissionTool: "supplier__update" };
   expect(accessObservation(answer({ ...probe, allowed: false }), "read")).toBeNull();
   expect(accessObservation(answer(probe), "read")).toBeNull();
   expect(accessObservation(answer({ ...probe, allowed: true }), "read")).toEqual(probe);

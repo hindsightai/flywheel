@@ -1287,3 +1287,30 @@ it("reopens an answered request with no sign-in connection when its verifier rep
   expect(await result()).toMatchObject({ status: "pending", lastCheck: { status: "mismatch", connectionId: null } });
   expect((await thread()).currentAttemptId).not.toBe(currentAttemptId);
 });
+
+it("requires the team's current write grant as well as the service's read-only permission probe", async () => {
+  const { company, agent, key, profile } = await aGrantedCatalog(ctx, ["search_pages", "create_page"], { include: "search_pages" });
+  await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, {
+    extraClaims: ["tools:read", "tools:use", "tools:request"],
+  });
+  const response = await ctx.request("POST", "/api/v1/agents/me/access-requests", {
+    account: "Purchasing", identity: "notion", purpose: "Maintain supplier records",
+    target: { resourceId: "purchasing", name: "Purchasing", operation: "write" },
+    draft: { subject: "Write access", body: "Please enable writes.", deliveryKey: newId() },
+  }, key);
+  const request = await response.json();
+  const path = `/api/v1/companies/${company.id}/mailbox/conversations/${request.requestThreadId}`;
+  const { currentAttemptId } = await (await ctx.request("GET", path)).json();
+  await ctx.request("POST", path + "/reply", { deliveryKey: newId(), expectedAttemptId: currentAttemptId, body: "Try now." });
+  ctx.fakeMcp.answer("search_pages", { _meta: { "hindsight-os/access-observation": {
+    kind: "permission", allowed: true, operation: "write", permissionTool: "notion__create_page", service: "notion", resourceId: "purchasing",
+  } } });
+  const probe = await (await ctx.request("POST", "/api/v1/agents/me/tools/notion__search_pages/call", { arguments: {} }, key)).json();
+  const verify = () => ctx.request("POST", `/api/v1/agents/me/access-requests/${request.id}/verify`, {
+    handoffId: currentAttemptId, observationRef: probe.invocationId, operation: "write", status: "verified", observed: "purchasing", evidence: "Checked capability.",
+  }, key);
+  expect((await verify()).status).toBe(409);
+  await ctx.request("POST", `/api/v1/companies/${company.id}/tool-profiles/${profile.id}/entries`, { effect: "include", selector: { toolName: "create_page" } });
+  expect((await verify()).status).toBe(200);
+  expect(ctx.fakeMcp.calls.filter(call => call.name === "create_page")).toHaveLength(0);
+});

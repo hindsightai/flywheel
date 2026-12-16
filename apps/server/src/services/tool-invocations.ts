@@ -474,8 +474,17 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
       const { verdict } = await assess({ ...input, arguments: args }, entry, scope, new Date(), { kind: "preview" });
       if (verdict.decision !== "allow") return false;
       if ((await deps.toolConnections.missingCredentials(input.companyId, call.connectionId)).length) return false;
-      const credentials = await deps.secrets.resolveForTool({ ...input, connectionId: call.connectionId });
       const events = await listCallEvents(db, input.companyId, call.id);
+      const observed = events.find(event => event.kind === "upstream_finished")?.data.accessObservation as
+        { kind?: string; permissionTool?: string } | undefined;
+      if (observed?.kind === "permission") {
+        const action = observed.permissionTool && await findEntryByNameWithApplication(db, input.companyId, observed.permissionTool);
+        if (!action || action.row.connectionId !== call.connectionId || action.row.status !== "active" ||
+          action.row.riskLevel === "read" || !allowed.some(tool => tool.id === action.row.id)) return false;
+        const current = await assess({ ...input, arguments: {} }, action, scope, new Date(), { kind: "preview" });
+        if (current.verdict.decision !== "allow") return false;
+      }
+      const credentials = await deps.secrets.resolveForTool({ ...input, connectionId: call.connectionId });
       const original = events.find(event => event.kind === "credential_resolved");
       return credentials.ok && !!original && isDeepStrictEqual(credentials.versions, original.data.versions);
     },
