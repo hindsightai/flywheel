@@ -215,7 +215,7 @@ jobs:
           target: bare
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ghcr.io/vectorize-io/flywheel-browser:${{ env.VERSION }}
+          tags: ghcr.io/hindsightai/flywheel-browser:${{ env.VERSION }}
           labels: org.opencontainers.image.source=https://github.com/hindsightai/flywheel
           cache-from: type=gha
           cache-to: type=gha,mode=max
@@ -225,7 +225,7 @@ jobs:
           target: full
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ghcr.io/vectorize-io/flywheel-browser:${{ env.VERSION }}-full
+          tags: ghcr.io/hindsightai/flywheel-browser:${{ env.VERSION }}-full
           labels: org.opencontainers.image.source=https://github.com/hindsightai/flywheel
           cache-from: type=gha
           cache-to: type=gha,mode=max
@@ -369,7 +369,7 @@ jobs:
           for suffix in "" "-runtime"; do
             docker buildx imagetools create --tag "$IMAGE:$channel$suffix" "$IMAGE:$VERSION$suffix"
           done
-          browser=ghcr.io/vectorize-io/flywheel-browser
+          browser=ghcr.io/hindsightai/flywheel-browser
           docker buildx imagetools create --tag "$browser:$channel-full" "$browser:$VERSION-full"
       - name: Verify Docker users can pull without signing in
         run: |

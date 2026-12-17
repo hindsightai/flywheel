@@ -9,7 +9,7 @@ import { registerBrowserInstallCommand } from "./browser-install";
 import { realExec, type Exec } from "./exec";
 import { writeEnvValue } from "./harness-setup";
 import { currentPaths, type InstancePaths } from "./home";
-import { VERSION } from "./version";
+import { BROWSER_REPOSITORY, VERSION } from "./version";
 
 /**
  * The browser relay in a container, from the image that each release publishes. It runs what the `browser` service in
@@ -17,15 +17,14 @@ import { VERSION } from "./version";
  * 9222 on loopback. `update` moves it to the new release's image.
  */
 
-const REPOSITORY = "ghcr.io/vectorize-io/flywheel-browser";
 export const BROWSER_PORT = 9222;
 /** The container name in docker/compose.yaml. VMs that followed the older README run it. */
 const COMPOSE_CONTAINER = "flywheel-browser";
 export const BROWSER_RELAY_URL = `http://127.0.0.1:${BROWSER_PORT}`;
 
 /** The full image of a release: a virtual display and a Chromium with no `--headless`. */
-export function browserImage(version: string): string {
-  return `${REPOSITORY}:${version}-full`;
+export function browserImage(version: string, repository = BROWSER_REPOSITORY): string {
+  return `${repository}:${version}-full`;
 }
 
 export function browserContainer(config: InstanceConfig): string {

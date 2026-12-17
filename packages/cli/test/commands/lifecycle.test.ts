@@ -316,7 +316,7 @@ function upgradeHarness(id: string, o: { service?: "running" | "stopped" | "none
     if (file === "tar") {
       mkdirSync(join(options!.cwd!, "package", "dist"), { recursive: true });
       writeFileSync(join(options!.cwd!, "package", "dist", "index.js"), "");
-      writeFileSync(join(options!.cwd!, "package", "package.json"), JSON.stringify({ name: "@hindsightai/flywheel", version: "0.3.0", ...(o.memory || o.contractSince ? { flywheel: { ...o.memory, ...(o.contractSince ? { contractSince: o.contractSince } : {}) } } : {}) }));
+      writeFileSync(join(options!.cwd!, "package", "package.json"), JSON.stringify({ name: "@hindsightai/flywheel", version: "0.3.0", flywheel: { browserRepository: "ghcr.io/hindsightai/flywheel-browser", ...o.memory, ...(o.contractSince ? { contractSince: o.contractSince } : {}) } }));
       return { code: 0, stdout: "", stderr: "" };
     }
     if (file === "docker" && args[0] === "pull") {
@@ -595,7 +595,7 @@ test("update pulls the new browser image before the drain, and replaces the cont
   const h = upgradeHarness("browser", { browser: "ok" });
   const result = await runUpdate({ check: false, yes: true }, h.deps);
   assert.equal(result.installed, "0.3.0");
-  const image = "ghcr.io/vectorize-io/flywheel-browser:0.3.0-full";
+  const image = "ghcr.io/hindsightai/flywheel-browser:0.3.0-full";
   assert.deepEqual(h.events, ["download", "npm install", `pull ${image}`, "drain", "stop (shim 0.2.1)", "copy (shim 0.2.1)", "copy (shim 0.2.1)", "start (shim 0.3.0)", `browser ${image}`, "end drain"]);
   assert.deepEqual(readConfig(h.paths)?.browser, { image });
   const backup = JSON.parse(readFileSync(join(listBackups(h.paths)[0]!.dir, "config.json"), "utf8"));
@@ -605,7 +605,7 @@ test("update pulls the new browser image before the drain, and replaces the cont
 test("a failed browser pull stops nothing and names docker login ghcr.io", async () => {
   const h = upgradeHarness("browser-denied", { browser: "pull fails" });
   await assert.rejects(runUpdate({ check: false, yes: true }, h.deps), /docker login ghcr\.io/);
-  assert.deepEqual(h.events, ["download", "npm install", "pull ghcr.io/vectorize-io/flywheel-browser:0.3.0-full"]);
+  assert.deepEqual(h.events, ["download", "npm install", "pull ghcr.io/hindsightai/flywheel-browser:0.3.0-full"]);
   assert.equal(h.shimVersion(), "0.2.1");
 });
 
@@ -629,7 +629,7 @@ test("when the new browser does not start, the old one starts again and the upda
   const result = await runUpdate({ check: false, yes: true }, h.deps);
   assert.equal(result.installed, "0.3.0");
   const old = "ghcr.io/vectorize-io/flywheel-browser:0.2.1-full";
-  assert.deepEqual(h.events.filter((e) => e.startsWith("browser")), ["browser ghcr.io/vectorize-io/flywheel-browser:0.3.0-full", `browser ${old}`]);
+  assert.deepEqual(h.events.filter((e) => e.startsWith("browser")), ["browser ghcr.io/hindsightai/flywheel-browser:0.3.0-full", `browser ${old}`]);
   assert.equal(readConfig(h.paths)?.browser?.image, old);
   assert.ok(h.lines.some((l) => l.includes("port is taken") && l.includes(old)));
 });
@@ -685,7 +685,7 @@ test("with no service and Flywheel in a terminal, update leaves the browser alon
 test("with no service and nothing running, update moves the browser after the shim swap", async () => {
   const h = upgradeHarness("no-service-browser", { service: "none", browser: "ok" });
   await runUpdate({ check: false, yes: true }, h.deps);
-  const image = "ghcr.io/vectorize-io/flywheel-browser:0.3.0-full";
+  const image = "ghcr.io/hindsightai/flywheel-browser:0.3.0-full";
   assert.deepEqual(h.events.filter((e) => e.startsWith("browser")), [`browser ${image}`]);
   assert.equal(readConfig(h.paths)?.browser?.image, image);
 });
@@ -829,14 +829,14 @@ test("rollback with no service finishes when the browser cannot start", async ()
   const result = await runRollback({ yes: true }, { ...h.deps, seccompProfile });
   assert.equal(result.rolledBack, true);
   assert.equal(h.shimVersion(), "0.2.1");
-  assert.equal(readConfig(h.paths)?.browser?.image, "ghcr.io/vectorize-io/flywheel-browser:0.3.0-full", "config.json names the browser that runs");
+  assert.equal(readConfig(h.paths)?.browser?.image, "ghcr.io/hindsightai/flywheel-browser:0.3.0-full", "config.json names the browser that runs");
   assert.match(h.lines.at(-1)!, /0\.2\.1 is installed/);
 });
 
 test("rollback to a backup with no browser keeps the browser that runs, and says so", async () => {
   const h = await updatedHarness("rollback-browser-later");
   // The person started the browser after the update.
-  const image = "ghcr.io/vectorize-io/flywheel-browser:0.3.0-full";
+  const image = "ghcr.io/hindsightai/flywheel-browser:0.3.0-full";
   writeConfig(h.paths, { ...readConfig(h.paths)!, browser: { image } });
   writeFileSync(h.paths.envFile, `FLYWHEEL_BROWSER_RELAY_URL=http://127.0.0.1:9222\nFLYWHEEL_BROWSER_RELAY_TOKEN=${"b".repeat(64)}\n`);
   const result = await runRollback({ yes: true }, h.deps);
@@ -1150,7 +1150,7 @@ test("when the previous version fails after rollback --keep-data, the current ve
   assert.equal(result.exitCode, 1);
   assert.equal(h.shimVersion(), "0.3.0");
   assert.deepEqual(h.events, ["drain", "stop (shim 0.3.0)", "start (shim 0.2.1)", "stop (shim 0.2.1)", "start (shim 0.3.0)", "end drain"]);
-  assert.equal(readConfig(h.paths)?.browser?.image, "ghcr.io/vectorize-io/flywheel-browser:0.3.0-full", "config.json names the browser that runs");
+  assert.equal(readConfig(h.paths)?.browser?.image, "ghcr.io/hindsightai/flywheel-browser:0.3.0-full", "config.json names the browser that runs");
   assert.equal(readFileSync(join(h.paths.postgres, "PG_VERSION"), "utf8"), "19\n");
   assert.ok(!h.events.some((e) => e.startsWith("copy")));
   assert.equal(readManifest(h.paths)?.previous, "0.2.1", "a later rollback can try again");

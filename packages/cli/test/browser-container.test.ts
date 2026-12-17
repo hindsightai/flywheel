@@ -32,7 +32,7 @@ test("browser start runs the release's full image on 127.0.0.1:9222, with what d
   const lines: string[] = [];
   await startBrowser(paths, { exec, say: (l) => lines.push(l) });
 
-  const image = `ghcr.io/vectorize-io/flywheel-browser:${VERSION}-full`;
+  const image = `ghcr.io/hindsightai/flywheel-browser:${VERSION}-full`;
   assert.equal(browserImage(VERSION), image);
   assert.ok(calls.some((c) => c.key === `docker pull ${image}`));
   const run = calls.find((c) => c.args[0] === "run")!;

@@ -10,7 +10,7 @@ import { listBackups, restoreBackup, takeBackup } from "../instance-backup";
 import { activateManagedCli, readManifest } from "../managed-install";
 import { readPid } from "../pid";
 import { assertOneInstance } from "../upgrade-steps";
-import { compareVersions, memoryReleaseOf, VERSION, type MemoryRelease } from "../version";
+import { browserRepositoryOf, compareVersions, memoryReleaseOf, VERSION, type MemoryRelease } from "../version";
 import { askInTerminal, cannotAsk, managerFor, memoryVersion, positiveMinutes, replaceBrowser, restartCommandOption, serviceInstalledFor, swapVersion, upgradeContext, withRestartCommand, type UpdateDeps } from "./update";
 
 export interface RollbackOptions {
@@ -81,8 +81,8 @@ function configOf(paths: InstancePaths): InstanceConfig {
  * the data. Each memory value that is the current release's own is marked, so a later update moves it as a release
  * value. `release` is the current release's memory service, or null when its package.json cannot say.
  */
-function configKeepingData(config: InstanceConfig, current: string, previous: string, release: MemoryRelease | null): InstanceConfig {
-  const browser = config.browser?.image === browserImage(current) ? { browser: { image: browserImage(previous) } } : {};
+function configKeepingData(config: InstanceConfig, currentImage: string, previousImage: string, release: MemoryRelease | null): InstanceConfig {
+  const browser = config.browser?.image === currentImage ? { browser: { image: previousImage } } : {};
   const memory = config.hindsight;
   // Only a memory service on this computer runs a package or an image of a release.
   if (memory.mode !== "managed") return { ...config, ...browser };
@@ -218,8 +218,10 @@ async function keepDataRollback(options: RollbackOptions, deps: UpdateDeps, o: {
     return { rolledBack: false };
   }
 
-  const configForTo = configKeepingData(config, current, previous, memoryReleaseOf(installedPackage(paths, current)));
-  const previousMemory = memoryReleaseOf(installedPackage(paths, previous));
+  const currentPackage = installedPackage(paths, current);
+  const previousPackage = installedPackage(paths, previous);
+  const configForTo = configKeepingData(config, browserImage(current, browserRepositoryOf(currentPackage)), browserImage(previous, browserRepositoryOf(previousPackage)), memoryReleaseOf(currentPackage));
+  const previousMemory = memoryReleaseOf(previousPackage);
   const memory = config.hindsight;
   if (memory.mode === "managed" && previousMemory && previousMemory.memoryPackage !== memory.package) {
     const later = configForTo.hindsight.mode === "managed" && configForTo.hindsight.keptFromRelease ? " The next update moves it with the release." : "";

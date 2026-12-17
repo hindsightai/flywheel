@@ -11,6 +11,13 @@ export function memoryDependencyPins(packageSpec: string): string[] {
   return Object.hasOwn(manifest.memoryDependencyPins, packageSpec) ? manifest.memoryDependencyPins[packageSpec]! : [];
 }
 
+// Older packages predate the registry transfer and did not declare a browser repository.
+export function browserRepositoryOf(packageJson: unknown): string {
+  const repo = (packageJson as { flywheel?: { browserRepository?: string } } | null)?.flywheel?.browserRepository;
+  return repo || "ghcr.io/vectorize-io/flywheel-browser";
+}
+
+export const BROWSER_REPOSITORY = browserRepositoryOf(manifest);
 export const VERSION: string = manifest.version;
 
 /** The path of this package's package.json. The server reads the release notes of the running version from it. */

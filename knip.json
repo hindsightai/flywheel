@@ -4,6 +4,8 @@
     "packages/media-toolkit/**"
   ],
   "ignoreBinaries": [
+    "helm",
+    "openssl",
     "script",
     "kubectl"
   ],

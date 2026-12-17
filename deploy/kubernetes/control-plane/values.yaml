@@ -25,7 +25,7 @@ nodeSelector: {}
 # Optional team-profile relay. Keep this a singleton with its own durable profile volume.
 browser:
   enabled: false
-  image: ghcr.io/vectorize-io/flywheel-browser:next-full
+  image: ghcr.io/hindsightai/flywheel-browser:next-full
   profileClaim: flywheel-browser-profiles
   runtimeClassName: ""
   # Relative to kubelet's seccomp directory on every eligible browser node.

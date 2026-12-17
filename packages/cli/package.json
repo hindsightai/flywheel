@@ -10,7 +10,7 @@
   "engines": { "node": ">=22.19.0" },
   "publishConfig": { "registry": "https://registry.npmjs.org", "access": "public" },
   "repository": { "type": "git", "url": "https://github.com/hindsightai/flywheel.git", "directory": "packages/cli" },
-  "flywheel": { "memoryPackage": "hindsight-api==1.2.0", "memoryImage": "ghcr.io/vectorize-io/hindsight:1.2.0" },
+  "flywheel": { "browserRepository": "ghcr.io/hindsightai/flywheel-browser", "memoryPackage": "hindsight-api==1.2.0", "memoryImage": "ghcr.io/vectorize-io/hindsight:1.2.0" },
   "memoryDependencyPins": { "hindsight-api==1.2.0": ["opentelemetry-api==1.45.3"] },
   "scripts": {
     "dev": "tsx src/index.ts",

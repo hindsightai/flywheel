@@ -17,7 +17,7 @@ import { readPid } from "../pid";
 import { checkChannel, download, notesOf, type Channel, type ChannelCheck } from "../registry";
 import { CommandService, detectServiceManager, type ServiceManager } from "../service-manager";
 import { apiUrlOf, assertOneInstance, drainAndWait, endDrain, realClock, startDrain, waitForDatabasesDown, waitHealthy, type Clock, type Fetch, type Health } from "../upgrade-steps";
-import { compareVersions, MEMORY, memoryReleaseOf, PACKAGE_NAME, VERSION, type MemoryRelease } from "../version";
+import { browserRepositoryOf, compareVersions, MEMORY, memoryReleaseOf, PACKAGE_NAME, VERSION, type MemoryRelease } from "../version";
 
 /**
  * What `update` and `rollback` need of a service manager. `exited` gives a reason when the started process is gone
@@ -328,18 +328,20 @@ export async function runUpdate(options: UpdateOptions, given: UpdateDeps = {}):
   }
 
   const staging = mkdtempSync(join(tmpdir(), "flywheel-update-"));
+  let nextBrowser: string | null = null;
   let nextMemory: MemoryRelease | null = null;
   try {
     say(tarball ? `Unpacking ${tarball}` : `Downloading ${latest}`);
     const file = tarball ?? (await download(exec, latest, staging));
     if ((await exec("tar", ["-xzf", file], { cwd: staging, timeoutMs: 120_000 })).code !== 0) throw new Error(tarball ? `Could not unpack ${tarball}` : "Could not unpack the download");
     stageManagedCli(paths, { version: latest, packageRoot: join(staging, "package"), installDependencies: deps.installDependencies ?? npmInstallIn });
-    nextMemory = memoryReleaseOf(JSON.parse(readFileSync(join(staging, "package", "package.json"), "utf8")));
+    const metadata = JSON.parse(readFileSync(join(staging, "package", "package.json"), "utf8"));
+    nextMemory = memoryReleaseOf(metadata);
+    if (config.browser) nextBrowser = browserImage(latest, browserRepositoryOf(metadata));
   } finally {
     rmSync(staging, { recursive: true, force: true });
   }
   // The browser image downloads now too, so a failed pull stops nothing.
-  const nextBrowser = config.browser ? browserImage(latest) : null;
   if (nextBrowser) {
     say(`Downloading ${nextBrowser}`);
     await pullBrowserImage(exec, nextBrowser);
