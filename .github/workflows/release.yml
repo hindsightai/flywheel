@@ -343,6 +343,9 @@ jobs:
           node scripts/publish-package.mjs "$1" "$VERSION"
 
   image-channels:
+    concurrency:
+      group: image-channel-${{ contains(needs.version.outputs.version, '-next.') && 'next' || 'latest' }}
+      cancel-in-progress: false
     needs: [version, publish]
     runs-on: ubuntu-latest
     permissions:
@@ -356,15 +359,21 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Follow the published npm channel
+      - name: Promote the published images
         run: |
           channel=latest
           if [[ "$VERSION" == *-next.* ]]; then channel=next; fi
-          # Re-running an older release must not roll a channel back.
-          published=$(npm view "@hindsightai/flywheel@$channel" version --prefer-online)
-          if [[ "$published" != "$VERSION" ]]; then
-            echo "$channel points to $published. Keeping the channel images."
-            exit 0
+          # Compare against GHCR itself. The npm read endpoint can lag a successful publish.
+          if metadata=$(docker buildx imagetools inspect "$IMAGE:$channel" --format '{{json .Image}}' 2>"$RUNNER_TEMP/inspect-error"); then
+            previous=$(jq -er '[.[].config.Labels["org.opencontainers.image.version"]] | unique | select(length == 1) | .[0]' <<< "$metadata")
+            newest=$(printf '%s\n' "$VERSION" "$previous" | sort -V | tail -1)
+            if [[ "$newest" != "$VERSION" ]]; then
+              echo "$channel already points to newer release $previous."
+              exit 0
+            fi
+          elif ! grep -Eiq 'manifest unknown|not found' "$RUNNER_TEMP/inspect-error"; then
+            cat "$RUNNER_TEMP/inspect-error" >&2
+            exit 1
           fi
           for suffix in "" "-runtime"; do
             docker buildx imagetools create --tag "$IMAGE:$channel$suffix" "$IMAGE:$VERSION$suffix"
@@ -374,9 +383,11 @@ jobs:
       - name: Verify Docker users can pull without signing in
         run: |
           config=$(mktemp -d)
-          for suffix in "" "-runtime"; do
-            if ! docker --config "$config" manifest inspect "$IMAGE:$VERSION$suffix" > /dev/null; then
-              echo "::error::Anonymous registry access failed. Check that the flywheel container package has public visibility."
+          channel=latest
+          if [[ "$VERSION" == *-next.* ]]; then channel=next; fi
+          for ref in "$IMAGE:$VERSION" "$IMAGE:$VERSION-runtime" "$IMAGE:$channel" "$IMAGE:$channel-runtime" "ghcr.io/hindsightai/flywheel-browser:$channel-full"; do
+            if ! docker --config "$config" manifest inspect "$ref" > /dev/null; then
+              echo "::error::Anonymous registry access failed for $ref. Check the tag and package visibility."
               exit 1
             fi
           done
