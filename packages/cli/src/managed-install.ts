@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { commandFor } from "./exec";
 import type { InstancePaths } from "./home";
 import { compareVersions } from "./version";
 
@@ -26,7 +27,8 @@ export function managedManifest(source: string): string {
  * depend on, and npm also runs the lifecycle script that the embedded Postgres binaries need.
  */
 export function npmInstallIn(dir: string): void {
-  const result = spawnSync("npm", ["install", "--omit=dev", "--no-audit", "--no-fund", "--no-package-lock"], { cwd: dir, encoding: "utf8", timeout: 600_000 });
+  const npm = commandFor("npm", ["install", "--omit=dev", "--no-audit", "--no-fund", "--no-package-lock"]);
+  const result = spawnSync(npm.file, npm.args, { cwd: dir, encoding: "utf8", timeout: 600_000, shell: npm.shell });
   if (result.status !== 0) throw new Error(`Could not install the dependencies of flywheel: ${result.error?.message ?? result.stderr.trim().split("\n").pop() ?? "unknown error"}`);
 }
 
