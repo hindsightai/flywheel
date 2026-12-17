@@ -16,7 +16,7 @@ test("defaultConfig is embedded Postgres, managed Hindsight, loopback ports", ()
   assert.equal(c.version, 1);
   assert.deepEqual(c.server, { port: 4800 });
   assert.deepEqual(c.web, { port: 3200 });
-  assert.deepEqual(c.database, { mode: "embedded", port: 54330 });
+  assert.deepEqual(c.database, { mode: "embedded", port: 54330, engine: "pg0" });
   assert.deepEqual(c.hindsight, { mode: "managed", port: 8888, package: "hindsight-api==1.2.0", image: "ghcr.io/vectorize-io/hindsight:1.2.0", llmProvider: "openai", pg0Instance: "flywheel-default", pg0Port: 54331 });
 });
 
@@ -61,6 +61,7 @@ test("an external config.json from an older release loads with only its address,
   };
   writeFileSync(paths.config, JSON.stringify(old));
   const config = readConfig(paths);
+  assert.deepEqual(config?.database, old.database, "an existing cluster keeps its original engine");
   assert.deepEqual(config?.hindsight, { mode: "external", url: "https://api.hindsight.vectorize.io" });
   writeConfig(paths, config!);
   assert.deepEqual(JSON.parse(readFileSync(paths.config, "utf8")).hindsight, { mode: "external", url: "https://api.hindsight.vectorize.io" });

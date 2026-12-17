@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { z } from "zod";
 import type { InstancePaths } from "./home";
+import { pg0Asset } from "./pg0";
 import { releaseFile } from "./release-check";
 import { MEMORY, PACKAGE_JSON_PATH, VERSION } from "./version";
 
@@ -18,7 +19,7 @@ export const InstanceConfig = z.object({
   /** The address people use to reach this instance, when a proxy serves it. Both servers stay on loopback. */
   publicUrl: z.url().optional(),
   database: z.discriminatedUnion("mode", [
-    z.object({ mode: z.literal("embedded"), port: Port }),
+    z.object({ mode: z.literal("embedded"), port: Port, engine: z.literal("pg0").optional() }),
     z.object({ mode: z.literal("external"), url: z.url() }),
   ]),
   /**
@@ -69,13 +70,17 @@ export function isManaged(config: InstanceConfig): config is ManagedConfig {
   return config.hindsight.mode === "managed";
 }
 
+export function defaultDatabase(port = 54330): Extract<InstanceConfig["database"], { mode: "embedded" }> {
+  return { mode: "embedded", port, ...(pg0Asset() ? { engine: "pg0" } : {}) };
+}
+
 export function defaultConfig(instanceId: string): ManagedConfig {
   return {
     version: 1,
     instanceId,
     server: { port: 4800 },
     web: { port: 3200 },
-    database: { mode: "embedded", port: 54330 },
+    database: defaultDatabase(),
     hindsight: { mode: "managed", port: 8888, package: MEMORY.memoryPackage, image: MEMORY.memoryImage, llmProvider: "openai", pg0Instance: `flywheel-${instanceId}`, pg0Port: 54331 },
   };
 }

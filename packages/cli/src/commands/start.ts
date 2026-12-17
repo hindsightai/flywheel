@@ -12,6 +12,7 @@ import { migrateAndSeed } from "../migrate";
 import { readPid } from "../pid";
 import { realExec } from "../exec";
 import { checkForRelease, scheduleReleaseChecks } from "../release-check";
+import { Pg0Cluster } from "../pg0";
 import { EmbeddedCluster, takeShutdownSignals } from "../postgres";
 import { Supervisor, type ChildSpec } from "../supervisor";
 import { PACKAGE_NAME } from "../version";
@@ -107,7 +108,7 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
   // The screen is product copy; command lines and the memory service's resolution chain stay in the log files.
   const note = (line: string) => logs.write("supervisor", line);
   const sup = new Supervisor({ log: say, detail: note });
-  let cluster: EmbeddedCluster | null = null;
+  let cluster: EmbeddedCluster | Pg0Cluster | null = null;
   let secrets: (SecretReader & { close(): Promise<void> }) | null = null;
   let credentialWatcher: { stop(): void } | null = null;
   let stopReleaseChecks: (() => void) | null = null;
@@ -129,7 +130,7 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
 
   try {
     if (config.database.mode === "embedded") {
-      cluster = new EmbeddedCluster({ dataDir: paths.postgres, port: config.database.port, log: (l) => logs.write("postgres", l) });
+      cluster = config.database.engine === "pg0" ? new Pg0Cluster(paths, config.database.port) : new EmbeddedCluster({ dataDir: paths.postgres, port: config.database.port, log: (l) => logs.write("postgres", l) });
       const { initialised } = await cluster.start();
       say(initialised ? `postgres initialised at ${paths.postgres}` : `postgres started on :${config.database.port}`);
     }

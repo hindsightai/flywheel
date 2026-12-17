@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { isManaged, webUrl, type InstanceConfig } from "./config";
 import { realExec, type Exec } from "./exec";
 import type { InstancePaths } from "./home";
+import { Pg0Cluster } from "./pg0";
 import { memoryStore } from "./instance-backup";
 
 /**
@@ -101,11 +102,17 @@ export async function waitForDatabasesDown(paths: InstancePaths, config: Instanc
   const containerRuns = async () => container !== null && (await exec("docker", ["ps", "-q", "-f", `name=^${container}$`], { timeoutMs: 30_000 })).stdout.trim() !== "";
   const started = o.now();
   let askedMemory = false;
+  let askedControl = false;
   for (;;) {
     const running = [control, memory].filter((f): f is string => f !== null && existsSync(f));
     const memoryRuns = (memory !== null && running.includes(memory)) || (await containerRuns());
     if (container && memoryRuns) running.push(`the container ${container}`);
     if (running.length === 0) return;
+    if (control && running.includes(control) && !askedControl && o.now() - started >= PG0_GRACE_MS &&
+        config.database.mode === "embedded" && config.database.engine === "pg0") {
+      askedControl = true;
+      await new Pg0Cluster(paths, config.database.port).stopLeftover();
+    }
     if (memoryRuns && !askedMemory && o.now() - started >= PG0_GRACE_MS) {
       askedMemory = true;
       if (container) await exec("docker", ["stop", container], { timeoutMs: 120_000 });

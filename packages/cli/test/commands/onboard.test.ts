@@ -29,7 +29,7 @@ test("planOnboard picks free ports starting at the defaults, and reuses a health
   );
   assert.equal(plan.config.server.port, 4801);
   assert.equal(plan.config.web.port, 3200);
-  assert.deepEqual(plan.config.database, { mode: "embedded", port: 54330 });
+  assert.deepEqual(plan.config.database, { mode: "embedded", port: 54330, engine: "pg0" });
   assert.deepEqual(plan.config.hindsight, { mode: "external", url: "http://localhost:8888" });
 });
 

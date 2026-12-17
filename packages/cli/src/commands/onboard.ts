@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import * as p from "@clack/prompts";
 import type { Command } from "commander";
 import pc from "picocolors";
@@ -7,7 +9,7 @@ import { openUrl } from "../browser";
 import { ensureBrowser } from "../browser-install";
 import { ensureCodexSandbox } from "../codex-sandbox";
 import { ensureMedia } from "../media-install";
-import { defaultConfig, HINDSIGHT_CLOUD_URL, normalizePublicUrl, readConfig, shownUrl, writeConfig, type HindsightLlmProvider, type InstanceConfig, type ManagedHindsight } from "../config";
+import { defaultConfig, defaultDatabase, HINDSIGHT_CLOUD_URL, normalizePublicUrl, readConfig, shownUrl, writeConfig, type HindsightLlmProvider, type InstanceConfig, type ManagedHindsight } from "../config";
 import { realExec, type Exec } from "../exec";
 import { claudeSignedIn, codexSignedIn, setUpHarnesses, terminalHarnessDeps, writeEnvValue } from "../harness-setup";
 import { setUpImages, terminalImageChoice } from "../image-setup";
@@ -200,7 +202,7 @@ export async function planOnboard(
     config.database = { mode: "external", url: input.env.FLYWHEEL_DATABASE_URL };
     notes.push(`database: ${hidePassword(input.env.FLYWHEEL_DATABASE_URL)} (FLYWHEEL_DATABASE_URL)`);
   } else {
-    config.database = { mode: "embedded", port: await pickPort(Number(input.env.FLYWHEEL_PG_PORT) || 54330, isPortFree) };
+    config.database = defaultDatabase(await pickPort(Number(input.env.FLYWHEEL_PG_PORT) || 54330, isPortFree));
     notes.push(`database: embedded Postgres on :${config.database.port}`);
   }
   // Memory simulated in memory, which is what CI, offline work on the web app, and the install verification ask for.
@@ -331,6 +333,9 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
     const memory = interactive && !decided ? await (deps.chooseMemory ?? askMemory)(deps.healthy ?? realHealthy) : null;
     const plan = await planOnboard({ instanceId: paths.instanceId, env: options.env, dev: options.dev ?? false, memory: memory ?? undefined }, { ...deps, exec });
     config = publicUrl ? { ...plan.config, publicUrl } : plan.config;
+    // Recreating a missing config must not feed an existing legacy cluster to pg0.
+    if (config.database.mode === "embedded" && existsSync(join(paths.postgres, "PG_VERSION")) &&
+        !existsSync(join(paths.root, "pg0"))) delete config.database.engine;
     writeConfig(paths, config);
     if (memory && memory.kind !== "embedded" && memory.apiKey) writeEnvValue(paths.envFile, "FLYWHEEL_HINDSIGHT_API_KEY", memory.apiKey);
     if (memory?.kind === "embedded" && memory.model?.apiKey) writeEnvValue(paths.envFile, MEMORY_MODEL_KEY, memory.model.apiKey);
