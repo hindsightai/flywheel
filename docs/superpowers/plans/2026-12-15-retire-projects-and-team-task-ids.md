@@ -14,8 +14,10 @@
 
 - The additive migration reserves existing prefixes and assigns keys to existing teams. The PostgreSQL migration test checks stored identifiers and the organization counter across the upgrade.
 - Catalog, custom and imported team creation use the shared reservation path. Concurrent creation, a conflicting explicit key and a rename have regression coverage.
-- Team task allocation is in progress. Route coverage includes a custom purchasing function with a collaborator from another team, simultaneous children of an explicitly team-owned task, unscoped organization work and a private chat with a team agent.
-- The legacy project allocator is still active. Preflight, bundle compatibility, project retirement and the upgrade rehearsal are pending.
+- Team-scoped work uses the owning team’s abbreviation. The team board filters by ownership before pagination. Organization-level work keeps the organization namespace. Existing task IDs remain immutable.
+- Projects have been removed from HTTP and agent tools, UI creation and filtering, scheduling, governance and cost attribution. Old project page URLs explain the retirement and link to tasks.
+- The version 2 organization export carries team references and suggested abbreviations. The version 1 reader accepts project-free bundles and rejects populated project references before import.
+- The owner confirmed the pre-launch installation has no project records. This supersedes the project conversion, preflight CLI and staged migration steps in the original rollout below. Migration 0224 locks the table, checks it is empty and removes the schema. Migration 0225 adds nullable task team ownership. The upgrade test verifies existing task IDs and audit rows survive.
 
 ## Global constraints
 

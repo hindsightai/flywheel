@@ -128,7 +128,7 @@ export const AGENT_ROLE_CHARTERS: Record<AgentRole, string> = {
   ]),
   pm: charter("pm", [
     "Turning goals into tasks with a clear definition of done.",
-    "Priorities inside a project and the order work ships in.",
+    "Priorities across the team’s work and the order work ships in.",
     "The brief: context, constraints, and what success looks like, written down before work starts.",
     "Keeping the thread honest about scope: what is in, what is out, and what changed.",
   ]),

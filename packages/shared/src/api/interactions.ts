@@ -141,13 +141,12 @@ export const ItemVerdictsPayload = z.object({
   requireReasonOn: z.array(z.enum(["approve", "reject", "defer"])).default(["reject"]),
 });
 
-export const SuggestedTask = z.object({
+export const SuggestedTask = z.strictObject({
   clientKey: Key,
   title: z.string().trim().min(1).max(200),
   description: z.string().max(50000).default(""),
   priority: TaskPriority.default(0),
   assignee: Actor.nullable().default(null),
-  projectId: Id.nullable().default(null),
   parentClientKey: Key.nullable().default(null),
 });
 export const SuggestedTasksPayload = z.object({ prompt: Prompt.default("Create these tasks?"), tasks: z.array(SuggestedTask).min(1).max(50) });

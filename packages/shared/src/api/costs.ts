@@ -14,7 +14,6 @@ export const CostEvent = z
     companyId: Id,
     agentId: Id.nullable(),
     taskId: Id.nullable(),
-    projectId: Id.nullable(),
     runId: Id.nullable(),
     provider: z.string(),
     model: z.string(),
@@ -79,7 +78,7 @@ export const CostBreakdownRow = z
   .meta({ id: "CostBreakdownRow" });
 export type CostBreakdownRow = z.infer<typeof CostBreakdownRow>;
 
-export const CostBreakdownBy = z.enum(["agent", "model", "provider", "project", "user"]);
+export const CostBreakdownBy = z.enum(["agent", "model", "provider", "user"]);
 export type CostBreakdownBy = z.infer<typeof CostBreakdownBy>;
 
 export const CostBreakdown = z.object({ by: CostBreakdownBy, from: z.iso.datetime(), to: z.iso.datetime(), rows: z.array(CostBreakdownRow) }).meta({ id: "CostBreakdown" });

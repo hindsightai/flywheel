@@ -56,7 +56,7 @@ export interface ToolProfileInput {
 
 export interface ToolAccessSnapshot {
   entry: { id: string; connectionId: string; applicationKey: string; toolName: string; riskLevel: ToolRiskLevel; versionHash: string; status: "active" | "disabled" | "quarantined" | "removed" };
-  agent: { id: string; preset: TrustPresetName; boundary: { allowedToolClasses: readonly ToolClassName[]; projectIds: readonly string[]; taskIds: readonly string[]; allowedSecretBindings: readonly string[] } | null };
+  agent: { id: string; preset: TrustPresetName; boundary: { allowedToolClasses: readonly ToolClassName[]; taskIds: readonly string[]; allowedSecretBindings: readonly string[] } | null };
   policies: readonly ToolPolicyInput[];
   /** Only the profiles bound to this agent (or the company), already resolved by the caller. */
   profiles: readonly ToolProfileInput[];

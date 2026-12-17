@@ -119,10 +119,9 @@ describe("tool catalog", () => {
 
   it("lists the P2 tool set with unique names, each with a declared claim set and a side-effect class", () => {
     expect(CATALOG.map((t) => t.name)).toEqual([
-      "me", "inbox", "list_agents", "get_agent", "list_tasks", "get_task", "get_task_context", "list_comments", "list_documents", "get_document", "list_document_revisions", "read_document_review", "respond_to_review_comment", "list_projects", "get_project",
+      "me", "inbox", "list_agents", "get_agent", "list_tasks", "get_task", "get_task_context", "list_comments", "list_documents", "get_document", "list_document_revisions", "read_document_review", "respond_to_review_comment",
       "create_task", "update_task", "cancel_task", "create_work_product", "move_work_product", "record_review", "stop_work_product", "list_work_products", "find_similar_work", "read_similar_work", "get_work_memory_context", "write_work_memory_source", "record_work_summary", "get_feedback_context", "record_feedback_decision", "read_feedback_decision", "reflect_on_feedback_decisions", "read_lookback_source", "reflect_on_lookbacks", "complete_lookback", "reconcile_publication", "record_work_product_evidence", "manage_work_definition", "configure_work_product_evidence", "get_work_product", "update_work_product", "read_deliverable", "write_deliverable", "checkout_task", "release_task", "reply_to_message", "add_comment", "report_progress", "upsert_document", "edit_document", "change_charter", "attach_file", "read_task_file", "hand_over", "suggest_tasks", "request_task_changes", "request_review", "block_task", "set_dependencies", "schedule_wake", "reassign_task", "hire_agent", "retire_agent", "create_team", "create_function", "install_catalog_entry", "ask_user_questions", "reply_to_request", "withdraw_question", "request_approval",
       "request_credential", "request_access", "list_access_requests", "recheck_access_request", "acknowledge_access_answer", "classify_access_request", "verify_access", "list_connections",
-      "create_project",
       "propose_rule",
       "write_plan",
       "request_plan_approval",
@@ -717,48 +716,9 @@ describe("tool catalog", () => {
     expect(z.object(hire.input).safeParse({ role: "chief_vibes" }).success).toBe(false);
   });
 
-  /**
-   * P10c R13. The walk on 2026-10-24 opened four projects through this tool — named after metrics, with no dates —
-   * and twenty-eight tasks went into them in one evening. The tool now asks for the fields that make a project
-   * finishable, because a model that is told "a project" with no end makes a folder.
-   */
-  it("create_project asks for a start date and says a project is bounded work", async () => {
-    const create = CATALOG.find((t) => t.name === "create_project")!;
-    expect(create.stub).toBeUndefined();
-    expect(create.claims).toEqual(["delegation:tasks:create"]);
-    expect(Object.keys(create.input).sort()).toEqual(["key", "leadAgentId", "name", "parentProjectId", "startDate", "targetDate"]);
-    expect(create.description).toMatch(/bounded piece of work/i);
-
-    const input = z.object(create.input);
-    // A name alone is what the walk sent: it is no longer a project.
-    expect(input.safeParse({ name: "Production" }).success).toBe(false);
-    expect(input.safeParse({ name: "Production", startDate: "2026-10-24", targetDate: "2026-11-21" }).success).toBe(true);
-    // A date that is not one never reaches the server.
-    expect(input.safeParse({ name: "Production", startDate: "next Friday", targetDate: "2026-11-21" }).success).toBe(false);
-
-    const calls: { method: string; path: string; body: unknown }[] = [];
-    const api = (async (method: string, path: string, body?: unknown) => {
-      calls.push({ method, path, body });
-      return {};
-    }) as Parameters<typeof create.call>[1];
-    const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
-    await create.call(input.parse({ name: "Pitch the ten brands", startDate: "2026-10-24", targetDate: "2026-11-21" }), api, env);
-    expect(calls).toEqual([
-      {
-        method: "POST",
-        path: "/api/v1/agents/me/projects",
-        body: { name: "Pitch the ten brands", startDate: "2026-10-24", targetDate: "2026-11-21" },
-      },
-    ]);
-  });
-
-  /** P10c R20: a temp is an agent hired for one project; the tool is where the Chief says which project. */
-  it("hire_agent can name the project a temp is hired for, and still hires without one", async () => {
-    const hire = CATALOG.find((t) => t.name === "hire_agent")!;
-    const input = z.object(hire.input);
-    expect(input.parse({ role: "general" }).hiredForProjectId).toBeUndefined();
-    expect(input.parse({ role: "general", hiredForProjectId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50" }).hiredForProjectId).toBe("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50");
-    expect(hire.description).toMatch(/retired when the project/i);
+  it("exposes team task tools without any project controls", () => {
+    expect(CATALOG.map(tool => tool.name)).not.toContain("create_project");
+    expect(CATALOG.find(tool => tool.name === "hire_agent")!.input).not.toHaveProperty("hiredForProjectId");
   });
 
   it("asking and suggesting both go to the interactions door on the bound task, and a suggestion needs no key to invent", async () => {

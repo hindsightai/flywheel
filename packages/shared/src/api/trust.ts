@@ -14,7 +14,6 @@ export const ToolClass = z.enum(LOW_TRUST_TOOL_CLASSES);
 export const LowTrustBoundary = z
   .object({
     allowedToolClasses: z.array(ToolClass).default([]),
-    projectIds: z.array(Id).default([]),
     taskIds: z.array(Id).default([]),
     /**
      * P5a: the vault keys a reviewed agent's tool calls may resolve.
@@ -23,6 +22,7 @@ export const LowTrustBoundary = z
      */
     allowedSecretBindings: z.array(SecretKey).default([]),
   })
+  .strict()
   .meta({ id: "LowTrustBoundary" });
 export type LowTrustBoundary = z.infer<typeof LowTrustBoundary>;
 

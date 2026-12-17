@@ -50,11 +50,6 @@ export const Agent = z
     reportsToAgentId: Id.nullable(),
     /** The agent that hired this one, when an agent did; null for every hire the operator made. */
     hiredByAgentId: Id.nullable(),
-    /**
-     * P10c R20, R24: a temp — hired for one project, and retired when that project is completed or cancelled. Null
-     * for everyone permanent, which is every agent hired before this phase.
-     */
-    hiredForProjectId: Id.nullable(),
     harness: AgentHarness.nullable(),
     /**
      * Derived from the harness, never stored: what this agent can actually do.
@@ -88,7 +83,17 @@ export const AgentHired = Agent.extend({ apiKey: AgentApiKeyIssued }).meta({ id:
 export type AgentHired = z.infer<typeof AgentHired>;
 
 /** Roadmap P0: a hire is a role. Everything else is optional and the server fills it from the role (see `domain/roles.ts`). */
-export const AgentHire = z
+function withoutRetiredHireScope<T extends z.ZodObject>(schema: T) {
+  return z.preprocess((input: z.input<T>, ctx) => {
+    if (input && typeof input === "object" && "hiredForProjectId" in input && input.hiredForProjectId != null) {
+      ctx.addIssue({code: "custom", path: ["hiredForProjectId"], message: "Project-scoped hires have been retired"});
+      return z.NEVER;
+    }
+    return input;
+  }, schema);
+}
+
+const AgentHireShape = z
   .object({
     role: AgentRole.default("general"),
     /** Defaults to `AGENT_ROLE_NAMES[role]`; numbered " 2", " 3", … when the company already has that name. */
@@ -110,13 +115,8 @@ export const AgentHire = z
      * environment, which for every company that exists is the `Local` row created with it.
      */
     environmentId: Id.nullable().optional(),
-    /**
-     * P10c R20: the project this hire is a temp for. Optional with **no default**, so an absent key stays absent
-     * from the parse output and `AgentHire.parse({})` is unchanged; absent or null means the hire is permanent.
-     */
-    hiredForProjectId: Id.nullable().optional(),
-  })
-  .meta({ id: "AgentHire" });
+  });
+export const AgentHire = withoutRetiredHireScope(AgentHireShape).meta({ id: "AgentHire" });
 export type AgentHire = z.infer<typeof AgentHire>;
 export type AgentHireInput = z.input<typeof AgentHire>;
 
@@ -161,7 +161,7 @@ export type OrgChart = z.infer<typeof OrgChart>;
 /** The longest charter a lead may write for a hire. */
 export const HIRE_CHARTER_MAX_CHARS = 2000;
 
-export const AgentHireByAgent = z
+const AgentHireByAgentShape = z
   .object({
     role: AgentRole.default("general"),
     name: AgentName.optional(),
@@ -177,12 +177,10 @@ export const AgentHireByAgent = z
      */
     roleKey: Slug.optional(),
     taskId: Id.nullable().default(null),
-    /** P10c R20: an agent that needs a pair of hands for one project hires a temp, which goes when the project closes. */
-    hiredForProjectId: Id.nullable().default(null),
     /** PRD 4.11: the hypothesis, goal or test the hire names as its reason. */
     ...ReasonLinkFields,
-  })
-  .meta({ id: "AgentHireByAgent" });
+  });
+export const AgentHireByAgent = withoutRetiredHireScope(AgentHireByAgentShape).meta({ id: "AgentHireByAgent" });
 export type AgentHireByAgent = z.infer<typeof AgentHireByAgent>;
 export type AgentHireByAgentInput = z.input<typeof AgentHireByAgent>;
 

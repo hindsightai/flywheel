@@ -11,14 +11,13 @@ import {
 const ID = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
 
 describe("TaskCreate", () => {
-  it("defaults description, status (todo), priority, assignee, project, parent, due date, function, type and fields", () => {
+  it("defaults description, status (todo), priority, assignee, parent, due date, function, type and fields", () => {
     expect(TaskCreate.parse({ title: "Write the script" })).toEqual({
       title: "Write the script",
       description: "",
       status: "todo",
       priority: 0,
       assignee: null,
-      projectId: null,
       parentTaskId: null,
       dueDate: null,
       businessFunctionId: null,
@@ -47,12 +46,11 @@ describe("TaskCreate", () => {
 });
 
 describe("TaskPatch", () => {
-  it("requires at least one field, forbids the identifier, and accepts nulls for assignee, project, parent, and due date", () => {
+  it("requires at least one field, forbids the identifier, and accepts nulls for assignee, parent, and due date", () => {
     expect(TaskPatch.safeParse({}).success).toBe(false);
     expect(TaskPatch.safeParse({ identifier: "OPS-9" }).success).toBe(false);
-    expect(TaskPatch.parse({ assignee: null, projectId: null, parentTaskId: null, dueDate: null })).toEqual({
+    expect(TaskPatch.parse({ assignee: null, parentTaskId: null, dueDate: null })).toEqual({
       assignee: null,
-      projectId: null,
       parentTaskId: null,
       dueDate: null,
     });

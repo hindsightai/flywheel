@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { MeasureDefine } from "@hindsightai/shared";
 import type { CompanyBundle, CompanyExport, ExportPreview, FidelityReport, ImportJob, ImportPreview, ImportResult, Skill } from "@hindsightai/shared";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createBusinessFunction, createTeam, createCompany, createProject, createTask, hireAgent } from "../support/fixtures";
+import { createBusinessFunction, createTeam, createCompany, createTask, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 /**
@@ -30,14 +30,14 @@ async function richCompany() {
   const labelRes = await ctx.request("POST", `/api/v1/companies/${companyId}/labels`, { name: "Urgent", color: "danger" });
   expect(labelRes.status, await labelRes.clone().text()).toBe(201);
   const label = await labelRes.json();
-  const project = await createProject(ctx, companyId, { key: "OPS", name: "Operations", lead: { kind: "agent", id: ceo.id } });
-  const parent = await createTask(ctx, companyId, { title: "Plan the launch", description: "Everything before day one.", projectId: project.id, assignee: { kind: "agent", id: writer.id }, priority: 2 });
-  const child = await createTask(ctx, companyId, { title: "Write the announcement", parentTaskId: parent.id, projectId: project.id });
+  const launchTeam = await createTeam(ctx, companyId, { name: "Launch operations", slug: "launch-operations", taskKey: "LNCH" });
+  const parent = await createTask(ctx, companyId, { teamId: launchTeam.id, title: "Plan the launch", description: "Everything before day one.", assignee: { kind: "agent", id: writer.id }, priority: 2 });
+  const child = await createTask(ctx, companyId, { title: "Write the announcement", parentTaskId: parent.id });
   await ctx.request("PUT", `/api/v1/companies/${companyId}/tasks/${parent.id}/labels`, { labelIds: [label.id] });
   await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${parent.id}/comments`, { body: "Start with the audience." });
   const skill = await (await ctx.request("POST", `/api/v1/companies/${companyId}/skills`, { files: [{ path: "SKILL.md", body: "---\nname: house-style\ndescription: How we write.\n---\n\n# House style\n\nShort sentences.\n" }] })).json();
   await ctx.request("PUT", `/api/v1/companies/${companyId}/skills/${skill.id}/agents`, { agentIds: [writer.id] });
-  await ctx.request("POST", `/api/v1/companies/${companyId}/routines`, { name: "Weekly digest", taskTitle: "Digest for {date}", instructions: "Summarise the week.", agentId: writer.id, projectId: project.id, onOverlap: "queue_one", onMissed: "catch_up", skipWhenQuiet: true, skills: ["house-style"], trigger: { kind: "schedule", schedule: { kind: "interval", everyMinutes: 10080 } } });
+  await ctx.request("POST", `/api/v1/companies/${companyId}/routines`, { name: "Weekly digest", taskTitle: "Digest for {date}", instructions: "Summarise the week.", agentId: writer.id, onOverlap: "queue_one", onMissed: "catch_up", skipWhenQuiet: true, skills: ["house-style"], trigger: { kind: "schedule", schedule: { kind: "interval", everyMinutes: 10080 } } });
   await ctx.request("POST", `/api/v1/companies/${companyId}/pipelines`, { key: "intake", name: "Intake", stages: [{ key: "new", name: "New", position: 0 }, { key: "done", name: "Done", position: 1, isTerminal: true }] });
   const pipelines = await (await ctx.request("GET", `/api/v1/companies/${companyId}/pipelines`)).json();
   const pipeline = pipelines.items[0];
@@ -50,7 +50,7 @@ async function richCompany() {
   // What must not travel: a secret value.
   const secretRes = await ctx.request("PUT", `/api/v1/companies/${companyId}/secrets/API_KEY`, { value: SECRET_VALUE });
   expect(secretRes.status, await secretRes.clone().text()).toBeLessThan(300);
-  return { companyId, ceo, writer, project, parent, child, skill };
+  return { companyId, ceo, writer, parent, child, skill };
 }
 
 describe("export", () => {
@@ -74,26 +74,37 @@ describe("export", () => {
   });
 
   it("carries everything the company defines, under slugs and keys rather than ids", () => {
-    expect(exported.counts).toEqual({ labels: 1, agents: 2, skills: 1, projects: 1, tasks: 2, comments: 1, routines: 1, pipelines: 1, documents: 1 });
-    expect(bundle.schema).toBe("flywheel-company-bundle/1");
+    expect(exported.counts).toEqual({ labels: 1, agents: 2, skills: 1, tasks: 2, comments: 1, routines: 1, pipelines: 1, documents: 1 });
+    expect(bundle.schema).toBe("flywheel-company-bundle/2");
     expect(bundle.company).toMatchObject({ name: "Acme", slug: "acme" });
     expect(bundle.agents.map((a) => [a.slug, a.reportsToSlug, a.skillSlugs])).toEqual([
       ["ada", null, []],
       ["wren", "ada", ["house-style"]],
     ]);
     const plan = bundle.tasks.find((t) => t.title === "Plan the launch")!;
-    expect(plan).toMatchObject({ assigneeSlug: "wren", projectKey: "OPS", labels: ["Urgent"], priority: 2 });
+    expect(plan).toMatchObject({ assigneeSlug: "wren", labels: ["Urgent"], priority: 2 });
     expect(plan.comments).toEqual([expect.objectContaining({ body: "Start with the audience.", authorSlug: null })]);
     expect(bundle.tasks.find((t) => t.title === "Write the announcement")?.parentIdentifier).toBe(plan.identifier);
-    expect(bundle.routines[0]).toMatchObject({ name: "Weekly digest", agentSlug: "wren", projectKey: "OPS", onOverlap: "queue_one", onMissed: "catch_up", skipWhenQuiet: true, skills: ["house-style"], triggers: [{ kind: "schedule", schedule: { kind: "interval", everyMinutes: 10080 } }] });
+    expect(bundle.routines[0]).toMatchObject({ name: "Weekly digest", agentSlug: "wren", onOverlap: "queue_one", onMissed: "catch_up", skipWhenQuiet: true, skills: ["house-style"], triggers: [{ kind: "schedule", schedule: { kind: "interval", everyMinutes: 10080 } }] });
     expect(bundle.pipelines[0]).toMatchObject({ key: "intake", transitions: [{ fromKey: "new", toKey: "done" }] });
     // A stage gives its skill by slug.
     expect(bundle.pipelines[0]!.stages.map((stage) => [stage.key, stage.skillSlug])).toEqual([["new", "house-style"], ["done", null]]);
     expect(bundle.documents).toEqual([{ ownerKind: "company", ownerRef: null, key: "handbook", title: "Handbook", body: "Be kind.", purpose: "How the team treats people.", maxChars: 2000 }]);
-    expect(bundle.projects[0]).toMatchObject({ key: "OPS", leadSlug: "ada" });
+    expect(bundle).not.toHaveProperty("projects");
     // Beyond the provenance line, nothing in the bundle is an id of this instance: every reference is a slug or a key.
     expect(bundle.source.companyId).toBe(companyId);
     expect(JSON.stringify({ ...bundle, source: null })).not.toContain(companyId);
+  });
+
+  it("opens project-free legacy bundles and identifies unsupported references", async () => {
+    const preview = (legacy: unknown) => ctx.request("POST", `/api/v1/companies/${companyId}/imports/preview`, {
+      source: {type: "inline", bundle: legacy}, target: {mode: "existing_company"},
+    });
+    const legacy = { ...bundle, schema: "hindsight-company-bundle/1", projects: [], tasks: bundle.tasks.map(task => ({...task, projectKey: null})) };
+    const ok = await preview(legacy);
+    expect(ok.status, await ok.clone().text()).toBe(200);
+    expect((await preview({...legacy, projects: [{key:"OLD"}]})).status).toBe(400);
+    expect((await preview({...legacy, tasks: [{...legacy.tasks[0], projectKey: "OLD"}]})).status).toBe(400);
   });
 
   it("names the secrets the company needs, never their values", () => {
@@ -169,7 +180,9 @@ describe("import", () => {
     const child = tasks.find((t: { title: string }) => t.title === "Write the announcement");
     expect(plan.assignee).toEqual({ kind: "agent", id: wren.id });
     expect(child.parentTaskId).toBe(plan.id);
-    expect(plan.identifier).toMatch(/^OPS-\d+$/);
+    expect(plan.teamId).toBeTruthy();
+    expect(child.teamId).toBe(plan.teamId);
+    expect(plan.identifier).toMatch(/^LNCH-\d+$/);
     const thread = await (await ctx.request("GET", `/api/v1/companies/${target}/tasks/${plan.id}/thread`)).json();
     expect(thread.items.filter((i: { type: string }) => i.type === "comment").map((i: { comment: { body: string } }) => i.comment.body)).toEqual(["Start with the audience."]);
     const labels = await (await ctx.request("GET", `/api/v1/companies/${target}/tasks/${plan.id}/labels`)).json();
@@ -204,7 +217,6 @@ describe("import", () => {
       ["create", "ada-2", "ada is already here; renamed; named Ada the Second"],
       ["create", "wren-2", "wren is already here; renamed"],
     ]);
-    expect(renamed.projects[0]).toMatchObject({ action: "create", plannedRef: "OPSB" });
     expect(renamed.labels[0]).toMatchObject({ action: "skip", reason: "already here; reused" });
     expect(renamed.envInputs.find((e) => e.key === "API_KEY")?.status).toBe("present");
     const skipped: ImportPreview = await (await ctx.request("POST", `/api/v1/companies/${companyId}/imports/preview`, { source: { type: "inline", bundle }, target: { mode: "existing_company" }, collisionStrategy: "skip" })).json();
@@ -216,8 +228,6 @@ describe("import", () => {
     const agents = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents`)).json()).items;
     expect(agents.map((a: { slug: string }) => a.slug).sort()).toEqual(["ada", "ada-2", "wren", "wren-2"]);
     expect(agents.find((a: { slug: string }) => a.slug === "ada-2")).toMatchObject({ name: "Ada the Second", status: "active" });
-    const projects = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/projects`)).json()).items;
-    expect(projects.map((p: { key: string }) => p.key).sort()).toEqual(["OPS", "OPSB"]);
     const skills = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/skills`)).json()).items;
     expect(skills.filter((s: { builtIn: boolean }) => !s.builtIn).map((s: { slug: string }) => s.slug).sort()).toEqual(["house-style", "house-style-2"]);
     // The renamed routine names the renamed skill, which the import created for it.

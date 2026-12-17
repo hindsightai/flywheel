@@ -8,7 +8,6 @@ export * from "./api/agents";
 export * from "./api/actors";
 export * from "./api/access-requests";
 export * from "./api/agent-connections";
-export * from "./api/projects";
 export * from "./api/tasks";
 export * from "./api/documents";
 export * from "./api/search";

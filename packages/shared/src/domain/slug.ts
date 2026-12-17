@@ -25,7 +25,7 @@ function clampSlug(slug: string): string {
   return slug.slice(0, SLUG_MAX_LENGTH).replace(/-+$/, "");
 }
 
-/** Task identifier prefix: the `OPS` in `OPS-12`. Shared by companies (`task_key`) and, in phase 3, projects (`key`). */
+/** Task identifier prefix: the `OPS` in `OPS-12`. Shared by organizations and teams. */
 export const TaskKey = z.string().regex(/^[A-Z]{2,6}$/, "Use 2 to 6 uppercase letters");
 export type TaskKey = z.infer<typeof TaskKey>;
 

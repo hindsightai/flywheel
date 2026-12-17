@@ -1,5 +1,4 @@
-import { Agent, AgentHire, AgentHireByAgent, AgentPatch, OrgChart } from "../../src/api/agents";
-import { DEFAULT_HEARTBEAT_POLICY } from "../../src/api/runtime";
+import { AgentHire, AgentHireByAgent, AgentPatch, OrgChart } from "../../src/api/agents";
 
 describe("AgentHire", () => {
   it("defaults the role to general and the status to active, and leaves name, title, charter, and manager for the server to fill from the role", () => {
@@ -41,47 +40,10 @@ describe("AgentPatch.heartbeat", () => {
   });
 });
 
-/**
- * P10c R20, R24. A temp is an agent hired for one project and retired when that project closes, and the only thing
- * that makes one a temp is this field. Everyone permanent carries null, which is what every agent on disk has.
- */
-describe("a temporary agent", () => {
-  const ID = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
-
-  it("records the project it was hired for, or nothing", () => {
-    const row = {
-      id: ID,
-      companyId: ID,
-      slug: "helper",
-      name: "Helper",
-      role: "general",
-      title: "Helper",
-      charter: "",
-      status: "active",
-      pauseReason: null,
-      reportsToAgentId: null,
-      hiredByAgentId: null,
-      harness: null,
-      abilities: { runsCommands: false, readsWeb: false, fetchesFiles: false },
-  working: null,
-      environmentId: null,
-      heartbeat: { ...DEFAULT_HEARTBEAT_POLICY },
-      runtime: { pausedAt: null, lastError: null, blockedReason: null, lastRunAt: null, nextCheckInAt: null, runningRuns: 0 },
-      avatarSeed: "helper",
-      createdAt: "2026-10-24T00:00:00.000Z",
-      updatedAt: "2026-10-24T00:00:00.000Z",
-    };
-    expect(Agent.parse({ ...row, hiredForProjectId: ID }).hiredForProjectId).toBe(ID);
-    expect(Agent.parse({ ...row, hiredForProjectId: null }).hiredForProjectId).toBeNull();
-    expect(Agent.safeParse({ ...row, hiredForProjectId: "ptb-1" }).success).toBe(false);
-  });
-
-  it("is hired for a project by a person and by an agent, and neither has to name one", () => {
-    expect(AgentHire.parse({ hiredForProjectId: ID }).hiredForProjectId).toBe(ID);
-    expect(AgentHire.parse({}).hiredForProjectId).toBeUndefined();
-    expect(AgentHireByAgent.parse({ hiredForProjectId: ID }).hiredForProjectId).toBe(ID);
-    expect(AgentHireByAgent.parse({}).hiredForProjectId).toBeNull();
-  });
+it("rejects obsolete project-scoped hires on both hiring endpoints", () => {
+  const selector = { hiredForProjectId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50" };
+  expect(AgentHire.safeParse(selector).success).toBe(false);
+  expect(AgentHireByAgent.safeParse(selector).success).toBe(false);
 });
 
 describe("OrgChart", () => {

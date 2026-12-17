@@ -11,7 +11,6 @@ export const CLAIMS = [
   "delegation:tasks:create",
   "dependencies:write",
   "discovery:agents:read",
-  "discovery:projects:read",
   "discovery:tasks:read",
   "governance:approvals:decide",
   "governance:approvals:request",
@@ -37,7 +36,6 @@ export type TrustPresetName = (typeof TRUST_PRESETS)[number];
 export const PRESET_CLAIMS: Readonly<Record<TrustPresetName, readonly Claim[]>> = Object.freeze({
   standard: [
     "discovery:agents:read",
-    "discovery:projects:read",
     "discovery:tasks:read",
     "delegation:tasks:create",
     "delegation:tasks:assign",

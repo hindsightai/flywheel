@@ -123,7 +123,7 @@ describe("budgets, blockers, inbox, trust", () => {
     expect(InboxDecision.safeParse({ kind: "approval", sentence: "generic_approval", params: {}, since: at, actions: [] }).success).toBe(false);
   });
   it("trust patch allows preset, extras, revocations, boundary, and assignment only", () => {
-    expect(AgentTrustPatch.parse({ preset: "low_trust_review", boundary: { allowedToolClasses: ["git.read"], projectIds: [ID] } }).preset).toBe("low_trust_review");
+    expect(AgentTrustPatch.parse({ preset: "low_trust_review", boundary: { allowedToolClasses: ["git.read"], taskIds: [ID] } }).preset).toBe("low_trust_review");
     expect(AgentTrustPatch.safeParse({ claims: ["company:admin"] }).success).toBe(false);
   });
 });

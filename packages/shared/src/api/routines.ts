@@ -115,7 +115,7 @@ const RoutineSkillSlugs = z.array(z.string().min(1).max(200)).max(20);
  * A recurring piece of work, written once.
  *
  * In the company that is actually in daily use this is how most work starts, so the row carries what the
- * list needs to be scanned: who owns it, which project it belongs to, when it last ran and how that went.
+ * list needs to be scanned: who owns it, when it last ran and how that went.
  */
 export const Routine = z
   .object({
@@ -126,8 +126,6 @@ export const Routine = z
     taskTitle: z.string(),
     agentId: Id.nullable(),
     agentName: z.string().nullable(),
-    projectId: Id.nullable(),
-    projectName: z.string().nullable(),
     /** The function this routine runs for. Null for a routine written outside a function. */
     businessFunctionId: Id.nullable(),
     priority: z.number().int().min(0).max(4),
@@ -175,7 +173,6 @@ export const RoutineCreate = z
     /** `{date}`, `{time}` and `{name}` are substituted, so a month of runs does not read as one repeated line. */
     taskTitle: z.string().min(1).max(200),
     agentId: Id.nullable().default(null),
-    projectId: Id.nullable().default(null),
     /**
      * The function this routine runs for, when a solution made it.
      *
@@ -199,6 +196,7 @@ export const RoutineCreate = z
     /** Part 6, Task 6.2: why the team needs the routine. An agent must give one. The progress route lists it. */
     reason: z.string().trim().min(1).max(1000).optional(),
   })
+  .strict()
   .meta({ id: "RoutineCreate" });
 export type RoutineCreate = z.infer<typeof RoutineCreate>;
 
@@ -209,7 +207,6 @@ export const RoutinePatch = z
     instructions: z.string().max(50_000).optional(),
     taskTitle: z.string().min(1).max(200).optional(),
     agentId: Id.nullable().optional(),
-    projectId: Id.nullable().optional(),
     priority: z.number().int().min(0).max(4).optional(),
     enabled: z.boolean().optional(),
     /** Read only when `onOverlap` is absent: on is `skip`, off is `queue_all`. */
@@ -228,6 +225,7 @@ export const RoutinePatch = z
     /** PRD 4.11: the hypothesis, goal or test the change names as its reason. */
     ...ReasonLinkFields,
   })
+  .strict()
   .meta({ id: "RoutinePatch" });
 export type RoutinePatch = z.infer<typeof RoutinePatch>;
 

@@ -5,7 +5,6 @@ const ID = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
 const task = {
   id: ID,
   companyId: ID,
-  projectId: null,
   identifier: "ACME-1",
   title: "Script",
   description: "",

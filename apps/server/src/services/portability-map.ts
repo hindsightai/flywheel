@@ -150,7 +150,6 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   plugin_state: "runtime",
   plugin_webhook_deliveries: "runtime",
   plugins: "instance",
-  projects: "exported",
   public_mcp_clients: "secret",
   public_mcp_deliveries: "runtime",
   public_mcp_device_requests: "secret",

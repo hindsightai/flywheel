@@ -73,7 +73,7 @@ describe("decideToolAccess", () => {
 
   it("a reviewed agent is fenced by allowedToolClasses before anything else can allow it", () => {
     const open = { id: "p1", defaultAction: "allow" as const, entries: [] };
-    const reviewed = { id: "a1", preset: "low_trust_review" as const, boundary: { allowedToolClasses: [], projectIds: [], taskIds: [], allowedSecretBindings: [] } };
+    const reviewed = { id: "a1", preset: "low_trust_review" as const, boundary: { allowedToolClasses: [], taskIds: [], allowedSecretBindings: [] } };
     expect(decideToolAccess(snapshot({ profiles: [open], agent: reviewed }))).toEqual({ decision: "deny", reason: "tool_class_not_allowed", policyIds: [], profileIds: [] });
     // Even a class it is allowed is only reachable when the entry maps to that class.
     const allowsGit = { ...reviewed, boundary: { ...reviewed.boundary, allowedToolClasses: ["git.read" as const] } };

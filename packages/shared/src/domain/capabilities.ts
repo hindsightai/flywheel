@@ -27,7 +27,6 @@ export const CAPABILITIES = [
   "skills:write",
   // Changing what the company is.
   "company:configure",
-  "projects:write",
   "agents:hire",
   "agents:configure",
   "agents:charter",
@@ -64,7 +63,7 @@ export const Capability = z.enum(CAPABILITIES);
  * - `operator` — runs the work: answers decisions, approves, drives agents and runs, writes tasks and
  *   skills. Cannot change what an agent is *allowed* to do, cannot touch secrets, policies, budgets or members.
  *   This is the role most people in a company should have, and the whole reason three roles were not enough.
- * - `member` — contributes: tasks, projects, skills. Does not decide and does not approve.
+ * - `member` — contributes: tasks and skills. Does not decide and does not approve.
  * - `viewer` — reads. Changes nothing, anywhere.
  */
 const caps = (...items: Capability[]): readonly Capability[] => Object.freeze(items);
@@ -73,17 +72,17 @@ export const ROLE_CAPABILITIES: Readonly<Record<MemberRole, readonly Capability[
   owner: caps(...CAPABILITIES),
   admin: caps(
     "company:read", "tasks:write", "decisions:answer", "approvals:decide", "agents:run", "runs:control",
-    "routines:run", "skills:write", "company:configure", "projects:write",
+    "routines:run", "skills:write", "company:configure",
     "agents:hire", "agents:configure", "agents:charter", "secrets:write", "tools:configure",
     "connections:configure", "budgets:configure", "policies:configure", "plugins:configure", "members:read",
     "company:pause", "company:export", "company:import",
   ),
   operator: caps(
     "company:read", "tasks:write", "decisions:answer", "approvals:decide", "agents:run", "runs:control",
-    "routines:run", "skills:write", "projects:write", "members:read",
+    "routines:run", "skills:write", "members:read",
     "company:pause",
   ),
-  member: caps("company:read", "tasks:write", "skills:write", "projects:write", "members:read"),
+  member: caps("company:read", "tasks:write", "skills:write", "members:read"),
   viewer: caps("company:read", "members:read"),
 });
 

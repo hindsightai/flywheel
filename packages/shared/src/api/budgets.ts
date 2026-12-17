@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { Id } from "../domain/slug";
 
-export const BudgetScopeKind = z.enum(["company", "project", "agent"]);
+export const BudgetScopeKind = z.enum(["company", "agent"]);
 export type BudgetScopeKind = z.infer<typeof BudgetScopeKind>;
 export const BudgetWindowKind = z.enum(["day", "week", "month"]);
 export type BudgetWindowKind = z.infer<typeof BudgetWindowKind>;
@@ -105,7 +105,7 @@ export const BudgetIncidentResolve = z
 export type BudgetIncidentResolve = z.infer<typeof BudgetIncidentResolve>;
 
 export const BudgetOverview = z
-  .object({ policies: z.array(BudgetPolicy), incidents: z.array(BudgetIncident), pausedAgentCount: z.number().int(), pausedProjectCount: z.number().int() })
+  .object({ policies: z.array(BudgetPolicy), incidents: z.array(BudgetIncident), pausedAgentCount: z.number().int() })
   .meta({ id: "BudgetOverview" });
 export type BudgetOverview = z.infer<typeof BudgetOverview>;
 

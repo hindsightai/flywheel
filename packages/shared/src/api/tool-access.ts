@@ -90,9 +90,9 @@ export const ToolProfileEntryCreate = z
   .refine((v) => Object.values(v.selector).filter((x) => x !== undefined).length === 1, { path: ["selector"], message: "Name exactly one of application, connection, tool, or risk level" })
   .meta({ id: "ToolProfileEntryCreate" });
 export type ToolProfileEntryCreate = z.infer<typeof ToolProfileEntryCreate>;
-export const ToolProfileBinding = z.object({ id: Id, profileId: Id, targetType: z.enum(["company", "agent", "project"]), targetId: Id.nullable(), priority: z.number().int(), createdAt: z.iso.datetime() }).meta({ id: "ToolProfileBinding" });
+export const ToolProfileBinding = z.object({ id: Id, profileId: Id, targetType: z.enum(["company", "agent"]), targetId: Id.nullable(), priority: z.number().int(), createdAt: z.iso.datetime() }).meta({ id: "ToolProfileBinding" });
 export type ToolProfileBinding = z.infer<typeof ToolProfileBinding>;
-export const ToolProfileBindingCreate = z.object({ targetType: z.enum(["company", "agent", "project"]), targetId: Id.nullable().default(null), priority: z.number().int().min(0).max(1000).default(100) }).meta({ id: "ToolProfileBindingCreate" });
+export const ToolProfileBindingCreate = z.object({ targetType: z.enum(["company", "agent"]), targetId: Id.nullable().default(null), priority: z.number().int().min(0).max(1000).default(100) }).meta({ id: "ToolProfileBindingCreate" });
 export type ToolProfileBindingCreate = z.infer<typeof ToolProfileBindingCreate>;
 export const ToolProfileDetail = z.object({ ...ToolProfile.shape, entries: z.array(ToolProfileEntry), bindings: z.array(ToolProfileBinding) }).meta({ id: "ToolProfileDetail" });
 export type ToolProfileDetail = z.infer<typeof ToolProfileDetail>;

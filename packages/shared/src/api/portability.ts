@@ -1,10 +1,9 @@
 import { StoredTaskTitle } from "./tasks";
 import { StageReview } from "./stages";
 import { z } from "zod";
-import { Id, Slug } from "../domain/slug";
+import { Id, Slug, TaskKey } from "../domain/slug";
 import { DeliverableFields, DeliverableMedia, FunctionTraits } from "./business-functions";
 import { EvidenceDefinition } from "./work-evidence";
-import { ProjectScheduleKind } from "./projects";
 import { RoutineOnMissed, RoutineOnOverlap } from "./routines";
 
 /**
@@ -14,8 +13,9 @@ import { RoutineOnMissed, RoutineOnOverlap } from "./routines";
  * The honest part is the fidelity report: it names what the bundle cannot carry, by count, so an operator
  * who exports a company knows what they will set up again on the other side rather than finding out later.
  */
-export const BUNDLE_SCHEMA = "flywheel-company-bundle/1";
-export const BundleSchema = z.enum([BUNDLE_SCHEMA, "hindsight-company-bundle/1"]);
+export const BUNDLE_SCHEMA = "flywheel-company-bundle/2";
+const LegacyBundleSchema = z.enum(["flywheel-company-bundle/1", "hindsight-company-bundle/1"]);
+export const BundleSchema = z.enum([BUNDLE_SCHEMA, ...LegacyBundleSchema.options]);
 
 export const BundleInclude = z
   .object({
@@ -23,7 +23,6 @@ export const BundleInclude = z
     labels: z.boolean().default(true),
     agents: z.boolean().default(true),
     skills: z.boolean().default(true),
-    projects: z.boolean().default(true),
     tasks: z.boolean().default(true),
     routines: z.boolean().default(true),
     pipelines: z.boolean().default(true),
@@ -52,16 +51,16 @@ export const BundleAgent = z
   })
   .meta({ id: "BundleAgent" });
 export const BundleSkill = z.object({ slug: Slug, enabled: z.boolean(), files: z.array(z.object({ path: z.string().min(1).max(200), body: Text })).min(1) }).meta({ id: "BundleSkill" });
-export const BundleProject = z.object({ key: z.string().min(1).max(10), name: Name, summary: Text, status: z.string(), leadSlug: Slug.nullable(), startDate: z.string().nullable(), targetDate: z.string().nullable(), scheduleKind: ProjectScheduleKind.default("asap") }).meta({ id: "BundleProject" });
+const BundleTeam = z.object({ slug: Slug, name: Name, taskKey: TaskKey.optional() });
 export const BundleTask = z
   .object({
     identifier: z.string(),
+    team: BundleTeam.nullable().optional(),
     title: StoredTaskTitle,
     description: Text,
     status: z.string(),
     priority: z.number().int().min(0).max(4),
     assigneeSlug: Slug.nullable(),
-    projectKey: z.string().nullable(),
     parentIdentifier: z.string().nullable(),
     dueDate: z.string().nullable(),
     labels: z.array(z.string()),
@@ -76,7 +75,6 @@ export const BundleRoutine = z
     instructions: Text,
     taskTitle: Name,
     agentSlug: Slug.nullable(),
-    projectKey: z.string().nullable(),
     priority: z.number().int().min(0).max(4),
     enabled: z.boolean(),
     skipWhenOpen: z.boolean(),
@@ -112,16 +110,16 @@ export const BundleDocument = z
 export const BundleEnvInput = z.object({ key: z.string(), kind: z.literal("secret"), requirement: z.enum(["required", "optional"]), usedBy: z.array(z.string()) }).meta({ id: "BundleEnvInput" });
 
 export const BundleWorkFunction = z.object({
-  team:z.object({slug:Slug,name:Name,members:z.array(Slug).optional()}),slug:Slug,name:Name,traits:FunctionTraits,pipelineKey:Slug.nullable(),leadSlug:Slug.nullable(),
+  team:BundleTeam.extend({members:z.array(Slug).optional()}),slug:Slug,name:Name,traits:FunctionTraits,pipelineKey:Slug.nullable(),leadSlug:Slug.nullable(),
   types:z.array(z.object({key:Slug,label:Name,isDeliverable:z.boolean(),pipelineKey:Slug.nullable(),completedBy:z.string().nullable(),
     media:DeliverableMedia.nullable(), maxBytes:z.number().positive().nullable(),resultAfterHours:z.number().nonnegative().nullable(),
     resultReadsAtHours:z.array(z.number().nonnegative()).nullable(),versions:z.array(z.object({version:z.number().int().positive(),fields:DeliverableFields,reason:Text})).min(1),
     policies:z.array(z.object({stageKey:Slug,key:Slug,version:z.number().int().positive(),definition:EvidenceDefinition,reason:Text}))})),
 });
 export type BundleWorkFunction = z.infer<typeof BundleWorkFunction>;
-export const CompanyBundle = z
+const CurrentBundle = z
   .object({
-    schema: BundleSchema,
+    schema: z.literal(BUNDLE_SCHEMA),
     generatedAt: z.iso.datetime(),
     source: z.object({ companyId: Id, companyName: z.string(), companySlug: Slug }),
     includes: BundleInclude,
@@ -129,18 +127,24 @@ export const CompanyBundle = z
     labels: z.array(z.object({ name: z.string().min(1).max(60), color: z.string() })),
     agents: z.array(BundleAgent),
     skills: z.array(BundleSkill),
-    projects: z.array(BundleProject),
     tasks: z.array(BundleTask),
     routines: z.array(BundleRoutine),
     pipelines: z.array(BundlePipeline),
     workFunctions:z.array(BundleWorkFunction).optional(),
     documents: z.array(BundleDocument),
     envInputs: z.array(BundleEnvInput),
-  })
-  .meta({ id: "CompanyBundle" });
+  });
+const LegacyBundle = CurrentBundle.extend({
+  schema: LegacyBundleSchema,
+  projects: z.array(z.unknown()).length(0, "Bundles containing retired projects cannot be imported").optional(),
+  tasks: z.array(BundleTask.extend({ projectKey: z.null().optional() })),
+  routines: z.array(BundleRoutine.extend({ projectKey: z.null().optional() })),
+});
+
+export const CompanyBundle = z.discriminatedUnion("schema", [CurrentBundle, LegacyBundle]).transform(bundle => bundle.schema === BUNDLE_SCHEMA ? bundle : CurrentBundle.parse({ ...bundle, schema: BUNDLE_SCHEMA })).meta({ id: "CompanyBundle" });
 export type CompanyBundle = z.infer<typeof CompanyBundle>;
 
-export const BUNDLE_COUNT_KEYS = ["labels", "agents", "skills", "projects", "tasks", "comments", "routines", "pipelines", "documents"] as const;
+export const BUNDLE_COUNT_KEYS = ["labels", "agents", "skills", "tasks", "comments", "routines", "pipelines", "documents"] as const;
 export const BundleCounts = z.record(z.enum(BUNDLE_COUNT_KEYS), z.number().int().nonnegative()).meta({ id: "BundleCounts" });
 export type BundleCounts = z.infer<typeof BundleCounts>;
 
@@ -196,7 +200,6 @@ export const ImportPreview = z
     labels: z.array(ImportPlan),
     agents: z.array(ImportPlan),
     skills: z.array(ImportPlan),
-    projects: z.array(ImportPlan),
     tasks: z.object({ create: z.number().int(), skip: z.number().int() }),
     routines: z.array(ImportPlan),
     pipelines: z.array(ImportPlan),
@@ -216,7 +219,6 @@ export const ImportResult = z
     labels: z.array(ImportOutcome),
     agents: z.array(ImportOutcome),
     skills: z.array(ImportOutcome),
-    projects: z.array(ImportOutcome),
     tasks: z.array(ImportOutcome),
     routines: z.array(ImportOutcome),
     pipelines: z.array(ImportOutcome),

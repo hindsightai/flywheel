@@ -9,12 +9,15 @@ import {
   pipelines,
   pipelineStages,
   teams,
+  taskNamespaces,
   workTypeVersions,
   type Database,
+  type Executor,
 } from "@hindsightai/db";
 import { and, asc, eq } from "drizzle-orm";
 import { FunctionTraits, type BundleWorkFunction, type DeliverableMedia, type EvidenceDefinition } from "@hindsightai/shared";
-import { insertTeam } from "../repos/teams";
+import { lockCompany } from "../repos/companies";
+import { insertTeam, teamSlugsTaken, teamTaskKeys } from "../repos/teams";
 import { terminalStagePredicate } from "../repos/work-products";
 import { ValidationError } from "../errors";
 import { installEvidencePolicy } from "./work-evidence";
@@ -30,12 +33,13 @@ function portableEvidenceDefinition(definition: EvidenceDefinition): EvidenceDef
 /** The bundle carries stage and pipeline keys. Runtime claims, bank identities and account authorizations stay local. */
 export async function exportWorkDefinitions(db: Database, companyId: string): Promise<BundleWorkFunction[]> {
   const functions = await db
-    .select({ fn: businessFunctions, team: { name: teams.name, slug: teams.slug }, leadSlug: agents.slug, pipelineKey: pipelines.key })
+    .select({ fn: businessFunctions, team: { id: teams.id, name: teams.name, slug: teams.slug }, leadSlug: agents.slug, pipelineKey: pipelines.key })
     .from(businessFunctions)
     .innerJoin(teams, eq(teams.id, businessFunctions.teamId))
     .leftJoin(agents, eq(agents.id, businessFunctions.leadAgentId))
     .leftJoin(pipelines, eq(pipelines.id, businessFunctions.pipelineId))
     .where(eq(businessFunctions.companyId, companyId));
+  const keys = await teamTaskKeys(db, companyId, functions.map(row => row.team.id));
   const output: BundleWorkFunction[] = [];
   for (const { fn, team, leadSlug, pipelineKey } of functions) {
     const types: BundleWorkFunction["types"] = [];
@@ -83,7 +87,7 @@ export async function exportWorkDefinitions(db: Database, companyId: string): Pr
       .from(agents)
       .where(and(eq(agents.companyId, companyId), eq(agents.teamId, fn.teamId)));
     output.push({
-      team: { ...team, members: members.map((a) => a.slug) },
+      team: { name: team.name, slug: team.slug, taskKey: keys.get(team.id), members: members.map((a) => a.slug) },
       leadSlug,
       pipelineKey,
       name: fn.name,
@@ -95,6 +99,22 @@ export async function exportWorkDefinitions(db: Database, companyId: string): Pr
   return output;
 }
 
+/** Import into a fresh team even when another local team has the same name or abbreviation. */
+export async function insertPortableTeam(tx: Executor, companyId: string, team: BundleWorkFunction["team"]) {
+  await lockCompany(tx, companyId);
+  const taken = await teamSlugsTaken(tx, companyId);
+  let slug = team.slug;
+  for (let n = 2; taken.has(slug); n++) {
+    slug = `${team.slug.slice(0, 60 - String(n).length - 1)}-${n}`;
+  }
+  const [reserved] = team.taskKey ? await tx.select({ key: taskNamespaces.key }).from(taskNamespaces)
+    .where(and(eq(taskNamespaces.companyId, companyId), eq(taskNamespaces.key, team.taskKey))) : [];
+  const row = await insertTeam(tx, { id: newId(), companyId, name: team.name, slug }, reserved ? undefined : team.taskKey);
+  const actual = (await teamTaskKeys(tx, companyId, [row.id])).get(row.id)!;
+  const warning = team.taskKey && actual !== team.taskKey ? `${team.name} uses ${actual} because ${team.taskKey} was already reserved.` : null;
+  return { id: row.id, warning };
+}
+
 export async function importWorkDefinitions(
   db: Database,
   companyId: string,
@@ -103,10 +123,10 @@ export async function importWorkDefinitions(
   agentFor: (slug: string | null) => string | null,
   actorId: string,
   createdAgents: ReadonlySet<string>,
+  teamIds = new Map<string, string>(),
 ) {
   const warnings: string[] = [];
   await db.transaction(async (tx) => {
-    const teamIds = new Map<string, string>();
     for (const fn of functions) {
       const required = [fn.pipelineKey, ...fn.types.map((t) => t.pipelineKey)].filter((key): key is string => key !== null);
       if (required.some((k) => !pipelineIds.has(k))) {
@@ -123,15 +143,10 @@ export async function importWorkDefinitions(
       }
       let teamId = teamIds.get(fn.team.slug);
       if (!teamId) {
-        const candidate = newId();
-        const [existing] = await tx
-          .select({ id: teams.id })
-          .from(teams)
-          .where(and(eq(teams.companyId, companyId), eq(teams.slug, fn.team.slug)));
-        const slug = existing ? `${fn.team.slug.slice(0, 54)}-${candidate.slice(-8)}` : fn.team.slug;
-        await insertTeam(tx, { id: candidate, companyId, name: fn.team.name, slug });
-        teamId = candidate;
-        teamIds.set(fn.team.slug, candidate);
+        const created = await insertPortableTeam(tx, companyId, fn.team);
+        teamId = created.id;
+        if (created.warning) warnings.push(created.warning);
+        teamIds.set(fn.team.slug, teamId);
       }
       for (const slug of fn.team.members ?? []) {
         const id = agentFor(slug);

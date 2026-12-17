@@ -24,15 +24,15 @@ export const toolsFor = (env: Pick<AgentMcpEnv, "claims">, options: { includeStu
  * A tool of a connection is not counted. The server reads those tools at its start.
  */
 export const toolDefinitionChars = (claims: readonly string[]): number =>
-  toolsFor({ claims }).reduce((sum, tool) => sum + TOOL_PREFIX.length + tool.name.length + tool.description.length + JSON.stringify(z.toJSONSchema(z.object(tool.input), { target: "draft-7", io: "input" })).length, 0);
+  toolsFor({ claims }).reduce((sum, tool) => sum + TOOL_PREFIX.length + tool.name.length + tool.description.length + JSON.stringify(z.toJSONSchema(z.strictObject(tool.input), { target: "draft-7", io: "input" })).length, 0);
 
 export function createAgentMcpServer(env: AgentMcpEnv, fetchImpl: typeof fetch = fetch, options: { includeStubs?: boolean } = {}): McpServer {
   const server = new McpServer({ name: "flywheel", version: "0.0.0" });
   const api = createApiClient(env, fetchImpl);
   for (const tool of toolsFor(env, options)) {
-    server.registerTool(`${TOOL_PREFIX}${tool.name}`, { title: tool.title, description: tool.description, inputSchema: tool.input, annotations: { readOnlyHint: tool.sideEffect === "read", destructiveHint: false, openWorldHint: false } }, async (args: Record<string, unknown>) => {
+    server.registerTool(`${TOOL_PREFIX}${tool.name}`, { title: tool.title, description: tool.description, inputSchema: z.strictObject(tool.input), annotations: { readOnlyHint: tool.sideEffect === "read", destructiveHint: false, openWorldHint: false } }, async (args: Record<string, unknown>) => {
       try {
-        const parsed = z.object(tool.input).parse(args ?? {});
+        const parsed = z.strictObject(tool.input).parse(args ?? {});
         const result = await tool.call(parsed, api, env);
         return { content: [{ type: "text", text: JSON.stringify(result ?? { ok: true }, null, 2) }] };
       } catch (err) {

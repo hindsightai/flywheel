@@ -18,7 +18,7 @@ export type TaskStatus = z.infer<typeof TaskStatus>;
 /** Declared in `domain/priority.ts` so `api/interactions.ts` can reach it without importing this module. */
 export { TaskPriority };
 
-/** `KEY-N`: a company task key or project key, a hyphen, and a 1-based number without leading zeros. */
+/** `KEY-N`: a team or organization task key, a hyphen, and a 1-based number without leading zeros. */
 export const TaskIdentifier = z.string().regex(/^[A-Z]{2,6}-[1-9][0-9]*$/, "Use the form KEY-N");
 export type TaskIdentifier = z.infer<typeof TaskIdentifier>;
 
@@ -41,7 +41,7 @@ const taskShape = {
   /** Server-assigned default owner decision slot for this task. */
   defaultDecisionSlotId: Id.optional(),
   companyId: Id,
-  projectId: Id.nullable(),
+  teamId: Id.nullable().default(null),
   identifier: TaskIdentifier,
   title: StoredTaskTitle,
   description: TaskDescription,
@@ -177,7 +177,6 @@ export const TaskCreate = z
     priority: TaskPriority.default(0),
     assignee: Actor.nullable().default(null),
     teamId: Id.optional(),
-    projectId: Id.nullable().default(null),
     parentTaskId: Id.nullable().default(null),
     dueDate: CalendarDate.nullable().default(null),
     /** Part 3: the function this work belongs to. */
@@ -190,13 +189,14 @@ export const TaskCreate = z
     /** The documents that the prompt of this task marks in its list of documents. */
     documentIds: AttachedDocumentIds.default([]),
   })
+  .strict()
   .meta({ id: "TaskCreate" });
 export type TaskCreate = z.infer<typeof TaskCreate>;
 export type TaskCreateInput = z.input<typeof TaskCreate>;
 /** What a server-side create takes. The work fields are optional, so a caller that files no work names none. */
 export type TaskCreateArgs = Omit<TaskCreate, "businessFunctionId" | "deliverableTypeId" | "fields" | "workProductId" | "documentIds"> & Partial<Pick<TaskCreate, "businessFunctionId" | "deliverableTypeId" | "fields" | "workProductId" | "documentIds">>;
 
-/** The identifier is immutable; moving a task to another project keeps it (spec §5). */
+/** The identifier is immutable; editing a task keeps its issued ID. */
 export const TaskPatch = z
   .object({
     requiredSource: RequiredResearchSource.nullable().optional(),
@@ -205,7 +205,6 @@ export const TaskPatch = z
     status: TaskStatus.optional(),
     priority: TaskPriority.optional(),
     assignee: Actor.nullable().optional(),
-    projectId: Id.nullable().optional(),
     parentTaskId: Id.nullable().optional(),
     dueDate: CalendarDate.nullable().optional(),
     businessFunctionId: Id.nullable().optional(),
@@ -245,10 +244,9 @@ export const ActorParam = z
 const StatusFilter = z.preprocess((value) => (typeof value === "string" ? [value] : value), z.array(TaskStatus).min(1));
 
 /** Spec §6 task filters. No `.meta`: query objects become OpenAPI parameters, not a component. */
-export const TaskListQuery = z.object({
+export const TaskListQuery = z.strictObject({
   status: StatusFilter.optional(),
   assignee: ActorParam.optional(),
-  projectId: Id.optional(),
   parentTaskId: Id.optional(),
   q: z.string().trim().min(1).max(200).optional(),
   /** Only tasks that carry a blocked reason. */
@@ -267,10 +265,9 @@ export const TaskListQuery = z.object({
   deliverableTypeId: Id.optional(),
   /** Only the tasks that belong to a business function. The team screens read every one of them. */
   inFunction: z.coerce.boolean().optional(),
-  /**
-   * The tasks the team screens read: every task of a function, and every task with no function that an agent on a
-   * team holds. A task with no function shows on the board of its holder's team.
-   */
+  /** Filter by the current owning team before pagination. */
+  teamId: Id.optional(),
+  /** Include tasks owned by any team through their function, explicit team, or assigned agent. */
   teamWork: z.coerce.boolean().optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   /** Opaque; returned as `nextCursor` by the previous page. */
