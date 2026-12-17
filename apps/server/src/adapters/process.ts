@@ -13,9 +13,17 @@ function pathExtensions(env: NodeJS.ProcessEnv): string[] {
   return (declared.length > 0 ? declared : WINDOWS_DEFAULT_EXTENSIONS).map((one) => (one.startsWith(".") ? one : `.${one}`));
 }
 
-/** The file as it was written, then the file with each extension. Windows keeps an executable as `claude.exe`. */
+/**
+ * The names Windows would start for `file`. A name that already ends in a PATHEXT extension is tried as written.
+ * Any other name is tried only with each extension added: `npm install -g` writes an extensionless POSIX shell
+ * script next to `claude.cmd`, and Windows cannot start that script.
+ */
 function candidateNames(file: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string[] {
-  return platform === "win32" ? [file, ...pathExtensions(env).map((one) => file + one)] : [file];
+  if (platform !== "win32") return [file];
+  const extensions = pathExtensions(env);
+  const extension = win32.extname(file).toLowerCase();
+  const asWritten = extension && extensions.some((one) => one.toLowerCase() === extension) ? [file] : [];
+  return [...asWritten, ...extensions.map((one) => file + one)];
 }
 
 /**

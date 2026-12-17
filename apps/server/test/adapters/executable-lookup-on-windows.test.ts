@@ -56,13 +56,32 @@ describe("finding an executable on Windows", () => {
     expect(resolveOnPath("codex", env, "win32")).toBe(windowsPath(join(dir, "codex.cmd")));
   });
 
-  it("tries the name on its own before the extensions, and the extensions in the order PATHEXT gives", () => {
-    const dir = mkdtempSync(join(tmpdir(), "flywheel-order-"));
+  it("skips the extensionless shell script that npm writes next to claude.cmd", () => {
+    const dir = mkdtempSync(join(tmpdir(), "flywheel-npm-"));
+    writeExecutable(dir, "claude");
+    writeExecutable(dir, "claude.cmd");
+    writeExecutable(dir, "claude.ps1");
+    const env = { PATH: windowsPath(dir), PATHEXT: ".COM;.EXE;.BAT;.CMD" };
+    expect(resolveOnPath("claude", env, "win32")).toBe(windowsPath(join(dir, "claude.cmd")));
+  });
+
+  it("does not find a file with no PATHEXT extension", () => {
+    const dir = mkdtempSync(join(tmpdir(), "flywheel-bare-"));
     writeExecutable(dir, "tool");
+    expect(resolveOnPath("tool", { PATH: windowsPath(dir), PATHEXT: ".BAT;.CMD" }, "win32")).toBeNull();
+  });
+
+  it("takes a name that already ends in a PATHEXT extension as written", () => {
+    const dir = mkdtempSync(join(tmpdir(), "flywheel-written-"));
+    writeExecutable(dir, "claude.exe");
+    expect(resolveOnPath("claude.exe", { PATH: windowsPath(dir), PATHEXT: ".EXE" }, "win32")).toBe(windowsPath(join(dir, "claude.exe")));
+  });
+
+  it("tries the extensions in the order PATHEXT gives", () => {
+    const dir = mkdtempSync(join(tmpdir(), "flywheel-order-"));
     writeExecutable(dir, "gadget.bat");
     writeExecutable(dir, "gadget.cmd");
     const path = { PATH: windowsPath(dir) };
-    expect(resolveOnPath("tool", { ...path, PATHEXT: ".BAT;.CMD" }, "win32")).toBe(windowsPath(join(dir, "tool")));
     expect(resolveOnPath("gadget", { ...path, PATHEXT: ".CMD;.BAT" }, "win32")).toBe(windowsPath(join(dir, "gadget.cmd")));
     expect(resolveOnPath("gadget", { ...path, PATHEXT: ".BAT;.CMD" }, "win32")).toBe(windowsPath(join(dir, "gadget.bat")));
   });
