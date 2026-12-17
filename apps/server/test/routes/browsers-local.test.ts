@@ -1203,6 +1203,11 @@ describe("the Boss signs in to an account the team asked for", () => {
     const again = await signIn(companyId, ask.id);
     expect(await again.json()).toMatchObject(opened);
     expect(await ctx.db.select().from(browserIdentities).where(eq(browserIdentities.teamId, team.id))).toHaveLength(1);
+    const live = `/api/v1/companies/${companyId}/tasks/${opened.taskId}/browsers/${opened.browserId}`;
+    expect((await ctx.request("GET", live + "/page")).status).toBe(200);
+    expect((await ctx.request("POST", live + "/signed-in")).status).toBe(204);
+    const [answered] = await ctx.db.select().from(accessRequests).where(eq(accessRequests.id, ask.id));
+    expect(answered).toMatchObject({ status: "connected", identityId: saved.id });
   });
 
   it("hands a browser sign-in redirect to the inbox and wakes the requesting task after sign-in", async () => {
