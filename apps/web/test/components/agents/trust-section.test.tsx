@@ -2,7 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import type { AgentTrust } from "@hindsightai/shared";
-import { agentTrust, api, company, ids, project, secretDetail, secretList } from "@test/fixtures";
+import { agentTrust, api, company, ids, secretDetail, secretList } from "@test/fixtures";
 import { failingFetch, mockFetch, pendingFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 import { TrustSection } from "../../../src/components/agents/trust-section";
@@ -13,7 +13,6 @@ const trustPath = `${base}/agents/${ids.writer}/trust`;
 
 const routes = (trust = agentTrust()): MockRoute[] => [
   { path: trustPath, body: trust },
-  { path: `${base}/projects`, body: { items: [project()] } },
 ];
 
 const open = () => renderWithProviders(<TrustSection companyId={co.id} agentId={ids.writer} />, { company: co });
@@ -37,16 +36,15 @@ describe("TrustSection", () => {
     mockFetch(routes());
     open();
     await screen.findByRole("radio", { name: /Standard/ });
-    expect(screen.queryByRole("combobox", { name: "Project" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Task")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("radio", { name: /Under review/ }));
-    expect(screen.getByRole("combobox", { name: "Project" })).toBeInTheDocument();
     expect(screen.getByLabelText("Task")).toBeInTheDocument();
     // The 400 the server would answer for a reviewed agent with no boundary never happens: the button waits instead.
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
 
-    await user.click(screen.getByRole("combobox", { name: "Project" }));
-    await user.click(await screen.findByRole("option", { name: "Operations" }));
+    await user.click(screen.getByLabelText("Tools this agent may use"));
+    await user.click(await screen.findByRole("option", { name: "Read a repository" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
   });
 
@@ -59,15 +57,15 @@ describe("TrustSection", () => {
     open();
     await screen.findByRole("radio", { name: /Standard/ });
     await user.click(screen.getByRole("radio", { name: /Under review/ }));
-    await user.click(screen.getByRole("combobox", { name: "Project" }));
-    await user.click(await screen.findByRole("option", { name: "Operations" }));
+    await user.click(screen.getByLabelText("Tools this agent may use"));
+    await user.click(await screen.findByRole("option", { name: "Read a repository" }));
     await user.click(screen.getByRole("switch", { name: "Only its manager assigns work to it" }));
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Trust saved"));
-    const patch = calls.find((c) => c.method === "PATCH")?.body as { preset: string; boundary: { projectIds: string[]; taskIds: string[] }; assignment: { blockAssignment: boolean } };
+    const patch = calls.find((c) => c.method === "PATCH")?.body as { preset: string; boundary: { allowedToolClasses: string[]; taskIds: string[] }; assignment: { blockAssignment: boolean } };
     expect(patch.preset).toBe("low_trust_review");
-    expect(patch.boundary.projectIds).toEqual([ids.project]);
+    expect(patch.boundary.allowedToolClasses).toEqual(["git.read"]);
     expect(patch.assignment.blockAssignment).toBe(true);
     await waitFor(() => expect(screen.getByRole("radio", { name: /Under review/ })).toBeChecked());
   });
@@ -100,10 +98,9 @@ describe("TrustSection", () => {
 
   it("a reviewed agent's tool classes and credentials can both be chosen, and Save is reachable with only those", async () => {
     const user = userEvent.setup();
-    const reviewed = agentTrust({ preset: "low_trust_review", boundary: { allowedToolClasses: [], projectIds: [], taskIds: [], allowedSecretBindings: [] } });
+    const reviewed = agentTrust({ preset: "low_trust_review", boundary: { allowedToolClasses: [], taskIds: [], allowedSecretBindings: [] } });
     const calls = mockFetch([
       { path: trustPath, body: reviewed },
-      { path: `${base}/projects`, body: { items: [project()] } },
       { path: `${base}/secrets`, body: secretList([secretDetail({ key: "NOTION_TOKEN" })]) },
       { method: "PATCH", path: trustPath, status: 200, body: (b: unknown) => agentTrust({ preset: "low_trust_review", boundary: (b as { boundary: AgentTrust["boundary"] }).boundary }) },
     ]);

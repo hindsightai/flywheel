@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
-import { Slug, SLUG_MAX_LENGTH } from "@hindsightai/shared";
+import { Slug, SLUG_MAX_LENGTH, type Team } from "@hindsightai/shared";
 import { Button, Input } from "@hindsightai/ui";
 import { usePathname, useRouter } from "@/i18n/navigation";
 import { useApiErrorMessage } from "@/lib/api/errors";
@@ -17,9 +17,10 @@ import { moveTeamPath } from "@/components/nav-items";
  * The team takes the name of its function until the person renames it. A renamed team keeps its name when the
  * lead names the function in the plan.
  */
-export function TeamName({ team }: { team: { id: string; name: string; slug: string } }) {
+export function TeamName({ team }: { team: Pick<Team, "id" | "name" | "slug" | "taskKey"> }) {
   const company = useCompany();
   const t = useTranslations("teams");
+  const catalog = useTranslations("catalog");
   const rename = useRenameTeam(company.id);
   const [name, setName] = useState(team.name);
   const trimmed = name.trim();
@@ -42,6 +43,11 @@ export function TeamName({ team }: { team: { id: string; name: string; slug: str
           </Button>
         </div>
       </form>
+      {team.taskKey && (
+        <Field id="team-task-key" label={catalog("taskAbbreviation")}>
+          <Input id="team-task-key" value={team.taskKey} readOnly className="max-w-[480px] font-mono" />
+        </Field>
+      )}
       <TeamSlug team={team} />
     </section>
   );

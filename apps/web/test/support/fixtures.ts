@@ -36,7 +36,6 @@ import type {
   OrgChart,
   Overview,
   OverviewTeam,
-  Project,
   Run,
   RunEvent,
   Task,
@@ -76,7 +75,7 @@ export const ids = {
   retired: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f62",
   ceo: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f63",
   operator: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f01",
-  project: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f70",
+  functionId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f70",
   task1: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f90",
   task2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f91",
   task3: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f92",
@@ -129,7 +128,7 @@ export const ids = {
   endpoint: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f30",
   /** An external person in a channel nobody here has linked yet. */
   principal: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fe1",
-  /** P11d: the thing a project hands over, and the document behind it. */
+  /** P11d: a handoff artifact and its document. */
   artifact: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f40",
 } as const;
 
@@ -171,8 +170,6 @@ export function agent(overrides: Partial<Agent> = {}): Agent {
     pauseReason: null,
     reportsToAgentId: null,
     hiredByAgentId: null,
-    /** P10c R20: null is permanent staff. A temp names the one project it was hired for. */
-    hiredForProjectId: null,
     harness: null,
     abilities: { runsCommands: false, readsWeb: false, fetchesFiles: false },
     working: null,
@@ -250,7 +247,7 @@ export function task(overrides: Partial<Task> = {}): Task {
   return {
     id: ids.task1,
     companyId: ids.company,
-    projectId: null,
+    teamId: null,
     identifier: "ACME-1",
     title: "Write the script",
     description: "",
@@ -283,7 +280,7 @@ export function task(overrides: Partial<Task> = {}): Task {
 }
 
 export const secondTask = (): Task => task({ id: ids.task2, identifier: "ACME-2", title: "Record voiceover", status: "in_review", priority: 1, createdAt: "2026-10-18T13:00:00.000Z" });
-export const thirdTask = (): Task => task({ id: ids.task3, identifier: "OPS-1", title: "Book the studio", status: "done", priority: 0, assignee: null, projectId: ids.project, dueDate: null });
+export const thirdTask = (): Task => task({ id: ids.task3, identifier: "OPS-1", title: "Book the studio", status: "done", priority: 0, assignee: null, dueDate: null });
 
 export function taskSummary(t: Task = task()): TaskSummary {
   return { id: t.id, identifier: t.identifier, title: t.title, status: t.status, priority: t.priority, assignee: t.assignee, blockedReason: t.blockedReason };
@@ -306,27 +303,6 @@ export function taskDetail(overrides: Partial<TaskDetail> = {}): TaskDetail {
     moves: null,
     attachedDocuments: [],
     reasonKind: null,
-    ...overrides,
-  };
-}
-
-export function project(overrides: Partial<Project> = {}): Project {
-  return {
-    id: ids.project,
-    companyId: ids.company,
-    key: "OPS",
-    name: "Operations",
-    summary: "Studio, gear, and bookings.",
-    status: "active",
-    pauseReason: null,
-    lead: { kind: "agent", id: ids.cmo },
-    startDate: "2026-10-01",
-    targetDate: null,
-    scheduleKind: "asap",
-    parentProjectId: null,
-    nextTaskNumber: 2,
-    createdAt: at,
-    updatedAt: at,
     ...overrides,
   };
 }
@@ -764,7 +740,7 @@ export function budgetIncident(overrides: Partial<BudgetIncident> = {}): BudgetI
 }
 
 export function budgetOverview(overrides: Partial<BudgetOverview> = {}): BudgetOverview {
-  return { policies: [budgetPolicy()], incidents: [], pausedAgentCount: 0, pausedProjectCount: 0, ...overrides };
+  return { policies: [budgetPolicy()], incidents: [], pausedAgentCount: 0, ...overrides };
 }
 
 export function costSummary(overrides: Partial<CostSummary> = {}): CostSummary {

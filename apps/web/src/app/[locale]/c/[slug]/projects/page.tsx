@@ -1,17 +1,16 @@
-import type { Metadata } from "next";
-import { setRequestLocale } from "next-intl/server";
-import { ProjectsPage } from "@/components/projects/projects-page";
-import { pageTitle } from "@/lib/page-title";
+import { getTranslations, setRequestLocale } from "next-intl/server";
+import { Button } from "@hindsightai/ui";
+import { Link } from "@/i18n/navigation";
+import { PageContainer, PageHeader } from "@/components/app-shell";
 
-type Params = Promise<{ locale: string; slug: string }>;
-
-export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
-  const { locale } = await params;
-  return pageTitle(locale, "nav", "projects");
-}
-
-export default async function Page({ params }: { params: Params }) {
-  const { locale } = await params;
+export default async function Page({ params }: { params: Promise<{ locale: string; slug: string }> }) {
+  const { locale, slug } = await params;
   setRequestLocale(locale);
-  return <ProjectsPage />;
+  const t = await getTranslations("retiredProjects");
+  return (
+    <PageContainer>
+      <PageHeader title={t("title")} description={t("detail")} />
+      <Button asChild className="self-start"><Link href={`/c/${slug}/tasks`}>{t("tasks")}</Link></Button>
+    </PageContainer>
+  );
 }

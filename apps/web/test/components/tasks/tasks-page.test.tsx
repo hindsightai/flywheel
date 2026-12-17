@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
-import { api, blocked, cmo, company, documentRow, ids, me, project, secondTask, task, thirdTask, writer } from "@test/fixtures";
+import { api, blocked, cmo, company, documentRow, ids, me, secondTask, task, thirdTask, writer } from "@test/fixtures";
 import { mockFetch, pendingFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 import { pipelineId } from "@/components/pipelines/test-fixtures";
@@ -13,7 +13,6 @@ const tasksPath = `${base}/tasks`;
 const routes = (items = [task(), secondTask(), thirdTask()]): MockRoute[] => [
   { path: /\/api\/v1\/companies\/[^/]+\/tasks(\?.*)?$/, body: { items, nextCursor: null } },
   { path: `${base}/agents`, body: { items: [cmo(), writer()] } },
-  { path: `${base}/projects`, body: { items: [project()] } },
   { path: api("/me"), body: me() },
 ];
 
@@ -144,25 +143,30 @@ describe("TasksPage", () => {
     await user.type(within(dialog).getByLabelText("Title"), "Edit the cut");
     await user.click(within(dialog).getByRole("button", { name: "Create task" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("ACME-3 created"));
-    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ title: "Edit the cut", description: "", priority: 0, assignee: null, projectId: null, parentTaskId: null, dueDate: null });
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ title: "Edit the cut", description: "", priority: 0, assignee: null, parentTaskId: null, dueDate: null });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("keeps project, priority, assignee, parent, and due date behind More and sends what is picked there", async () => {
+  it("keeps team, priority, assignee, parent, and due date behind More and sends what is picked there", async () => {
     const user = userEvent.setup();
-    const calls = mockFetch([...routes(), { method: "POST", path: tasksPath, body: thirdTask() }]);
+    const purchasing = team({ name: "Purchasing", slug: "purchasing", taskKey: "BUY" });
+    const calls = mockFetch([
+      ...routes(),
+      { path: `${base}/teams`, body: { items: [purchasing] } },
+      { method: "POST", path: tasksPath, body: task({ teamId: purchasing.id, identifier: "BUY-1", title: "Book the studio" }) },
+    ]);
     renderWithProviders(<TasksPage />, { company: company() });
     await screen.findByRole("link", { name: /ACME-1/ });
     await user.click(screen.getByRole("button", { name: "Create task" }));
     const dialog = await screen.findByRole("dialog", { name: "Create task" });
     await user.type(within(dialog).getByLabelText("Title"), "Book the studio");
     await user.click(within(dialog).getByRole("button", { name: "More" }));
-    for (const name of ["Project", "Priority", "Assignee"]) expect(within(dialog).getByRole("combobox", { name })).toBeInTheDocument();
-    await user.click(within(dialog).getByRole("combobox", { name: "Project" }));
-    await user.click(await screen.findByRole("option", { name: /^OPS/ }));
+    for (const name of ["Team", "Priority", "Assignee"]) expect(within(dialog).getByRole("combobox", { name })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("combobox", { name: "Team" }));
+    await user.click(await screen.findByRole("option", { name: "Purchasing" }));
     await user.click(within(dialog).getByRole("button", { name: "Create task" }));
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("OPS-1 created"));
-    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ title: "Book the studio", description: "", priority: 0, assignee: null, projectId: ids.project, parentTaskId: null, dueDate: null });
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("BUY-1 created"));
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ title: "Book the studio", description: "", priority: 0, assignee: null, teamId: purchasing.id, parentTaskId: null, dueDate: null });
   });
 
   it("lists the documents of the function of the assignee with their sizes, and sends the checked ones", async () => {

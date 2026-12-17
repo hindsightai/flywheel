@@ -8,7 +8,7 @@ import { formatDate, formatDateTime, formatMeasureChange, formatMeasureValue, fo
  * "8:33 PM" when their own clock read 2:33 PM. A time nobody can act on is worse than no time at all.
  *
  * A **calendar date** is a day, not a moment: a due date of `2026-11-01` is the first of November for everyone. It
- * is stored as `date` — a project's start and target, and a task's due date — and is
+ * is stored as `date` — such as a task's due date — and is
  * read here as midnight UTC. Rendering *that* on a local clock is what would break it: anyone behind UTC would see
  * the day before. So it stays pinned, and that is what the second test here guards.
  *

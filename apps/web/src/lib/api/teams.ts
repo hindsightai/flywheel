@@ -129,14 +129,15 @@ export function useBusinessFunctions(companyId: string, options: { enabled?: boo
 const MAX_PAGES = 20;
 
 /**
- * Every task under a business function, and every task with no function that an agent on a team holds, in every
- * status, newest first. The read follows the cursor to the end.
+ * Team work in every status, newest first. A team board requests only its team so other teams’ tasks
+ * cannot fill its pages. Organization-wide counts use the same query without a team filter.
  */
-export async function fetchFunctionTasks(companyId: string, signal?: AbortSignal): Promise<TaskListItem[]> {
+export async function fetchFunctionTasks(companyId: string, signal?: AbortSignal, teamId?: string): Promise<TaskListItem[]> {
   const items: TaskListItem[] = [];
   let cursor: string | null = null;
   for (let page = 0; page < MAX_PAGES; page += 1) {
     const search = new URLSearchParams({ teamWork: "true", limit: "200" });
+    if (teamId) search.set("teamId", teamId);
     if (cursor) search.set("cursor", cursor);
     const body: TaskList = await apiFetch(`/companies/${companyId}/tasks?${search.toString()}`, { schema: TaskList, ...(signal ? { signal } : {}) });
     items.push(...body.items);
@@ -151,10 +152,10 @@ export async function fetchFunctionTasks(companyId: string, signal?: AbortSignal
  *
  * One read for the whole company, for the same reason as the functions: the rail counts every team at once.
  */
-export function useFunctionTasks(companyId: string, options: { enabled?: boolean } = {}) {
+export function useFunctionTasks(companyId: string, options: { enabled?: boolean; teamId?: string | undefined } = {}) {
   return useQuery({
-    queryKey: queryKeys.functionTasks(companyId),
-    queryFn: ({ signal }) => fetchFunctionTasks(companyId, signal),
+    queryKey: options.teamId ? [...queryKeys.functionTasks(companyId), options.teamId] : queryKeys.functionTasks(companyId),
+    queryFn: ({ signal }) => fetchFunctionTasks(companyId, signal, options.teamId),
     enabled: (options.enabled ?? true) && companyId !== "",
   });
 }

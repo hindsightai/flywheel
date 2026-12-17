@@ -9,7 +9,6 @@ import { Link } from "@/i18n/navigation";
 import { renderBlockedSentence } from "@/lib/blocked-reason";
 import { dayBucket, type TasksGroup } from "@/lib/task-view";
 import { ActorMark, useActorLabel } from "@/components/actor-chip";
-import { useProjectKeys } from "@/components/activity-line";
 import { BlockedPill } from "@/components/inbox/blocked-pill";
 
 /** What a row shows for its state, when its screen decides: the status its glyph draws, and the tags in place of the stop pill. */
@@ -72,7 +71,6 @@ function useGroupLabel(companyId: string) {
   const tt = useTranslations("tasks");
   const ts = useTranslations("tasks.status");
   const actor = useActorLabel(companyId);
-  const projectKeys = useProjectKeys(companyId);
   return (group: TasksGroup, task: Task): { key: string; label: string } => {
     switch (group) {
       case "day": {
@@ -85,8 +83,6 @@ function useGroupLabel(companyId: string) {
         const name = actor(task.assignee);
         return { key: task.assignee ? `${task.assignee.kind}:${task.assignee.id}` : "none", label: name ?? tt("unassigned") };
       }
-      case "project":
-        return { key: task.projectId ?? "none", label: task.projectId ? (projectKeys.get(task.projectId) ?? task.projectId) : tt("noProject") };
       default:
         return { key: "all", label: "" };
     }

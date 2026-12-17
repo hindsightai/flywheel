@@ -81,7 +81,7 @@ export function TeamChoice({
           placeholder={suggestedKey(name)} aria-describedby={`${id}-key-help`}
           onChange={event => onChange({ ...value, taskKey: event.target.value.toUpperCase() || undefined })} />
         <span id={`${id}-key-help`} className="text-xs text-muted-foreground">
-          {t("taskAbbreviationHint", { example: `${value.taskKey || suggestedKey(name)}-1` })}
+          {t(value.taskKey ? "chosenAbbreviationHint" : "taskAbbreviationHint", { example: `${value.taskKey || suggestedKey(name)}-1` })}
         </span>
       </div>}
     </div>

@@ -14,7 +14,7 @@ import { CardSkeleton } from "@/components/page-skeleton";
 import { apiOrigin } from "@/lib/api/client";
 import { useCreateExport, useExports, useFidelity, usePreviewExport } from "@/lib/api/portability";
 
-const INCLUDE_KEYS: (keyof BundleInclude)[] = ["company", "labels", "agents", "skills", "projects", "tasks", "routines", "pipelines", "documents"];
+const INCLUDE_KEYS: (keyof BundleInclude)[] = ["company", "labels", "agents", "skills", "tasks", "routines", "pipelines", "documents"];
 const when = (iso: string) => new Date(iso).toLocaleString();
 const kb = (bytes: number) => (bytes < 1024 ? `${bytes} B` : bytes < 1_048_576 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1_048_576).toFixed(1)} MB`);
 

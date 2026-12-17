@@ -272,7 +272,6 @@
     "org": "Org chart",
     "tasks": "Tasks",
     "routines": "Routines",
-    "projects": "Projects",
     "status": "Status",
     "activity": "Activity",
     "costs": "Costs",
@@ -807,6 +806,11 @@
     "auditTitle": "Agent actions",
     "auditSubtitle": "What every agent did, and what was refused."
   },
+  "retiredProjects": {
+    "title": "Projects have been retired",
+    "detail": "You can find your tasks on the organization’s Tasks page.",
+    "tasks": "View tasks"
+  },
   "tasks": {
     "title": "Tasks",
     "subtitle": "Every task in the organization, newest first.",
@@ -845,8 +849,7 @@
       "none": "No grouping",
       "day": "By day",
       "status": "By status",
-      "assignee": "By assignee",
-      "project": "By project"
+      "assignee": "By assignee"
     },
     "groups": {
       "today": "Today",
@@ -860,10 +863,7 @@
     "searchPlaceholder": "Search by title or identifier",
     "filterStatus": "Status",
     "filterAssignee": "Assignee",
-    "filterProject": "Project",
     "anyAssignee": "Any assignee",
-    "anyProject": "Any project",
-    "noProject": "No project",
     "unassigned": "Unassigned",
     "noPriority": "No priority",
     "noDueDate": "No due date",
@@ -914,8 +914,8 @@
       "reopened": "reopened this task",
       "priority_changed": "changed the priority",
       "assigned": "changed the assignee",
-      "parent_changed": "changed the parent task",
       "project_changed": "changed the project",
+      "parent_changed": "changed the parent task",
       "relation_added": "added a relation",
       "relation_removed": "removed a relation",
       "commented": "commented",
@@ -970,7 +970,6 @@
       "title": "Title",
       "descriptionField": "Description",
       "descriptionHint": "Markdown.",
-      "project": "Project",
       "goal": "Goal",
       "priority": "Priority",
       "assignee": "Assignee",
@@ -981,7 +980,9 @@
       "submit": "Create task",
       "submitting": "Creating…",
       "cancel": "Cancel",
-      "created": "{identifier} created"
+      "created": "{identifier} created",
+      "team": "Team",
+      "automaticTeam": "From work or assignee"
     },
     "picker": {
       "placeholder": "Task, e.g. {example}",
@@ -1112,7 +1113,6 @@
     "status": "Status",
     "priority": "Priority",
     "assignee": "Assignee",
-    "project": "Project",
     "cost": "Cost",
     "costNotPriced": "Not priced",
     "costIncluded": "Included in your plan",
@@ -1202,67 +1202,6 @@
       "valueNothing": "Nothing"
     },
     "addRelationOpen": "Add a relation"
-  },
-  "projects": {
-    "title": "Projects",
-    "subtitle": "Groups of tasks with their own identifier prefix.",
-    "create": "Create project",
-    "empty": "No projects yet",
-    "emptyHint": "Create a project to give its tasks a key like OPS-1.",
-    "columns": {
-      "key": "Key",
-      "name": "Name",
-      "status": "Status",
-      "lead": "Lead",
-      "targetDate": "Target"
-    },
-    "status": {
-      "planned": "Planned",
-      "active": "Active",
-      "completed": "Completed",
-      "cancelled": "Cancelled"
-    },
-    "noLead": "No lead",
-    "scheduleKind": {
-      "asap": "As soon as possible",
-      "by_date": "By a fixed date",
-      "recurring": "Repeating work"
-    },
-    "newDialog": {
-      "heading": "Create project",
-      "description": "The key prefixes every task identifier in the project and cannot change later.",
-      "name": "Name",
-      "key": "Key",
-      "keyHint": "2 to 6 uppercase letters, different from the organization key {companyKey}.",
-      "keyInvalid": "Use 2 to 6 uppercase letters.",
-      "keyEqualsCompany": "The organization already uses {companyKey}.",
-      "summary": "Summary",
-      "goal": "Goal",
-      "lead": "Lead",
-      "submit": "Create project",
-      "submitting": "Creating…",
-      "cancel": "Cancel",
-      "created": "{name} created"
-    },
-    "page": {
-      "tasks": "Tasks",
-      "createTask": "Create task",
-      "noTasks": "No tasks in this project",
-      "noTasksHint": "Create the first task; it gets the identifier {key}-{n}.",
-      "summary": "Summary",
-      "summaryEmpty": "No summary yet. Describe what the project delivers.",
-      "summarySaved": "Summary saved",
-      "properties": "Properties",
-      "status": "Status",
-      "lead": "Lead",
-      "schedule": "Schedule",
-      "startDate": "Start",
-      "targetDate": "Target date",
-      "updated": "Project updated",
-      "notFound": "Project not found",
-      "notFoundHint": "There is no project with this id in the organization.",
-      "backToProjects": "Back to projects"
-    }
   },
   "documents": {
     "title": "Documents",
@@ -1578,7 +1517,6 @@
       "agent": "Agent",
       "model": "Model",
       "provider": "Provider",
-      "project": "Project",
       "user": "Person"
     },
     "columns": {
@@ -2525,9 +2463,7 @@
     "lowTrust": "Under review",
     "lowTrustHint": "Under review — works only where you say, and what it writes waits for you.",
     "boundary": "Where it may work",
-    "boundaryHint": "Pick at least one project or task. Nothing outside it is in reach.",
-    "project": "Project",
-    "projectPlaceholder": "Choose a project",
+    "boundaryHint": "Choose at least one task, tool class, or credential.",
     "task": "Task",
     "addTask": "Add",
     "nothingChosen": "Nothing chosen yet.",
@@ -2556,7 +2492,6 @@
       "dependencies:write": "Link tasks to one another",
       "discovery:agents:read": "See the other agents",
       "discovery:goals:read": "See the goals",
-      "discovery:projects:read": "See the projects",
       "discovery:tasks:read": "See the tasks",
       "evidence:write": "Record facts",
       "governance:approvals:decide": "Decide approvals",
@@ -3380,10 +3315,6 @@
         "done": "{agent} asked for access to an account",
         "tried": "{agent} tried to ask for access to an account"
       },
-      "createProject": {
-        "done": "{agent} created a project",
-        "tried": "{agent} tried to create a project"
-      },
       "wakeAgent": {
         "done": "{agent} woke an agent",
         "tried": "{agent} tried to wake an agent"
@@ -3551,7 +3482,6 @@
       "operator_only": "only the boss may do this",
       "run_not_active": "the run had already stopped",
       "assignment_blocked": "the agent may not assign tasks",
-      "not_project_lead": "only the project's lead may do this",
       "not_a_finishing_stage": "the task is not in a stage it goes out from",
       "nothing_to_review": "the routine's run filed no work, so nothing goes to the boss for review",
       "held": "a rule holds this act until the boss approves it",
@@ -3679,8 +3609,6 @@
     "taskTitleHint": "'{'date'}', '{'time'}' and '{'name'}' are filled in, so a month of runs is not one repeated line.",
     "owner": "Owned by",
     "unassigned": "Nobody yet",
-    "project": "Project",
-    "noProject": "No project",
     "priority": "Priority",
     "enabled": "On",
     "disabled": "Off",
@@ -4212,7 +4140,6 @@
         "agents": "Agents",
         "skills": "Skills",
         "goals": "Goals",
-        "projects": "Projects",
         "tasks": "Tasks",
         "routines": "Routines",
         "pipelines": "Pipelines",
@@ -4255,7 +4182,6 @@
         "labels": "Labels",
         "agents": "Agents",
         "skills": "Skills",
-        "projects": "Projects",
         "tasks": "Tasks",
         "routines": "Routines",
         "pipelines": "Pipelines",
@@ -5546,7 +5472,8 @@
     "newTeam": "New team",
     "teamName": "Team name",
     "taskAbbreviation": "Task abbreviation",
-    "taskAbbreviationHint": "Use 2–6 letters, for example {example}. Leave blank to assign an available abbreviation.",
+    "taskAbbreviationHint": "Suggested task ID: {example}. Leave the abbreviation blank to assign an available key.",
+    "chosenAbbreviationHint": "Task ID preview: {example}. Use 2–6 letters.",
     "teamLine": "The team starts with 1 agent, its lead, on {harness}.",
     "solutions": "Catalog",
     "setupNeeds": "{asks, plural, one {1 thing to do before the team starts.} other {# things to do before the team starts.}}",

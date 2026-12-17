@@ -118,6 +118,17 @@ describe("boardCount", () => {
     expect(onBoard(tasks[1]!, fn)).toBe(true);
   });
 
+  it("keeps a custom team's one-off tasks on its board even when another team's agent helps", () => {
+    const purchasing = team({ id: teamIds.marketing, name: "Purchasing", slug: "purchasing", agentIds: [] });
+    const unassigned = workProduct({ id: ids2.a, teamId: purchasing.id, businessFunctionId: null, assignee: null });
+    const delegated = workProduct({ id: ids2.b, teamId: purchasing.id, businessFunctionId: null, assignee: { kind: "agent", id: ids.cmo } });
+    const scoped = workProduct({ id: ids2.c, teamId: purchasing.id, businessFunctionId: fn.id });
+    const [video, custom] = splitByTeam({ teams: [team(), purchasing], functions: [fn], tasks: [unassigned, delegated, scoped].map(listed), queue: undefined });
+    expect(boardTasks(custom!.items, custom!.functions).map((item) => item.id)).toEqual([ids2.a, ids2.b]);
+    expect(video!.items.map((item) => item.id)).toEqual([ids2.c]);
+    expect(custom!.boardCount).toBe(2);
+  });
+
   /** Issue #7: a task with no function shows on the board of the team whose agent holds it, and on no other. */
   it("holds a task with no function that an agent of the team holds", () => {
     const held = workProduct({ id: ids2.a, businessFunctionId: null, assignee: { kind: "agent", id: ids.cmo } });
@@ -127,7 +138,7 @@ describe("boardCount", () => {
     const [video, marketing] = splitByTeam({ teams: [team(), other], functions: [fn], tasks: [held, elsewhere, nobody].map(listed), queue: { groups: [], changeRequestedTaskIds: [] } });
     expect(video!.items.map((item) => item.id)).toEqual([ids2.a]);
     expect(video!.boardCount).toBe(1);
-    expect(boardTasks(video!.items, video!.functions, video!.team.agentIds).map((item) => item.id)).toEqual([ids2.a]);
+    expect(boardTasks(video!.items, video!.functions).map((item) => item.id)).toEqual([ids2.a]);
     expect(marketing!.items.map((item) => item.id)).toEqual([ids2.b]);
     expect(marketing!.boardCount).toBe(1);
   });

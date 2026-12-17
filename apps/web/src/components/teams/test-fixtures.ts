@@ -149,8 +149,6 @@ export const routine = (overrides: Partial<Routine> = {}): Routine => ({
   taskTitle: "Plan {date}",
   agentId: ids.cmo,
   agentName: "Producer",
-  projectId: null,
-  projectName: null,
   businessFunctionId: functionIds.shorts,
   priority: 0,
   enabled: true,
@@ -645,6 +643,7 @@ export function teamRoutes(
     { path: api(`/companies/${ids.company}/teams`), body: { items: options.teams ?? [team()] } },
     { path: api(`/companies/${ids.company}/business-functions`), body: { items: functions } },
     { path: functionTasksPath, body: { items, nextCursor: null } },
+    ...(options.teams ?? [team()]).map((row) => ({ path: `${functionTasksPath}&teamId=${row.id}`, body: { items, nextCursor: null } })),
     { path: api(`/companies/${ids.company}/mailbox/conversations`), body: { items: [{
       id: ids.task1, kind: "private", introductionFor: null, subject: "Your update", preview: "", role: "Editor",
       agentId: ids.writer, team: "Video Production", teamSlug: "video-production", updatedAt: "2026-12-03T12:00:00Z", unread: true,

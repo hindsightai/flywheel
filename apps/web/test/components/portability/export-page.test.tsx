@@ -17,7 +17,7 @@ const fidelity = (): FidelityReport => ({
   ],
   generatedAt: "2026-10-22T09:00:00.000Z",
 });
-const counts = { labels: 1, agents: 3, skills: 2, projects: 1, tasks: 14, comments: 5, routines: 1, pipelines: 1, documents: 2 };
+const counts = { labels: 1, agents: 3, skills: 2, tasks: 14, comments: 5, routines: 1, pipelines: 1, documents: 2 };
 const exported = (): CompanyExport => ({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9f01", companyId: ids.company, counts, warnings: [], fidelity: fidelity(), bundleBytes: 20_480, contentUrl: `/api/v1/companies/${ids.company}/exports/019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9f01/content`, createdBy: null, createdAt: "2026-10-22T09:00:00.000Z" });
 const routes = (extra: MockRoute[] = []): MockRoute[] => [
   ...extra,

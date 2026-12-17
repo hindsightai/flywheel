@@ -44,7 +44,7 @@ export const events = {
   stageChanged: (over: Over & { businessFunctionId?: string | null; taskId?: string | null } = {}): OrganizationEvent => ({
     ...head(over),
     type: "work_product.stage_changed",
-    workProduct: { id: ids.document, title: "Launch post", businessFunctionId: over.businessFunctionId === undefined ? ids.project : over.businessFunctionId },
+    workProduct: { id: ids.document, title: "Launch post", businessFunctionId: over.businessFunctionId === undefined ? ids.functionId : over.businessFunctionId },
     stage: { id: ids.document2, name: "Review" },
     change: "moved",
     taskId: over.taskId === undefined ? ids.task1 : over.taskId,

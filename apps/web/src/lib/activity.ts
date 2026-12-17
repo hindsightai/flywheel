@@ -14,7 +14,7 @@ export function asActor(value: unknown): Actor | null {
   return parsed.success ? parsed.data : null;
 }
 
-/** `{ before, after }` as the phase 3 service writes them for status, priority, assignee, parent, and project changes. */
+/** `{ before, after }` as the phase 3 service writes them for status, priority, assignee, and parent changes. */
 export function activityChange(activity: TaskActivity): { before: unknown; after: unknown } {
   return { before: activity.data.before, after: activity.data.after };
 }

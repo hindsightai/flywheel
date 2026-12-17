@@ -4,7 +4,6 @@ import {
   CircleAlert,
   CircleArrowUp,
   Coins,
-  FolderKanban,
   Home,
   KeyRound,
   ListChecks,
@@ -35,7 +34,6 @@ export type NavId =
   | "needsYou"
   | "overview"
   | "tasks"
-  | "projects"
   | "routines"
   | "agents"
   | "skills"
@@ -134,7 +132,6 @@ export const TEAM_ITEMS: readonly TeamNavItem[] = [
 export const FOLDED_ITEMS: readonly NavItem[] = [
   { id: "overview", icon: LayoutDashboard, group: "folded", segment: "overview" },
   { id: "tasks", icon: ListChecks, group: "folded", segment: "tasks" },
-  { id: "projects", icon: FolderKanban, group: "folded", segment: "projects" },
   { id: "routines", icon: Repeat, group: "folded", segment: "routines" },
   { id: "skills", icon: BookOpen, group: "folded", segment: "skills" },
   { id: "browser", icon: Globe, group: "folded", segment: "browser" },

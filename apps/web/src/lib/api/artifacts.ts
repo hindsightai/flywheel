@@ -27,9 +27,6 @@ export function useArtifacts(companyId: string, filters: { kinds?: ArtifactKind[
 
 /**
  * One deliverable, by id.
- *
- * The id is nullable because the caller is a project page and a project may have attached nothing. The query is
- * disabled in that case, so the page asks for the thing without first knowing there is one.
  */
 export function useArtifact(companyId: string, artifactId: string | null) {
   return useQuery({

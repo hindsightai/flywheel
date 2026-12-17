@@ -25,7 +25,7 @@ const BAR_TONE: Record<BudgetPolicy["state"], string> = { ok: "bg-primary", warn
 
 /**
  * One scope's budget: what the limit is, what has been spent against it, and the one field that changes it. Used on
- * the agent page's Budget tab, the project page, and company settings — the scope is the only difference.
+ * the agent page's Budget tab and company settings — the scope is the only difference.
  *
  * Everything else a policy carries (the warn threshold, the per-run hold, the hard stop, what to do with usage that
  * could not be priced) has a server default and lives behind More, so setting a budget asks for one number.

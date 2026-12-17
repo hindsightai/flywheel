@@ -12,7 +12,6 @@ import { useTaskLabels } from "@/lib/api/attachments";
 import { useUserDirectory } from "@/lib/api/people";
 import { useTaskCost } from "@/lib/api/costs";
 import { useMe } from "@/lib/api/me";
-import { useProjects } from "@/lib/api/projects";
 import { usePatchTask } from "@/lib/api/tasks";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { ActorChip, useActorLabel, useAgentLabel } from "@/components/actor-chip";
@@ -25,7 +24,6 @@ import { TaskPicker } from "@/components/tasks/task-picker";
 import { PartOfSection } from "@/components/tasks/task-part-of";
 import { StopDialog } from "@/components/work-products/work-product-page";
 
-const NONE = "none";
 /** The chip-styled trigger: no border until hovered, the value right-aligned, so the rail reads as facts not a form. */
 const CHIP = "h-7 w-auto max-w-full justify-end gap-1 border-transparent bg-transparent px-1.5 text-[13px] shadow-none hover:border-border hover:bg-accent/60";
 
@@ -87,25 +85,16 @@ function TaskOriginRow({ origin, companyId, slug }: { origin: TaskOrigin; compan
   );
 }
 
-/**
- * The rail, in three groups: the work, its relationships, and about it.
- *
- * A row with nothing in it and nothing that uses it is left out. No organization has a project, a label or a due
- * date today, so Project shows only when the organization has a project, and Due date and Labels only when the task
- * has one. The tasks under this one are on the page itself, so the rail has no tab for them. Adding a parent or a
- * relation is one press away; the input is not on screen until then.
- */
+/** Task properties, relationships, and origin. */
 export function TaskRail({ task, companyId, slug }: { task: TaskDetail; companyId: string; slug: string }) {
   const t = useTranslations("task");
   const tr = useTranslations("task.rail");
-  const tt = useTranslations("tasks");
   const ts = useTranslations("tasks.status");
   const tp = useTranslations("tasks.priority");
   const tpick = useTranslations("tasks.picker");
   const patch = usePatchTask(companyId, task.id);
   const agents = useAgents(companyId);
   const me = useMe();
-  const projects = useProjects(companyId);
   const labels = useTaskLabels(companyId, task.id);
   const label = useActorLabel(companyId);
   const [settingParent, setSettingParent] = useState(false);
@@ -131,7 +120,6 @@ export function TaskRail({ task, companyId, slug }: { task: TaskDetail; companyI
     );
   const disabled = busy ? { disabled: true } : {};
   const creator = task.createdBy ? label(task.createdBy) : null;
-  const showProject = task.projectId !== null || (projects.data ?? []).length > 0;
   const showLabels = (labels.data?.items ?? []).length > 0;
 
   return (
@@ -179,23 +167,6 @@ export function TaskRail({ task, companyId, slug }: { task: TaskDetail; companyI
               </SelectContent>
             </Select>
           </PropertyRow>
-          {showProject ? (
-            <PropertyRow label={t("project")}>
-              <Select value={task.projectId ?? NONE} onValueChange={(value) => update({ projectId: value === NONE ? null : value })} {...disabled}>
-                <SelectTrigger aria-label={t("project")} className={CHIP}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NONE}>{tt("noProject")}</SelectItem>
-                  {(projects.data ?? []).map((project) => (
-                    <SelectItem key={project.id} value={project.id} description={project.name}>
-                      {project.key}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </PropertyRow>
-          ) : null}
           {task.status === "scheduled" && task.startsAt ? (
             <PropertyRow label={t("startsAt")}>
               <StartsAt value={task.startsAt} onChange={(startsAt) => update({ startsAt })} disabled={busy} />

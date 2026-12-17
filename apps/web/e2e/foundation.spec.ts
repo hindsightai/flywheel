@@ -3,8 +3,7 @@ import { deriveTaskKey, slugify } from "@hindsightai/shared";
 
 // Roadmap P0, as one test: create company (over the API) → settings: description, slug and task key
 // behind Advanced → hire a CEO from the role alone and an engineer by name whose manager defaults to the CEO → org chart →
-// the engineer's page (role badge, seeded charter, no copy about runs) → project and task (project picked behind More,
-// task starts in Todo) → comment → documents. Memory provisioning
+// the engineer's page (role badge, seeded charter, no copy about runs) → a task in Todo → comment → documents. Memory provisioning
 // is asserted through the API only; the UI never shows it (spec §13).
 const apiUrl = `http://localhost:${process.env.FLYWHEEL_E2E_SERVER_PORT ?? "4810"}`;
 const stamp = Date.now().toString(36);
@@ -54,7 +53,7 @@ async function removeCompany(request: APIRequestContext, id: string | null) {
   expect.soft([204, 404]).toContain(res.status());
 }
 
-test("P0 flow: company, settings, agents by role, org chart, project, task, thread, documents", async ({ page, request }) => {
+test("P0 flow: company, settings, agents by role, org chart, task, thread, documents", async ({ page, request }) => {
   let companyId: string | null = null;
   let engineerId: string;
   try {
@@ -130,17 +129,12 @@ test("P0 flow: company, settings, agents by role, org chart, project, task, thre
       await expect(page.getByRole("textbox", { name: "Charter" })).toHaveValue(/# Software Engineer/);
     });
 
-    await test.step("create a project and a task; the task starts in Todo", async () => {
-      await page.goto(`/c/${company.slug}/projects`);
-      await page.getByRole("button", { name: "Create project" }).click();
-      const projectDialog = page.getByRole("dialog", { name: "Create project" });
-      await projectDialog.getByLabel("Name", { exact: true }).fill("Launch");
-      await projectDialog.getByLabel("Key").fill("LAU");
-      await projectDialog.getByRole("button", { name: "Create project" }).click();
-      await expect(projectDialog).toBeHidden();
-      await expect(page.getByRole("link", { name: "Launch", exact: true })).toBeVisible();
-
-      await page.goto(`/c/${company.slug}/tasks`);
+    await test.step("create an organization task in Todo", async () => {
+      for (const suffix of ["projects", "projects/old-bookmark"]) {
+        await page.goto(`/c/${company.slug}/${suffix}`);
+        await expect(page.getByRole("heading", { name: "Projects have been retired" })).toBeVisible();
+      }
+      await page.getByRole("link", { name: "View tasks" }).click();
       await page.getByRole("button", { name: "Create task" }).click();
       const taskDialog = page.getByRole("dialog", { name: "Create task" });
       await expect(taskDialog.getByRole("textbox")).toHaveCount(2);
@@ -148,16 +142,16 @@ test("P0 flow: company, settings, agents by role, org chart, project, task, thre
       await taskDialog.getByRole("button", { name: "More" }).click();
       // The task has no assignee, so it has no business function, and the dialog has no field Documents.
       await expect(taskDialog.getByRole("group", { name: "Documents" })).toHaveCount(0);
-      await taskDialog.getByRole("combobox", { name: "Project" }).click();
-      // The option's accessible name is its ItemText (the project key); the name shows as a description below it.
-      await page.getByRole("option", { name: "LAU", exact: true }).click();
+      const posted = page.waitForResponse((response) => response.url().endsWith(`/companies/${companyId}/tasks`) && response.request().method() === "POST");
       await taskDialog.getByRole("button", { name: "Create task" }).click();
+      const { identifier } = (await (await posted).json()) as { identifier: string };
+      expect(identifier).toMatch(new RegExp(`^${deriveTaskKey(company.slug)}-[1-9][0-9]*$`));
       await expect(taskDialog).toBeHidden();
-      const created = await request.get(`${apiUrl}/api/v1/companies/${companyId}/tasks/by-identifier/LAU-1`);
+      const created = await request.get(`${apiUrl}/api/v1/companies/${companyId}/tasks/by-identifier/${identifier}`);
       expect(((await created.json()) as { status: string }).status).toBe("todo");
       // A row is one link: the title, the identifier and the age.
-      await page.getByRole("link").filter({ hasText: "LAU-1" }).click();
-      await expect(page).toHaveURL(new RegExp(`/c/${company.slug}/tasks/LAU-1$`));
+      await page.getByRole("link").filter({ hasText: identifier }).click();
+      await expect(page).toHaveURL(new RegExp(`/c/${company.slug}/tasks/${identifier}$`));
     });
 
     await test.step("comment; the thread shows the comment and the activity", async () => {
@@ -206,6 +200,30 @@ test("P0 flow: company, settings, agents by role, org chart, project, task, thre
 
   } finally {
     await removeCompany(request, companyId);
+  }
+});
+
+test("an unassigned task created on a custom team board stays on that board", async ({ page, request }) => {
+  const slug = `${company.slug}-buy`;
+  const created = await request.post(`${apiUrl}/api/v1/companies`, { data: { name: "Purchasing test", slug } });
+  expect(created.status(), await created.text()).toBe(201);
+  const organization = (await created.json()) as { id: string };
+  const api = `${apiUrl}/api/v1/companies/${organization.id}`;
+  try {
+    const team = await request.post(`${api}/teams`, { data: { name: "Purchasing", slug: "purchasing", taskKey: "BUY" } });
+    expect(team.status(), await team.text()).toBe(201);
+    await page.goto(`/c/${slug}/teams/purchasing/board`);
+    await page.getByRole("button", { name: "Create task" }).click();
+    const dialog = page.getByRole("dialog", { name: "Create task" });
+    await dialog.getByLabel("Title", { exact: true }).fill("Request a supplier quote");
+    await dialog.getByRole("button", { name: "Create task" }).click();
+    await expect(dialog).toBeHidden();
+    const link = page.getByRole("link", { name: /Request a supplier quote/ });
+    await expect(link).toHaveAttribute("href", `/c/${slug}/tasks/BUY-1`);
+    await link.click();
+    await expect(page.getByRole("heading", { name: "Request a supplier quote" })).toBeVisible();
+  } finally {
+    await removeCompany(request, organization.id);
   }
 });
 

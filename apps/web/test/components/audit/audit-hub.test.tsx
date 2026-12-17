@@ -12,7 +12,6 @@ const base = api(`/companies/${ids.company}`);
 const routes = (hub = activityHub()): MockRoute[] => [
   { path: `${base}/activity`, body: hub },
   { path: `${base}/agents`, body: { items: [cmo(), writer()] } },
-  { path: `${base}/projects`, body: { items: [] } },
   { path: api("/me"), body: me() },
 ];
 

@@ -33,7 +33,7 @@ export const isPublishedWork = (item: Pick<WorkProductListItem, "outcome" | "typ
 export interface TeamWork {
   team: Team;
   functions: BusinessFunction[];
-  /** Every task in this team's functions, in every status. */
+  /** Tasks of the team, including one-off work, in every status. */
   items: TaskListItem[];
   /** What this team owes a person, and the questions its agents ask, by function. */
   waiting: WaitingGroup[];
@@ -115,19 +115,19 @@ export function markOptional<T extends Task>(items: readonly T[], optionalIds: R
   return items.map((item) => (item.setupOptional || !optionalIds.has(item.id) ? item : { ...item, setupOptional: true }));
 }
 
-/** Issue #7: a task with no function that one of these agents holds. It shows on the board of the holder's team. */
-export const heldWithoutFunction = (item: Pick<Task, "businessFunctionId" | "assignee">, agentIds: readonly string[]): boolean =>
-  item.businessFunctionId === null && item.assignee?.kind === "agent" && agentIds.includes(item.assignee.id);
+/** A one-off task belongs to its explicitly chosen team, or to its assignee's team when none was chosen. */
+function ownsOneOff(team: Team, item: Task): boolean {
+  if (item.businessFunctionId !== null) return false;
+  if (item.teamId) return item.teamId === team.id;
+  return item.assignee?.kind === "agent" && team.agentIds.includes(item.assignee.id);
+}
 
-/**
- * The tasks of a team's Task Board: every task of its functions that `onBoard` keeps, and every task with no
- * function that one of `agentIds` holds.
- */
-export function boardTasks<T extends Task>(items: readonly T[], functions: readonly BusinessFunction[], agentIds: readonly string[] = []): T[] {
+/** Filter an already scoped team’s tasks to the work displayed on its board. */
+export function boardTasks<T extends Task>(items: readonly T[], functions: readonly BusinessFunction[]): T[] {
   const byId = new Map(functions.map((fn) => [fn.id, fn]));
   return items.filter((item) => {
-    if (heldWithoutFunction(item, agentIds)) return !item.setupOptional;
-    const fn = item.businessFunctionId ? byId.get(item.businessFunctionId) : undefined;
+    if (item.businessFunctionId === null) return !item.setupOptional;
+    const fn = byId.get(item.businessFunctionId);
     return fn !== undefined && onBoard(item, fn);
   });
 }
@@ -164,7 +164,7 @@ export function splitByTeam(input: {
   return teams.map((team) => {
     const own = functions.filter((fn) => fn.teamId === team.id);
     const ownIds = new Set(own.map((fn) => fn.id));
-    const items = tasks.filter((item) => (item.businessFunctionId !== null && ownIds.has(item.businessFunctionId)) || heldWithoutFunction(item, team.agentIds));
+    const items = tasks.filter((item) => (item.businessFunctionId !== null && ownIds.has(item.businessFunctionId)) || ownsOneOff(team, item));
     const waiting = waitingOnPerson(queue, { kind: "team", teamId: team.id, functionIds: ownIds });
     return {
       team,
@@ -175,7 +175,7 @@ export function splitByTeam(input: {
       waitingTaskIds: waiting.taskIds,
       waitingVerbs: waiting.verbs,
       changingTaskIds: changing,
-      boardCount: boardTasks(items, own, team.agentIds).filter(item => isOpenTask(item, input.now)).length,
+      boardCount: boardTasks(items, own).filter(item => isOpenTask(item, input.now)).length,
       runningCount: own.filter((fn) => fn.status === "running").length,
       pausedFunctions: own.filter((fn) => fn.status === "paused"),
       showsGallery: own.some(showsGallery),
@@ -189,12 +189,14 @@ export function splitByTeam(input: {
  * The rail and the team dashboard read the same four queries. React Query gives them one request each,
  * because both call sites build the same keys.
  */
-export function useTeamWork(companyId: string) {
+export function useTeamWork(companyId: string, teamSlug?: string) {
   const counts=useMailbox(companyId).data?.teamNeedsActionCounts;
   const teams = useTeams(companyId);
   const functions = useBusinessFunctions(companyId);
   // Every status: the board counts the open ones and the gallery counts the finished ones.
-  const tasks = useFunctionTasks(companyId);
+  const scopedTeam = teams.data?.items.find((team) => team.slug === teamSlug);
+  const readTasks = teamSlug === undefined || scopedTeam !== undefined;
+  const tasks = useFunctionTasks(companyId, { teamId: scopedTeam?.id, enabled: readTasks });
   // The pending requests, and the tasks the person sent back for a change.
   const queue = useWaiting(companyId);
   // Part 1: the open setup tasks that hold nothing. They mark the tasks made before `setupOptional` existed.
@@ -204,10 +206,11 @@ export function useTeamWork(companyId: string) {
     [tasks.data, improvements.data],
   );
   const now = useNow({ updateInterval: 30_000 }).getTime();
-  const work = useMemo(
-    () => splitByTeam({ teams: teams.data?.items ?? [], functions: functions.data?.items ?? [], tasks: marked, queue: queue.data, now }).map(entry=>counts?{...entry,waitingCount:counts[entry.team.slug]??0}:entry),
-    [teams.data, functions.data, marked, queue.data,counts, now],
-  );
+  const work = useMemo(() => {
+    const visibleTeams = teamSlug === undefined ? (teams.data?.items ?? []) : scopedTeam ? [scopedTeam] : [];
+    const grouped = splitByTeam({ teams: visibleTeams, functions: functions.data?.items ?? [], tasks: marked, queue: queue.data, now });
+    return grouped.map((entry) => counts ? { ...entry, waitingCount: counts[entry.team.slug] ?? 0 } : entry);
+  }, [teamSlug, scopedTeam, teams.data, functions.data, marked, queue.data, counts, now]);
   const types = useMemo(() => indexTypes(functions.data?.items ?? []), [functions.data]);
   return {
     teams: teams.data?.items ?? [],
@@ -217,12 +220,12 @@ export function useTeamWork(companyId: string) {
     types,
     now,
     work,
-    isPending: teams.isPending || functions.isPending || tasks.isPending,
+    isPending: teams.isPending || functions.isPending || (readTasks && tasks.isPending),
     error: teams.error ?? functions.error ?? tasks.error,
     refetch: () => {
       void teams.refetch();
       void functions.refetch();
-      void tasks.refetch();
+      if (readTasks) void tasks.refetch();
       void queue.refetch();
       void improvements.refetch();
     },

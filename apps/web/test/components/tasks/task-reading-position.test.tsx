@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { TaskComment, TaskInteraction } from "@hindsightai/shared";
-import { api, cmo, comment, company, documentDetail, ids, inbox, interaction, me, project, revision, taskDetail, writer } from "@test/fixtures";
+import { api, cmo, comment, company, documentDetail, ids, inbox, interaction, me, revision, taskDetail, writer } from "@test/fixtures";
 import { mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 import { TaskPage } from "../../../src/components/tasks/task-page";
@@ -24,7 +24,6 @@ function page(state: { comments: TaskComment[]; requests: TaskInteraction[] }): 
     { path: `${base}/tasks/${ids.task1}/thread`, body: () => ({ items: [...state.comments.map((c) => ({ type: "comment", comment: c })), ...state.requests.map((r) => ({ type: "interaction", interaction: r }))], notes: [] }) },
     { path: `${base}/tasks/${ids.task1}/interactions`, body: () => ({ items: state.requests }) },
     { path: `${base}/agents`, body: { items: [cmo(), writer()] } },
-    { path: `${base}/projects`, body: { items: [project()] } },
     { path: api("/me"), body: me() },
     { path: `${base}/inbox`, body: inbox() },
     { method: "PUT", path: `${base}/tasks/${ids.task1}/read`, status: 204 },

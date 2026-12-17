@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState, type DragEvent } from "react";
-import { Columns3 } from "lucide-react";
+import { Columns3, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { Actor, Routine, RoutineRun, TaskListItem, TaskStatus } from "@hindsightai/shared";
-import { cn, RelativeTime, TaskStatusGlyph } from "@hindsightai/ui";
+import { Button, cn, RelativeTime, TaskStatusGlyph } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { useRoutineRuns, useRoutines } from "@/lib/api/routines";
@@ -18,6 +18,7 @@ import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
+import { NewTaskDialog } from "@/components/tasks/new-task-dialog";
 import { PartOf } from "@/components/work-products/part-of-chip";
 import { PulseDot } from "./work-board-page";
 import {
@@ -61,8 +62,10 @@ const DRAG_TYPE = "application/x-flywheel-task";
 export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
   const company = useCompany();
   const t = useTranslations("taskBoard");
-  const { work, now, isPending, error, refetch } = useTeamWork(company.id);
+  const { work, now, isPending, error, refetch } = useTeamWork(company.id, teamSlug);
   const live = useLiveRuns(company.id);
+  const tasks = useTranslations("tasks");
+  const [createOpen, setCreateOpen] = useState(false);
   // Warms the agents cache with the first request, so the names arrive with the cards and not one round trip later.
   useAgents(company.id);
   const [filter, setFilter] = useState<BoardFilter>({ kind: "all" });
@@ -99,11 +102,14 @@ export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
 
   return (
     <PageContainer>
-      <PageHeader title={t("title")} crumbs={[{ label: team.team.name }]} />
+      <PageHeader title={t("title")} crumbs={[{ label: team.team.name }]} actions={
+        <Button onClick={() => setCreateOpen(true)}><Plus />{tasks("create")}</Button>
+      } />
+      {createOpen && <NewTaskDialog open onOpenChange={setCreateOpen} companyId={company.id} defaults={{ teamId: team.team.id }} />}
       <Board
         now={now}
         company={{ id: company.id, slug: company.slug }}
-        items={boardTasks(team.items, team.functions, team.team.agentIds)}
+        items={boardTasks(team.items, team.functions)}
         verbs={team.waitingVerbs}
         working={working}
         routines={routineRuns.names}

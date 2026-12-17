@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import type { TaskCost, TaskDetail } from "@hindsightai/shared";
 import { useRouter } from "@/i18n/navigation";
-import { activity, agent, api, artifact, blocked, cmo, comment, company, documentDetail, documentRow, ids, inbox, interaction, liveRun, me, project, revision, run, runEvent, secondTask, task, taskCost, taskDetail, thread, writer } from "@test/fixtures";
+import { activity, agent, api, artifact, blocked, cmo, comment, company, documentDetail, documentRow, ids, inbox, interaction, liveRun, me, revision, run, runEvent, secondTask, task, taskCost, taskDetail, thread, writer } from "@test/fixtures";
 import { apiError, mockFetch, pendingFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 import { pipelineId, stageIds } from "@/components/pipelines/test-fixtures";
@@ -35,7 +35,6 @@ function liveTask(initial: TaskDetail = taskDetail()) {
 const shared = (): MockRoute[] => [
   { path: `${base}/tasks/${ids.task1}/thread`, body: thread() },
   { path: `${base}/agents`, body: { items: [cmo(), writer()] } },
-  { path: `${base}/projects`, body: { items: [project()] } },
   { path: api("/me"), body: me() },
   { method: "PUT", path: `${base}/tasks/${ids.task1}/read`, status: 204 },
   { path: `${base}/tasks/${ids.task1}/runs`, body: { items: [], nextCursor: null } },
@@ -698,8 +697,8 @@ describe("TaskPage", () => {
           detail: "The team proposes the first north star of Site.\n\nThe rule says: Ask me before the lead changes the north star.",
           closesTask: true,
           ruleId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac61",
-          effect: { kind: "change_north_star", businessFunctionId: ids.project, change, agentId: ids.writer, reason: "Readers matter more.", asks: [{ agentId: ids.writer, change, reason: "Readers matter more." }] },
-          subject: { kind: "north_star", businessFunctionId: ids.project, proposed: { statement: change.statement, body: change.body, measures: [{ key: "readers", name: "Readers" }] }, current: null },
+          effect: { kind: "change_north_star", businessFunctionId: ids.functionId, change, agentId: ids.writer, reason: "Readers matter more.", asks: [{ agentId: ids.writer, change, reason: "Readers matter more." }] },
+          subject: { kind: "north_star", businessFunctionId: ids.functionId, proposed: { statement: change.statement, body: change.body, measures: [{ key: "readers", name: "Readers" }] }, current: null },
         },
       });
       mockFetch([...shared(), ...liveTask(taskDetail({ title, description: "Read my note on the second answer first." })), { path: `${base}/tasks/${ids.task1}/interactions`, body: { items: [proposal] } }]);
@@ -723,8 +722,8 @@ describe("TaskPage", () => {
           detail,
           closesTask: true,
           ruleId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac61",
-          effect: { kind: "change_north_star", businessFunctionId: ids.project, change, agentId: ids.writer, reason: "Readers matter more.", asks: [{ agentId: ids.writer, change, reason: "Readers matter more." }] },
-          subject: { kind: "north_star", businessFunctionId: ids.project, proposed: { statement: change.statement, body: change.body, measures: [{ key: "readers", name: "Readers" }] }, current: null },
+          effect: { kind: "change_north_star", businessFunctionId: ids.functionId, change, agentId: ids.writer, reason: "Readers matter more.", asks: [{ agentId: ids.writer, change, reason: "Readers matter more." }] },
+          subject: { kind: "north_star", businessFunctionId: ids.functionId, proposed: { statement: change.statement, body: change.body, measures: [{ key: "readers", name: "Readers" }] }, current: null },
         },
       });
       mockFetch([...shared(), ...liveTask(taskDetail({ title, description: detail })), { path: `${base}/tasks/${ids.task1}/interactions`, body: { items: [proposal] } }]);

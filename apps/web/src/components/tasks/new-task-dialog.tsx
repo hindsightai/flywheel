@@ -3,12 +3,12 @@
 import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { Actor, TaskSummary } from "@hindsightai/shared";
+import type { Actor, TaskDetail } from "@hindsightai/shared";
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea } from "@hindsightai/ui";
 import { useAgents } from "@/lib/api/agents";
 import { fieldErrors } from "@/lib/api/client";
+import { useTeams } from "@/lib/api/teams";
 import { useMe } from "@/lib/api/me";
-import { useProjects } from "@/lib/api/projects";
 import { useCreateTask } from "@/lib/api/tasks";
 import { useAttachableDocuments } from "@/lib/attachable-documents";
 import { ActorSelect } from "@/components/actor-select";
@@ -18,51 +18,42 @@ import { Field, fieldControlProps } from "@/components/field";
 import { PRIORITY_KEYS } from "@/components/task-status-badge";
 import { TaskPicker } from "@/components/tasks/task-picker";
 
-const NONE = "none";
-
 export interface NewTaskDefaults {
   /** The quick composer hands its words over when the operator asks for more options. */
   title?: string | undefined;
   description?: string | undefined;
-  projectId?: string | null | undefined;
+  teamId?: string | undefined;
   assignee?: Actor | null | undefined;
 }
 
-/**
- * Roadmap P0 Create task: title and description; project, priority, assignee, parent, and due date behind More. Status is the server default, todo.
- *
- * The dialog has no field for the business function and sends none. When the assignee is an agent, the server gives
- * the task that agent's function (issue #7). The field Documents lists the documents of the function of the agent's
- * team. With no such function, the dialog has no field Documents.
- */
 export function NewTaskDialog({ open, onOpenChange, companyId, defaults = {} }: { open: boolean; onOpenChange: (open: boolean) => void; companyId: string; defaults?: NewTaskDefaults | undefined }) {
   const t = useTranslations("tasks.newDialog");
   const tp = useTranslations("tasks.priority");
-  const tt = useTranslations("tasks");
   const tpick = useTranslations("tasks.picker");
   const create = useCreateTask(companyId);
   const agents = useAgents(companyId);
   const me = useMe();
-  const projects = useProjects(companyId);
+  const teams = useTeams(companyId, { enabled: open && !defaults.teamId });
+  const [pickedTeam, setPickedTeam] = useState<string>();
+  const teamId = defaults.teamId ?? pickedTeam;
 
   const [title, setTitle] = useState(defaults.title ?? "");
   const [description, setDescription] = useState(defaults.description ?? "");
-  const [projectId, setProjectId] = useState<string | null>(defaults.projectId ?? null);
   const [priority, setPriority] = useState(0);
   const [assignee, setAssignee] = useState<Actor | null>(defaults.assignee ?? null);
-  const [parent, setParent] = useState<TaskSummary | null>(null);
+  const [parent, setParent] = useState<TaskDetail | null>(null);
   const [dueDate, setDueDate] = useState("");
   const [documentIds, setDocumentIds] = useState<string[]>([]);
-  const { pipelineId } = useAttachableDocuments(companyId, { businessFunctionId: null, assignee, enabled: open });
+  const { pipelineId } = useAttachableDocuments(companyId, { businessFunctionId: parent?.businessFunctionId ?? null, assignee: teamId || parent ? null : assignee, enabled: open });
   const errors = fieldErrors(create.error);
-  const moreHasError = [errors.projectId, errors.priority, errors.assignee, errors.parentTaskId, errors.dueDate, errors.documentIds].some(Boolean);
+  const moreHasError = [errors.teamId, errors.priority, errors.assignee, errors.parentTaskId, errors.dueDate, errors.documentIds].some(Boolean);
   const canSubmit = title.trim().length > 0 && !create.isPending;
 
   const close = (next: boolean) => {
     if (!next) {
       setTitle("");
+      setPickedTeam(undefined);
       setDescription("");
-      setProjectId(defaults.projectId ?? null);
       setPriority(0);
       setAssignee(defaults.assignee ?? null);
       setParent(null);
@@ -77,7 +68,7 @@ export function NewTaskDialog({ open, onOpenChange, companyId, defaults = {} }: 
     event.preventDefault();
     if (!canSubmit) return;
     create.mutate(
-      { title: title.trim(), description, priority, assignee, projectId, parentTaskId: parent?.id ?? null, dueDate: dueDate || null, ...(pipelineId && documentIds.length > 0 ? { documentIds } : {}) },
+      { title: title.trim(), description, priority, assignee, ...(teamId ? { teamId } : {}), parentTaskId: parent?.id ?? null, dueDate: dueDate || null, ...(pipelineId && documentIds.length > 0 ? { documentIds } : {}) },
       {
         onSuccess: (created) => {
           toast.success(t("created", { identifier: created.identifier }));
@@ -103,21 +94,24 @@ export function NewTaskDialog({ open, onOpenChange, companyId, defaults = {} }: 
           </Field>
           <Disclosure label={t("more")} forceOpen={moreHasError}>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field id="task-project" label={t("project")} error={errors.projectId}>
-                <Select value={projectId ?? NONE} onValueChange={(value) => setProjectId(value === NONE ? null : value)}>
-                  <SelectTrigger id="task-project" {...fieldControlProps("task-project", { error: errors.projectId })}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={NONE}>{tt("noProject")}</SelectItem>
-                    {(projects.data ?? []).map((project) => (
-                      <SelectItem key={project.id} value={project.id} description={project.name}>
-                        {project.key}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
+              {!defaults.teamId && (teams.data?.items.length ?? 0) > 0 && (
+                <Field id="task-team" label={t("team")} error={errors.teamId}>
+                  <Select value={teamId ?? "auto"} onValueChange={(value) => {
+                    setPickedTeam(value === "auto" ? undefined : value);
+                    setDocumentIds([]);
+                  }}>
+                    <SelectTrigger id="task-team" {...fieldControlProps("task-team", { error: errors.teamId })}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="auto">{t("automaticTeam")}</SelectItem>
+                      {teams.data?.items.map((team) => (
+                        <SelectItem key={team.id} value={team.id}>{team.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
               <Field id="task-priority" label={t("priority")} error={errors.priority}>
                 <Select value={String(priority)} onValueChange={(value) => setPriority(Number(value))}>
                   <SelectTrigger id="task-priority" {...fieldControlProps("task-priority", { error: errors.priority })}>
@@ -147,12 +141,12 @@ export function NewTaskDialog({ open, onOpenChange, companyId, defaults = {} }: 
                 {parent ? (
                   <div className="flex items-center justify-between gap-2 text-[13px]">
                     <span className="font-mono">{parent.identifier}</span>
-                    <Button type="button" variant="ghost" size="sm" onClick={() => setParent(null)}>
+                    <Button type="button" variant="ghost" size="sm" onClick={() => { setParent(null); setDocumentIds([]); }}>
                       {tpick("clear")}
                     </Button>
                   </div>
                 ) : (
-                  <TaskPicker companyId={companyId} onPick={(found) => setParent(found)} actionLabel={tpick("set")} inputLabel={t("parent")} kind="parent" />
+                  <TaskPicker companyId={companyId} onPick={(found) => { setParent(found); setDocumentIds([]); }} actionLabel={tpick("set")} inputLabel={t("parent")} kind="parent" />
                 )}
               </Field>
               <Field id="task-due" label={t("dueDate")} error={errors.dueDate}>

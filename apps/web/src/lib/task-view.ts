@@ -1,7 +1,7 @@
 import type { Task, TaskStatus } from "@hindsightai/shared";
 
 export type TasksView = "list" | "board" | "tree";
-export type TasksGroup = "none" | "day" | "status" | "assignee" | "project";
+export type TasksGroup = "none" | "day" | "status" | "assignee";
 export type TasksSort = "updated" | "created" | "priority" | "due";
 
 /** The five quick views under the page header, as `?view=`; `all` is the address with no parameter. */

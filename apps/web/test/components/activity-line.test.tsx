@@ -49,7 +49,7 @@ describe("activity line", () => {
 
   it("renders every kind without throwing, which is the failure that reached an operator", () => {
     for (const kind of TaskActivityKind.options) {
-      const { unmount } = renderWithProviders(<ActivityLine activity={line(kind)} companyId={ids.company} projectKeys={new Map()} />);
+      const { unmount } = renderWithProviders(<ActivityLine activity={line(kind)} companyId={ids.company} />);
       expect(screen.getByText(String(phrases[kind]))).toBeInTheDocument();
       unmount();
     }
@@ -61,44 +61,44 @@ describe("activity line", () => {
    * the plan covered it. P22: the feed says nothing about the cost of such a run.
    */
   it("shows a wait on a person as the sentence alone, and calls no wait a failure", () => {
-    renderWithProviders(<ActivityLine activity={line("blocked", { code: "approval_pending", params: { agent: "Editor", title: "Accept the plan" } })} companyId={ids.company} projectKeys={new Map()} />);
+    renderWithProviders(<ActivityLine activity={line("blocked", { code: "approval_pending", params: { agent: "Editor", title: "Accept the plan" } })} companyId={ids.company} />);
     expect(screen.getByText("Editor is waiting for you to approve: Accept the plan.")).toBeInTheDocument();
     expect(document.body.textContent).not.toContain("could not continue");
     expect(document.body.textContent).not.toContain("The runtime");
   });
 
   it("keeps could not continue for a real failure", () => {
-    renderWithProviders(<ActivityLine activity={line("blocked", { code: "agent_error", params: { agent: "Editor", detail: "no tool" } })} companyId={ids.company} projectKeys={new Map()} />);
+    renderWithProviders(<ActivityLine activity={line("blocked", { code: "agent_error", params: { agent: "Editor", detail: "no tool" } })} companyId={ids.company} />);
     expect(screen.getByText("could not continue")).toBeInTheDocument();
   });
 
   it("says nothing about the cost of a subscription run and never prints its list price", () => {
-    renderWithProviders(<ActivityLine activity={line("run_finished", { outcome: "needs_followup", costCents: 41, billing: "subscription" })} companyId={ids.company} projectKeys={new Map()} />);
+    renderWithProviders(<ActivityLine activity={line("run_finished", { outcome: "needs_followup", costCents: 41, billing: "subscription" })} companyId={ids.company} />);
     expect(screen.getByText("asked for a follow-up")).toBeInTheDocument();
     expect(document.body.textContent).not.toContain("included in your plan");
     expect(document.body.textContent).not.toContain("$");
   });
 
   it("prints the money for a run the provider's API billed", () => {
-    renderWithProviders(<ActivityLine activity={line("run_finished", { outcome: "advanced", costCents: 41, billing: "api" })} companyId={ids.company} projectKeys={new Map()} />);
+    renderWithProviders(<ActivityLine activity={line("run_finished", { outcome: "advanced", costCents: 41, billing: "api" })} companyId={ids.company} />);
     expect(document.body.textContent).toContain("$0.41");
   });
 
   /** Spec 2026-11-03: a task has no stage. An older stage move in a thread reads as the plain verb, send-back or not. */
   it("keeps the plain verb for an older stage move", () => {
-    renderWithProviders(<ActivityLine activity={line("transitioned", { fromStage: "Review", toStage: "Drafting", note: "Name the source.", sentBack: true })} companyId={ids.company} projectKeys={new Map()} />);
+    renderWithProviders(<ActivityLine activity={line("transitioned", { fromStage: "Review", toStage: "Drafting", note: "Name the source.", sentBack: true })} companyId={ids.company} />);
     expect(screen.getByText("moved it to another stage")).toBeInTheDocument();
   });
 
   /** WORKPR-52: the answer closed the task in its own write. The line read as if the person changed the status by hand. */
   it("says the answer closed the task when the server marks the status change", () => {
-    renderWithProviders(<ActivityLine activity={line("status_changed", { before: "todo", after: "done", byAnswer: true })} companyId={ids.company} projectKeys={new Map()} />);
+    renderWithProviders(<ActivityLine activity={line("status_changed", { before: "todo", after: "done", byAnswer: true })} companyId={ids.company} />);
     expect(screen.getByText("The answer closed this task.")).toBeInTheDocument();
     expect(screen.queryByText("changed the status")).not.toBeInTheDocument();
   });
 
   it("names the people's status change as before when nothing marks it", () => {
-    renderWithProviders(<ActivityLine activity={line("status_changed", { before: "todo", after: "done" })} companyId={ids.company} projectKeys={new Map()} />);
+    renderWithProviders(<ActivityLine activity={line("status_changed", { before: "todo", after: "done" })} companyId={ids.company} />);
     expect(screen.getByText("changed the status")).toBeInTheDocument();
   });
 
@@ -113,7 +113,7 @@ describe("activity line", () => {
       ["secret_proposal", { key: "STRIPE_API_KEY", value: "sk-live-should-never-appear" }, "STRIPE_API_KEY"],
     ];
     for (const [kind, data, expected] of cases) {
-      const { unmount } = renderWithProviders(<ActivityLine activity={line(kind, data)} companyId={ids.company} projectKeys={new Map()} />);
+      const { unmount } = renderWithProviders(<ActivityLine activity={line(kind, data)} companyId={ids.company} />);
       expect(screen.getByText(expected)).toBeInTheDocument();
       expect(document.body.textContent).not.toContain("sk-live-should-never-appear");
       unmount();
@@ -129,7 +129,7 @@ describe("activity line", () => {
       ["change_requested", "asked for a change to"],
     ];
     for (const [status, verb] of cases) {
-      const { unmount } = renderWithProviders(<ActivityLine activity={line("approval_decided", { interactionId: request.id, status })} companyId={ids.company} projectKeys={new Map()} requests={[request]} />);
+      const { unmount } = renderWithProviders(<ActivityLine activity={line("approval_decided", { interactionId: request.id, status })} companyId={ids.company} requests={[request]} />);
       expect(screen.getByText(verb)).toBeInTheDocument();
       expect(screen.getByText("Set the north star: Site")).toBeInTheDocument();
       expect(document.body.textContent).not.toContain("an approval");
@@ -138,7 +138,7 @@ describe("activity line", () => {
   });
 
   it("says a request when the line has no request to read the title from", () => {
-    renderWithProviders(<ActivityLine activity={line("approval_decided", { interactionId: ids.interaction, status: "change_requested" })} companyId={ids.company} projectKeys={new Map()} />);
+    renderWithProviders(<ActivityLine activity={line("approval_decided", { interactionId: ids.interaction, status: "change_requested" })} companyId={ids.company} />);
     expect(screen.getByText("asked for a change to")).toBeInTheDocument();
     expect(screen.getByText("a request")).toBeInTheDocument();
   });

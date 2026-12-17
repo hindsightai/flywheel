@@ -43,10 +43,10 @@ describe("the queries each event refreshes", () => {
   });
 
   it("a new task refreshes the task lists, the function and the activity", () => {
-    const keys = queryKeysForEvent(events.taskCreated({ task: aTask({ businessFunctionId: ids.project }) }));
+    const keys = queryKeysForEvent(events.taskCreated({ task: aTask({ businessFunctionId: ids.functionId }) }));
     has(keys, ["company", c, "tasks", "list"]);
     has(keys, queryKeys.functionTasks(c));
-    has(keys, queryKeys.businessFunction(c, ids.project));
+    has(keys, queryKeys.businessFunction(c, ids.functionId));
     has(keys, queryKeys.activity(c));
   });
 
@@ -87,7 +87,7 @@ describe("the queries each event refreshes", () => {
   it("a stage change refreshes the work products, the function and the task that caused it", () => {
     const keys = queryKeysForEvent(events.stageChanged());
     has(keys, queryKeys.workProductsRoot(c));
-    has(keys, queryKeys.businessFunction(c, ids.project));
+    has(keys, queryKeys.businessFunction(c, ids.functionId));
     has(keys, queryKeys.task(c, ids.task1));
   });
 
@@ -96,8 +96,8 @@ describe("the queries each event refreshes", () => {
     if (moved.type !== "work_product.stage_changed") throw new Error("Expected a work-product event");
     const keys = queryKeysForEvent({ ...moved, change, stage: null });
     const reads = [
-      queryKeys.workProductHistory(c, ids.project, ids.document2, "all"),
-      queryKeys.workProducts(c, { teamId: ids.project, open: true, limit: 500 }),
+      queryKeys.workProductHistory(c, ids.functionId, ids.document2, "all"),
+      queryKeys.workProducts(c, { teamId: ids.functionId, open: true, limit: 500 }),
       queryKeys.workProducts(c, { open: true, limit: 500 }),
       queryKeys.workProducts(c, { sentOut: true, limit: 500 }),
       queryKeys.workProduct(c, moved.workProduct.id),
@@ -114,7 +114,7 @@ describe("the queries each event refreshes", () => {
   it("a stage change refreshes the numbers of the function", () => {
     const keys = queryKeysForEvent(events.stageChanged());
     const refreshes = (key: readonly unknown[]) => keys.some((one) => (one as readonly unknown[]).every((part, index) => key[index] === part));
-    for (const key of [queryKeys.progress(c, ids.project), queryKeys.measures(c, ids.project), queryKeys.kpis(c, ids.project)]) expect(refreshes(key)).toBe(true);
+    for (const key of [queryKeys.progress(c, ids.functionId), queryKeys.measures(c, ids.functionId), queryKeys.kpis(c, ids.functionId)]) expect(refreshes(key)).toBe(true);
     // Another function's numbers stay as they are.
     expect(refreshes(queryKeys.progress(c, ids.task1))).toBe(false);
   });

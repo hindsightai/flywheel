@@ -6,7 +6,6 @@ import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { LOW_TRUST_TOOL_CLASSES, type AgentTrust, type AgentTrustPatch, type Claim, type LowTrustBoundary, type ToolClassName, type TrustPreset } from "@hindsightai/shared";
 import { Badge, Button, IconButton, Label, RadioGroup, RadioGroupItem, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch } from "@hindsightai/ui";
-import { useProjects } from "@/lib/api/projects";
 import { useSecrets } from "@/lib/api/secrets-vault";
 import { useAgentTrust, usePatchAgentTrust } from "@/lib/api/trust";
 import { ErrorState } from "@/components/error-state";
@@ -19,7 +18,7 @@ import { TaskPicker } from "@/components/tasks/task-picker";
  */
 const CLASS_MESSAGE: Record<ToolClassName, string> = { "git.read": "gitRead", "github.pr.read": "githubPrRead", "tests.local": "testsLocal" };
 
-const EMPTY_BOUNDARY: LowTrustBoundary = { allowedToolClasses: [], projectIds: [], taskIds: [], allowedSecretBindings: [] };
+const EMPTY_BOUNDARY: LowTrustBoundary = { allowedToolClasses: [], taskIds: [], allowedSecretBindings: [] };
 
 /**
  * The agent page's Trust tab: how far the agent is trusted, where a reviewed one may work, what that leaves it
@@ -50,17 +49,12 @@ function TrustForm({ companyId, agentId, trust }: { companyId: string; agentId: 
   const [taskLabels, setTaskLabels] = useState<Record<string, string>>({});
 
   const reviewed = preset === "low_trust_review";
-  const projects = useProjects(companyId, { enabled: reviewed });
-  const chosenProjects = (projects.data ?? []).filter((project) => boundary.projectIds.includes(project.id));
-  const unchosenProjects = (projects.data ?? []).filter((project) => !boundary.projectIds.includes(project.id));
   // The vault's key list, which returns keys and never values. Asked for only under review, because the two
   // controls below are the only readers and a standard agent shows neither.
   const secrets = useSecrets(companyId, { enabled: reviewed });
   const unchosenClasses = LOW_TRUST_TOOL_CLASSES.filter((cls) => !boundary.allowedToolClasses.includes(cls));
   const unchosenKeys = (secrets.data ?? []).map((secret) => secret.key).filter((key) => !boundary.allowedSecretBindings.includes(key));
-  // A reviewed agent needs *some* fence named, and any of the four counts as one: where it may work, which
-  // tools it may use, or which credentials it may resolve. The rule is "say something", not "say projects".
-  const hasBoundary = boundary.projectIds.length > 0 || boundary.taskIds.length > 0 || boundary.allowedToolClasses.length > 0 || boundary.allowedSecretBindings.length > 0;
+  const hasBoundary = boundary.taskIds.length > 0 || boundary.allowedToolClasses.length > 0 || boundary.allowedSecretBindings.length > 0;
 
   const save = () => {
     const next: AgentTrustPatch = { preset, boundary: reviewed ? boundary : null, assignment: { mode: trust.assignment.mode, blockAssignment } };
@@ -112,19 +106,6 @@ function TrustForm({ companyId, agentId, trust }: { companyId: string; agentId: 
         <div className="flex flex-col gap-3">
           <h3 className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">{t("boundary")}</h3>
           <p className="text-[12px] leading-[17px] text-muted-foreground">{t("boundaryHint")}</p>
-          {/* Keyed on what has been chosen so the trigger falls back to its placeholder after each pick: the control adds, it does not hold a selection. */}
-          <Select key={boundary.projectIds.length} onValueChange={(projectId) => setBoundary({ ...boundary, projectIds: [...boundary.projectIds, projectId] })} disabled={unchosenProjects.length === 0}>
-            <SelectTrigger aria-label={t("project")}>
-              <SelectValue placeholder={t("projectPlaceholder")} />
-            </SelectTrigger>
-            <SelectContent>
-              {unchosenProjects.map((project) => (
-                <SelectItem key={project.id} value={project.id}>
-                  {project.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
           <TaskPicker
             companyId={companyId}
             inputLabel={t("task")}
@@ -136,9 +117,6 @@ function TrustForm({ companyId, agentId, trust }: { companyId: string; agentId: 
           />
           {hasBoundary ? (
             <ul className="flex flex-wrap items-center gap-2">
-              {chosenProjects.map((project) => (
-                <Chip key={project.id} label={project.name} onRemove={() => setBoundary({ ...boundary, projectIds: boundary.projectIds.filter((id) => id !== project.id) })} />
-              ))}
               {boundary.taskIds.map((taskId) => (
                 <Chip key={taskId} label={taskLabels[taskId] ?? taskId} onRemove={() => setBoundary({ ...boundary, taskIds: boundary.taskIds.filter((id) => id !== taskId) })} />
               ))}
@@ -150,7 +128,7 @@ function TrustForm({ companyId, agentId, trust }: { companyId: string; agentId: 
           {/*
             P5a: the two fences that existed in the data and nowhere in the interface. `allowedToolClasses` was
             stored, read by nothing and editable nowhere; `allowedSecretBindings` is new. Both are add-only
-            pickers keyed on what has been chosen, exactly like the project control above.
+            pickers keyed on what has been chosen.
           */}
           <h3 className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">{tt("allowedClasses")}</h3>
           <p className="text-[12px] leading-[17px] text-muted-foreground">{tt("allowedClassesHint")}</p>

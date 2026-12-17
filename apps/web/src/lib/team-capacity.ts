@@ -12,7 +12,7 @@ export interface FunctionWait {
 
 /** A dependency is an intentional wait only when every named blocker leads to a known wait in the same function. */
 export function teamCapacity(work: TeamWork, now: number) {
-  const board = boardTasks(work.items, work.functions, work.team.agentIds);
+  const board = boardTasks(work.items, work.functions);
   const functions = new Map(work.functions.map(fn => [fn.id, fn]));
   const byIdentifier = new Map(work.items.map(task => [task.identifier, task]));
   const groups = new Map<string, FunctionWait>();

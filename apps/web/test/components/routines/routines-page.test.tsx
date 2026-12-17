@@ -50,8 +50,6 @@ const routine = (overrides: Partial<Routine> = {}): Routine => ({
   taskTitle: "Standup for {date}",
   agentId: ids.writer,
   agentName: "Wren Ito",
-  projectId: null,
-  projectName: null,
   businessFunctionId: null,
   priority: 0,
   enabled: true,

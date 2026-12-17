@@ -105,7 +105,6 @@ function RoutineRow({ routine, slug, agentNames, onRun, running }: { routine: Ro
         </Link>
         <span className="truncate text-[11px] text-muted-foreground">
           {agentName ?? t("unassigned")}
-          {routine.projectName ? ` · ${routine.projectName}` : ""}
         </span>
       </div>
       {/* Last run and its outcome, because "did it work this morning" is the question the list is opened for. */}
@@ -172,7 +171,6 @@ function CreateRoutineDialog({ open, onOpenChange, companyId }: { open: boolean;
                 instructions: instructions.trim(),
                 taskTitle: taskTitle.trim(),
                 agentId: null,
-                projectId: null,
                 // Written by hand, so it answers to no function and runs on its own clock.
                 businessFunctionId: null,
                 priority: 0,

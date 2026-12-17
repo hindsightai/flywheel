@@ -1,13 +1,11 @@
 "use client";
 
-import { useMemo } from "react";
 import { ArrowRight } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { BlockedReason, isNormalWait, RunBilling, RunOutcome, TaskStatus, toolDisplayName, toolNamesInWords, type TaskActivity, type TaskInteraction } from "@hindsightai/shared";
 import { Badge } from "@hindsightai/ui";
 import { activityChange, asActor, asNumber, asString } from "@/lib/activity";
 import { renderBlockedSentence } from "@/lib/blocked-reason";
-import { useProjects } from "@/lib/api/projects";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { useActorLabel } from "@/components/actor-chip";
 import { priorityKey, TaskStatusBadge } from "@/components/task-status-badge";
@@ -32,28 +30,20 @@ function Transition({ before, after }: { before: React.ReactNode; after: React.R
   );
 }
 
-/** Project id → key from the cached project list, resolved once by the feed or thread and passed to every row. */
-export function useProjectKeys(companyId: string): ReadonlyMap<string, string> {
-  const projects = useProjects(companyId);
-  return useMemo(() => new Map((projects.data ?? []).map((project) => [project.id, project.key])), [projects.data]);
-}
-
 /**
  * One activity row, "<actor> <verb> <before → after>", per spec §5 kind. Shared by the task thread
- * and the overview feed. Project ids resolve to keys through `projectKeys` (see useProjectKeys); parent
+ * and the overview feed. Parent
  * task ids are not resolved (one request per row would not be worth it for a feed line). The absolute time is the
  * detail view's (the task); a feed passes `time="none"` and puts a relative time on the row itself, per DESIGN.md.
  */
 export function ActivityLine({
   activity,
   companyId,
-  projectKeys,
   time = "absolute",
   requests = [],
 }: {
   activity: TaskActivity;
   companyId: string;
-  projectKeys: ReadonlyMap<string, string>;
   time?: "absolute" | "none";
   /** The task's requests, when the caller has them. A request line then reads the title the card shows. */
   requests?: readonly TaskInteraction[] | undefined;
@@ -95,14 +85,6 @@ export function ActivityLine({
     case "assigned":
       detail = <Transition before={<span>{label(asActor(change.before)) ?? t("unassigned")}</span>} after={<span>{label(asActor(change.after)) ?? t("unassigned")}</span>} />;
       break;
-    case "project_changed": {
-      const name = (value: unknown) => {
-        const id = asString(value);
-        return id ? (projectKeys.get(id) ?? id) : t("none");
-      };
-      detail = <Transition before={<span className="font-mono">{name(change.before)}</span>} after={<span className="font-mono">{name(change.after)}</span>} />;
-      break;
-    }
     case "relation_added":
     case "relation_removed": {
       const kind = asString(activity.data.kind);

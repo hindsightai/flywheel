@@ -259,8 +259,8 @@ function Overlays() {
           </DialogTrigger>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Create a project</DialogTitle>
-              <DialogDescription>Projects group tasks so work stays scoped to one effort.</DialogDescription>
+              <DialogTitle>Create a task</DialogTitle>
+              <DialogDescription>Describe the work and choose who will do it.</DialogDescription>
             </DialogHeader>
             <DialogFooter>
               <Button variant="outline">Cancel</Button>
@@ -275,8 +275,8 @@ function Overlays() {
           </AlertDialogTrigger>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Delete this project?</AlertDialogTitle>
-              <AlertDialogDescription>Every task in the project is removed. This cannot be undone.</AlertDialogDescription>
+              <AlertDialogTitle>Delete this task?</AlertDialogTitle>
+              <AlertDialogDescription>This permanently removes the task.</AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Cancel</AlertDialogCancel>

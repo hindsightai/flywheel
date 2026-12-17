@@ -11,7 +11,7 @@ import { useActivity } from "@/lib/api/activity";
 import { useAgents } from "@/lib/api/agents";
 import { useRuns } from "@/lib/api/runs";
 import { formatMoney } from "@/lib/format";
-import { ActivityLine, useProjectKeys } from "@/components/activity-line";
+import { ActivityLine } from "@/components/activity-line";
 import { useActorLabel } from "@/components/actor-chip";
 import { AgentActionsTab, EventFeed } from "@/components/activity/activity-hub";
 import { PageContainer, PageHeader } from "@/components/app-shell";
@@ -80,7 +80,6 @@ function ActivityTab() {
   const company = useCompany();
   const t = useTranslations("activity");
   const hub = useActivity(company.id);
-  const projectKeys = useProjectKeys(company.id);
   const agents = useAgents(company.id);
   const actorLabel = useActorLabel(company.id);
   if (hub.isPending) return <CardSkeleton />;
@@ -110,7 +109,7 @@ function ActivityTab() {
               <li key={activity.id} className="flex items-start gap-3 border-b border-border/40 px-3 py-2.5 last:border-b-0">
                 {activity.actor?.kind === "agent" && actorName ? <AgentAvatar id={activity.actor.id} name={actorName} size="xs" className="mt-0.5" /> : <span className="mt-0.5 size-5 shrink-0" aria-hidden />}
                 <div className="min-w-0 flex-1 text-[13px]">
-                  <ActivityLine activity={activity} companyId={company.id} projectKeys={projectKeys} time="none" />
+                  <ActivityLine activity={activity} companyId={company.id} time="none" />
                 </div>
                 <Link href={`/c/${company.slug}/tasks/${task.identifier}`} className="shrink-0 font-mono text-[11px] text-muted-foreground hover:underline">
                   {task.identifier}

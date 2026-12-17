@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { api, company, ids, liveRunItem, me, taskSummary } from "@test/fixtures";
 import { apiError, mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
-import { functionTasksPath, routineRun, teamRoutes, waitingGroup, waitingQuestion, workProduct as task } from "@/components/teams/test-fixtures";
+import { functionTasksPath, routineRun, teamIds, teamRoutes, waitingGroup, waitingQuestion, workProduct as task } from "@/components/teams/test-fixtures";
 import { TaskBoardPage } from "../../../src/components/teams/task-board-page";
 
 /** The queue holds a request on each of these tasks. A test that names no queue gets an empty one. */
@@ -51,6 +51,17 @@ const patchPath = (taskId: string) => api(`/companies/${ids.company}/tasks/${tas
 const column = (name: string) => screen.getByRole("region", { name });
 
 describe("TaskBoardPage", () => {
+  it("creates an unassigned task for the team shown on the board", async () => {
+    const user = userEvent.setup();
+    const { calls } = render({}, [{ method: "POST", path: api(`/companies/${ids.company}/tasks`), body: task({ identifier: "VIDEO-1", teamId: teamIds.video }) }]);
+    await user.click(await screen.findByRole("button", { name: "Create task" }));
+    const dialog = screen.getByRole("dialog", { name: "Create task" });
+    await user.type(within(dialog).getByLabelText("Title"), "Review the launch schedule");
+    await user.click(within(dialog).getByRole("button", { name: "Create task" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(calls.find((call) => call.method === "POST")?.body).toMatchObject({ title: "Review the launch schedule", teamId: teamIds.video, assignee: null });
+  });
+
   it("shows the scheduled release separately from uploads that need verification", async () => {
     const wait = { policyId: ids.writer, evidenceType: "dispatch", revisionId: ids.cmo, observationId: null, ownerId: ids.writer, waitsOnBoss: false };
     render({ tasks: [
@@ -138,7 +149,7 @@ describe("TaskBoardPage", () => {
     await dropOn("In progress");
     await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ status: "in_progress" }));
     // The refetch is the second read of the list. The mock still answers To do, so the list has not caught up.
-    await waitFor(() => expect(calls.filter((call) => call.method === "GET" && call.url.endsWith(functionTasksPath)).length).toBeGreaterThan(1));
+    await waitFor(() => expect(calls.filter((call) => call.method === "GET" && call.url.endsWith(`${functionTasksPath}&teamId=${teamIds.video}`)).length).toBeGreaterThan(1));
     expect(within(column("In progress")).getByText("Fact sheet for the Ford video")).toBeInTheDocument();
   });
 

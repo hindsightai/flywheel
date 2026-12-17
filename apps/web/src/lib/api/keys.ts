@@ -2,7 +2,7 @@ import type { DocumentOwnerKind, WorkProductHistoryOutcome } from "@hindsightai/
 
 /**
  * Company-scoped data lives under ["company", id, ...] so one invalidation of ["company", id]
- * refreshes agents, org chart, memory, tasks, projects, documents, the inbox, and the
+ * refreshes agents, org chart, memory, tasks, documents, the inbox, and the
  * overview together. The switcher and the slug resolver live under ["companies", ...].
  */
 export const queryKeys = {
@@ -27,8 +27,6 @@ export const queryKeys = {
   /** Every task under a business function. The team screens read the board, the gallery and setup from it. */
   functionTasks: (companyId: string) => ["company", companyId, "tasks", "of-functions"] as const,
   thread: (companyId: string, taskId: string) => ["company", companyId, "tasks", "detail", taskId, "thread"] as const,
-  projects: (companyId: string) => ["company", companyId, "projects"] as const,
-  project: (companyId: string, projectId: string) => ["company", companyId, "projects", projectId] as const,
   documents: (companyId: string, ownerKind: DocumentOwnerKind, ownerId: string) => ["company", companyId, "documents", ownerKind, ownerId] as const,
   document: (companyId: string, documentId: string) => ["company", companyId, "documents", "detail", documentId] as const,
   revisions: (companyId: string, documentId: string) => ["company", companyId, "documents", "detail", documentId, "revisions"] as const,

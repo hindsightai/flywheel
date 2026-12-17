@@ -33,7 +33,7 @@ import { Link } from "@/i18n/navigation";
 import { isLiveStatus, useRun, useTaskRuns, useTaskRunsElsewhere } from "@/lib/api/runs";
 import { useDeleteComment, usePatchComment, usePatchTask, useThread } from "@/lib/api/tasks";
 import { formatMoney } from "@/lib/format";
-import { ActivityLine, useProjectKeys } from "@/components/activity-line";
+import { ActivityLine } from "@/components/activity-line";
 import { ActorMark, SystemMark, useActorLabel } from "@/components/actor-chip";
 import { NoteOutcome } from "@/components/changes/note-outcome";
 import { useCompany } from "@/components/company-context";
@@ -158,7 +158,6 @@ export function TaskConversation({
   const elsewhere = useTaskRunsElsewhere(companyId, task.id);
   const artifacts = useArtifacts(companyId, { taskId: task.id });
   const me = useMe();
-  const projectKeys = useProjectKeys(companyId);
   const label = useActorLabel(companyId);
   const requests = useTaskInteractions(companyId, task.id);
   const inPlace = useRequestsInPlace(companyId, requests.data, requestInBar);
@@ -208,7 +207,7 @@ export function TaskConversation({
               <li key={entryKey(entry)} data-entry={entryKey(entry)} className="scroll-mt-16 px-3">
                 <Disclosure label={t("runtimeNotes", { count: entry.runtime.length })} className="gap-2">
                   {entry.runtime.map((line) =>
-                    "item" in line && line.item.type === "activity" ? <ActivityLine key={line.item.activity.id} activity={line.item.activity} companyId={companyId} projectKeys={projectKeys} requests={requests.data} /> : null,
+                    "item" in line && line.item.type === "activity" ? <ActivityLine key={line.item.activity.id} activity={line.item.activity} companyId={companyId} requests={requests.data} /> : null,
                   )}
                 </Disclosure>
               </li>
@@ -230,7 +229,7 @@ export function TaskConversation({
               </li>
             ) : entry.item.type === "activity" ? (
               <li key={entryKey(entry)} data-entry={entryKey(entry)} className="scroll-mt-16 px-3">
-                <ActivityLine activity={entry.item.activity} companyId={companyId} projectKeys={projectKeys} requests={requests.data} />
+                <ActivityLine activity={entry.item.activity} companyId={companyId} requests={requests.data} />
                 {entry.item.activity.kind === "created" && task.createdByRunId ? <CreatingRun runId={task.createdByRunId} companyId={companyId} /> : null}
               </li>
             ) : (

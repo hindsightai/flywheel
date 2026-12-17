@@ -88,10 +88,6 @@ export function ActorMark({ actor, name, size = "xs", className }: { actor: Acto
 /**
  * `slug` makes an agent's name a link to that agent. Opt in, because this chip is also drawn inside rows that
  * are themselves one link, and a link inside a link is not a thing a browser can render.
- *
- * The Boss: "Site wide, references to issues aren't linked so the site navigation is completely broken." On the
- * projects table the key and the name were links and the Lead was plain text, so the one page that maps work to
- * people could not reach a person.
  */
 export function ActorChip({ actor, companyId, size = "xs", slug, withTeam }: { actor: Actor | null; companyId: string; size?: "xs" | "sm" | undefined; slug?: string | undefined; withTeam?: boolean | undefined }) {
   const t = useTranslations("tasks");

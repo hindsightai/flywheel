@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowUpDown, Check, Layers, List, ListFilter, ListTree, PanelLeftClose, PanelLeftOpen, SquareKanban } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { TaskStatus, type Agent, type Project, type User } from "@hindsightai/shared";
+import { TaskStatus, type Agent, type User } from "@hindsightai/shared";
 import {
   Button,
   Checkbox,
@@ -15,27 +15,21 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   Toolbar,
 } from "@hindsightai/ui";
 import type { TaskFilters } from "@/lib/api/tasks";
 import type { BoardLanes, TasksGroup, TasksSort, TasksView } from "@/lib/task-view";
 import { ActorSelect } from "@/components/actor-select";
 
-const ANY = "any";
 const SORTS: readonly TasksSort[] = ["updated", "created", "priority", "due"];
-const GROUPS: readonly TasksGroup[] = ["none", "day", "status", "assignee", "project"];
+const GROUPS: readonly TasksGroup[] = ["none", "day", "status", "assignee"];
 
 export function hasFilters(filters: TaskFilters): boolean {
   return Object.values(filters).some((value) => value !== undefined && (!Array.isArray(value) || value.length > 0));
 }
 
 export function countFilters(filters: TaskFilters): number {
-  return (filters.status && filters.status.length > 0 ? 1 : 0) + (filters.assignee ? 1 : 0) + (filters.projectId ? 1 : 0) + (filters.hideRoutineRuns ? 1 : 0);
+  return (filters.status && filters.status.length > 0 ? 1 : 0) + (filters.assignee ? 1 : 0) + (filters.hideRoutineRuns ? 1 : 0);
 }
 
 export interface TaskToolbarProps {
@@ -52,7 +46,6 @@ export interface TaskToolbarProps {
   onLanes?: ((lanes: BoardLanes) => void) | undefined;
   agents: Agent[];
   person: User | null;
-  projects: Project[];
   /** The quick view already fixes the statuses, so the status filter is hidden. */
   statusesFixed?: boolean | undefined;
 }
@@ -61,7 +54,7 @@ export interface TaskToolbarProps {
  * P9 W4: one row above the list. Search applies on Enter so each keystroke is not a request; the view is a segment;
  * the filters that used to sit inline live behind one button with a count; sort and group are menus.
  */
-export function TaskToolbar({ filters, onFilters, view, onView, sort, onSort, group, onGroup, lanes = "all", onLanes, agents, person, projects, statusesFixed = false }: TaskToolbarProps) {
+export function TaskToolbar({ filters, onFilters, view, onView, sort, onSort, group, onGroup, lanes = "all", onLanes, agents, person, statusesFixed = false }: TaskToolbarProps) {
   const t = useTranslations("tasks");
   const ts = useTranslations("tasks.status");
   const [q, setQ] = useState(filters.q ?? "");
@@ -121,22 +114,6 @@ export function TaskToolbar({ filters, onFilters, view, onView, sort, onSort, gr
           <div className="flex flex-col gap-1.5">
             <Label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t("filterAssignee")}</Label>
             <ActorSelect ariaLabel={t("filterAssignee")} value={filters.assignee ?? null} onChange={(actor) => set({ assignee: actor ?? undefined })} agents={agents} person={person} noneLabel={t("anyAssignee")} />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t("filterProject")}</Label>
-            <Select value={filters.projectId ?? ANY} onValueChange={(value) => set({ projectId: value === ANY ? undefined : value })}>
-              <SelectTrigger aria-label={t("filterProject")}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ANY}>{t("anyProject")}</SelectItem>
-                {projects.map((project) => (
-                  <SelectItem key={project.id} value={project.id} description={project.name}>
-                    {project.key}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
           </div>
           {/* P6b W10: in a company that leans on routines most of the list is their output. */}
           <label className="flex items-center gap-2 text-[13px]">

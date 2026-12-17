@@ -50,8 +50,10 @@ describe("TeamSettings", () => {
   });
 
   it("names the team and its lead on the General page, and sends the person to Agents for the agents", async () => {
-    renderWith([routine()], "general");
+    mockFetch([...teamRoutes({ teams: [team({ taskKey: "VIDEOB" })] }), { path: api("/me"), body: me() }]);
+    renderWithProviders(<TeamSettings teamSlug="video-production" section="general" />, { company: company() });
     expect(await screen.findByLabelText("Team name")).toHaveValue("Video Production");
+    expect(screen.getByLabelText("Task abbreviation")).toHaveValue("VIDEOB");
     expect(screen.getByRole("link", { name: "Open Agents" })).toHaveAttribute("href", "/c/acme/teams/video-production/agents");
   });
 

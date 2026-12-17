@@ -58,7 +58,7 @@ async function runAgentTool(
 async function setTrust(request: APIRequestContext, companyId: string, agentId: string, preset: "standard" | "low_trust_review") {
   const body =
     preset === "low_trust_review"
-      ? { preset, extraClaims: ["tools:read", "tools:use"], boundary: { allowedToolClasses: [], projectIds: [], taskIds: [], allowedSecretBindings: [] } }
+      ? { preset, extraClaims: ["tools:read", "tools:use"], boundary: { allowedToolClasses: [], taskIds: [], allowedSecretBindings: [] } }
       : { preset };
   const res = await request.patch(`${apiUrl}/api/v1/companies/${companyId}/agents/${agentId}/trust`, { data: body });
   expect(res.status()).toBe(200);

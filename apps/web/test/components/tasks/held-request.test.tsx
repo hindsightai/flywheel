@@ -14,7 +14,7 @@ const base = api(`/companies/${ids.company}`);
 /** The payload of WORKPR-46 on the local dev data, on 2026-11-06. The code is shortened. */
 const CODE = 'import json\nfd = json.load(open("/mnt/files/mex/find.json"))\nres = fd["results"]\nprint("rows", len(res))';
 const WORKPR_46 = {
-  call: { agentId: ids.writer, ruleAct: "delete_outside", scopeKey: "function:x", versionHash: "64865f2e", connectionId: ids.project, invocationId: ids.task2, catalogEntryId: ids.task3, ruleChangedDecision: true, canAllow: true, allowRuleCount: 1, allowToolCount: 1 },
+  call: { agentId: ids.writer, ruleAct: "delete_outside", scopeKey: "function:x", versionHash: "64865f2e", connectionId: ids.functionId, invocationId: ids.task2, catalogEntryId: ids.task3, ruleChangedDecision: true, canAllow: true, allowRuleCount: 1, allowToolCount: 1 },
   title: "Approve Composio remote workbench for Marketing team",
   detail: "The rule says: Ask me before you delete or overwrite anything outside Flywheel.",
   effect: { kind: "run_tool_call", toolActionRequestId: ids.relation },
@@ -251,7 +251,7 @@ const ASKED = {
     scopeKey: `function:${functionIds.shorts}`,
     scopeFunctionIds: [functionIds.shorts],
     versionHash: "64865f2e",
-    connectionId: ids.project,
+    connectionId: ids.functionId,
     invocationId: ids.task2,
     catalogEntryId: ids.task3,
     ruleChangedDecision: false,

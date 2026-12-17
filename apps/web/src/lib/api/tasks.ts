@@ -25,7 +25,6 @@ import { pollWhileClosed } from "@/lib/live/stream-state";
 export interface TaskFilters {
   status?: TaskStatus[] | undefined;
   assignee?: Actor | undefined;
-  projectId?: string | undefined;
   parentTaskId?: string | undefined;
   q?: string | undefined;
   /**
@@ -45,7 +44,6 @@ export function buildTaskListSearch(filters: TaskFilters, cursor?: string): stri
   const params = new URLSearchParams();
   for (const status of filters.status ?? []) params.append("status", status);
   if (filters.assignee) params.set("assignee", actorParam(filters.assignee));
-  if (filters.projectId) params.set("projectId", filters.projectId);
   if (filters.parentTaskId) params.set("parentTaskId", filters.parentTaskId);
   const q = filters.q?.trim();
   if (q) params.set("q", q);

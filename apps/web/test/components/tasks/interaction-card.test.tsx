@@ -168,7 +168,7 @@ describe("InteractionCard", () => {
     const goal = interaction({
       kind: "approve",
       title: "Set a goal: Site",
-      payload: { title: "Set a goal: Site", detail, effect: { kind: "set_goal", businessFunctionId: ids.project, goalId: ids.task1, change: null, agentId: ids.writer, reason: "Long pages test the hypothesis.", asks: [{ agentId: ids.writer, change: null, reason: "Long pages test the hypothesis." }] } },
+      payload: { title: "Set a goal: Site", detail, effect: { kind: "set_goal", businessFunctionId: ids.functionId, goalId: ids.task1, change: null, agentId: ids.writer, reason: "Long pages test the hypothesis.", asks: [{ agentId: ids.writer, change: null, reason: "Long pages test the hypothesis." }] } },
     });
     const calls = open(goal);
     for (const words of ["The goal: Two long pages each week.", 'It tests the hypothesis "Longer pages keep readers".', "No work is on the schedule for this goal yet.", "Warning: This goal ends before the results of its work can be read."]) expect(screen.getByTestId("markdown")).toHaveTextContent(words);
@@ -187,7 +187,7 @@ describe("InteractionCard", () => {
   it("says what each answer does to a change of an active goal", () => {
     const detail = ["Agents of the team ask to change an active goal.", "The goal: Two long pages each week.", "- Writer asks to change the target to 300. The reason: Readers rose faster."].join("\n\n");
     const fields = { target: 300 };
-    open(interaction({ kind: "approve", title: "Change a goal: Site", payload: { title: "Change a goal: Site", detail, effect: { kind: "set_goal", businessFunctionId: ids.project, goalId: ids.task1, change: fields, agentId: ids.writer, reason: "Readers rose faster.", asks: [{ agentId: ids.writer, change: fields, reason: "Readers rose faster." }] } } }));
+    open(interaction({ kind: "approve", title: "Change a goal: Site", payload: { title: "Change a goal: Site", detail, effect: { kind: "set_goal", businessFunctionId: ids.functionId, goalId: ids.task1, change: fields, agentId: ids.writer, reason: "Readers rose faster.", asks: [{ agentId: ids.writer, change: fields, reason: "Readers rose faster." }] } } }));
     const answers = screen.getByTestId("held-answer");
     expect(answers).toHaveTextContent("Approve: the goal changes as shown above.");
     expect(answers).toHaveTextContent("Decline: the goal stays as it is.");
@@ -196,10 +196,10 @@ describe("InteractionCard", () => {
 
   /** The card of each of these held acts says what Approve and Decline do. The words of the server say only what the agents ask. */
   it.each([
-    ["change_pacing", { kind: "change_pacing", businessFunctionId: ids.project, change: { planAheadDays: 7 }, agentId: ids.writer, reason: "Plan a week ahead." }, "Approve: the settings change as shown above.", "Decline: the settings stay as they are."],
-    ["decide_hypothesis", { kind: "decide_hypothesis", businessFunctionId: ids.project, hypothesisId: ids.task1, change: { status: "held", decision: "It held.", evidence: [] }, agentId: ids.writer, reason: "The goal was met.", asks: [{ agentId: ids.writer, change: { status: "held", decision: "It held.", evidence: [] }, reason: "The goal was met." }] }, "Approve: the hypothesis is marked Held.", "Decline: the hypothesis stays as it is."],
-    ["decide_goal", { kind: "decide_goal", businessFunctionId: ids.project, goalId: ids.task1, status: "met", agentId: ids.writer, reason: "Readers reached 200.", asks: [{ agentId: ids.writer, status: "met", reason: "Readers reached 200." }] }, "Approve: the goal ends as met.", "Decline: the team keeps working on this goal."],
-    ["schedule_work", { kind: "schedule_work", businessFunctionId: ids.project, agentId: ids.writer, asks: [{ agentId: ids.writer, taskId: ids.task1, startsAt: null }] }, "Approve: the schedule changes as shown above.", "Decline: the schedule stays as it is."],
+    ["change_pacing", { kind: "change_pacing", businessFunctionId: ids.functionId, change: { planAheadDays: 7 }, agentId: ids.writer, reason: "Plan a week ahead." }, "Approve: the settings change as shown above.", "Decline: the settings stay as they are."],
+    ["decide_hypothesis", { kind: "decide_hypothesis", businessFunctionId: ids.functionId, hypothesisId: ids.task1, change: { status: "held", decision: "It held.", evidence: [] }, agentId: ids.writer, reason: "The goal was met.", asks: [{ agentId: ids.writer, change: { status: "held", decision: "It held.", evidence: [] }, reason: "The goal was met." }] }, "Approve: the hypothesis is marked Held.", "Decline: the hypothesis stays as it is."],
+    ["decide_goal", { kind: "decide_goal", businessFunctionId: ids.functionId, goalId: ids.task1, status: "met", agentId: ids.writer, reason: "Readers reached 200.", asks: [{ agentId: ids.writer, status: "met", reason: "Readers reached 200." }] }, "Approve: the goal ends as met.", "Decline: the team keeps working on this goal."],
+    ["schedule_work", { kind: "schedule_work", businessFunctionId: ids.functionId, agentId: ids.writer, asks: [{ agentId: ids.writer, taskId: ids.task1, startsAt: null }] }, "Approve: the schedule changes as shown above.", "Decline: the schedule stays as it is."],
   ])("says what each answer does on a held %s", (_kind, effect, approve, decline) => {
     open(interaction({ kind: "approve", title: "A held act", payload: { title: "A held act", detail: "The lead asks.", effect } }));
     const answers = screen.getByTestId("held-answer");
@@ -215,19 +215,19 @@ describe("InteractionCard", () => {
       { agentId: ids.writer, status: "met", reason: "Readers reached 200." },
       { agentId: ids.cmo, status: "dropped", reason: "The site moved." },
     ];
-    open(interaction({ kind: "approve", title: "End a goal: Site", payload: { title: "End a goal: Site", detail: "Agents of the team ask to end a goal.", effect: { kind: "decide_goal", businessFunctionId: ids.project, goalId: ids.task1, status: "dropped", agentId: ids.cmo, reason: "The site moved.", asks } } }));
+    open(interaction({ kind: "approve", title: "End a goal: Site", payload: { title: "End a goal: Site", detail: "Agents of the team ask to end a goal.", effect: { kind: "decide_goal", businessFunctionId: ids.functionId, goalId: ids.task1, status: "dropped", agentId: ids.cmo, reason: "The site moved.", asks } } }));
     expect(screen.getByTestId("held-answer")).toHaveTextContent("Approve: the goal ends as dropped.");
   });
 
   it("gives no answer section to a held act with no lines for it", () => {
-    open(interaction({ kind: "approve", title: "Turn testing on: Site", payload: { title: "Turn testing on: Site", detail: "The lead asks to turn testing on for Site.", effect: { kind: "change_testing", businessFunctionId: ids.project, tests: true, agentId: ids.writer, reason: "The team has 2 openings to compare." } } }));
+    open(interaction({ kind: "approve", title: "Turn testing on: Site", payload: { title: "Turn testing on: Site", detail: "The lead asks to turn testing on for Site.", effect: { kind: "change_testing", businessFunctionId: ids.functionId, tests: true, agentId: ids.writer, reason: "The team has 2 openings to compare." } } }));
     expect(screen.queryByTestId("held-answer")).toBeNull();
   });
 
   /** The server refuses a change on these held acts with 409. The card offers a decline in its place. */
   it.each([
-    ["change_pacing", { kind: "change_pacing", businessFunctionId: ids.project, change: { planAheadDays: 7 }, agentId: ids.writer, reason: "Plan a week ahead." }],
-    ["decide_hypothesis", { kind: "decide_hypothesis", businessFunctionId: ids.project, hypothesisId: ids.task1, change: { status: "held", decision: "It held.", evidence: [] }, agentId: ids.writer, reason: "The goal was met.", asks: [{ agentId: ids.writer, change: { status: "held", decision: "It held.", evidence: [] }, reason: "The goal was met." }] }],
+    ["change_pacing", { kind: "change_pacing", businessFunctionId: ids.functionId, change: { planAheadDays: 7 }, agentId: ids.writer, reason: "Plan a week ahead." }],
+    ["decide_hypothesis", { kind: "decide_hypothesis", businessFunctionId: ids.functionId, hypothesisId: ids.task1, change: { status: "held", decision: "It held.", evidence: [] }, agentId: ids.writer, reason: "The goal was met.", asks: [{ agentId: ids.writer, change: { status: "held", decision: "It held.", evidence: [] }, reason: "The goal was met." }] }],
   ])("offers a decline in place of a change on a held %s", async (_kind, effect) => {
     const calls = open(interaction({ kind: "approve", title: "A held act", payload: { title: "A held act", detail: "The lead asks.", effect } }));
     expect(screen.queryByRole("button", { name: "Ask for a change" })).toBeNull();
@@ -245,8 +245,8 @@ describe("InteractionCard", () => {
     const proposal = ({ current = null, asks = [ask("More readers", "Readers matter more.")], row = {} }: { current?: Record<string, unknown> | null; asks?: ReturnType<typeof ask>[]; row?: Partial<TaskInteraction> } = {}) => {
       const last = asks.at(-1)!;
       const title = `${current ? "Change" : "Set"} the north star: Site`;
-      const subject = { kind: "north_star", businessFunctionId: ids.project, proposed: { statement: last.change.statement, body: "The boss wants readers who buy.\n\nGood work reads like a letter from a friend.", measures: [{ key: "readers", name: "Readers" }, { key: "replies", name: "Replies" }] }, current };
-      return interaction({ kind: "approve", title, ...row, payload: { title, detail: "The team proposes the first north star of Site.\n\nThe rule says: Ask me before the lead changes the north star.", ruleId: RULE_ID, effect: { kind: "change_north_star", businessFunctionId: ids.project, change: last.change, agentId: last.agentId, reason: last.reason, asks }, subject } });
+      const subject = { kind: "north_star", businessFunctionId: ids.functionId, proposed: { statement: last.change.statement, body: "The boss wants readers who buy.\n\nGood work reads like a letter from a friend.", measures: [{ key: "readers", name: "Readers" }, { key: "replies", name: "Replies" }] }, current };
+      return interaction({ kind: "approve", title, ...row, payload: { title, detail: "The team proposes the first north star of Site.\n\nThe rule says: Ask me before the lead changes the north star.", ruleId: RULE_ID, effect: { kind: "change_north_star", businessFunctionId: ids.functionId, change: last.change, agentId: last.agentId, reason: last.reason, asks }, subject } });
     };
     const routes: MockRoute[] = [
       { path: api("/me"), body: me() },
@@ -435,7 +435,7 @@ describe("InteractionCard", () => {
       interaction({
         kind: "suggested_tasks",
         title: "Two follow-ups",
-        payload: { prompt: "Create these tasks?", tasks: [{ clientKey: "k1", title: "Book the studio", description: "", priority: 0, assignee: null, projectId: null, parentClientKey: null }, { clientKey: "k2", title: "Draft the script", description: "", priority: 0, assignee: null, projectId: null, parentClientKey: null }] },
+        payload: { prompt: "Create these tasks?", tasks: [{ clientKey: "k1", title: "Book the studio", description: "", priority: 0, assignee: null, parentClientKey: null }, { clientKey: "k2", title: "Draft the script", description: "", priority: 0, assignee: null, parentClientKey: null }] },
       }),
     );
     expect(screen.getByRole("checkbox", { name: "Book the studio" })).toBeChecked();
