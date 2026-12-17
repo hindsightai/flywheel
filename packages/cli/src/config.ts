@@ -198,7 +198,7 @@ export function childEnv(
   paths: InstancePaths,
   config: InstanceConfig,
   processEnv: NodeJS.ProcessEnv = process.env,
-  options: { workspace?: boolean | undefined } = {},
+  options: { workspace?: boolean | undefined; platform?: NodeJS.Platform | undefined } = {},
 ): NodeJS.ProcessEnv {
   const fromConfig: Record<string, string> = {
     FLYWHEEL_INSTANCE_DIR: paths.root,
@@ -232,6 +232,12 @@ export function childEnv(
     merged.FLYWHEEL_VERSION = VERSION;
     merged.FLYWHEEL_RELEASE_NOTES_FILE = PACKAGE_JSON_PATH;
   }
-  merged.PATH = [paths.bin, merged.PATH ?? ""].filter(Boolean).join(":");
+  // Windows spells the search path `Path` and separates its entries with `;`. A plain object is case-sensitive, so
+  // reading `PATH` there finds nothing, and the children would get only bin/ to search.
+  const windows = (options.platform ?? process.platform) === "win32";
+  const pathKeys = Object.keys(merged).filter((key) => (windows ? key.toUpperCase() === "PATH" : key === "PATH"));
+  const searchPath = pathKeys.map((key) => merged[key]).find(Boolean) ?? "";
+  for (const key of pathKeys) delete merged[key];
+  merged[pathKeys[0] ?? "PATH"] = [paths.bin, searchPath].filter(Boolean).join(windows ? ";" : ":");
   return merged;
 }
