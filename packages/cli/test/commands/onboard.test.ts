@@ -448,6 +448,8 @@ test("onboard sets up the browser after the config exists and before it starts, 
       { instanceId: "default", yes: true, service: false, browser: false, start: true, env: {} },
       {
         paths,
+        // A failed Chrome download can otherwise invoke the runner's system package manager.
+        exec: async () => ({ code: 127, stdout: "", stderr: "not installed" }),
         isPortFree: async () => true,
         healthy: async () => false,
         harnessLogin: async () => null,
@@ -456,7 +458,7 @@ test("onboard sets up the browser after the config exists and before it starts, 
         ensureMedia: async () => void events.push("media"),
         ensureBrowser: (p, o) => {
           events.push(existsSync(p.config) ? "browser, with a config" : "browser, with no config");
-          return ensureBrowser(p, { ...o, find: () => null, download: async () => Promise.reject(new Error("socket hang up")) });
+          return ensureBrowser(p, { ...o, platform: "linux", find: () => null, download: async () => Promise.reject(new Error("socket hang up")) });
         },
         say: (l) => said.push(l),
       },
