@@ -33,6 +33,14 @@ describe("where an agent runs", () => {
     expect((await patchAgent(company.id, agent.id, { environmentId: null })).body.environmentId).toBeNull();
   });
 
+  it.each(["codex_local", "claude_local", "http"])("resolves %s to Local when the organization default is SSH", async kind => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const box = await anEnvironment(ctx, company.id, { config: { host: "h", user: "u" } });
+    expect((await ctx.request("PATCH", `/api/v1/companies/${company.id}/environments/${box.id}`, { isDefault: true })).status).toBe(200);
+    const agent = await hireAgent(ctx, company.id, { role: "engineer", harness: { kind, config: {} } }) as { id: string };
+    expect(await ctx.services.environments.resolveEnvironment(company.id, agent.id)).toMatchObject({ driver: "local", isDefault: false });
+  });
+
   it("refuses an environment the agent's coding tool cannot run in, and says which", async () => {
     const company = (await createCompany(ctx)) as { id: string };
     const box = await anEnvironment(ctx, company.id, { config: { host: "h", user: "u" } });

@@ -30,7 +30,7 @@ interface Harness {
 }
 
 const CLAUDE: Harness = { label: "Claude Code", binary: "claude", instanceKey: "FLYWHEEL_CLAUDE_API_KEY", install: ["install", "-g", "@anthropic-ai/claude-code"] };
-const CODEX: Harness = { label: "Codex", binary: "codex", install: ["install", "-g", "@openai/codex"] };
+const CODEX: Harness = { label: "Codex", binary: "codex", instanceKey: "CODEX_API_KEY", install: ["install", "-g", "@openai/codex"] };
 
 /** A way to pay for one harness. A subscription runs the vendor's own sign-in. A key is asked for and kept in the instance .env. */
 export type HarnessChoice = { id: string; label: string; harness: Harness } & ({ auth: "subscription"; signIn: readonly string[]; signedIn: (exec: Exec) => Promise<boolean> } | { auth: "api_key"; env: string });

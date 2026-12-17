@@ -76,6 +76,19 @@ const card = async (identity: string, q = identity): Promise<ConnectorListItem> 
 const connections = async (): Promise<ToolConnection[]> => (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tool-connections`)).json()).items;
 
 describe("the catalogue", () => {
+  it("connects the local browser using its catalogue identity and reuses the same connection", async () => {
+    const identity = "flywheelbrowser";
+    expect(await card(identity, "Flywheel Browser")).toMatchObject({ connected: false });
+    expect(await (await connect(identity, { method: "open" })).json()).toMatchObject({ identity, provider: "direct" });
+    const browser = (await connections()).find(row => row.applicationKey === "flywheel_browser")!;
+    expect(await card(identity, "Flywheel Browser")).toMatchObject({ connected: true });
+    // A browser page loaded before the upgrade can still check or reconnect its existing row.
+    const legacyStatus = await ctx.request("GET", `/api/v1/companies/${companyId}/connectors/hindsightbrowser/status?provider=direct`);
+    expect(await legacyStatus.json()).toMatchObject({ identity, provider: "direct" });
+    expect(await (await connect("hindsightbrowser", { method: "open" })).json()).toMatchObject({ identity });
+    expect((await connections()).filter(row => row.applicationKey === "flywheel_browser").map(row => row.id)).toEqual([browser.id]);
+  });
+
   it("filters by available connection method and counts the same services it offers", async () => {
     const list = async (query: string) => (await (await ctx.request("GET", `/api/v1/companies/${companyId}/connectors?${query}`)).json());
     const builtins = await list("source=builtin&limit=200");

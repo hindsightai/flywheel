@@ -1,5 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
-import { connectorScopes, connectorScopeTeams, toolConnections, newId, type Database, type Executor, type Tx } from "@hindsightai/db";
+import { connectorScopes, connectorScopeTeams, toolConnections, newId, type Executor, type Tx } from "@hindsightai/db";
 import { connectorIdentity, classifyRisk, type Actor, type ConnectionGrant, type ConnectionGrantCreate, type ConnectionGrantDelegationCreate, type ToolApplication, type ToolApplicationCreate, type ToolCatalogEntry, type ToolCatalogEntryStatus, type ToolCatalogRefresh, type ToolConnection, type ToolConnectionCreate, type ToolConnectionPatch, type ToolRiskLevel } from "@hindsightai/shared";
 import { toolVersionHash } from "../crypto/tool-hashes";
 import { ConflictError, DomainError, NotFoundError, ValidationError } from "../errors";
@@ -17,7 +17,7 @@ import type { SlotCaller, ToolRuntimeService } from "./tool-runtime";
 import type { TrustService } from "./trust";
 
 export interface ToolConnectionsDeps {
-  db: Database;
+  db: Executor;
   log: Logger;
   /** `resolveForTool` for the credential a session is opened with, `keys` to answer "is it even in the vault". */
   secrets: Pick<SecretsService, "resolveForTool" | "keys" | "unbind">;
@@ -625,7 +625,7 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
         await setHealth(companyId, connectionId, "missing_secret", `Waiting on ${missing.join(", ")}`);
         throw new ConflictError("This connection is waiting on a credential", { missing });
       }
-      const credentials = await deps.secrets.resolveForTool({ companyId, connectionId, agentId: null, runId: null, taskId: null });
+      const credentials = await deps.secrets.resolveForTool({ companyId, connectionId, agentId: null, runId: null, taskId: null }, db);
       if (!credentials.ok) {
         await setHealth(companyId, connectionId, "missing_secret", `Waiting on ${[...credentials.missing, ...credentials.refused].join(", ")}`);
         throw new ConflictError("This connection is waiting on a credential", { missing: credentials.missing, refused: credentials.refused });
@@ -662,7 +662,7 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
         await setHealth(companyId, connectionId, "missing_secret", `Waiting on ${missing.join(", ")}`);
         return connectionView(await requireConnection(companyId, connectionId));
       }
-      const credentials = await deps.secrets.resolveForTool({ companyId, connectionId, agentId: null, runId: null, taskId: null });
+      const credentials = await deps.secrets.resolveForTool({ companyId, connectionId, agentId: null, runId: null, taskId: null }, db);
       if (!credentials.ok) {
         await setHealth(companyId, connectionId, "missing_secret", `Waiting on ${[...credentials.missing, ...credentials.refused].join(", ")}`);
         return connectionView(await requireConnection(companyId, connectionId));

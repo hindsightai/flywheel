@@ -37,6 +37,13 @@ describe("WhereItRuns", () => {
     expect(screen.queryByRole("option", { name: "Cloud" })).not.toBeInTheDocument();
   });
 
+  it("shows the effective local placement for a harness that cannot inherit the remote default", async () => {
+    mockFetch(routes([{ ...local, isDefault: false }, { ...cloud, isDefault: true }]));
+    renderWithProviders(<WhereItRuns agent={claudeAgent()} />, { company: co });
+    expect(await screen.findByText("Automatic (Local)")).toBeInTheDocument();
+    expect(screen.queryByText("Answered")).not.toBeInTheDocument();
+  });
+
   it("a process agent is offered every environment", async () => {
     const calls = mockFetch(routes([local, cloud], [{ method: "PATCH", path: `${base}/agents/${ids.cmo}`, body: () => processAgent({ environmentId: ids.environment2 }) }]));
     renderWithProviders(<WhereItRuns agent={processAgent()} />, { company: co });

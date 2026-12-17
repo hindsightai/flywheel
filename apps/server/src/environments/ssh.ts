@@ -148,8 +148,7 @@ export function createSshBackend(input: SshBackendInput): ExecutionBackend {
 
   return {
     kind: "ssh",
-    // Null means the caller's own `cwd` is used verbatim, which on another machine is almost always wrong —
-    // which is what the "Working directory" field is for.
+    // Without an environment directory, a caller may select a remote directory relative to the login home.
     cwd: remoteCwd,
     async exec(request) {
       const staged = privateKey === null ? null : await stageSshKey(privateKey);
@@ -164,7 +163,7 @@ export function createSshBackend(input: SshBackendInput): ExecutionBackend {
           buildRemoteScript({
             command: request.command,
             args: request.args,
-            cwd: request.cwd,
+            cwd: remoteCwd ?? (request.cwd === "." ? undefined : request.cwd),
             // The run's own identity, with the environment's declared variables over it: the operator set those
             // for this machine, and a PATH they fixed here must not be undone by one this process happened to send.
             env: { ...request.env, ...input.envVars },

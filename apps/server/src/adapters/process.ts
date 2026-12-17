@@ -65,7 +65,7 @@ export function createProcessAdapter(): AdapterModule {
       const args = typeof ctx.config.args === "string" ? ctx.config.args.split(/\s+/).filter(Boolean) : asStrings(ctx.config.args);
       // A backend that owns its working directory wins: a local path means nothing where it runs.
       const configuredCwd = typeof ctx.config.cwd === "string" && ctx.config.cwd ? ctx.config.cwd : null;
-      const cwd = ctx.exec.cwd ?? configuredCwd ?? ctx.defaultCwd;
+      const cwd = ctx.exec.cwd ?? configuredCwd ?? (local ? ctx.defaultCwd : ".");
       const timeoutSec = typeof ctx.config.timeoutSec === "number" ? ctx.config.timeoutSec : 0;
       const controller = new AbortController();
       const onAbort = () => controller.abort();

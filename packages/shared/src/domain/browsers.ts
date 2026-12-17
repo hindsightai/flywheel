@@ -6,7 +6,7 @@
  * rather than in the page: the server's catalogue test asserts the entry still answers to them, so a rename of
  * the catalogue entry fails a test instead of giving the Boss a button that answers 404.
  */
-export const LOCAL_BROWSER_IDENTITY = "hindsightbrowser";
+export const LOCAL_BROWSER_IDENTITY = "flywheelbrowser";
 
 /** Its one method. No account, no key: the instance opens a browser and the agent drives it. */
 export const LOCAL_BROWSER_METHOD = "open";

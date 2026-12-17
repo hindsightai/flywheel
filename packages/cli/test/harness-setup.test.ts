@@ -72,6 +72,14 @@ test("a key goes to the env file with mode 0600, the file's other lines stay, an
   assert.ok(!said.join().includes("sk-test-value"));
 });
 
+test("Codex uses its own key while preserving the memory service's OpenAI key", async () => {
+  const file = join(home, "codex-key.env");
+  writeEnvValue(file, "OPENAI_API_KEY", "memory-fixture");
+  const { d } = deps({ chosen: ["codex-key"], table: { "codex --version": {} }, secret: "codex-fixture" });
+  assert.equal(await setUpHarnesses(file, d), true);
+  assert.equal(readFileSync(file, "utf8"), "OPENAI_API_KEY=memory-fixture\nCODEX_API_KEY=codex-fixture\n");
+});
+
 test("writing a key again replaces its line, and a value the env file cannot hold is refused", () => {
   const file = join(home, "g.env");
   writeEnvValue(file, "OPENAI_API_KEY", "one");

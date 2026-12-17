@@ -52,7 +52,6 @@ const routes = (input: { connections?: unknown[]; browsers?: CompanyBrowser[] } 
   { path: new RegExp(`${base}/tool-connections/[^/]+/browser-identities$`), body: { items: [] } },
   { path: new RegExp(`${base}/tool-connections/[^/]+/browser-settings`), body: { allowedProfileIds: [], maxCostUsd: null, view: "page" } },
   { method: "POST", path: `${base}/browsers`, body: { taskId: ids.task1, taskIdentifier: "MARKET-2", browserId: sessionId } },
-  { method: "POST", path: `${base}/connectors/hindsightbrowser/connect`, body: { identity: "hindsightbrowser", provider: "direct", toolkit: "Flywheel Browser", status: "connected", authorizationUrl: null, accounts: [], messageCode: "connected", messageParams: {} } },
 ];
 
 const open = () => renderWithProviders(<BrowserPage />, { company: co });
@@ -115,13 +114,20 @@ describe("the Browser page", () => {
     expect(disclosure).toHaveTextContent("Browser settings");
   });
 
-  it("offers to make the browser when the company has none, and nothing else", async () => {
-    const calls = mockFetch(routes({ connections: [] }));
+  it("opens the first browser and shows its live view from the empty page", async () => {
+    let connected = false;
+    mockFetch([
+      { path: `${base}/tool-connections`, body: () => ({ items: connected ? [browserConnection()] : [] }) },
+      { method: "POST", path: `${base}/browsers`, body: () => {
+        connected = true;
+        return { taskId: ids.task1, taskIdentifier: "MARKET-2", browserId: sessionId };
+      } },
+      ...routes(),
+    ]);
     open();
-    expect(await screen.findByText("This organization has no browser yet.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Open a browser" })).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Set up the browser" }));
-    await waitFor(() => expect(calls.some((call) => call.url === `${base}/connectors/hindsightbrowser/connect`)).toBe(true));
-    expect(calls.find((call) => call.url === `${base}/connectors/hindsightbrowser/connect`)!.body).toEqual({ method: "open", values: {} });
+    await screen.findByText("This organization has no browser yet.");
+    await userEvent.click(screen.getByRole("button", { name: "Open a browser" }));
+    expect(await screen.findByTestId("task-browser-panel")).toBeInTheDocument();
+    expect(await screen.findByTestId("browser-settings-disclosure")).toBeInTheDocument();
   });
 });

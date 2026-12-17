@@ -1158,13 +1158,52 @@ describe("the company's browsers", () => {
     expect(items.find((row: { id: string }) => row.id === where.browserId)).toMatchObject({ identityId: identity.id, identityName: "Channel" });
   });
 
-  it("says this company has no browser rather than opening one by surprise", async () => {
-    const bare = (await createCompany(ctx, { name: "No Browser Yet", slug: "no-browser-yet" })).id;
-    const res = await ctx.request("POST", `/api/v1/companies/${bare}/browsers`, {});
-    expect(res.status).toBe(404);
-    const message = (await res.json()).error.message;
-    expect(message).toContain("Connect Flywheel Browser");
-    expect(message).toContain("Set up the browser");
+  it("provisions one browser connection for concurrent first opens on a custom team's task", async () => {
+    const bare = (await createCompany(ctx, { name: "Procurement", slug: "procurement" })).id;
+    const team = await createTeam(ctx, bare, { name: "Sourcing", slug: "sourcing", agentIds: [] });
+    const task = await createTask(ctx, bare, { title: "Review suppliers", teamId: team.id });
+    const path = `/api/v1/companies/${bare}/browsers`;
+    const opens = await Promise.all([1, 2].map(() => ctx.request("POST", path, { taskId: task.id })));
+    const browsers = [];
+    for (const response of opens) {
+      expect(response.status, await response.clone().text()).toBe(200);
+      browsers.push(await response.json());
+    }
+    expect(browsers[0]).toMatchObject({ taskId: task.id, browserId: expect.any(String) });
+    expect(browsers[1]).toEqual(browsers[0]);
+    expect(await ctx.services.browsers.list(bare, task.id)).toHaveLength(1);
+    const connections = await ctx.services.toolConnections.listConnections(bare);
+    expect(connections).toHaveLength(1);
+    expect(connections[0]).toMatchObject({ enabled: true, health: "healthy", toolCount: expect.any(Number) });
+    expect(connections[0]!.toolCount).toBeGreaterThan(0);
+    expect(await ctx.services.toolConnections.listApplications(bare)).toHaveLength(1);
+  });
+
+  it("rejects invalid and unauthorized first opens before creating a connection", async () => {
+    const bare = (await createCompany(ctx, { name: "Research", slug: "research" })).id;
+    const path = `/api/v1/companies/${bare}/browsers`;
+    expect((await ctx.request("POST", path, { taskId: task.id })).status).toBe(404);
+    expect((await ctx.request("POST", path, { identityId: newId() })).status).toBe(404);
+    expect((await ctx.request("POST", path, {}, key)).status).toBe(403);
+    expect((await ctx.request("POST", path, { url: "file:///tmp/example" })).status).toBe(400);
+    expect(await ctx.services.toolConnections.listConnections(bare)).toHaveLength(0);
+  });
+
+  it("keeps first-use provisioning off when the organization disallows browsers", async () => {
+    const bare = (await createCompany(ctx, { name: "Offline", slug: "offline" })).id;
+    const updated = await ctx.request("PATCH", `/api/v1/companies/${bare}`, { settings: {
+      disposition: { skepticism: 3, literalism: 3, empathy: 3 }, browsers: { maxOpen: 0 },
+    } });
+    expect(updated.status).toBe(200);
+    expect((await ctx.request("POST", `/api/v1/companies/${bare}/browsers`, {})).status).toBe(409);
+    expect(await ctx.services.toolConnections.listConnections(bare)).toHaveLength(0);
+  });
+
+  it("respects a disabled browser connection on a personal open", async () => {
+    await ctx.services.toolConnections.patchConnection(companyId, connection.id, { enabled: false });
+    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/browsers`, {});
+    expect(res.status).toBe(409);
+    expect((await ctx.services.toolConnections.getConnection(companyId, connection.id)).enabled).toBe(false);
   });
 });
 

@@ -16,6 +16,10 @@ it.skipIf(!process.env.FLYWHEEL_TEST_CODEX_BIN)("resumes a real Codex thread fro
       res.writeHead(404).end();
       return;
     }
+    if (req.headers.authorization !== "Bearer fixture-key") {
+      res.writeHead(401).end();
+      return;
+    }
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk);
     requests.push(Buffer.concat(chunks).toString());
@@ -39,7 +43,7 @@ it.skipIf(!process.env.FLYWHEEL_TEST_CODEX_BIN)("resumes a real Codex thread fro
     const config = { command: process.env.FLYWHEEL_TEST_CODEX_BIN, sandbox: "read-only", model: "gpt-5", extraArgs: [
       "-c", 'model_provider="fixture"', "-c", 'model_providers.fixture.name="Loopback fixture"',
       "-c", `model_providers.fixture.base_url="http://127.0.0.1:${address.port}/v1"`,
-      "-c", 'model_providers.fixture.wire_api="responses"',
+      "-c", 'model_providers.fixture.wire_api="responses"', "-c", "model_providers.fixture.requires_openai_auth=true",
     ] };
     const options = { defaultCwd: cwd, config, env: { HOME: root, CODEX_HOME: ensureHarnessHome(scope), OPENAI_API_KEY: "fixture-key" } };
     const first = makeContext({ ...options, prompt: "Remember the plum orchard." });

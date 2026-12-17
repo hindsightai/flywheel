@@ -1,4 +1,4 @@
-import { aSandboxEnvironment, anAgentInEnvironment, createCompany, createTask, lastRun, theLocalEnvironment } from "../support/fixtures";
+import { anEnvironment, aSandboxEnvironment, anAgentInEnvironment, createCompany, createTask, lastRun, theLocalEnvironment } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -27,6 +27,37 @@ describe("a run's place to work", () => {
     expect(leases.items).toHaveLength(1);
     expect(leases.items[0]).toMatchObject({ status: "released" });
     expect(leases.items[0]!.runId).not.toBeNull();
+  });
+
+  it("places inherited runs by harness capability and honors explicit assignments", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const box = await anEnvironment(ctx, company.id, { config: { host: "h", user: "u" } });
+    const local = await theLocalEnvironment(ctx, company.id);
+    const base = `/api/v1/companies/${company.id}`;
+    expect((await ctx.request("PATCH", `${base}/environments/${box.id}`, { isDefault: true })).status).toBe(200);
+    const agent = await anAgentInEnvironment(ctx, company.id, null);
+    const originalDrivers = ctx.fakeAdapter.drivers;
+    try {
+      const runIn = async (environmentId: string) => {
+        await ctx.request("POST", `${base}/agents/${agent.id}/wakeup`, { reason: "manual" });
+        await drive();
+        const run = await lastRun(ctx, company.id);
+        const leases = await (await ctx.request("GET", `${base}/environments/${environmentId}/leases`)).json();
+        expect(leases.items).toContainEqual(expect.objectContaining({ runId: run.id, status: "released" }));
+      };
+      await runIn(box.id);
+      ctx.fakeAdapter.drivers = ["local"];
+      await runIn(local.id);
+      ctx.fakeAdapter.drivers = originalDrivers;
+      expect((await ctx.request("PATCH", `${base}/agents/${agent.id}`, { environmentId: box.id })).status).toBe(200);
+      ctx.fakeAdapter.drivers = ["local"];
+      await ctx.request("POST", `${base}/agents/${agent.id}/wakeup`, { reason: "manual" });
+      await drive();
+      expect(await lastRun(ctx, company.id)).toMatchObject({ failureCode: "environment_unavailable" });
+      expect(ctx.fakeAdapter.calls).toHaveLength(2);
+    } finally {
+      ctx.fakeAdapter.drivers = originalDrivers;
+    }
   });
 
   it("a run in a sandbox environment acquires through the provider and releases through it too", async () => {

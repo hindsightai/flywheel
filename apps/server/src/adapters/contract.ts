@@ -93,6 +93,7 @@ export interface AdapterExecutionResult {
 }
 
 export interface EnvironmentTestContext {
+  env?: Record<string, string>;
   config: Record<string, unknown>;
   timeoutMs: number;
 }

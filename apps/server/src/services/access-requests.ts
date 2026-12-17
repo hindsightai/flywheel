@@ -20,8 +20,6 @@ import {
 } from "@hindsightai/db";
 import {
   accessNeedKey, declaredAccessNeed, matchesRequiredAccount, accessRequestAttention,
-  LOCAL_BROWSER_IDENTITY,
-  LOCAL_BROWSER_METHOD,
   asksToReadTheWeb,
   skippedResolution,
   type AccessConnectBinding,
@@ -141,7 +139,7 @@ export interface AccessRequestDeps extends TeamMemoryAccess, VaultResourceAccess
   /** `addCommentInTx`, so the decision and the sentence about it land together or not at all. */
   tasks: Pick<TaskService, "addCommentInTx">;
   /** Opens the company's browser when it has none, by the same call the catalogue card makes. */
-  connectorDirect: Pick<ConnectorDirectService, "connect">;
+  connectorDirect: Pick<ConnectorDirectService, "ensureLocalBrowser">;
   connectorConnect: Pick<ConnectorConnectService, "connect" | "status" | "aggregatorConnection">;
   /** The saved logins, and the live browser a person signs in with. */
   browsers: Pick<
@@ -270,7 +268,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       .select({ id: toolConnections.id, config: toolConnections.config, enabled: toolConnections.enabled })
       .from(toolConnections)
       .where(eq(toolConnections.companyId, companyId));
-    return rows.find((row) => localOnly ? row.enabled && providerOf(row) === "self_hosted" : providerOf(row) !== null)?.id ?? null;
+    return rows.find((row) => row.enabled && (localOnly ? providerOf(row) === "self_hosted" : providerOf(row) !== null))?.id ?? null;
   }
 
   async function requireConnection(
@@ -380,18 +378,6 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     // on the other's, and the boss reads the function's name.
     const shared = fn.signsInApart || (await entryInstalledBefore(executor, companyId, fn.solutionKey, functionId));
     return { functionId, account: scopedAccount, shownAs: shared ? `${account} (${fn.name})` : account, scope, legacyAccounts: [account, `${account} (${fn.slug})`] };
-  }
-
-  /** The company has no browser yet, so open one: the same connection the catalogue's own card makes. */
-  async function openBrowser(companyId: string, localOnly = false): Promise<string> {
-    await deps.connectorDirect.connect(companyId, LOCAL_BROWSER_IDENTITY, {
-      method: LOCAL_BROWSER_METHOD,
-      values: {},
-    });
-    const made = await browserConnectionId(companyId, localOnly);
-    if (!made)
-      throw new ConflictError("The browser did not open", { companyId });
-    return made;
   }
 
   /** The saved logins on the connections that are on. A saved login on a connection that is off signs nobody in. */
@@ -988,7 +974,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       const taskId = await deps.browsers.signInTaskForRequest(companyId, user, row.teamId, sourceTaskId ?? null);
       const connectionId =
         (await browserConnectionId(companyId, !!row.target)) ??
-        (await openBrowser(companyId, !!row.target));
+        (await deps.connectorDirect.ensureLocalBrowser(companyId));
       // Only the saved logins of the ask's scope: a later install of an entry never signs in on another function's login.
       const ofScope = new Set(
         (

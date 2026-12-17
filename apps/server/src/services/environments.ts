@@ -1,6 +1,6 @@
 import { newId, type Database, type Executor } from "@hindsightai/db";
 import {
-  getEnvironmentCapabilities, PACKAGE_TARGET_FIELDS,
+  getEnvironmentCapabilities, needsLocalEnvironment, PACKAGE_TARGET_FIELDS,
   type Environment,
   type EnvironmentLease,
   type EnvironmentLeaseStatus,
@@ -400,7 +400,7 @@ export function createEnvironmentService(deps: EnvironmentServiceDeps) {
       command: PROBE_COMMAND.command,
       args: [...PROBE_COMMAND.args],
       stdin: null,
-      cwd: backend.cwd ?? process.cwd(),
+      cwd: backend.cwd ?? ".",
       env: {},
       signal: controller.signal,
       timeoutMs: PROBE_TIMEOUT_MS,
@@ -532,21 +532,22 @@ export function createEnvironmentService(deps: EnvironmentServiceDeps) {
   // ---- Leases: the record of a sandbox somebody is paying for ----
 
   /**
-   * Which row this run happens in. The agent's environment, else the company's default, else — for a company that
-   * somehow has neither — the local one, created on the spot. **This never refuses for a provider reason**: it is
-   * one read, it is called before the acquire so the sentence can name the place even when the acquire fails, and
-   * every reason a run cannot have a place (disabled, wrong driver, a provider that will not answer) lives in
-   * `acquireForRun`. A run is never refused for want of a place; only for a place that will not answer.
+   * An explicit assignment is authoritative. For inherited placement, prefer the company default
+   * and fall back to Local when the harness supports Local but cannot run on the default driver.
+   * Acquisition checks the final placement before creating a lease.
    */
   async function resolveEnvironment(companyId: string, agentId: string | null): Promise<repo.EnvironmentRow> {
-    if (agentId !== null) {
-      const agent = await findAgent(db, companyId, agentId);
-      if (agent?.environmentId) {
-        const chosen = await repo.findEnvironment(db, companyId, agent.environmentId);
-        if (chosen) return chosen;
-      }
+    const agent = agentId === null ? null : await findAgent(db, companyId, agentId);
+    if (agent?.environmentId) {
+      const chosen = await repo.findEnvironment(db, companyId, agent.environmentId);
+      if (chosen) return chosen;
     }
-    return (await repo.findDefaultEnvironment(db, companyId)) ?? (await ensureLocal(companyId));
+    const companyDefault = await repo.findDefaultEnvironment(db, companyId);
+    if (companyDefault) {
+      const drivers = agent?.harness && deps.registry.get(agent.harness.kind)?.drivers;
+      if (!drivers || !needsLocalEnvironment(companyDefault.driver as EnvironmentDriver, driver => drivers.includes(driver))) return companyDefault;
+    }
+    return ensureLocal(companyId);
   }
 
   /** The module behind a lease's snapshotted provider key, or a throw naming the key the operator would have to install. */

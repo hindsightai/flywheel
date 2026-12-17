@@ -25,7 +25,12 @@ export const BILLING_PROBE_TIMEOUT_MS = 2_000;
 
 /** The allowlisted part of the user's shell environment (so ~/.codex and its login are used untouched; never the server's own FLYWHEEL_*), plus the run's identity. */
 export function buildCodexEnv(parent: NodeJS.ProcessEnv, runEnv: Record<string, string>): Record<string, string> {
-  return childEnvironment(runEnv, parent);
+  const env = childEnvironment(runEnv, parent);
+  // codex exec reads CODEX_API_KEY for non-interactive API authentication.
+  // The server's OPENAI_API_KEY can belong to embedded Hindsight. Only use a key selected for this harness.
+  const key = runEnv.OPENAI_API_KEY ?? runEnv.CODEX_API_KEY ?? parent.CODEX_API_KEY;
+  if (key) env.CODEX_API_KEY = key;
+  return env;
 }
 
 /**
@@ -41,10 +46,8 @@ export function buildCodexEnv(parent: NodeJS.ProcessEnv, runEnv: Record<string, 
  * Asking whether a tool is installed and signed in should not spend the operator's quota. The Test setup button still
  * sends a real turn, because there the operator is asking whether a real run works, and that is worth a call.
  *
- * `env` is the environment to ask in. The run path passes the run's own, because the company's `OPENAI_API_KEY`
- * lives there (executor.ts loads the harness secrets into `ctx.env`) and it decides the answer. Asking in the
- * server's ambient environment instead reads the operator's own login, which calls a key-billed run a subscription
- * and prices real spend at zero. `detect()` has no run, so it omits `env` and inherits the server's.
+ * Runs with an explicit API key book usage directly. This probe handles saved logins, using
+ * the run's environment so the CLI reads the same CODEX_HOME that will execute the turn.
  *
  * The run passes `--ignore-user-config` (args.ts:44) and this does not, so a `~/.codex/config.toml` that changes
  * the auth method is read here and ignored there. Nobody has confirmed that codex accepts the flag on
@@ -85,13 +88,13 @@ async function codexLoginStatus(path: string, timeoutMs: number, options: { env?
  */
 export const billingOf = (account: string | null): RunBilling | null => (account === null ? null : /api key/i.test(account) ? "api" : /chatgpt/i.test(account) ? "subscription" : null);
 
-async function helloProbe(path: string, timeoutMs: number) {
+async function helloProbe(path: string, timeoutMs: number, env: Record<string, string>) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let out = "";
   // `--ignore-user-config` here for the same reason buildCodexArgs passes it, and for one more: a probe that read the
   // operator's config while a run ignored it would answer a different question than the one the operator is asking.
-  const r = await spawnWithStreams({ command: path, args: ["exec", "--json", "--skip-git-repo-check", "--ignore-user-config", "--ephemeral", "-s", "read-only", "-c", 'approval_policy="never"', "-"], stdin: "Respond with hello.", cwd: process.cwd(), env: buildCodexEnv(process.env, {}), signal: controller.signal, abortSignalName: "SIGINT", onStdout: async (c) => { out += c; }, onStderr: async (c) => { out += c; }, onSpawn: async () => {} });
+  const r = await spawnWithStreams({ command: path, args: ["exec", "--json", "--skip-git-repo-check", "--ignore-user-config", "--ephemeral", "-s", "read-only", "-c", 'approval_policy="never"', "-"], stdin: "Respond with hello.", cwd: process.cwd(), env: buildCodexEnv(process.env, env), signal: controller.signal, abortSignalName: "SIGINT", onStdout: async (c) => { out += c; }, onStderr: async (c) => { out += c; }, onSpawn: async () => {} });
   clearTimeout(timer);
   const parser = createCodexStreamParser(() => {});
   parser.feed(out);
@@ -165,6 +168,8 @@ export function createCodexLocalAdapter(options: { probeTimeoutMs?: number | und
       } catch {
         version = null;
       }
+      const env = buildCodexEnv(process.env, {});
+      if (env.CODEX_API_KEY) return { status: "ready", path, version, account: "API key", detail: null };
       const login = await codexLoginStatus(path, probeTimeoutMs);
       if (login.state === "unknown") return { status: "unknown", path, version, account: null, ...probeTimedOut(probeTimeoutMs) };
       if (login.state === "needs_login") return { status: "needs_login", path, version, account: null, detail: login.detail };
@@ -196,12 +201,13 @@ export function createCodexLocalAdapter(options: { probeTimeoutMs?: number | und
       if (!path) return failed("configuration", "The codex CLI is not on PATH");
       const cwd = typeof config.cwd === "string" && config.cwd ? config.cwd : ctx.defaultCwd;
       const resumed = shouldResumeCodex(ctx.session, cwd, ctx.forceFreshSession);
-      // One `codex login status` per run, before the first spawn, so the stale-session retry below does not ask
+      // Probe a saved login once, before the first spawn, so the stale-session retry below does not ask
       // twice. It spends no tokens and costs one process: about a tenth of a second when the CLI answers, and
       // BILLING_PROBE_TIMEOUT_MS at worst, against a run that lasts minutes. A cancel ends it sooner, because the
       // run's signal reaches it. The adapter does not cache the answer: the operator can sign in a different way
       // between two runs, and a stale answer here prices a free run or hides a paid one.
-      const billing = billingOf((await codexLoginStatus(path, BILLING_PROBE_TIMEOUT_MS, { env: buildCodexEnv(process.env, ctx.env), signal: ctx.signal })).account);
+      const env = buildCodexEnv(process.env, ctx.env);
+      const billing = env.CODEX_API_KEY ? "api" : billingOf((await codexLoginStatus(path, BILLING_PROBE_TIMEOUT_MS, { env, signal: ctx.signal })).account);
       let attempt = await runOnce(ctx, config, path, cwd, ctx.forceFreshSession, billing);
       let resumeFallback = false;
       // A thread codex no longer has: `resume <id>` exits non-zero with stderr only and no record. Once more, fresh (with the charter).
@@ -219,11 +225,11 @@ export function createCodexLocalAdapter(options: { probeTimeoutMs?: number | und
       if (r.exitCode !== 0) return { ...base, failureCode: "adapter_failed", failureMessage: s.started && !s.terminal ? "codex exited before completing the turn" : `codex exited with code ${r.exitCode}`, retryNotBefore: null };
       return { ...base, failureCode: null, failureMessage: null, retryNotBefore: null };
     },
-    async testEnvironment({ config, timeoutMs }) {
+    async testEnvironment({ config, timeoutMs, env = {} }) {
       const path = binary(config as CodexConfig);
       if (!path) return summarizeChecks("codex_local", [{ code: "codex_command_unresolvable", level: "error", message: "The codex CLI is not installed or not on PATH.", hint: "Install Codex, then sign in with `codex login`." }]);
       const checks: EnvironmentCheck[] = [{ code: "codex_command_resolvable", level: "info", message: `Found ${path}` }];
-      const s = await helloProbe(path, timeoutMs);
+      const s = await helloProbe(path, timeoutMs, env);
       if (s.timedOut) checks.push({ code: "codex_hello_probe_timed_out", level: "error", message: `No answer within ${Math.round(timeoutMs / 1000)}s.` });
       else if (s.failureCode === "auth_required") checks.push({ code: "codex_login_required", level: "error", message: "Codex is not signed in.", hint: "Run `codex login` in a terminal, then test again." });
       else if (s.failureCode === "provider_quota") checks.push({ code: "codex_usage_limited", level: "warn", message: s.failureMessage ?? "Usage limit reached." });

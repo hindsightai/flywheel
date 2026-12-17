@@ -7,6 +7,11 @@ instanceClaim: flywheel-instance
 # Browser-visible origin. For the development port-forward, use http://localhost:3200.
 publicUrl: http://localhost:3200
 memoryUrl: http://hindsight:8888
+# PEM CA bundle for outbound TLS from server roles. Set configMapName or secretName.
+extraCA:
+  configMapName: ""
+  secretName: ""
+  key: ca.crt
 # Disposable tests only; leaves the real adapter and memory client enabled by default.
 smokeMode: false
 replicas:

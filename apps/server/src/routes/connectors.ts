@@ -2,7 +2,7 @@ import { requireCapability, type CapabilityDeps } from "../auth/capabilities";
 import { ConnectorOAuthClientPut, ConnectorOAuthClientStatus } from "@hindsightai/shared";
 import type { AccessRequestService } from "../services/access-requests";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AggregatorProvider, ConnectorAppSyncState, ConnectorCategory, InstalledServiceAccounts, ConnectorConnectRequest, ConnectorConnectResult, ConnectorPage, ConnectorRoute, ConnectorSource } from "@hindsightai/shared";
+import { AggregatorProvider, ConnectorAppSyncState, ConnectorCategory, InstalledServiceAccounts, LOCAL_BROWSER_IDENTITY, ConnectorConnectRequest, ConnectorConnectResult, ConnectorPage, ConnectorRoute, ConnectorSource } from "@hindsightai/shared";
 import type { CurrentUserResolver } from "../auth/current-user";
 import type { AppEnv } from "../env";
 import type { Executor } from "@hindsightai/db";
@@ -17,7 +17,11 @@ import { errorResponse } from "./responses";
 const tags = ["Connectors"];
 
 /** The catalogue's own merge key, which is what a card is addressed by: lower-case letters and digits, nothing else. */
-const IdentityParam = z.object({ companyId: z.uuid(), identity: z.string().min(1).max(120).regex(/^[a-z0-9]+$/u) });
+const IdentityParam = z.object({
+  companyId: z.uuid(),
+  identity: z.string().min(1).max(120).regex(/^[a-z0-9]+$/u)
+    .overwrite(identity => identity === "hindsightbrowser" ? LOCAL_BROWSER_IDENTITY : identity),
+});
 
 /** Coerced from strings because these arrive in a query string, where every value is a string. */
 const ConnectorQueryParams = z.object({

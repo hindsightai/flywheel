@@ -271,6 +271,7 @@ jobs:
               --label "org.opencontainers.image.revision=$GITHUB_SHA" \
               --label "org.opencontainers.image.version=$VERSION"
             test "$(docker run --rm --entrypoint flywheel "$ref" --version)" = "$VERSION"
+            docker run --rm --entrypoint ssh "$ref" -V
             if [[ "$target" == all ]]; then
               docker run --rm --entrypoint sh "$ref" -ec '
                 test -x "$FLYWHEEL_BUNDLED_MEMORY"

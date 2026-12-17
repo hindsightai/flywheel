@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Globe, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { LOCAL_BROWSER_IDENTITY, LOCAL_BROWSER_METHOD, type CompanyBrowser } from "@hindsightai/shared";
+import type { CompanyBrowser } from "@hindsightai/shared";
 import { Button, Card, Input, Label } from "@hindsightai/ui";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { BrowserSettingsSection, browserProviderOf } from "@/components/connectors/browser-settings-section";
@@ -13,7 +13,6 @@ import { ErrorState } from "@/components/error-state";
 import { TableSkeleton } from "@/components/page-skeleton";
 import { TaskBrowserPanel } from "@/components/tasks/task-browser-panel";
 import { useCompanyBrowsers, useOpenBrowser, isLiveBrowser } from "@/lib/api/browsers";
-import { useConnectConnector } from "@/lib/api/connectors";
 import { useToolConnections } from "@/lib/api/tool-access";
 
 /**
@@ -48,8 +47,8 @@ export function BrowserPage() {
   if (connection === null) {
     return (
       <PageContainer>
-        <PageHeader title={t("title")} />
-        <SetUpBrowser companyId={company.id} />
+        <PageHeader title={t("title")} actions={<OpenBrowser companyId={company.id} />} />
+        <EmptyState icon={Globe} title={t("noBrowser")} description={t("noBrowserHint")} />
       </PageContainer>
     );
   }
@@ -65,24 +64,6 @@ export function BrowserPage() {
         </div>
       </details>
     </PageContainer>
-  );
-}
-
-/** Nothing to show until the company has a browser, so the page is the one button that makes one. */
-function SetUpBrowser({ companyId }: { companyId: string }) {
-  const t = useTranslations("browsers.page");
-  const connect = useConnectConnector(companyId);
-  return (
-    <EmptyState
-      icon={Globe}
-      title={t("noBrowser")}
-      description={t("noBrowserHint")}
-      action={
-        <Button size="sm" data-testid="set-up-browser" disabled={connect.isPending} onClick={() => connect.mutate({ identity: LOCAL_BROWSER_IDENTITY, method: LOCAL_BROWSER_METHOD, values: {} })}>
-          {connect.isPending ? t("settingUp") : t("setUp")}
-        </Button>
-      }
-    />
   );
 }
 

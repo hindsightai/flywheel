@@ -39,7 +39,7 @@ export async function prepareBrowserRollout(first, second) {
   }
   const company = await request(first, "/companies", { name: "Browser rollout verification", slug: "browser-" + randomUUID().slice(0, 8) });
   const base = "/companies/" + company.id;
-  await request(first, base + "/connectors/hindsightbrowser/connect", { method: "open" });
+  await request(first, base + "/connectors/flywheelbrowser/connect", { method: "open" });
   const opened = await request(first, base + "/browsers", {});
   const path = base + "/tasks/" + opened.taskId + "/browsers/" + opened.browserId;
   const viewer = await request(first, path + "/viewer");

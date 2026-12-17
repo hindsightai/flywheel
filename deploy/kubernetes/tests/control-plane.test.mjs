@@ -36,6 +36,22 @@ test("placement values reach all pods, including migration, relay and bundled de
   }
 });
 
+test("server roles trust only the selected CA bundle and leave service account tokens unmounted", () => {
+  for (const [setting, source, field] of [["configMapName", "configMap", "name"], ["secretName", "secret", "secretName"]]) {
+    const resources = render("control-plane", "--set", `extraCA.${setting}=private-pki,extraCA.key=trust.pem`);
+    for (const role of ["api", "scheduler", "worker", "migrate"]) {
+      const pod = resources.find(r => r.spec?.template && r.metadata.name === `sample-${role}`).spec.template.spec;
+      assert.equal(pod.automountServiceAccountToken, false);
+      const volume = pod.volumes.find(v => v.name === "extra-ca");
+      assert.deepEqual(volume[source], { [field]: "private-pki", items: [{ key: "trust.pem", path: "ca.pem" }] });
+      const container = pod.containers[0];
+      const mount = container.volumeMounts.find(v => v.name === volume.name);
+      assert.equal(mount.readOnly, true);
+      assert.equal(container.env.find(e => e.name === "NODE_EXTRA_CA_CERTS").value, mount.mountPath + "/ca.pem");
+    }
+  }
+});
+
 test("TLS ingress routes the configured public host and all paths to the gateway", () => {
   const host = "flywheel.example.org";
   const resources = render("control-plane", "--set", `publicUrl=https://${host},ingress.enabled=true,ingress.className=nginx,ingress.tlsSecret=flywheel-tls`);

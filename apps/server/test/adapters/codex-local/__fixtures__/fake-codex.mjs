@@ -37,7 +37,7 @@ let stdin = "";
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", (chunk) => (stdin += chunk));
 process.stdin.on("end", async () => {
-  if (process.env.FAKE_CODEX_RECORD) writeFileSync(process.env.FAKE_CODEX_RECORD, JSON.stringify({ argv: process.argv.slice(2), stdin, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("FLYWHEEL_") || k === "OPENAI_API_KEY")) }));
+  if (process.env.FAKE_CODEX_RECORD) writeFileSync(process.env.FAKE_CODEX_RECORD, JSON.stringify({ argv: process.argv.slice(2), stdin, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("FLYWHEEL_") || k === "OPENAI_API_KEY" || k === "CODEX_API_KEY")) }));
   if (process.env.FAKE_CODEX_STALE_RESUME === "1" && process.argv.includes("resume")) {
     process.stderr.write("No session found for the given id\n");
     process.exit(1);

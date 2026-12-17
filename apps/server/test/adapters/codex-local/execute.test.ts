@@ -27,6 +27,14 @@ describe("codex_local execute", () => {
     expect(ctx.sessions).toEqual([{ sessionId: "01a153c1-ec55-7c11-a90e-fb0eda657b1c", model: null }]);
     expect(ctx.events.map((e) => e.kind)).toEqual(["system", "tool_use", "tool_result", "tool_use", "tool_result", "assistant", "usage"]);
   });
+  it("passes the organization key to codex exec and bills the run as API usage", async () => {
+    const record = join(mkdtempSync(join(tmpdir(), "codex-key-")), "record.json");
+    const ctx = makeContext({ config: { command: fakeCodex }, env: { OPENAI_API_KEY: "fixture-org-key", FAKE_CODEX_RECORD: record } });
+    const result = await createCodexLocalAdapter().execute(ctx);
+    expect(result.usage?.billing).toBe("api");
+    expect(JSON.parse(readFileSync(record, "utf8")).env.CODEX_API_KEY).toBe("fixture-org-key");
+  });
+
   it("a non-zero exit after thread.started with no terminal event is a harness crash", async () => {
     const ctx = makeContext({ config: { command: fakeCodex }, env: { FAKE_CODEX_FIXTURE: crashedFixture, FAKE_CODEX_EXIT: "1" } });
     const r = await createCodexLocalAdapter().execute(ctx);

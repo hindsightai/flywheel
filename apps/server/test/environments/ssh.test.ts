@@ -1,5 +1,7 @@
 import { readFile, stat } from "node:fs/promises";
 import type { SpawnOptions, SpawnResult } from "../../src/adapters/spawn";
+import { makeContext } from "../../src/adapters/test-support";
+import { createProcessAdapter } from "../../src/adapters/process";
 import { createSshBackend } from "../../src/environments/ssh";
 
 const ok: SpawnResult = { exitCode: 0, signal: null, aborted: false, timedOut: false, spawnError: null };
@@ -50,6 +52,24 @@ describe("the ssh backend", () => {
       "--",
       `cd '/w' && exec env A='1' 'node' '-v'`,
     ]);
+  });
+
+  it.each([
+    [undefined, undefined, "exec env "],
+    [undefined, "/remote/project", "cd '/remote/project' && exec env "],
+    ["/remote/work", "/remote/project", "cd '/remote/work' && exec env "],
+  ])("runs the process harness with remoteCwd %s and harness cwd %s", async (remoteCwd, cwd, prefix) => {
+    const s = spy();
+    const backend = createSshBackend({ config: { host: "h", user: "u", remoteCwd }, credentials: {}, spawn: s.spawn });
+    const result = await createProcessAdapter().execute(makeContext({
+      config: { command: "pwd", cwd },
+      defaultCwd: "/server/agent/task",
+      exec: backend,
+    }));
+    expect(result.failureCode).toBeNull();
+    const script = s.calls[0]!.args.at(-1)!;
+    expect(script.startsWith(prefix!)).toBe(true);
+    expect(script).not.toContain("/server/agent/task");
   });
 
   it("applies the port the field declares when the configuration names none", async () => {

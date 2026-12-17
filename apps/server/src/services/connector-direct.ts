@@ -4,8 +4,10 @@ import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.
 import type { OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 import catalogue from "@hindsightai/shared/connectors/catalogue.json" with { type: "json" };
 import { and, eq, sql } from "drizzle-orm";
-import { toolConnections, type Database } from "@hindsightai/db";
-import type { ConnectorConnectDirect, ConnectorConnectResult, ConnectorDefinition, ConnectorMethod, ToolConnection } from "@hindsightai/shared";
+import { toolConnections, type Database, type Tx } from "@hindsightai/db";
+import { LOCAL_BROWSER_IDENTITY, LOCAL_BROWSER_METHOD, type ConnectorConnectDirect, type ConnectorConnectResult, type ConnectorDefinition, type ConnectorMethod, type ToolConnection } from "@hindsightai/shared";
+import { lockCompany, settingsOf } from "../repos/companies";
+import { providerOf } from "./browsers";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { createAggregatorOAuthProvider, newOAuthState, oauthRedirectUri, type AggregatorOAuthStore } from "./aggregator-oauth";
@@ -34,6 +36,7 @@ export interface ConnectorDirectDeps {
   db: Database;
   log: Logger;
   toolConnections: Pick<ToolConnectionsService, "listApplications" | "createApplication" | "listConnections" | "activateDirectOAuth" | "createConnection" | "patchConnection" | "refreshCatalog" | "healthCheck">;
+  toolConnectionsWithin(tx: Tx): ConnectorDirectDeps["toolConnections"];
   secrets: Pick<SecretsService, "put" | "bind" | "bindings" | "remove" | "readValue">;
   toolProfiles: Pick<ToolProfilesService, "ensureDefault">;
   publicUrl: string;
@@ -86,9 +89,9 @@ export function createConnectorDirectService(deps: ConnectorDirectDeps) {
     if (!method) throw new ValidationError(`${definition.name} has no ${key} method`, { fields: [{ path: "method", message: `one of: ${definition.methods.map((m) => m.key).join(", ") || "nothing — this service is reached through an aggregator"}` }] });
     return method;
   }
-  async function connectionOf(companyId: string, definition: ConnectorDefinition): Promise<ToolConnection | null> {
+  async function connectionOf(companyId: string, definition: ConnectorDefinition, connections = deps.toolConnections): Promise<ToolConnection | null> {
     const registered = definition.methods.find(method => method.oauthClient);
-    return (await deps.toolConnections.listConnections(companyId)).find(row =>
+    return (await connections.listConnections(companyId)).find(row =>
       row.applicationKey === applicationKeyOf(definition) && (!registered ||
         (row.transport === "mcp_http" && row.authKind === "oauth" && row.config.customMcp !== true &&
           row.config.url === registered.serverUrl && row.config.method === registered.key))) ?? null;
@@ -96,31 +99,60 @@ export function createConnectorDirectService(deps: ConnectorDirectDeps) {
   /** The first half of every tool name the harness sees; the slug with dashes folded, under the key's limit. */
   const applicationKeyOf = (definition: ConnectorDefinition) => definition.slug.replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40);
 
-  async function ensureRow(companyId: string, definition: ConnectorDefinition, method: ConnectorMethod, serverUrl: string, authKind: "none" | "api_key" | "oauth"): Promise<ToolConnection> {
+  async function ensureRow(companyId: string, definition: ConnectorDefinition, method: ConnectorMethod, serverUrl: string, authKind: "none" | "api_key" | "oauth", connections = deps.toolConnections): Promise<ToolConnection> {
     const key = applicationKeyOf(definition);
-    const applications = await deps.toolConnections.listApplications(companyId);
-    const application = applications.find((a) => a.key === key) ?? (await deps.toolConnections.createApplication(companyId, { key, name: definition.name, description: definition.description, type: method.transport === "rest_api" ? "rest_api" : "mcp_http", status: "active" }));
-    const existing = await connectionOf(companyId, definition);
+    const applications = await connections.listApplications(companyId);
+    const application = applications.find((a) => a.key === key) ?? (await connections.createApplication(companyId, { key, name: definition.name, description: definition.description, type: method.transport === "rest_api" ? "rest_api" : "mcp_http", status: "active" }));
+    const existing = await connectionOf(companyId, definition, connections);
     const config = { url: serverUrl, method: method.key };
     if (existing) {
       if (method.oauthClient && existing.config.method === method.key && existing.config.url === serverUrl) return existing;
-      return deps.toolConnections.patchConnection(companyId, existing.id, { config: { ...existing.config, ...config }, enabled: false, status: "draft" });
+      return connections.patchConnection(companyId, existing.id, { config: { ...existing.config, ...config }, enabled: false, status: "draft" });
     }
-    return deps.toolConnections.createConnection(companyId, { applicationId: application.id, name: definition.name, description: "", transport: method.transport === "rest_api" ? "rest_api" : "mcp_http", authKind, credentialPolicy: "shared", config, credentialKeys: [], stdioTemplateKey: null });
+    return connections.createConnection(companyId, { applicationId: application.id, name: definition.name, description: "", transport: method.transport === "rest_api" ? "rest_api" : "mcp_http", authKind, credentialPolicy: "shared", config, credentialKeys: [], stdioTemplateKey: null });
   }
 
   /** The catalogue read and the profile seeded: the moment a connection becomes something an agent can reach. */
-  async function finish(companyId: string, connection: ToolConnection, credentialKeys: string[]): Promise<ToolConnection> {
-    await deps.toolConnections.patchConnection(companyId, connection.id, { credentialKeys, enabled: true, status: "active" });
+  async function finish(companyId: string, connection: ToolConnection, credentialKeys: string[], connections = deps.toolConnections, tx?: Tx): Promise<ToolConnection> {
+    await connections.patchConnection(companyId, connection.id, { credentialKeys, enabled: true, status: "active" });
     try {
-      await deps.toolConnections.refreshCatalog(companyId, connection.id);
+      await connections.refreshCatalog(companyId, connection.id);
     } catch (err) {
       // A service that cannot be reached is an answer, not a crash: the health check below records the sentence
       // and the card says "not connected" with it, which is what the person needs in order to fix it.
       log.warn("direct connect: the first catalogue read failed", { companyId, connectionId: connection.id, message: err instanceof Error ? err.message : String(err) });
     }
-    await deps.toolProfiles.ensureDefault(companyId);
-    return deps.toolConnections.healthCheck(companyId, connection.id);
+    await deps.toolProfiles.ensureDefault(companyId, tx);
+    return connections.healthCheck(companyId, connection.id);
+  }
+
+  // Browser discovery is local. Keep the application, connection, catalog and profile in one
+  // transaction so concurrent opens on different server replicas see a complete setup.
+  async function provisionLocalBrowser(companyId: string, explicitConnect: boolean): Promise<ToolConnection> {
+    const definition = definitionOf(LOCAL_BROWSER_IDENTITY);
+    const method = methodOf(definition, LOCAL_BROWSER_METHOD);
+    if (!method.serverUrl) throw new ConflictError("The built-in browser has no configured address");
+    const serverUrl = method.serverUrl;
+    return db.transaction(async tx => {
+      const company = await lockCompany(tx, companyId, "no key update");
+      if (!company) throw new NotFoundError("Organization not found", { companyId });
+      const connections = deps.toolConnectionsWithin(tx);
+      if (!explicitConnect) {
+        if (settingsOf(company).browsers.maxOpen === 0) {
+          throw new ConflictError(`${company.name} does not allow self-hosted browsers; raise the limit in Settings.`, { maxOpen: 0 });
+        }
+        const rows = await connections.listConnections(companyId);
+        const browsers = rows.filter(row => providerOf(row) === "self_hosted");
+        const enabled = browsers.find(row => row.enabled);
+        if (enabled) return enabled;
+        if (browsers.length) throw new ConflictError("Flywheel Browser is disabled. Enable the connection to open a browser.");
+        if (rows.some(row => row.applicationKey === applicationKeyOf(definition))) {
+          throw new ConflictError("The browser application already has a different connection configured.");
+        }
+      }
+      const row = await ensureRow(companyId, definition, method, serverUrl, "none", connections);
+      return finish(companyId, row, [], connections, tx);
+    });
   }
 
   const result = (definition: ConnectorDefinition, connection: ToolConnection | null, status: ConnectorConnectResult["status"], authorizationUrl: string | null, messageCode: ConnectorConnectResult["messageCode"]): ConnectorConnectResult => ({
@@ -166,6 +198,9 @@ export function createConnectorDirectService(deps: ConnectorDirectDeps) {
   }
 
   const service = {
+    async ensureLocalBrowser(companyId: string): Promise<string> {
+      return (await provisionLocalBrowser(companyId, false)).id;
+    },
     async googleRegistration(companyId: string) {
       return { configured: !!await deps.secrets.readValue(companyId, GOOGLE_CLIENT), redirectUri };
     },
@@ -185,8 +220,9 @@ export function createConnectorDirectService(deps: ConnectorDirectDeps) {
       }
 
       if (method.auth === "none") {
-        const row = await ensureRow(companyId, definition, method, serverUrl, "none");
-        const done = await finish(companyId, row, []);
+        const done = identity === LOCAL_BROWSER_IDENTITY && method.key === LOCAL_BROWSER_METHOD
+          ? await provisionLocalBrowser(companyId, true)
+          : await finish(companyId, await ensureRow(companyId, definition, method, serverUrl, "none"), []);
         return result(definition, done, done.health === "healthy" ? "connected" : "not_connected", null, done.health === "healthy" ? "connected" : "unreachable");
       }
 

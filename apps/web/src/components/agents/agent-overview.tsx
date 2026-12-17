@@ -7,7 +7,7 @@ import type { Agent, Run } from "@hindsightai/shared";
 import { RelativeTime, RunStatusGlyph, SectionLabel, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgentRuns, usePatchAgent } from "@/lib/api/agents";
-import { useEnvironments } from "@/lib/api/environments";
+import { inheritedEnvironment, useEnvironmentCapabilities, useEnvironments } from "@/lib/api/environments";
 import { useHarnesses } from "@/lib/api/harnesses";
 import { useWorkingAgents } from "@/lib/api/runs";
 import { AgentRoleBadge } from "@/components/agent-role-badge";
@@ -102,11 +102,15 @@ export function AgentOverview({ agent, agents, agentsRoot }: { agent: Agent; age
   // The rail and the page header read the same set, so all three say the same thing.
   const working = useWorkingAgents(agent.companyId).has(agent.id);
   const environments = useEnvironments(agent.companyId);
+  const capabilities = useEnvironmentCapabilities(agent.companyId);
   const manager = agents.find((candidate) => candidate.id === agent.reportsToAgentId) ?? null;
   const reports = agents.filter((candidate) => candidate.reportsToAgentId === agent.id && candidate.status !== "retired");
   const harnessLabel = agent.harness ? (harnesses.data?.items.find((h) => h.kind === agent.harness?.kind)?.label ?? agent.harness.kind) : null;
   const model = typeof agent.harness?.config["model"] === "string" ? String(agent.harness.config["model"]) : null;
-  const environment = agent.environmentId ? (environments.data?.find((e) => e.id === agent.environmentId)?.name ?? null) : (environments.data?.find((e) => e.isDefault)?.name ?? null);
+  const matrix = capabilities.data?.harnesses.find(harness => harness.kind === agent.harness?.kind) ?? null;
+  const environment = agent.environmentId
+    ? environments.data?.find(e => e.id === agent.environmentId)
+    : inheritedEnvironment(environments.data ?? [], matrix);
   const locked = agent.status === "retired" || patch.isPending;
   const lastRunAt = useLastRunAt(agent).at;
   // UX fixes, Task 10: a new agent starts with its timer off. A timer that is off shows Off, whatever the interval.
@@ -151,7 +155,7 @@ export function AgentOverview({ agent, agents, agentsRoot }: { agent: Agent; age
           <ContextPaneSection title={to("runtime")}>
             <PropertyRow label={to("harness")}>{harnessLabel ? <span>{harnessLabel}</span> : <span className="text-muted-foreground">{to("noHarness")}</span>}</PropertyRow>
             <PropertyRow label={to("model")}>{model ? <span className="font-mono text-[12px]">{model}</span> : <span className="text-muted-foreground">—</span>}</PropertyRow>
-            <PropertyRow label={to("environment")}>{environment ?? <span className="text-muted-foreground">—</span>}</PropertyRow>
+            <PropertyRow label={to("environment")}>{environment?.name ?? <span className="text-muted-foreground">—</span>}</PropertyRow>
             <PropertyRow label={to("lastRun")}>{lastRunAt ? <RelativeTime at={lastRunAt} ago /> : <span className="text-muted-foreground">{to("never")}</span>}</PropertyRow>
             <PropertyRow label={t("checkIns")}>
               <Select value={String(minutes)} disabled={locked} onValueChange={(minutes) => patch.mutate({ heartbeat: { intervalSec: Number(minutes) * 60, enabled: Number(minutes) > 0 } }, { onSuccess: () => toast.success(t("checkInsUpdated")) })}>

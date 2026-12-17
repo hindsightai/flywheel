@@ -275,7 +275,7 @@ try {
   const accepted = await post(org + "/interactions/" + approval.id + "/accept", { note: "Approved for this deployment test." });
   assert.equal(accepted.status, "accepted");
   // Connect to the team-scoped live viewer used by the inbox and wait for its first real frame.
-  await post(org + "/connectors/hindsightbrowser/connect", { method: "open" });
+  await post(org + "/connectors/flywheelbrowser/connect", { method: "open" });
   const opened = await post(org + "/browsers", { taskId: task.id });
   const session = org + "/tasks/" + opened.taskId + "/browsers/" + opened.browserId;
   try {

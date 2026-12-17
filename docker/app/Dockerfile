@@ -10,7 +10,7 @@ FROM node:22-bookworm-slim AS harnesses
 RUN npm install --prefix /opt/harness --no-fund --no-audit @openai/codex@0.172.0 @anthropic-ai/claude-code@2.1.218
 
 FROM node:22-bookworm-slim AS runtime
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tini procps git libatomic1 libssl3 libgssapi-krb5-2 tzdata libreadline8 \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tini procps git openssh-client libatomic1 libssl3 libgssapi-krb5-2 tzdata libreadline8 \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /opt/flywheel
 COPY release.tgz /tmp/release.tgz

@@ -63,6 +63,7 @@ export interface AgentServiceDeps {
   runs: { cancelActiveForAgent(companyId: string, agentId: string, reason: string): Promise<number> };
   /** Validates a harness kind on hire and patch, and runs the setup checks behind test-environment. */
   registry: Pick<AdapterRegistry, "get">;
+  readHarnessKey?: (companyId: string, key: string) => Promise<string | null>;
   /** What a hire without `harness` gets: the registry's recommendation (the test harness pins the fake). */
   defaultHarness: () => AgentHarness | Promise<AgentHarness>;
   /**
@@ -582,7 +583,9 @@ export function createAgentService(deps: AgentServiceDeps) {
       if (!agent.harness) throw new NotFoundError("Agent has no harness", { companyId, agentId: id });
       const adapter = deps.registry.get(agent.harness.kind);
       if (!adapter) throw new NotFoundError(`No adapter for harness "${agent.harness.kind}"`, { companyId, agentId: id, kind: agent.harness.kind });
-      return adapter.testEnvironment({ config: agent.harness.config, timeoutMs: 45_000 });
+      const key = adapter.apiKeyEnv ? await deps.readHarnessKey?.(companyId, adapter.apiKeyEnv) : null;
+      const env = key && adapter.apiKeyEnv ? { [adapter.apiKeyEnv]: key } : {};
+      return adapter.testEnvironment({ config: agent.harness.config, timeoutMs: 45_000, env });
     },
 
     async wakeup(companyId: string, id: string, input: WakeupCreate, requestedBy: Actor): Promise<WakeupResult> {

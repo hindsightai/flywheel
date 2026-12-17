@@ -19,7 +19,7 @@ When `docker ps` shows the instance is healthy, print its sign-in link.
 docker exec flywheel flywheel access-token
 ```
 
-Open that link in your browser. For an HTTPS reverse proxy, set `FLYWHEEL_PUBLIC_URL` to its public origin on first startup. The web interface and API share port 8080. Embedded Postgres, the memory service and the sandboxed browser relay use private loopback ports. The browser supports an interactive window and keeps a profile for each team. Each image runs one desktop window at a time. In each organization, open **Browsers → Set up the browser** to connect **Flywheel Browser** before opening the first session.
+Open that link in your browser. For an HTTPS reverse proxy, set `FLYWHEEL_PUBLIC_URL` to its public origin on first startup. The web interface and API share port 8080. Embedded Postgres, the memory service and the sandboxed browser relay use private loopback ports. The browser supports an interactive window and keeps a profile for each team. Each image runs one desktop window at a time. Choose **Browsers → Open a browser** in your organization. The first session connects **Flywheel Browser** automatically.
 
 The application runs as UID 1000. A named Docker volume receives the image’s ownership automatically. For a bind mount, give that UID write access first. The volume includes both PostgreSQL clusters, the encryption key, access token, files, browser profiles, harness logins and model caches. First startup can download memory models. Check readiness with `docker inspect -f '{{.State.Health.Status}}' flywheel`. Progress and failure details appear under `/data/.flywheel/default/logs` and `onboard.log` inside the container. Treat these files and backups as private.
 

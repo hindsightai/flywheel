@@ -2764,6 +2764,7 @@
       "subtitle": "The place this agent's work happens.",
       "companyDefault": "Organization default ({name})",
       "companyDefaultUnknown": "Organization default",
+      "harnessDefault": "Automatic ({name})",
       "localOnly": "{harness} runs on this machine for now.",
       "saved": "Where it runs is saved"
     },
@@ -4260,7 +4261,7 @@
       "maxCostInvalid": "Enter an amount above zero, or leave it empty for no cap.",
       "save": "Save browser settings",
       "saved": "Browser settings saved.",
-      "subtitleLocal": "Which saved profiles agents may open through this connection. A profile keeps logins on this machine between browsers.",
+      "subtitleLocal": "Which saved profiles agents may open through this connection. A profile keeps logins between browser sessions.",
       "profilesNoneLocal": "No saved profiles yet. Add a name below; the first browser opened with it creates it.",
       "newProfile": "New profile",
       "newProfilePlaceholder": "work",
@@ -4315,9 +4316,7 @@
       "noneOpen": "No browser is open.",
       "you": "You",
       "noBrowser": "This organization has no browser yet.",
-      "noBrowserHint": "Agents reach an account that has no API the way a person does: in a browser. Set one up and it runs here, on this machine.",
-      "setUp": "Set up the browser",
-      "settingUp": "Setting up…",
+      "noBrowserHint": "Open a browser to connect Flywheel Browser for this organization. It runs in the configured browser environment.",
       "noneOpenHint": "Open one here and use it: click and type in it yourself. Sign in to a site once and the team reuses that session.",
       "settings": "Browser settings"
     },

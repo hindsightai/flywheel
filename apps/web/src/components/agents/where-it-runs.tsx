@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import type { Agent, Environment } from "@hindsightai/shared";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsightai/ui";
 import { usePatchAgent } from "@/lib/api/agents";
-import { useEnvironmentCapabilities, useEnvironments } from "@/lib/api/environments";
+import { inheritedEnvironment, useEnvironmentCapabilities, useEnvironments } from "@/lib/api/environments";
 import { useHarnesses } from "@/lib/api/harnesses";
 import { formatDateTime } from "@/lib/format";
 
@@ -52,8 +52,11 @@ export function WhereItRuns({ agent }: { agent: Agent }) {
   // Where it already runs stays on the list even when it would not be offered now — an environment somebody has
   // since disabled is a fact about this agent, not an offer, and a control that reads blank hides it.
   const options = chosen && !offered.some((environment) => environment.id === chosen.id) ? [chosen, ...offered] : offered;
-  const companyDefault = active.find((environment) => environment.isDefault) ?? null;
-  const running = chosen ?? companyDefault;
+  const inherited = inheritedEnvironment(all, matrix);
+  const inheritedLabel = inherited
+    ? t(inherited.isDefault ? "companyDefault" : "harnessDefault", { name: inherited.name })
+    : t("companyDefaultUnknown");
+  const running = chosen ?? inherited;
   const harnessLabel = harnesses.data?.items.find((harness) => harness.kind === kind)?.label ?? null;
   // The places that can fail to answer. `local` is the machine the server runs on, so there is nothing to report.
   const remote = running && running.driver !== "local" ? running : null;
@@ -76,7 +79,7 @@ export function WhereItRuns({ agent }: { agent: Agent }) {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={COMPANY_DEFAULT}>{companyDefault ? t("companyDefault", { name: companyDefault.name }) : t("companyDefaultUnknown")}</SelectItem>
+            <SelectItem value={COMPANY_DEFAULT}>{inheritedLabel}</SelectItem>
             {options.map((environment) => (
               <SelectItem key={environment.id} value={environment.id}>
                 {environment.name}

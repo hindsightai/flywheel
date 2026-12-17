@@ -1,5 +1,6 @@
 import type { EnvironmentProbeResult } from "@hindsightai/shared";
-import { aSandboxEnvironment, createCompany, theLocalEnvironment } from "../support/fixtures";
+import * as spawn from "../../src/adapters/spawn";
+import { anEnvironment, aSandboxEnvironment, createCompany, theLocalEnvironment } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -55,6 +56,19 @@ describe("asking a place whether it works, before anything depends on the answer
     expect(((await res.json()) as EnvironmentProbeResult).ok).toBe(true);
     // Only `Local`; the draft was not stored.
     expect(((await (await ctx.request("GET", `/api/v1/companies/${company.id}/environments`)).json()) as { items: unknown[] }).items).toHaveLength(1);
+  });
+
+  it.each([undefined, "/build dir"])("probes SSH using the remote login directory or its configured path %s", async (remoteCwd) => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const env = await anEnvironment(ctx, company.id, { config: { host: "h", user: "u", remoteCwd } });
+    const ssh = vi.spyOn(spawn, "spawnWithStreams").mockResolvedValue({ exitCode: 0, signal: null, aborted: false, timedOut: false, spawnError: null });
+    try {
+      expect((await probe(company.id, env.id)).ok).toBe(true);
+      const script = ssh.mock.calls[0]![0].args.at(-1);
+      expect(script).toBe((remoteCwd ? "cd '/build dir' && " : "") + "exec 'printf' 'flywheel-probe'");
+    } finally {
+      ssh.mockRestore();
+    }
   });
 
   it("an unsaved probe never accepts a pasted value in place of a key", async () => {

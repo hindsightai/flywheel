@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BrowserPage, BrowserProfileList, BrowserWindow, BrowserSettings, BrowserSignIn, BrowserViewer, CompanyBrowserList, TaskBrowser, TaskBrowserList, type BrowserControl, type BrowserOpen, type BrowserViewportPreset } from "@hindsightai/shared";
+import { queryKeys } from "./keys";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 
@@ -27,7 +28,10 @@ export function useOpenBrowser(companyId: string) {
   const toastError = useErrorToast();
   return useMutation({
     mutationFn: (body: BrowserOpen) => apiFetch(`/companies/${companyId}/browsers`, { method: "POST", body, schema: BrowserSignIn }),
-    onSuccess: () => void client.invalidateQueries({ queryKey: companyBrowsersKey(companyId) }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: companyBrowsersKey(companyId) });
+      void client.invalidateQueries({ queryKey: queryKeys.toolConnections(companyId) });
+    },
     onError: (err) => toastError(err),
   });
 }

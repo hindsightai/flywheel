@@ -311,7 +311,7 @@ export const BROWSER_TOOLS: McpToolDescriptor[] = HOSTED_BROWSER_TOOL_NAMES.map(
  * page's accessibility tree with a ref on every element that can be acted on, and the actions name a ref.
  */
 const LOCAL_TOOLS: Record<LocalBrowserToolName, Omit<McpToolDescriptor, "name">> = {
-  browser_start: { description: "Open a browser on this machine, optionally at a URL, and answer a sessionId plus a snapshot of the page. Pass identityId to open it signed in as a saved login browser_profiles listed (a YouTube channel, a LinkedIn page); only those. Never ask for credentials. " + BROWSER_SIGN_IN_HANDOFF + " The browser closes after ten minutes without a call from you unless someone is watching.", inputSchema: { type: "object", properties: { url: { type: "string" }, identityId: { type: "string" } } }, annotations: { readOnlyHint: false, destructiveHint: false } },
+  browser_start: { description: "Open a browser in the configured environment, optionally at a URL, and answer a sessionId plus a snapshot of the page. Pass identityId to open it signed in as a saved login browser_profiles listed (a YouTube channel, a LinkedIn page); only those. Never ask for credentials. " + BROWSER_SIGN_IN_HANDOFF + " The browser closes after ten minutes without a call from you unless someone is watching.", inputSchema: { type: "object", properties: { url: { type: "string" }, identityId: { type: "string" } } }, annotations: { readOnlyHint: false, destructiveHint: false } },
   browser_status: { description: "A fresh snapshot of the page: its URL, title, and accessibility tree with refs (e12) on everything you can click or type into. Refs change when the page changes; take a fresh snapshot before acting.", inputSchema: { type: "object", properties: { sessionId: { type: "string" } }, required: ["sessionId"] }, annotations: { readOnlyHint: true, destructiveHint: false } },
   browser_navigate: { description: "Go to a URL on the public web and answer the snapshot once it has loaded.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, url: { type: "string" } }, required: ["sessionId", "url"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
   browser_click: { description: "Click an element by its ref from the last snapshot (or a point by x,y) and answer the snapshot after.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, ref: { type: "string" }, x: { type: "number" }, y: { type: "number" } }, required: ["sessionId"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
@@ -327,6 +327,14 @@ const LOCAL_TOOLS: Record<LocalBrowserToolName, Omit<McpToolDescriptor, "name">>
   browser_profiles: { description: "The saved logins this connection lets you open, by id, with whether each still holds. A login that needs_sign_in still opens: the boss may have signed in since. " + BROWSER_SIGN_IN_HANDOFF, inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true, destructiveHint: false } },
 };
 export const LOCAL_BROWSER_TOOLS: McpToolDescriptor[] = LOCAL_BROWSER_TOOL_NAMES.map((name) => ({ name, ...LOCAL_TOOLS[name] }));
+
+function validateBrowserUrl(url: string): void {
+  try {
+    assertPublicHttpUrl(url);
+  } catch (err) {
+    throw new ValidationError(messageOf(err), { url });
+  }
+}
 
 export function createBrowserService(deps: BrowserServiceDeps) {
   const { db, log } = deps;
@@ -960,7 +968,9 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       const profile = live.filter((row) => row.processProfileId === profileId);
       const changing = profile.find(row => row.status === "starting" || row.status === "stopping");
       if (changing) return { kind: "pending", row: changing } as const;
-      const sameTask = input.agentId && profile.find((row) => row.connectionId === connection.id && row.agentId === input.agentId && row.taskId === input.taskId && row.verificationRunId === (input.verificationRunId ?? null) && row.identityId === (input.identity?.id ?? null));
+      const sameTask = profile.find(row => row.connectionId === connection.id && row.agentId === input.agentId &&
+        row.taskId === input.taskId && row.teamId === input.scope && !row.profileQuarantined && row.stopRequested !== "end" &&
+        row.verificationRunId === (input.verificationRunId ?? null) && row.identityId === (input.identity?.id ?? null));
       if (sameTask) return { kind: "resume", row: sameTask } as const;
       const probes = await probeBrowserProfiles(tx, company.id);
       if (probes.has(profileId) && !profile.length) throw new AtTheLimit(profileId, "A sign-in check is using this browser profile.");
@@ -1049,12 +1059,16 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       await deps.secrets.put(connection.companyId, endpointKey(id), JSON.stringify(stored));
       // The meter's clock starts here, not at the insert (D7): the time a row spent `starting` — a pod being
       // made, a launch that took its time — was not a browser the company had.
-      [inserted] = await db
-        .update(browserSessions)
-        .set(touch({ status: "running", launcher: endpoint.launcher, endpointRef: endpointKey(id), portable: endpoint.portable, desktop: endpoint.desktop ?? false, billedThroughAt: new Date(), nextPollAt: new Date(Date.now() + POLL_MS) }))
-        .where(and(eq(browserSessions.id, id), eq(browserSessions.status, "starting")))
-        .returning();
-      if (!inserted) throw new ConflictError("The browser was closed while it was starting", { sessionId: id });
+      inserted = await db.transaction(async tx => {
+        const [running] = await tx
+          .update(browserSessions)
+          .set(touch({ status: "running", launcher: endpoint.launcher, endpointRef: endpointKey(id), portable: endpoint.portable, desktop: endpoint.desktop ?? false, billedThroughAt: new Date(), nextPollAt: new Date(Date.now() + POLL_MS) }))
+          .where(and(eq(browserSessions.id, id), eq(browserSessions.status, "starting")))
+          .returning();
+        if (!running) throw new ConflictError("The browser was closed while it was starting", { sessionId: id });
+        await tx.insert(browserInstances).values({ id: newId(), companyId: connection.companyId, sessionId: id, providerBrowserId: `local:${id}`, status: "active", expiresAt: null });
+        return running;
+      });
     } catch (err) {
       // Whatever went wrong between the open and the row — the vault, the row, a sweep that closed it first —
       // the browser is up and nothing will ever reach it through a row: closed and released here, in one place.
@@ -1066,7 +1080,6 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       await failed(err);
       throw err;
     }
-    await db.insert(browserInstances).values({ id: newId(), companyId: connection.companyId, sessionId: id, providerBrowserId: `local:${id}`, status: "active", expiresAt: null });
     if (input.identity) await db.update(browserIdentities).set({ lastUsedAt: now, updatedAt: now }).where(eq(browserIdentities.id, input.identity.id));
     await note(inserted, "opened", input.identity ? { identityId: input.identity.id } : {});
     log.info("local browser opened", {
@@ -1155,14 +1168,6 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     if (providerOf(row) !== "self_hosted") throw new ConflictError("Saved logins are for a browser this instance runs; a hosted browser keeps its own profiles at the provider");
     return row;
   }
-  /** The company's self-hosted browser connection. One per company in practice; the first is the one. */
-  async function companyBrowserConnection(companyId: string): Promise<ToolConnectionRow> {
-    const rows = await db.select().from(toolConnections).where(eq(toolConnections.companyId, companyId));
-    const row = rows.find((candidate) => providerOf(candidate) === "self_hosted");
-    if (!row) throw new NotFoundError("Connect Flywheel Browser for this organization first. Open Browsers and choose Set up the browser.", { companyId });
-    return row;
-  }
-
   async function signInTask(companyId: string, user: { id: string }, teamId: string | null = null): Promise<{ id: string; identifier: string }> {
     return db.transaction(async tx => {
       await lockCompany(tx, companyId);
@@ -1867,11 +1872,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     async navigate(companyId: string, taskId: string, browserId: string, url: string): Promise<{ url: string; title: string; signedIn: boolean; signedInDetail: string }> {
       // The person's address bar is held to the rule the agent's own tool is held to: the public web only, so a
       // browser the company runs cannot be pointed at this machine's own services.
-      try {
-        assertPublicHttpUrl(url);
-      } catch (err) {
-        throw new ValidationError(messageOf(err), { url });
-      }
+      validateBrowserUrl(url);
       const { s, handle } = await personBrowser(companyId, taskId, browserId);
       const snapshot = await handle.navigate(url);
       // The same reading `page` gives. Typing an address is how a person reaches the site they sign in on.
@@ -1997,9 +1998,8 @@ export function createBrowserService(deps: BrowserServiceDeps) {
      * the company, to sign a login in, or to check what a saved login still sees. It carries no agent, so nothing
      * drives it but the person watching.
      */
-    async openForPerson(companyId: string, input: BrowserOpen, user: { id: string }): Promise<BrowserSignIn> {
-      const connection = await companyBrowserConnection(companyId);
-      const identity = input.identityId ? await requireIdentity(companyId, connection.id, input.identityId) : null;
+    async openForPerson(companyId: string, input: BrowserOpen, user: { id: string }, provision: () => Promise<string>): Promise<BrowserSignIn> {
+      if (input.url) validateBrowserUrl(input.url);
       /*
        * The browser opens on the task the person opened it from. Before 2026-11-23 it always opened on the sign-in
        * task, so a person on MYORGA-914 who pressed "Open a browser" landed on MYORGA-358.
@@ -2010,6 +2010,11 @@ export function createBrowserService(deps: BrowserServiceDeps) {
         if (!task) throw new NotFoundError("Task not found", { taskId: input.taskId });
         here = task;
       }
+      const rows = await db.select().from(toolConnections).where(eq(toolConnections.companyId, companyId));
+      const available = rows.find(row => row.enabled && providerOf(row) === "self_hosted");
+      if (!available && input.identityId) throw new NotFoundError("No enabled browser holds that saved login");
+      const connection = available ?? await connectionRow(companyId, await provision());
+      const identity = input.identityId ? await requireIdentity(companyId, connection.id, input.identityId) : null;
       /*
        * A browser for a saved login opens at the login's site, as the sign-in flow does. On 2026-11-25 it opened on a
        * blank page, and the person saw a white box and no site to sign in to.
@@ -2618,6 +2623,8 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     if (!row || row.stopRequested === "end") return null;
     const [visible] = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, row.taskId), browserTaskVisibleTo(userId)));
     if (!visible) throw new ConflictError("The browser profile is in use. Try again after its current window is closed.");
+    // The reservation waits for a changing session. Its viewer id is available once it is running.
+    if (row.status === "starting" || row.status === "stopping") return null;
     if (!wanted) return (await handleFor(row)) ? row : null;
     const adoptable = !wanted.hasState && !wanted.hasProxy && row.identityId === null;
     if (row.identityId !== wanted.id && !adoptable) return null;

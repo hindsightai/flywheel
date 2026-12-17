@@ -84,6 +84,11 @@ export function isDriverSupportedForHarness(drivers: readonly string[], driver: 
   return drivers.includes(driver);
 }
 
+/** An inherited placement may use Local when the harness cannot run on the default driver. */
+export function needsLocalEnvironment(defaultDriver: EnvironmentDriver, supports: (driver: EnvironmentDriver) => boolean): boolean {
+  return !supports(defaultDriver) && supports("local");
+}
+
 /**
  * The whole capability answer, composed from what the adapter registry and the provider registry declare. Pure:
  * the server passes in what it has, the web renders what comes back, and the same function is testable with neither.

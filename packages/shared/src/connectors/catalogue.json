@@ -16800,7 +16800,7 @@
       }
     },
     {
-      "identity": "hindsightbrowser",
+      "identity": "flywheelbrowser",
       "slug": "flywheel-browser",
       "name": "Flywheel Browser",
       "description": "A browser this instance runs itself. The agent drives it; you watch and take over from the task's Browser tab. No account, no key.",

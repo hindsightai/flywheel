@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Environment,
+  needsLocalEnvironment,
+  type HarnessDriverSupport,
   EnvironmentCapabilitiesSchema,
   EnvironmentDeleteImpact,
   EnvironmentLease,
@@ -62,6 +64,14 @@ export const probeEnvironmentDraft = (companyId: string, body: EnvironmentProbeC
  */
 export const releaseEnvironmentLease = (companyId: string, leaseId: string): Promise<EnvironmentLease> =>
   apiFetch(`/companies/${companyId}/environment-leases/${leaseId}/release`, { method: "POST", body: {}, schema: EnvironmentLease });
+
+export function inheritedEnvironment(environments: Environment[], harness: HarnessDriverSupport | null) {
+  const companyDefault = environments.find(environment => environment.isDefault);
+  if (!companyDefault || (harness && needsLocalEnvironment(companyDefault.driver, driver => harness.drivers[driver] === "supported"))) {
+    return environments.find(environment => environment.driver === "local");
+  }
+  return companyDefault;
+}
 
 export function useEnvironments(companyId: string) {
   return useQuery({ queryKey: queryKeys.environments(companyId), queryFn: ({ signal }) => fetchEnvironments(companyId, signal) });

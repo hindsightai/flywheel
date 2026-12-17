@@ -28,7 +28,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { randomUUID } from "node:crypto";
-import type { Database } from "@hindsightai/db";
+import type { Database, Executor } from "@hindsightai/db";
 import { toolConnections as toolConnectionsTable } from "@hindsightai/db";
 import type { HindsightBanks } from "@hindsightai/hindsight-client";
 import { TaskCreate, TaskListQuery, type AgentHarness } from "@hindsightai/shared";
@@ -441,6 +441,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // The bank of each team. A new function and the boot resync write through it.
   const teamBanks = createTeamBanks({ db: deps.db, banks, log: deps.log });
   const agents = createAgentService({
+    readHarnessKey: (companyId, key) => secrets.readValue(companyId, key),
     db: deps.db,
     log: deps.log,
     keys,
@@ -572,7 +573,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // The delete of a business function and of a team: stop the work, then delete the rows. A team loses its bank too.
   const functionRemoval = createFunctionRemovalService({ db: deps.db, log: deps.log, banks, agents, runs, tasks, browsers });
   const browserSessions = { matches: (row: ToolConnectionRow) => browsers.isBrowserConnection(row), open: (row: ToolConnectionRow, credentials: Record<string, string>, caller: SlotCaller) => browsers.openSession(row, credentials, caller), stopAllFor: (companyId: string, connectionId: string) => browsers.stopAllFor(companyId, connectionId) };
-  const toolConnections = createToolConnectionsService({ db: deps.db, log: deps.log, secrets, trust, connector, runtime: toolRuntime, pluginSessions, browserSessions, oauthProvider: (row) => toolConnectionsOAuth.current?.(row) ?? null });
+  const toolConnectionsWithin = (db: Executor) => createToolConnectionsService({ db, log: deps.log, secrets, trust, connector, runtime: toolRuntime, pluginSessions, browserSessions, oauthProvider: (row) => toolConnectionsOAuth.current?.(row) ?? null });
+  const toolConnections = toolConnectionsWithin(deps.db);
   // The company's own Composio and Arcade logins. Built here, after the tool layer, because connecting one *is*
   // making a tool connection — an account nobody can call is not an account. It is given a handful of vault
   // methods rather than the vault, because storing one well-known key per provider and naming it on the
@@ -599,7 +601,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const toolProfiles = createToolProfilesService({ db: deps.db, log: deps.log, toolConnections, trust });
   /** P5b close: the services that publish an endpoint of their own, connected directly by the method their definition declares. */
   const customMcp = createCustomMcpService({ db: deps.db, box: instanceKey ? createSecretBox(instanceKey) : null, publicUrl: config.publicUrl, connector, secrets, profiles: toolProfiles, connections: toolConnections, oauthAuth: deps.oauthAuth });
-  const connectorDirect = createConnectorDirectService({ db: deps.db, log: deps.log, toolConnections, secrets, toolProfiles, publicUrl: config.publicUrl, authFn: deps.oauthAuth });
+  const connectorDirect = createConnectorDirectService({ db: deps.db, log: deps.log, toolConnections, toolConnectionsWithin, secrets, toolProfiles, publicUrl: config.publicUrl, authFn: deps.oauthAuth });
   toolConnectionsOAuth.current = (row) => row.config.customMcp === true ? customMcp.oauthProviderFor(row) : connectorDirect.oauthProviderFor(row);
   const aggregators = createAggregatorsService({
     db: deps.db,
@@ -1158,7 +1160,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", budgetRoutes({ budgets }));
   app.route("/", secretRoutes({ secrets, currentActor }));
   app.route("/", aggregatorRoutes({ aggregators, connectorDirect, pendingConnects, webUrl: config.webUrl }));
-  app.route("/", browserRoutes({ browsers, companies, principal, accessRequests, interactions, currentActor }));
+  app.route("/", browserRoutes({ browsers, companies, capabilities: { db: deps.db, principal, tenancy: slots.TENANCY }, connectorDirect, principal, accessRequests, interactions, currentActor }));
   app.route("/", slackInboxPreferenceRoutes({ db: deps.db, channels, currentActor }));
   app.route("/", chatChannelRoutes({ channels, currentActor }));
   app.route("/", chatEmailRoutes({ email: emailChannels }));
