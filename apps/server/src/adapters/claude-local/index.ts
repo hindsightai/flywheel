@@ -1,14 +1,13 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import type { AdapterExecutionContext, AdapterModule } from "../contract";
 import { failed, probeTimedOut, summarizeChecks } from "../contract";
 import { writeClaudeMcpConfig } from "../mcp-config";
-import { spawnWithStreams, type SpawnResult } from "../spawn";
+import { execHarness, spawnWithStreams, type SpawnResult } from "../spawn";
 import { withChangedCharter } from "../charter";
 import { buildClaudeArgs, buildClaudeEnv, resolveClaudeBinary, shouldResumeClaude, type ClaudeBinaryOptions, type ClaudeConfig } from "./args";
 import { createClaudeStreamParser, type ClaudeParseResult } from "./parse";
 
-const run = promisify(execFile);
+/** The version and the sign-in of the CLI. `execHarness` starts a `.cmd` shim on Windows, which `execFile` will not. */
+const run = execHarness;
 /**
  * The models this CLI runs, with no invented descriptions.
  *

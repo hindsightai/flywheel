@@ -1,4 +1,8 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn, type ExecFileOptions } from "node:child_process";
+import { promisify } from "node:util";
+
+/** `execFile` as a promise. The overloads of `execFile` widen the promisified type, so the two streams are named here. */
+const execFileAsync = promisify(execFile) as (file: string, args: readonly string[], options?: ExecFileOptions) => Promise<{ stdout: string; stderr: string }>;
 
 export interface SpawnOptions {
   command: string;
@@ -62,6 +66,55 @@ export function signalProcessGroup(pid: number, signal: NodeJS.Signals): void {
   }
 }
 
+/** Windows runs a `.cmd` or a `.bat` file through cmd.exe. Node will not start one on its own. */
+const isWindowsShellScript = (file: string): boolean => process.platform === "win32" && /\.(cmd|bat)$/i.test(file);
+
+/** A shim in `node_modules\.bin` runs the package's own file with Node and passes the arguments on to it. */
+const isNodeModulesShim = (file: string): boolean => /node_modules[\\/]\.bin[\\/][^\\/]+\.cmd$/i.test(file);
+
+/** The characters cmd.exe reads as its own. https://www.robvanderwoude.com/escapechars.php lists them. */
+const CMD_META_CHARACTERS = /([()\][%!^"`<>&|;, *?])/g;
+
+/**
+ * The command itself. cmd.exe reads some characters as its own, so each one is escaped with `^`. The path is not
+ * quoted: a space inside it is escaped instead.
+ */
+const escapeCmdCommand = (value: string): string => value.replace(CMD_META_CHARACTERS, "^$1");
+
+/**
+ * One argument of a cmd.exe command line. The argument is quoted as a whole, so a space inside it does not split it
+ * into several arguments, and every character cmd.exe reads as its own is escaped with `^`, so cmd.exe hands it on
+ * unchanged. A shim in `node_modules\.bin` passes the arguments to another program, and cmd.exe reads them a second
+ * time, so each one is escaped twice there. This is the escaping of the cross-spawn package.
+ */
+function escapeCmdArgument(value: string, twice: boolean): string {
+  let escaped = value
+    .replace(/(?=(\\+?)?)\1"/g, "$1$1\\\"")
+    .replace(/(?=(\\+?)?)\1$/, "$1$1");
+  escaped = `"${escaped}"`.replace(CMD_META_CHARACTERS, "^$1");
+  return twice ? escaped.replace(CMD_META_CHARACTERS, "^$1") : escaped;
+}
+
+/**
+ * What `spawn` has to start `file`. On Windows a `.cmd` or a `.bat` file needs cmd.exe, so the file and its arguments
+ * go to cmd.exe already escaped for it. On every other operating system the file starts as it was given.
+ */
+function spawnTarget(file: string, args: readonly string[]): { command: string; args: string[]; windowsVerbatimArguments?: boolean } {
+  if (!isWindowsShellScript(file)) return { command: file, args: [...args] };
+  const twice = isNodeModulesShim(file);
+  const command = [escapeCmdCommand(file), ...args.map((arg) => escapeCmdArgument(arg, twice))].join(" ");
+  return { command: process.env.comspec ?? "cmd.exe", args: ["/d", "/s", "/c", `"${command}"`], windowsVerbatimArguments: true };
+}
+
+/**
+ * Starts a harness binary and gives its output, the way `execFile` does. A `.cmd` or a `.bat` file goes through
+ * cmd.exe, because `execFile` will not start one on Windows.
+ */
+export function execHarness(file: string, args: readonly string[], options: ExecFileOptions = {}) {
+  const target = spawnTarget(file, args);
+  return execFileAsync(target.command, target.args, target.windowsVerbatimArguments ? { ...options, windowsVerbatimArguments: true } : options);
+}
+
 /**
  * One child in its own process group (so a harness's grandchildren die with it), stdout and stderr delivered as
  * they arrive, each stream in order, stdin written once and closed. Never throws: a spawn failure is a result, and
@@ -78,7 +131,8 @@ export function spawnWithStreams(options: SpawnOptions): Promise<SpawnResult> {
       options.signal.removeEventListener("abort", onAbort);
       resolve(r);
     };
-    const child = spawn(options.command, options.args, { cwd: options.cwd, env: options.env, stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32" });
+    const target = spawnTarget(options.command, options.args);
+    const child = spawn(target.command, target.args, { cwd: options.cwd, env: options.env, stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32", windowsVerbatimArguments: target.windowsVerbatimArguments });
     const chain = { p: Promise.resolve() };
     const feed = (handler: (c: string) => Promise<void>) => (data: Buffer) => {
       const text = data.toString("utf8");

@@ -1,12 +1,12 @@
-import { execFile } from "node:child_process";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import { codexSandboxProbeArgs } from "./args";
 import { resolveOnPath } from "../process";
+import { execHarness } from "../spawn";
 
-const exec = promisify(execFile);
+/** `execHarness` starts a `.cmd` shim on Windows, which `execFile` will not. */
+const exec = execHarness;
 
 /** Exercise the worker's sandbox without a model turn, login, or access to provider credentials. */
 export async function probeCodexShellHealth(config: Record<string, unknown>, defaultCwd: string): Promise<boolean> {
