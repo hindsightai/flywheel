@@ -1,0 +1,8 @@
+{
+  "16:9": {"tag": "landscape", "width": 1920, "height": 1080, "suffix": "", "caption_chars": 86, "portrait": false,
+           "safe_margins": {}},
+  "9:16": {"tag": "vertical", "width": 1080, "height": 1920, "suffix": "-vertical", "caption_chars": 36,
+           "portrait": true, "safe_margins": {"top": 250, "right": 120, "bottom": 400}},
+  "1:1": {"tag": "square", "width": 1080, "height": 1080, "suffix": "-square", "caption_chars": 48, "portrait": false,
+          "safe_margins": {}}
+}

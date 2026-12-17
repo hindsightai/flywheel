@@ -1,0 +1,6 @@
+# Tool caches, renders and installed packages
+__pycache__/
+*.pyc
+node_modules/
+**/out/
+**/build/

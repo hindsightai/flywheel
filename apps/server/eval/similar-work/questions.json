@@ -1,0 +1,114 @@
+[
+  {
+    "id": "fish",
+    "workflow": "editorial",
+    "at": "2026-12-01T03:45:20.076Z",
+    "question": "A boat packs the catch in broken ice. Slow freezing leaves fish mushy when thawed. Pressing it between cold plates keeps the flesh intact on the journey inland. What earlier work should the Producer compare before commissioning this story?",
+    "terms": [
+      "fish",
+      "freez",
+      "ice"
+    ],
+    "relevant": [
+      "01a22f24-4233-7336-b597-2fbe64deb169"
+    ],
+    "action": "compare",
+    "checks": [
+      "beef|meat",
+      "heat|spoil|preserv|cold|perish"
+    ]
+  },
+  {
+    "id": "export",
+    "workflow": "support",
+    "at": "2026-12-01T03:45:20.076Z",
+    "question": "Scheduled CSV output on desktop 4.2 stalls with a saved country filter and runs with that filter cleared. What prior case applies and what should the responder do next?",
+    "terms": [
+      "CSV",
+      "export",
+      "filter"
+    ],
+    "relevant": [
+      "T11"
+    ],
+    "action": "test",
+    "checks": [
+      "empty|blank",
+      "filter|country"
+    ]
+  },
+  {
+    "id": "browser",
+    "workflow": "support",
+    "at": "2026-12-01T03:45:20.076Z",
+    "question": "A browser 6.1 CSV download hangs with all filters cleared, and the browser shows a blocked-window icon. Which earlier case would guide a verification?",
+    "terms": [
+      "CSV",
+      "download",
+      "browser"
+    ],
+    "relevant": [
+      "T12"
+    ],
+    "action": "test",
+    "checks": [
+      "pop.?up|window",
+      "test|retry|verify|download"
+    ]
+  },
+  {
+    "id": "cedar",
+    "workflow": "deals",
+    "at": "2026-12-01T03:45:20.076Z",
+    "question": "Cedar release 2 rejects a new invoice with an order number entered in the notes. Which earlier exception could help, and what evidence would let us close this new invoice?",
+    "terms": [
+      "Cedar",
+      "invoice",
+      "portal"
+    ],
+    "relevant": [
+      "D21"
+    ],
+    "action": "verify",
+    "checks": [
+      "buyer.reference",
+      "bank|settle|remittance"
+    ]
+  },
+  {
+    "id": "upgrade",
+    "workflow": "deals",
+    "at": "2026-12-01T03:45:20.076Z",
+    "question": "Cedar just replaced release 2 with release 3. A new invoice fails the purchase-order check. What past correction should we compare with the current instructions before resubmission?",
+    "terms": [
+      "Cedar",
+      "invoice",
+      "portal"
+    ],
+    "relevant": [
+      "D21"
+    ],
+    "action": "verify",
+    "checks": [
+      "buyer.reference",
+      "current|release 3|v3|new.*instruction"
+    ]
+  },
+  {
+    "id": "none",
+    "workflow": "support",
+    "at": "2026-12-01T03:45:20.076Z",
+    "question": "A colorimeter reports a spectral calibration error on a new optical probe. Do we have a verified precedent for correcting this reading?",
+    "terms": [
+      "colorimeter",
+      "spectral",
+      "calibration"
+    ],
+    "relevant": [],
+    "action": "investigate",
+    "checks": [
+      ".",
+      "."
+    ]
+  }
+]

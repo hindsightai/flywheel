@@ -1,0 +1,10 @@
+{
+  "name": "@hindsightai/plugin-examples",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "typecheck": "tsc --noEmit" },
+  "dependencies": { "@hindsightai/plugin-sdk": "workspace:*" },
+  "devDependencies": { "@types/node": "^24.10.0" }
+}

@@ -1,0 +1,4 @@
+-- A reading is once per work product, measure and read time. A task with no work product keeps its own rule.
+DROP INDEX "flywheel"."facts_task_measure_read_at_unique";--> statement-breakpoint
+CREATE UNIQUE INDEX "facts_work_product_measure_read_at_unique" ON "flywheel"."facts" USING btree ("work_product_id","measure_id","read_at") WHERE "flywheel"."facts"."work_product_id" IS NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "facts_task_measure_read_at_unique" ON "flywheel"."facts" USING btree ("task_id","measure_id","read_at") WHERE "flywheel"."facts"."task_id" IS NOT NULL AND "flywheel"."facts"."work_product_id" IS NULL;

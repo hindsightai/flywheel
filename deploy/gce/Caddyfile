@@ -1,0 +1,18 @@
+# The GCE firewall admits TCP on 443. Advertise only protocols it can carry.
+{
+	servers {
+		protocols h1 h2
+	}
+}
+
+# TLS and one address for the two loopback servers. Port 80 answers the certificate check and redirects everything else.
+# The firewall limits port 443 to one IP address.
+#
+# API paths go straight to the API, because the web app's proxy cannot carry a socket.
+{$FLYWHEEL_HOST} {
+	# Clear HTTP/3 advertisements cached by browsers before this configuration was applied.
+	header Alt-Svc clear
+	@api path /api/* /.well-known/* /setup /setup.md /mcp*
+	reverse_proxy @api 127.0.0.1:4800
+	reverse_proxy 127.0.0.1:3200
+}

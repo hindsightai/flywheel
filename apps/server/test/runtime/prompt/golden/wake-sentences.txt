@@ -1,0 +1,27 @@
+assigned: This task was assigned to you.
+reassigned: This task was handed to you from another agent.
+commented: Someone commented on your task.
+mentioned: You were mentioned.
+children_completed: Every subtask of this task is finished.
+continuation: Your last run ended and did not change the task.
+dependency_cleared: A dependency on this task has cleared.
+reopened: This task was reopened.
+cancelled: A related task was cancelled.
+approval_approved: Your request was approved.
+checked_out: You checked this task out.
+scheduled: You asked to be woken now.
+timer: This is your scheduled check-in.
+manual: Someone woke you by hand.
+retry: Your previous run failed. This run is a retry.
+recovery: A restart interrupted your previous run.
+question_answered: The boss answered your request.
+supervision: The server woke you as the lead of your team. The list below gives the tasks and the agents that stopped.
+task_closed_by_other: Someone else closed this task.
+scheduled_start: Planned work starts now.
+plan_ahead: The schedule of your function is due for its plan.
+goal_ended: A goal reached its end day.
+strategy_review: The review of the strategy is due.
+setup_change: The boss asked for a change to how the team works.
+rule_made: The boss made a rule for your function.
+rule_changed: The boss changed a rule of your function.
+rule_removed: The boss removed a rule of your function.

@@ -1,0 +1,1 @@
+ALTER TABLE "flywheel"."document_revisions" ADD COLUMN "direction_accounts" jsonb;

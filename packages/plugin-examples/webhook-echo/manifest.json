@@ -1,0 +1,15 @@
+{
+  "id": "flywheel.webhook-echo",
+  "apiVersion": 1,
+  "version": "1.0.0",
+  "displayName": "Webhook echo",
+  "description": "Records every webhook it receives in its own table, and offers agents a tool that reads them back.",
+  "author": "Flywheel",
+  "categories": ["example"],
+  "capabilities": ["db:own-schema", "secrets:resolve", "config:read"],
+  "entrypoints": { "worker": "./worker.mjs" },
+  "config": [{ "key": "shared-secret", "label": "Shared secret", "kind": "secret", "description": "What the sender signs with. Checked against x-echo-signature.", "required": false, "perCompany": true }],
+  "webhooks": [{ "key": "inbound", "displayName": "Inbound", "description": "Anything posted here is recorded.", "signatureHeader": "x-echo-signature" }],
+  "tools": [{ "key": "recent", "displayName": "Recent webhooks", "description": "The last few webhook bodies this plugin received for the company.", "riskLevel": "read", "inputSchema": { "type": "object", "properties": { "limit": { "type": "integer", "minimum": 1, "maximum": 20 } } } }],
+  "migrations": [{ "key": "0001-events", "sql": "create table if not exists events (id bigserial primary key, company_id text, received_at timestamptz not null default now(), body text not null)" }]
+}

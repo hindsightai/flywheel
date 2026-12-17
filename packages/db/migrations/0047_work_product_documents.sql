@@ -1,0 +1,1 @@
+ALTER TYPE "flywheel"."document_owner_kind" ADD VALUE 'work_product';

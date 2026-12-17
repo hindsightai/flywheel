@@ -1,0 +1,205 @@
+{
+  "source": "probed at ingest",
+  "verifiedAt": "2026-10-21",
+  "connectors": [
+    {
+      "slug": "asana",
+      "name": "Asana",
+      "serverUrl": "https://mcp.asana.com/sse",
+      "categories": [
+        "productivity"
+      ],
+      "auth": "oauth"
+    },
+    {
+      "slug": "atlassian",
+      "name": "Atlassian",
+      "serverUrl": "https://mcp.atlassian.com/v1/sse",
+      "categories": [
+        "developer",
+        "productivity"
+      ],
+      "auth": "oauth"
+    },
+    {
+      "slug": "canva",
+      "name": "Canva",
+      "serverUrl": "https://mcp.canva.com/mcp",
+      "categories": [
+        "content"
+      ],
+      "auth": "oauth"
+    },
+    {
+      "slug": "context7",
+      "name": "Context7",
+      "serverUrl": "https://mcp.context7.com/mcp",
+      "categories": [
+        "developer",
+        "ai"
+      ],
+      "auth": "none"
+    },
+    {
+      "slug": "deepwiki",
+      "name": "DeepWiki",
+      "serverUrl": "https://mcp.deepwiki.com/mcp",
+      "categories": [
+        "developer",
+        "ai"
+      ],
+      "auth": "none"
+    },
+    {
+      "slug": "github",
+      "name": "GitHub",
+      "serverUrl": "https://api.githubcopilot.com/mcp/",
+      "categories": [
+        "developer"
+      ],
+      "auth": "oauth"
+    },
+    {
+      "slug": "globalping",
+      "name": "Globalping",
+      "serverUrl": "https://mcp.globalping.dev/sse",
+      "categories": [
+        "developer"
+      ],
+      "auth": "oauth"
+    },
+    {
+      "slug": "hubspot",
+      "name": "HubSpot",
+      "serverUrl": "https://mcp.hubspot.com/anthropic",
+      "categories": [
+        "commerce",
+        "data"
+      ],
+      "auth": "oauth"
+    },
+    {
+      "slug": "intercom",
+      "name": "Intercom",
+      "serverUrl": "https://mcp.intercom.com/mcp",
+      "categories": [
+        "communication"
+      ],
+      "auth": "oauth"
+    },
+    {
+      "slug": "linear",
+      "name": "Linear",
+      "serverUrl": "https://mcp.linear.app/mcp",
+      "categories": [
+        "developer",
+        "productivity"
+      ],
+      "auth": "oauth"
+    },
+    {
+      "slug": "monday",
+      "name": "monday.com",
+      "serverUrl": "https://mcp.monday.com/sse",
+      "categories": [
+        "productivity"
+      ],
+      "auth": "api_key"
+    },
+    {
+      "slug": "notion",
+      "name": "Notion",
+      "serverUrl": "https://mcp.notion.com/mcp",
+      "categories": [
+        "productivity",
+        "content"
+      ],
+      "auth": "oauth"
+    },
+    {
+      "slug": "paypal",
+      "name": "PayPal",
+      "serverUrl": "https://mcp.paypal.com/mcp",
+      "categories": [
+        "commerce"
+      ],
+      "auth": "oauth"
+    },
+    {
+      "slug": "plaid",
+      "name": "Plaid",
+      "serverUrl": "https://mcp.plaid.com/mcp",
+      "categories": [
+        "commerce",
+        "data"
+      ],
+      "auth": "oauth"
+    },
+    {
+      "slug": "sentry",
+      "name": "Sentry",
+      "serverUrl": "https://mcp.sentry.dev/mcp",
+      "categories": [
+        "developer",
+        "analytics"
+      ],
+      "auth": "oauth"
+    },
+    {
+      "slug": "square",
+      "name": "Square",
+      "serverUrl": "https://mcp.squareup.com/sse",
+      "categories": [
+        "commerce"
+      ],
+      "auth": "oauth"
+    },
+    {
+      "slug": "stripe",
+      "name": "Stripe",
+      "serverUrl": "https://mcp.stripe.com",
+      "categories": [
+        "commerce"
+      ],
+      "auth": "oauth"
+    },
+    {
+      "slug": "vercel",
+      "name": "Vercel",
+      "serverUrl": "https://mcp.vercel.com",
+      "categories": [
+        "developer"
+      ],
+      "auth": "oauth"
+    },
+    {
+      "slug": "webflow",
+      "name": "Webflow",
+      "serverUrl": "https://mcp.webflow.com/sse",
+      "categories": [
+        "content",
+        "developer"
+      ],
+      "auth": "oauth"
+    },
+    {
+      "slug": "wix",
+      "name": "Wix",
+      "serverUrl": "https://mcp.wix.com/sse",
+      "categories": [
+        "content",
+        "commerce"
+      ],
+      "auth": "oauth"
+    },
+    {
+      "slug": "zapier",
+      "name": "Zapier",
+      "serverUrl": "https://mcp.zapier.com/api/mcp/mcp",
+      "categories": [
+        "productivity"
+      ],
+      "auth": "oauth"
+    }
+  ]
+}

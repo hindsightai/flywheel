@@ -1,0 +1,1 @@
+ALTER TABLE "flywheel"."goals" ADD COLUMN "start_measured" boolean;

@@ -1,0 +1,2 @@
+ALTER TABLE "flywheel"."routines" ADD COLUMN "business_function_id" uuid;--> statement-breakpoint
+ALTER TABLE "flywheel"."routines" ADD CONSTRAINT "routines_business_function_id_business_functions_id_fk" FOREIGN KEY ("business_function_id") REFERENCES "flywheel"."business_functions"("id") ON DELETE set null ON UPDATE no action;

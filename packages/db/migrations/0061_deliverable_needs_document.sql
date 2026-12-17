@@ -1,0 +1,1 @@
+ALTER TABLE "flywheel"."deliverable_types" ADD COLUMN "needs_document" text;

@@ -1,0 +1,49 @@
+{
+  "provides": [
+    {
+      "id": "frameforge/render-scene@1",
+      "input": "scene/v1",
+      "output": "image/png"
+    }
+  ],
+  "target": {
+    "kind": "remote",
+    "gpu": true,
+    "platform": "linux",
+    "arch": "x64"
+  },
+  "artifacts": [
+    "worker",
+    "scene"
+  ],
+  "bindings": [
+    {
+      "slot": "worker-account",
+      "scopes": [
+        "submit",
+        "retrieve"
+      ],
+      "paid": true
+    }
+  ],
+  "contributes": {
+    "connections": [
+      {
+        "key": "worker-account",
+        "label": "GPU worker",
+        "purpose": "Submit the test scene and retrieve its output.",
+        "level": "required",
+        "unlocks": "Renders scenes.",
+        "kind": "website"
+      }
+    ]
+  },
+  "jobInputs": {
+    "fields": [
+      "lighting"
+    ],
+    "attachments": [
+      "scene.blend"
+    ]
+  }
+}

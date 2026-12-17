@@ -1,0 +1,270 @@
+{
+  "answering-a-chat-message": {
+    "version": "1",
+    "sha256": "338bc0f1fecfc0401535d588026d2d70a1605eadd648492c602a7997d1a946fd"
+  },
+  "asking-for-and-doing-a-review": {
+    "version": "18",
+    "sha256": "09b693f1d6238b723507befb3368c03a4c71206ddcf131972db82070374b5eb9"
+  },
+  "asking-the-person-to-answer-or-approve": {
+    "version": "23",
+    "sha256": "aa3dc4c86955e943912febbcbeca1890ece924c5ed6934fc6399b15c59fac19c"
+  },
+  "asking-the-person-to-connect-a-tool": {
+    "version": "10",
+    "sha256": "66826493d04203f4c0e780b41309d496f5a7f77d65d4fc57123526533340bc27"
+  },
+  "briefing-a-search-page": {
+    "version": "4",
+    "sha256": "22e9e2b5ba008cae7cacb79209b7d23e1aa6aa9170dd9bcbb0ae8cf2931c9501"
+  },
+  "changing-how-the-team-works": {
+    "version": "8",
+    "sha256": "a4e0c4243bf9b54b73733e396830a7d9241c4623179a4a99584b406c339be82f"
+  },
+  "changing-the-plan": {
+    "version": "14",
+    "sha256": "28099df3a182278b1e8fd5253ddfb8777b708b8626dbfecbabbdd060c589ebfe"
+  },
+  "checking-a-search-page-before-it-goes-out": {
+    "version": "4",
+    "sha256": "3b9931526d479b2020a03ee8f346ca15c8068a317e4c5fe64ceeadfd4307a2c0"
+  },
+  "choosing-search-terms-from-evidence": {
+    "version": "5",
+    "sha256": "9288b9b31737f3715d5e9307e4988fed571749d39c152eaf0437206da97ca251"
+  },
+  "content-strategy": {
+    "version": "8",
+    "sha256": "5d20be4a1a5ad90f8b324e3671babd9bcb30b854a2b34884f36f0570411702d0"
+  },
+  "designing-and-animating-a-video": {
+    "version": "16",
+    "sha256": "24d8ad82aa00ff592ec633c1c92ea7d3043b4faf53b46d6a2c6492d1b4a4d148"
+  },
+  "drafting-a-search-page": {
+    "version": "2",
+    "sha256": "bf5cfec5b8d07d4ce96d96203d137b3841ed5bd14a44d2ab7f71b22a3ef478f9"
+  },
+  "finding-the-channel-with-the-boss": {
+    "version": "9",
+    "sha256": "7c8d9eb2531081f04ca878479e28017c757c77ad0b46b76f0a91aac2e2e198b5"
+  },
+  "getting-stopped-work-moving-again": {
+    "version": "3",
+    "sha256": "2d64e10d81ce85fbb8208f22c78fd1a6d8602a0d86e50afb848fa445c404bfb6"
+  },
+  "handing-work-to-another-agent": {
+    "version": "30",
+    "sha256": "217e43a28444efc7573aa6c3ae9846319d1bd98cb232ffea880b2f425c78ae89"
+  },
+  "hiring-an-agent": {
+    "version": "11",
+    "sha256": "b4c48b2bd972059811b5967d50917b7f1d1419f3e1992e25a370512da9bf3791"
+  },
+  "inspecting-a-video-before-it-goes-out": {
+    "version": "9",
+    "sha256": "bd632d142016c197311edec7ae6d57312ea12fde400408b073ca767e616ead01"
+  },
+  "keeping-hypotheses": {
+    "version": "10",
+    "sha256": "5797671213c905ff4a1eedbffb7f74eaf85bd6d335a48d8a611e65e0d0252be8"
+  },
+  "learning-from-results": {
+    "version": "23",
+    "sha256": "d4fc06a541f5af666f321e50bf63a7a7052e32fb028dc5a2026047174d4f7922"
+  },
+  "memory-protocol": {
+    "version": "17",
+    "sha256": "95a005b05be0e8d27c5ff20692f56306c22a3cf2838346fb022317920ad629b2"
+  },
+  "metrics-and-ledger": {
+    "version": "5",
+    "sha256": "68ec22a8078477a7cb094269bf1383ebfef447e037c70ea6a6ca494a749bb83c"
+  },
+  "outlining-a-search-page": {
+    "version": "2",
+    "sha256": "07fd60b6bcd2f2d0c305e11a47e393bec8889230e51ef608d4bef7cdabeebe15"
+  },
+  "planning-the-schedule-of-a-goal": {
+    "version": "14",
+    "sha256": "8f9d5c0466c5a84f15063d8306b4e50eee42cfe39723026d77f2c71395616ea3"
+  },
+  "publishing-a-search-page": {
+    "version": "3",
+    "sha256": "626e09a33795568dbc89f9cb1f399ab422df561ec8809ffa684e21f47ad63a4f"
+  },
+  "researching-a-video-topic": {
+    "version": "3",
+    "sha256": "32e4de83189625aecda1e4a226694cc71e771c92d86797179671986aab1b9055"
+  },
+  "researching-before-the-plan": {
+    "version": "7",
+    "sha256": "039aa6af68fc16bfdba05f8b50dff8a3cadd3152a195115d93a2a376fd2a9837"
+  },
+  "reviewing-a-completed-work-product": {
+    "version": "4",
+    "sha256": "7ba48dd284373e7845100f8459768738fef6ac561e5d7ac090e884b43adc2586"
+  },
+  "reviewing-a-search-page": {
+    "version": "3",
+    "sha256": "c19824ad7427a80232f416ae1a63e4d66da75b07d8197e54707159576c8e3b8b"
+  },
+  "reviewing-the-strategy": {
+    "version": "13",
+    "sha256": "da56823dc0495e2ad0c27071fd7e3a6cec14e7cf94da1f03c01401dca03ee62a"
+  },
+  "running-a-test-on-a-page": {
+    "version": "3",
+    "sha256": "251ff8c7d5fb8c1f1c71e4bba2c4105623f95d4675a86f92619a528452f7fcca"
+  },
+  "screening-an-opportunity-and-writing-the-memo": {
+    "version": "4",
+    "sha256": "09fa4c3b1847a17d6981a4a5f751ed6916f3b77cc4750780e8f0bdde95d8b9fa"
+  },
+  "splitting-work-into-tasks": {
+    "version": "6",
+    "sha256": "bc84e9a0e49ca077aa3af5f4fe9fc6837da61ddad875ef2f3ceff1f13e25f632"
+  },
+  "starting-and-ending-a-task": {
+    "version": "26",
+    "sha256": "f14eac80dd4ff57775b7dbb3612910523b16f807663ebcb8e5a88c4b2aedf599"
+  },
+  "testing-two-values-of-a-choice": {
+    "version": "9",
+    "sha256": "a3123656f9f79f9639d5800cb1d5a3f200db5eb7a119dc0970defa2716bf1448"
+  },
+  "uploading-a-video": {
+    "version": "10",
+    "sha256": "04608c95edb006178e16e0a7f4fe297f6f7261717c78909692e162a37dc59aec"
+  },
+  "what-is-normal-in-a-newsletter": {
+    "version": "2",
+    "sha256": "664f163324d4066ac757045c4ad747eec06ec96da2895fb35a44d571022f24f1"
+  },
+  "what-is-normal-in-ai-recommendations": {
+    "version": "2",
+    "sha256": "ae1df9dbe80ecd457efc74bb96a511c162543315156455e46250fffe84dcc953"
+  },
+  "what-is-normal-in-booking-meetings": {
+    "version": "2",
+    "sha256": "b8b2cdaba96736e2c5fdc53f9e442f9a8382fffdf4d9559e2904fdb7aeb2fa5c"
+  },
+  "what-is-normal-in-conversion": {
+    "version": "2",
+    "sha256": "1e6aa26aab7c821346b8b3fe5453c793f3a127cc51498fe5bb8106ebcc5901aa"
+  },
+  "what-is-normal-in-distributing-content": {
+    "version": "2",
+    "sha256": "9a7b8b77bf27b2a52c99924e14e9a7ffa8b147a2c5caabfadfbc395b84b2913c"
+  },
+  "what-is-normal-in-documentation": {
+    "version": "1",
+    "sha256": "fa891c8ea054fd2b99d50ae045acc83ca50ed2bf60c561fd2037d9c828a668d8"
+  },
+  "what-is-normal-in-hiring": {
+    "version": "1",
+    "sha256": "98cd0db399b0ef8bce8cf134d5696ef1c12686ba82c8851684770b8e5cbee716"
+  },
+  "what-is-normal-in-investment-scouting": {
+    "version": "2",
+    "sha256": "c6710af7a7f59e2c11ce6c7f8737e54a4a3239d3325164b0a4777acfa352900d"
+  },
+  "what-is-normal-in-long-form-content": {
+    "version": "2",
+    "sha256": "d37b87bfdd90fd0563cfb8df4c7ddde5f43e3caacd993f53244a1b271f60fb81"
+  },
+  "what-is-normal-in-onboarding": {
+    "version": "1",
+    "sha256": "4b54a46efe0e00a13881f59bfe8f6f0d309e5d2d8bd34c338f8924fed077bdc8"
+  },
+  "what-is-normal-in-order-to-cash": {
+    "version": "2",
+    "sha256": "12e157310bef366731b08f54bca1a32cc13df0ca6e07fb8d0aed73566cee4bed"
+  },
+  "what-is-normal-in-search-traffic": {
+    "version": "1",
+    "sha256": "ffc61acd1f7078b2f84e9261b881b0ecd53dca9e58eced463ab60517f81a5dfa"
+  },
+  "what-is-normal-in-social-media": {
+    "version": "2",
+    "sha256": "036590a39f6ed1725c777a3c457820278e747ba1eb172b00d29c3cb76c72df6b"
+  },
+  "what-is-normal-in-support": {
+    "version": "2",
+    "sha256": "2ed71867ff05b1a8341ca0f3ed1c53496a3a2132e1df6182f7c51536864dc1ec"
+  },
+  "what-is-normal-in-vendor-invoices": {
+    "version": "1",
+    "sha256": "e360c1e41f2baa018b3f4f45ac632aea17f512013cf382fadcb281c8b34779bd"
+  },
+  "what-is-normal-in-watching-competitors": {
+    "version": "2",
+    "sha256": "2d8dfb17b1715b178e92f9dc939a1b80869da647e8d3e0d6ffa5cdb23a1df750"
+  },
+  "what-is-normal-on-a-youtube-channel": {
+    "version": "2",
+    "sha256": "2ed0fd69b34f00d4dd76e8fc71afae8107c793034d90e7248e8d2d548e642a21"
+  },
+  "working-in-a-browser": {
+    "version": "6",
+    "sha256": "84bc0aa884aff0cd8ebd252a662c0b3ec198d10da34f2ccee1e8e9aed55788e9"
+  },
+  "working-on-the-youtube-channel": {
+    "version": "53",
+    "sha256": "b097c7c0a370d04377656b32091ed23e2fc699b40d3efcda5b3aeda2c0debea0"
+  },
+  "writing-a-channel-post-from-a-published-piece": {
+    "version": "3",
+    "sha256": "78bb7f37c72403fba8f9eee90e1a2f8988c3ae596c6900e8179637b2587f881c"
+  },
+  "writing-a-comparison-page": {
+    "version": "3",
+    "sha256": "82293d4ba0ce3a44f4140cf6e797a0fac2b5cfe9c07ef43234260a3a01f1ebd2"
+  },
+  "writing-a-newsletter-issue": {
+    "version": "1",
+    "sha256": "9aad7a60692a87c09057a98342a862ccdef75e01d0edcdb835761fa5149cf548"
+  },
+  "writing-a-page-that-ai-tools-quote": {
+    "version": "4",
+    "sha256": "aa4f61eca1b0799e7107289ab25454c6e7f8b2435059d7e19359dfb37eba5a22"
+  },
+  "writing-a-search-page": {
+    "version": "4",
+    "sha256": "f1be07c5f14b6121373f71b31b4a129f94d199ad26c7f8873992b3e0e7ec0f72"
+  },
+  "writing-a-social-post": {
+    "version": "3",
+    "sha256": "38551ccf586266ec04a1cc10bd65ae671d9aef2bce3fb256ec97b4686f20dc1a"
+  },
+  "writing-an-article": {
+    "version": "3",
+    "sha256": "33393af03e3c62dbc55c63f7e5c8897ee6e56d38b5d3206c11f906be80cfac38"
+  },
+  "writing-and-checking-a-battlecard": {
+    "version": "5",
+    "sha256": "4a133256df5c7b15b8080ca31d689f668ab4d8cb4d51446630bb7fd418866b92"
+  },
+  "writing-and-reviewing-a-video-script": {
+    "version": "13",
+    "sha256": "f12d96dfc57dad8962a5f2759689b755639d946e158624d4372e98a6309d0d34"
+  },
+  "writing-down-a-suggestion": {
+    "version": "1",
+    "sha256": "a28dab9d4bc6c54e70de04161b184e220bbc0c646b6927e6daa8827658c78734"
+  },
+  "writing-for-a-reader": {
+    "version": "5",
+    "sha256": "cab230058b716fa9f9b19ea1583514d022cf62c87e6f33cf240fbee8236aef96"
+  },
+  "writing-the-first-plan": {
+    "version": "20",
+    "sha256": "1e9585a002a0d549846cd2f16eda6d1153f92528de1bb5c1fa12a7cbff5fbee0"
+  },
+  "writing-the-north-star": {
+    "version": "7",
+    "sha256": "3947a0debd3993f38d630d837a40960e7b88591d6bdf73f9043ad0c3178bab21"
+  }
+}

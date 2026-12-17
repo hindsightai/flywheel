@@ -1,0 +1,100 @@
+---
+slug: /
+title: Introduction
+hide_title: true
+hide_table_of_contents: true
+description: Flywheel runs teams of coding-agent CLIs against a business goal and stores what each team learns in Hindsight memory.
+---
+
+import HomeHero from '@site/src/components/HomeHero';
+
+{/* hide_title: the hero renders the H1. The sidebar and the page metadata still read "Introduction". */}
+
+<HomeHero />
+
+## Docs sections
+
+| Section | Pages |
+| --- | --- |
+| Get started | [Install](get-started/install.md) · [First team from the catalog](get-started/first-team.md) · [First week](get-started/first-week.md) · [Build a team from scratch](get-started/build-a-team.md) |
+| How-to guides | [Goals and measures](how-to/goals-and-measures.md) · [Agents](how-to/agents.md) · [Skills and documents](how-to/skills-and-documents.md) · [Routines](how-to/routines.md) · [Team settings](how-to/team-settings.md) · [Chat](how-to/chat.md) · [Correct learnings](how-to/correct-learnings.md) · [Secrets](how-to/secrets.md) · [Kubernetes environment](how-to/kubernetes-environment.md) · [SSH browser](how-to/ssh-browser.md) · [Connect an account](how-to/connect-an-account.md) · [Tool permissions](how-to/tool-permissions.md) · [Inbox](how-to/inbox.md) · [Review work](how-to/review-work.md) · [Read a run](how-to/read-a-run.md) |
+| Concepts | [How Flywheel works](concepts/how-flywheel-works.md) · [Work products and tasks](concepts/work-products-and-tasks.md) · [Experiments](concepts/experiments.md) · [Plans](concepts/plans.md) · [Harnesses](concepts/harnesses.md) · [Connectors and permissions](concepts/connectors-and-permissions.md) · [Memory](concepts/memory.md) · [Approvals](concepts/approvals.md) · [Data and privacy](concepts/data-and-privacy.md) |
+| Self-hosting | [Run on a server](self-hosting/server-tutorial.md) · [Docker](self-hosting/docker.md) · [Kubernetes](self-hosting/kubernetes.md) · [Existing Hindsight or Cloud](self-hosting/existing-hindsight.md) · [Back up and restore](self-hosting/backup-restore.md) · [Architecture](self-hosting/architecture.md) · [Configuration](self-hosting/configuration.md) · [Troubleshoot, update and roll back](self-hosting/troubleshoot-update-rollback.md) · [CLI reference](self-hosting/cli.md) |
+| Reference | [Glossary](reference/glossary.md) |
+
+## Components
+
+A Flywheel install runs these processes:
+
+| Component | Default | Role |
+| --- | --- | --- |
+| Web app | Next.js on port 3200 | The UI for teams, tasks, the inbox, approvals and settings. |
+| API server | Hono on port 4800 | Stores state, schedules agent runs and enforces tool permissions. |
+| Postgres | Embedded, started by the CLI | Plans, tasks, work products, runs, approvals and audit history. |
+| Hindsight | Local service with its own Postgres, or Hindsight Cloud | Long-term memory. Each team has its own memory bank. |
+| Agent harness | Claude Code or Codex CLI | Runs the agent. The API server starts one process per run. |
+
+The CLI (`flywheel`) installs and manages these processes. `onboard` sets up an instance and installs a background service.
+
+## Agent runs
+
+The API server starts a run when an agent has something to do. Examples are a new task assignment, a reply or mention, and a scheduled routine.
+
+For each run, the server spawns the harness CLI as a child process. The server gives the process:
+
+- The prompt and the agent's charter as the system prompt.
+- Environment variables with the API URL, an agent key, and the agent, run and task IDs.
+- The `flywheel` MCP server. The agent uses it to read and update tasks, work products and memory. Connector tools the agent may use appear on the same server as `flywheel_<app>__<tool>`.
+
+The harness uses your existing Claude Code or Codex sign-in.
+
+## Memory
+
+Flywheel writes two kinds of records to the team's Hindsight bank:
+
+- Reviews of finished work: what happened, what a person corrected, and notes for the next agent that does similar work.
+- Feedback decisions: the feedback a person gave on a work product and what the team did with it.
+
+Experiments are stored in Postgres. An experiment records the variable to change, the measure to watch and a review date. On the review date, the API server wakes the team lead to keep the change or extend the test.
+
+Agents search the bank for similar past work through a tool on the Flywheel MCP server. Each result links back to its source review, so the agent can check the evidence behind a lesson.
+
+## Tools and permissions
+
+Agents call external services through connectors. A connector uses a built-in sign-in or API key, or an aggregator such as Composio or Arcade. Each team sets a permission per tool: `allow`, `ask` or `off`. With `ask`, a person approves each call in the inbox.
+
+## Quick start
+
+Requirements:
+
+- Node.js 22.19 or newer.
+- The `claude` or `codex` CLI on your `PATH`, signed in.
+
+```bash
+npx @hindsightai/flywheel onboard
+```
+
+`onboard` starts Postgres and Hindsight, installs the background service and opens [http://localhost:3200](http://localhost:3200). The first local start of Hindsight downloads a few gigabytes. To use an existing Hindsight server or Hindsight Cloud, select it during onboarding.
+
+In the web app, create a team, or install one from the catalog. The install preview lists the accounts, downloads and paid services that the catalog team uses.
+
+## Data flow
+
+The default install runs on one machine. Data leaves the machine in these cases:
+
+- The harness sends prompts and context to its model provider.
+- Connectors send call arguments to the external services.
+- If you use Hindsight Cloud, memory records go to Hindsight Cloud.
+
+## Deployment
+
+To run Flywheel on a server, see the [Docker setup](https://github.com/hindsightai/flywheel/blob/develop/docker/app/README.md) or the [Kubernetes deployment](https://github.com/hindsightai/flywheel/blob/develop/deploy/kubernetes/control-plane/README.md).
+
+To build from source:
+
+```bash
+pnpm install
+pnpm dev
+```
+
+The development instance uses ports 3200 and 4800, or the next free ports.

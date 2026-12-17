@@ -1,0 +1,1 @@
+ALTER TABLE "flywheel"."package_installations" ADD COLUMN "sources" jsonb;

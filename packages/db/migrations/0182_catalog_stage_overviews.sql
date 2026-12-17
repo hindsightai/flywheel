@@ -1,0 +1,1 @@
+ALTER TABLE "flywheel"."pipeline_stages" ADD COLUMN "catalog_overview" jsonb;

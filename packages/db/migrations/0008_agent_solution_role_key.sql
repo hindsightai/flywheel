@@ -1,0 +1,1 @@
+ALTER TABLE "flywheel"."agents" ADD COLUMN "solution_role_key" text;

@@ -1,0 +1,1 @@
+CREATE INDEX "function_path_steps_task_idx" ON "flywheel"."function_path_steps" USING btree ("task_id");

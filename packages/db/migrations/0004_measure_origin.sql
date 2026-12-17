@@ -1,0 +1,2 @@
+ALTER TABLE "flywheel"."measures" ADD COLUMN "origin" text;--> statement-breakpoint
+ALTER TABLE "flywheel"."measures" ADD CONSTRAINT "measures_browser_origin" CHECK ("flywheel"."measures"."source" <> 'browser' or "flywheel"."measures"."origin" is not null);

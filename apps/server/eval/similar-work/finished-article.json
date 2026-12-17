@@ -1,0 +1,8 @@
+{
+  "title": "A revised guide to repository memory",
+  "brief": "An indexed guide already covered this topic. The editor chose to rewrite the existing page at its original address.",
+  "output": "The revised guide helps developers decide when local session memory is enough and when a team needs shared repository memory.",
+  "target": "A developer choosing a memory tool",
+  "query": "Which guide did the team rewrite after finding it was already indexed?",
+  "review": "The reviewer asked what the benchmark percentages measured. The writer clarified that they represent the share of 133 tasks resolved under different history conditions."
+}

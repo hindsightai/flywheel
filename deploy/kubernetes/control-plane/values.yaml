@@ -1,0 +1,47 @@
+# Set this to the tested application image (prefer an immutable digest).
+image: ghcr.io/hindsightai/flywheel:next-runtime
+pullPolicy: Always
+# Create these in the release namespace before install. The migration hook uses them too.
+secretName: flywheel-runtime
+instanceClaim: flywheel-instance
+# Browser-visible origin. For the development port-forward, use http://localhost:3200.
+publicUrl: http://localhost:3200
+memoryUrl: http://hindsight:8888
+# PEM CA bundle for outbound TLS from server roles. Set configMapName or secretName.
+extraCA:
+  configMapName: ""
+  secretName: ""
+  key: ca.crt
+# Disposable tests only; leaves the real adapter and memory client enabled by default.
+smokeMode: false
+replicas:
+  api: 2
+  scheduler: 1
+  worker: 2
+  web: 1
+# Balance workers across eligible nodes (requires shared multi-node storage).
+spreadWorkersAcrossNodes: false
+resources:
+  requests: { cpu: 100m, memory: 160Mi }
+  limits: { memory: 768Mi }
+gatewayImage: caddy:2.10.2-alpine
+# Select the node architecture when deploying a single-architecture image.
+nodeSelector: {}
+tolerations: []
+# Optional team-profile relay. Keep this a singleton with its own durable profile volume.
+browser:
+  enabled: false
+  image: ghcr.io/hindsightai/flywheel-browser:next-full
+  profileClaim: flywheel-browser-profiles
+  runtimeClassName: ""
+  # Relative to kubelet's seccomp directory on every eligible browser node.
+  seccompProfile: ""
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { memory: 2Gi }
+# Route requests for the host in publicUrl to the gateway.
+ingress:
+  enabled: false
+  className: ""
+  tlsSecret: ""
+  annotations: {}

@@ -1,0 +1,1 @@
+ALTER TABLE "flywheel"."tasks" ADD COLUMN "from_person" boolean DEFAULT false NOT NULL;

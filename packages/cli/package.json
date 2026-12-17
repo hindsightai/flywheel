@@ -1,0 +1,46 @@
+{
+  "name": "@hindsightai/flywheel",
+  "version": "0.1.0",
+  "releaseNotes": ["The first version you can install with one command."],
+  "description": "Flywheel: teams of AI agents on your machine. One command to install, onboard, and run.",
+  "license": "MIT",
+  "type": "module",
+  "bin": { "flywheel": "./dist/index.js" },
+  "files": ["dist"],
+  "engines": { "node": ">=22.19.0" },
+  "publishConfig": { "registry": "https://registry.npmjs.org", "access": "public" },
+  "repository": { "type": "git", "url": "https://github.com/hindsightai/flywheel.git", "directory": "packages/cli" },
+  "flywheel": { "browserRepository": "ghcr.io/hindsightai/flywheel-browser", "memoryPackage": "hindsight-api==1.2.0", "memoryImage": "ghcr.io/vectorize-io/hindsight:1.2.0" },
+  "memoryDependencyPins": { "hindsight-api==1.2.0": ["opentelemetry-api==1.45.3"] },
+  "scripts": {
+    "dev": "tsx src/index.ts",
+    "build": "node esbuild.config.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test \"test/**/*.test.ts\""
+  },
+  "dependencies": {
+    "embedded-postgres": "18.4.0-beta.17",
+    "next": "16.4.5",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@clack/prompts": "1.8.1",
+    "@hindsightai/agent-mcp": "workspace:*",
+    "@hindsightai/db": "workspace:*",
+    "@hindsightai/hindsight-client": "workspace:*",
+    "@hindsightai/server": "workspace:*",
+    "@hindsightai/shared": "workspace:*",
+    "@puppeteer/browsers": "3.2.6",
+    "@types/node": "^24.10.0",
+    "commander": "15.0.0",
+    "drizzle-orm": "^0.45.4",
+    "esbuild": "0.28.2",
+    "picocolors": "1.1.1",
+    "postgres": "^3.4.9",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "yauzl": "3.4.0",
+    "zod": "^4.6.7"
+  }
+}

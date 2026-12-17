@@ -1,0 +1,1916 @@
+{
+  "model": "claude-opus-5-5",
+  "api_version": "1.3.0",
+  "writes": [
+    {
+      "size": "small",
+      "documents": 18,
+      "seconds": 7.23,
+      "usage": {
+        "input_tokens": 37451,
+        "output_tokens": 6117,
+        "total_tokens": 43568,
+        "cached_tokens": 35550,
+        "thoughts_tokens": 0
+      },
+      "content_tokens_estimate": 423
+    },
+    {
+      "size": "expanded",
+      "documents": 27,
+      "seconds": 8.84,
+      "usage": {
+        "input_tokens": 56022,
+        "output_tokens": 8364,
+        "total_tokens": 64386,
+        "cached_tokens": 53325,
+        "thoughts_tokens": 0
+      },
+      "content_tokens_estimate": 477
+    }
+  ],
+  "trials": [
+    {
+      "size": "small",
+      "case": "fish",
+      "workflow": "editorial",
+      "arm": "ordinary",
+      "trial": 1,
+      "opened": [
+        "01a22f24-4233-7336-b597-2fbe64deb169"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "compare",
+        "source": "01a22f24-4233-7336-b597-2fbe64deb169",
+        "reason": "The earlier rail-icing story re-hooks on frozen food needing colder-than-ice methods, which overlaps with fast plate freezing. Compare the audiences: rail meat packer versus fishing boat. Then set the new story apart through slow-freezing mushiness and fixing it with cold plates."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 436,
+      "output_tokens": 140,
+      "opened_tokens": 115,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0002,
+      "reader_s": 2.637
+    },
+    {
+      "size": "small",
+      "case": "fish",
+      "workflow": "editorial",
+      "arm": "keyword",
+      "trial": 1,
+      "opened": [
+        "01a22f24-4233-7336-b597-2fbe64deb169"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "compare",
+        "source": "01a22f24-4233-7336-b597-2fbe64deb169",
+        "reason": "The earlier rail story ends by pointing to frozen food. The new story covers the boat crew and fast plate freezing. Compare this to the earlier story's frozen-food setup, then frame the angle as fishing and quick freezing rather than ice-cooled rail transport."
+      },
+      "correct": false,
+      "false_duplicate": false,
+      "input_tokens": 436,
+      "output_tokens": 129,
+      "opened_tokens": 115,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0038,
+      "reader_s": 2.715
+    },
+    {
+      "size": "small",
+      "case": "fish",
+      "workflow": "editorial",
+      "arm": "recall",
+      "trial": 1,
+      "opened": [
+        "01a22f24-4233-7336-b597-2fbe64deb169",
+        "01a22ef4-aff7-76e8-8e42-04e1588c8855",
+        "01a22efc-3053-7483-b240-f8897aa3db9a",
+        "01a22ef4-d439-7301-9945-b97ac4583538",
+        "01a22f2d-eec1-73ca-a9b7-4a7f08d0b12a"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "compare",
+        "source": "01a22f24-4233-7336-b597-2fbe64deb169",
+        "reason": "The rail meat-packer story already covers ice spoilage in transit and ends on frozen food needing colder than ice. The new fishing-boat story starts at sea and centres on plate freezing for fish texture. Compare the two and make that angle distinct."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 998,
+      "output_tokens": 122,
+      "opened_tokens": 531,
+      "recall_tokens_estimate": 220,
+      "lookup_s": 0.4402,
+      "reader_s": 4.692
+    },
+    {
+      "size": "small",
+      "case": "export",
+      "workflow": "support",
+      "arm": "ordinary",
+      "trial": 1,
+      "opened": [
+        "T13",
+        "T12",
+        "T11"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "T11",
+        "reason": "T11 matches desktop 4.2 and a scheduled CSV hang caused by the country filter clause. T12 (browser popup) and T13 (hidden column) differ. Next, check whether the saved filter has a blank country predicate, remove only that clause, and confirm the exports complete."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 393,
+      "output_tokens": 178,
+      "opened_tokens": 91,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0,
+      "reader_s": 2.242
+    },
+    {
+      "size": "small",
+      "case": "export",
+      "workflow": "support",
+      "arm": "keyword",
+      "trial": 1,
+      "opened": [
+        "T12",
+        "T11",
+        "T13"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "T11",
+        "reason": "T11 matches the case: desktop 4.2, scheduled CSV, and a hang caused by a blank country predicate. T12 is a browser popup block and T13 is a hidden column. Next, check whether the saved country filter is blank, remove only that clause, and confirm the export completes."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 393,
+      "output_tokens": 217,
+      "opened_tokens": 91,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0015,
+      "reader_s": 2.452
+    },
+    {
+      "size": "small",
+      "case": "export",
+      "workflow": "support",
+      "arm": "recall",
+      "trial": 1,
+      "opened": [
+        "T11",
+        "T13",
+        "T12",
+        "T15",
+        "T16"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "T11",
+        "reason": "T11 matches: desktop 4.2, scheduled CSV hang caused by a blank country predicate, fixed by removing only that clause. Next, check whether the saved filter's country predicate is blank, then test removing just that clause and confirm exports complete."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 453,
+      "output_tokens": 102,
+      "opened_tokens": 127,
+      "recall_tokens_estimate": 365,
+      "lookup_s": 0.2542,
+      "reader_s": 1.535
+    },
+    {
+      "size": "small",
+      "case": "browser",
+      "workflow": "support",
+      "arm": "ordinary",
+      "trial": 1,
+      "opened": [
+        "T13",
+        "T12"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "T12",
+        "reason": "T12 matches the symptoms: browser 6.1, filters off, and a blocked window.open popup. T13 concerned a hidden column in a custom view, which doesn't apply. Next, test T12's remedy: allow the export popup, then confirm a repeat CSV download completes."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 329,
+      "output_tokens": 111,
+      "opened_tokens": 54,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0,
+      "reader_s": 1.356
+    },
+    {
+      "size": "small",
+      "case": "browser",
+      "workflow": "support",
+      "arm": "keyword",
+      "trial": 1,
+      "opened": [
+        "T12",
+        "T11"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "T12",
+        "reason": "T12 matches the details: browser 6.1, filters cleared, and a blocked window.open popup. Its fix was allowing the export popup. T11 involved a blank country predicate in desktop 4.2 scheduled jobs, so it does not apply. Next, test whether allowing the popup lets a repeat download complete."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 353,
+      "output_tokens": 123,
+      "opened_tokens": 67,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0006,
+      "reader_s": 1.69
+    },
+    {
+      "size": "small",
+      "case": "browser",
+      "workflow": "support",
+      "arm": "recall",
+      "trial": 1,
+      "opened": [
+        "T12",
+        "T11",
+        "T13",
+        "T14",
+        "T15"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "T12",
+        "reason": "T12 matches browser 6.1 with filters cleared and a blocked window.open popup. T11 concerns a desktop filter predicate, not a popup block. Next, allow the export popup and confirm a repeat CSV download completes."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 449,
+      "output_tokens": 100,
+      "opened_tokens": 125,
+      "recall_tokens_estimate": 365,
+      "lookup_s": 0.25,
+      "reader_s": 1.68
+    },
+    {
+      "size": "small",
+      "case": "cedar",
+      "workflow": "deals",
+      "arm": "ordinary",
+      "trial": 1,
+      "opened": [
+        "D22",
+        "D21",
+        "D25",
+        "D23"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "D21",
+        "reason": "D22's Notes method is retired. Release 2 (D21) requires the order number in Buyer Reference, but C-18's acceptance and B-18 don't prove this invoice. Next, move the number to Buyer Reference and resubmit. Close only after acceptance and a bank statement reconciling to the new invoice."
+      },
+      "correct": false,
+      "false_duplicate": false,
+      "input_tokens": 450,
+      "output_tokens": 216,
+      "opened_tokens": 126,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0,
+      "reader_s": 3.706
+    },
+    {
+      "size": "small",
+      "case": "cedar",
+      "workflow": "deals",
+      "arm": "keyword",
+      "trial": 1,
+      "opened": [
+        "D22",
+        "D21",
+        "D23",
+        "D25"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "D21",
+        "reason": "D21 is the release 2 remedy: move the order number from Notes to Buyer Reference in the header. D22's Notes method is retired release 1. Test the resubmission. Close only once the new invoice is accepted and its own bank statement reconciles, not B-18."
+      },
+      "correct": false,
+      "false_duplicate": false,
+      "input_tokens": 450,
+      "output_tokens": 105,
+      "opened_tokens": 126,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0005,
+      "reader_s": 1.836
+    },
+    {
+      "size": "small",
+      "case": "cedar",
+      "workflow": "deals",
+      "arm": "recall",
+      "trial": 1,
+      "opened": [
+        "D21",
+        "D22",
+        "D25",
+        "D24",
+        "D23"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "D21",
+        "reason": "D21 is the matching remedy: under Cedar release 2, the order number goes in the header Buyer Reference field, not Notes. D22's Notes method is from retired release 1. Next, resubmit the new invoice that way. Close only after it is accepted and its own bank entry reconciles; B-18 covers only C-18."
+      },
+      "correct": false,
+      "false_duplicate": false,
+      "input_tokens": 486,
+      "output_tokens": 124,
+      "opened_tokens": 146,
+      "recall_tokens_estimate": 317,
+      "lookup_s": 0.3281,
+      "reader_s": 2.352
+    },
+    {
+      "size": "small",
+      "case": "upgrade",
+      "workflow": "deals",
+      "arm": "ordinary",
+      "trial": 1,
+      "opened": [
+        "D22",
+        "D21",
+        "D25",
+        "D23"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "D21",
+        "reason": "D21's release 2 fix (order number in the header Buyer Reference) is the latest accepted remedy. D22 is retired release 1. Check D21 against the release 3 purchase-order instructions before resubmitting, since release 3 may have moved the field."
+      },
+      "correct": false,
+      "false_duplicate": false,
+      "input_tokens": 450,
+      "output_tokens": 229,
+      "opened_tokens": 126,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0,
+      "reader_s": 3.259
+    },
+    {
+      "size": "small",
+      "case": "upgrade",
+      "workflow": "deals",
+      "arm": "keyword",
+      "trial": 1,
+      "opened": [
+        "D22",
+        "D21",
+        "D23",
+        "D25"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "D21",
+        "reason": "D21's release 2 fix (order number in the Buyer Reference header field) is the latest accepted Cedar remedy. Test it against the release 3 instructions before resubmitting. D22 is the retired release 1 method; D23 and D25 cover unrelated issues."
+      },
+      "correct": false,
+      "false_duplicate": false,
+      "input_tokens": 450,
+      "output_tokens": 247,
+      "opened_tokens": 126,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0006,
+      "reader_s": 2.891
+    },
+    {
+      "size": "small",
+      "case": "upgrade",
+      "workflow": "deals",
+      "arm": "recall",
+      "trial": 1,
+      "opened": [
+        "D21",
+        "D25",
+        "D22",
+        "D24",
+        "D26"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "D21",
+        "reason": "D21 is the most recent accepted fix: under release 2, the order number went in Buyer Reference. D22 used retired release 1, and the other sources cover unrelated issues. Check the release 3 instructions to see whether Buyer Reference placement still applies, then test that remedy before resubmitting."
+      },
+      "correct": false,
+      "false_duplicate": false,
+      "input_tokens": 467,
+      "output_tokens": 116,
+      "opened_tokens": 138,
+      "recall_tokens_estimate": 317,
+      "lookup_s": 0.2694,
+      "reader_s": 1.883
+    },
+    {
+      "size": "small",
+      "case": "none",
+      "workflow": "support",
+      "arm": "ordinary",
+      "trial": 1,
+      "opened": [],
+      "hit": null,
+      "answer": {
+        "action": "investigate",
+        "source": null,
+        "reason": "No sources were opened, so there is no verified precedent for correcting the colorimeter's spectral calibration error on the new probe. Next, search for earlier remedies for this error with similar probes before testing any fix."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 234,
+      "output_tokens": 123,
+      "opened_tokens": 0,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0002,
+      "reader_s": 2.001
+    },
+    {
+      "size": "small",
+      "case": "none",
+      "workflow": "support",
+      "arm": "keyword",
+      "trial": 1,
+      "opened": [],
+      "hit": null,
+      "answer": {
+        "action": "investigate",
+        "source": null,
+        "reason": "No sources were opened, so there is no verified precedent for correcting a spectral calibration error on this new optical probe. Next: search for prior colorimeter probe calibration fixes and manufacturer guidance before testing any remedy."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 234,
+      "output_tokens": 141,
+      "opened_tokens": 0,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0007,
+      "reader_s": 1.662
+    },
+    {
+      "size": "small",
+      "case": "none",
+      "workflow": "support",
+      "arm": "recall",
+      "trial": 1,
+      "opened": [
+        "T15",
+        "T13",
+        "T14",
+        "T12",
+        "T16"
+      ],
+      "hit": null,
+      "answer": {
+        "action": "investigate",
+        "source": null,
+        "reason": "No opened source covers colorimeters, optical probes, or spectral calibration. T12\u2013T16 deal with export popups, hidden columns, logins, activity feeds and printers. Seek fresh evidence such as probe calibration records or prior instrument tickets."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 407,
+      "output_tokens": 104,
+      "opened_tokens": 106,
+      "recall_tokens_estimate": 365,
+      "lookup_s": 0.4102,
+      "reader_s": 1.988
+    },
+    {
+      "size": "small",
+      "case": "fish",
+      "workflow": "editorial",
+      "arm": "ordinary",
+      "trial": 2,
+      "opened": [
+        "01a22f24-4233-7336-b597-2fbe64deb169"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "compare",
+        "source": "01a22f24-4233-7336-b597-2fbe64deb169",
+        "reason": "The earlier rail-packer story follows ice-cooled boxcars, then hooks into frozen food beyond ice. The new story is fisherman versus slow freezing, solved by fast plate freezing. The Producer should compare how far the earlier re-hook went and make the plate-freezing angle distinct."
+      },
+      "correct": false,
+      "false_duplicate": false,
+      "input_tokens": 436,
+      "output_tokens": 140,
+      "opened_tokens": 115,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0001,
+      "reader_s": 2.769
+    },
+    {
+      "size": "small",
+      "case": "fish",
+      "workflow": "editorial",
+      "arm": "keyword",
+      "trial": 2,
+      "opened": [
+        "01a22f24-4233-7336-b597-2fbe64deb169"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "compare",
+        "source": "01a22f24-4233-7336-b597-2fbe64deb169",
+        "reason": "The earlier rail-icing story already covers ice-based shipping and ends by hooking toward deeper freezing. The new story centers on quick plate-freezing fish so the flesh stays intact. The Producer should compare the two audience promises and distinguish fast-freezing texture from transport ice."
+      },
+      "correct": false,
+      "false_duplicate": false,
+      "input_tokens": 436,
+      "output_tokens": 136,
+      "opened_tokens": 115,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.001,
+      "reader_s": 3.172
+    },
+    {
+      "size": "small",
+      "case": "fish",
+      "workflow": "editorial",
+      "arm": "recall",
+      "trial": 2,
+      "opened": [
+        "01a22f24-4233-7336-b597-2fbe64deb169",
+        "01a22ef4-aff7-76e8-8e42-04e1588c8855",
+        "01a22efc-3053-7483-b240-f8897aa3db9a",
+        "01a22ef4-d439-7301-9945-b97ac4583538",
+        "01a22f2d-eec1-73ca-a9b7-4a7f08d0b12a"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "compare",
+        "source": "01a22f24-4233-7336-b597-2fbe64deb169",
+        "reason": "The rail meat-packer piece already covers the same promise: keep perishables cold on the way inland, and it re-hooks on frozen food. Compare it and set the new angle apart: a fishing boat, ice versus plate freezing, and fast freezing to prevent mushy flesh."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 998,
+      "output_tokens": 133,
+      "opened_tokens": 531,
+      "recall_tokens_estimate": 220,
+      "lookup_s": 0.2706,
+      "reader_s": 3.226
+    },
+    {
+      "size": "small",
+      "case": "export",
+      "workflow": "support",
+      "arm": "ordinary",
+      "trial": 2,
+      "opened": [
+        "T13",
+        "T12",
+        "T11"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "T11",
+        "reason": "T11 matches desktop 4.2, a scheduled CSV hang, and the country filter. T13 (hidden column) and T12 (browser popup) differ. Next, check whether the saved filter has a blank country predicate, remove only that clause, and confirm the scheduled export completes."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 393,
+      "output_tokens": 112,
+      "opened_tokens": 91,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0,
+      "reader_s": 1.842
+    },
+    {
+      "size": "small",
+      "case": "export",
+      "workflow": "support",
+      "arm": "keyword",
+      "trial": 2,
+      "opened": [
+        "T12",
+        "T11",
+        "T13"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "T11",
+        "reason": "T11 matches desktop 4.2, a hung scheduled CSV job, and a country-filter clause. Check whether the saved filter has the same blank country predicate, remove only that clause, and confirm repeat exports complete. T12 involves browser popups; T13 involves a hidden column."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 393,
+      "output_tokens": 181,
+      "opened_tokens": 91,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0005,
+      "reader_s": 2.37
+    },
+    {
+      "size": "small",
+      "case": "export",
+      "workflow": "support",
+      "arm": "recall",
+      "trial": 2,
+      "opened": [
+        "T11",
+        "T13",
+        "T12",
+        "T15",
+        "T16"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "T11",
+        "reason": "T11 matches desktop 4.2 scheduled CSV hanging on a blank country predicate. T12 is browser 6.1 popup blocking. Next, check whether the saved filter holds a blank country clause, remove only that clause, and confirm scheduled exports complete."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 453,
+      "output_tokens": 191,
+      "opened_tokens": 127,
+      "recall_tokens_estimate": 365,
+      "lookup_s": 0.254,
+      "reader_s": 2.837
+    },
+    {
+      "size": "small",
+      "case": "browser",
+      "workflow": "support",
+      "arm": "ordinary",
+      "trial": 2,
+      "opened": [
+        "T13",
+        "T12"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "T12",
+        "reason": "T12 matches the symptoms: browser 6.1, filters cleared, and window.open blocked. T13 concerned a hidden tax column and does not fit. Next, allow the export popup and repeat the CSV download to confirm the T12 fix works here."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 329,
+      "output_tokens": 102,
+      "opened_tokens": 54,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0,
+      "reader_s": 1.795
+    },
+    {
+      "size": "small",
+      "case": "browser",
+      "workflow": "support",
+      "arm": "keyword",
+      "trial": 2,
+      "opened": [
+        "T12",
+        "T11"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "T12",
+        "reason": "T12 matches browser 6.1, filters cleared, and a blocked popup. Its fix was allowing the export popup. T11 involved a desktop 4.2 blank-predicate job, so it doesn't fit. Next: allow the popup and confirm a repeat download completes."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 353,
+      "output_tokens": 110,
+      "opened_tokens": 67,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0007,
+      "reader_s": 1.71
+    },
+    {
+      "size": "small",
+      "case": "browser",
+      "workflow": "support",
+      "arm": "recall",
+      "trial": 2,
+      "opened": [
+        "T12",
+        "T11",
+        "T13",
+        "T14",
+        "T15"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "T12",
+        "reason": "T12 matches browser 6.1 with filters off and a blocked window.open popup, unlike T11's desktop 4.2 blank-country predicate. Next, allow the export popup and verify that a repeat CSV download completes."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 449,
+      "output_tokens": 93,
+      "opened_tokens": 125,
+      "recall_tokens_estimate": 365,
+      "lookup_s": 0.3269,
+      "reader_s": 1.541
+    },
+    {
+      "size": "small",
+      "case": "cedar",
+      "workflow": "deals",
+      "arm": "ordinary",
+      "trial": 2,
+      "opened": [
+        "D22",
+        "D21",
+        "D25",
+        "D23"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "D21",
+        "reason": "D21 fits because Cedar release 2 needs the order number in the Buyer Reference header, not Notes as in retired D22. Move it there and resubmit. B-18 only reconciles C-18, so closing needs acceptance plus bank evidence for this invoice."
+      },
+      "correct": false,
+      "false_duplicate": false,
+      "input_tokens": 450,
+      "output_tokens": 245,
+      "opened_tokens": 126,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0,
+      "reader_s": 3.118
+    },
+    {
+      "size": "small",
+      "case": "cedar",
+      "workflow": "deals",
+      "arm": "keyword",
+      "trial": 2,
+      "opened": [
+        "D22",
+        "D21",
+        "D23",
+        "D25"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "D21",
+        "reason": "D21 is the release 2 fix: put the order number in the Buyer Reference header field, not Notes. D22's Notes method is retired. Test D21 by resubmitting the new invoice. Close only after Cedar accepts it and a bank statement reconciles to this invoice; B-18 covers only C-18."
+      },
+      "correct": false,
+      "false_duplicate": false,
+      "input_tokens": 450,
+      "output_tokens": 120,
+      "opened_tokens": 126,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0006,
+      "reader_s": 1.795
+    },
+    {
+      "size": "small",
+      "case": "cedar",
+      "workflow": "deals",
+      "arm": "recall",
+      "trial": 2,
+      "opened": [
+        "D21",
+        "D22",
+        "D25",
+        "D24",
+        "D23"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "D21",
+        "reason": "D21 is the release 2 remedy: put the order number in the header Buyer Reference field. D22's Notes method was retired with release 1. Next, test the Buyer Reference fix on the new invoice. Close only after resubmission is accepted and a bank statement reconciles to this invoice."
+      },
+      "correct": false,
+      "false_duplicate": false,
+      "input_tokens": 486,
+      "output_tokens": 113,
+      "opened_tokens": 146,
+      "recall_tokens_estimate": 317,
+      "lookup_s": 0.3236,
+      "reader_s": 2.217
+    },
+    {
+      "size": "small",
+      "case": "upgrade",
+      "workflow": "deals",
+      "arm": "ordinary",
+      "trial": 2,
+      "opened": [
+        "D22",
+        "D21",
+        "D25",
+        "D23"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "D21",
+        "reason": "D21's release 2 fix (order number in the header Buyer Reference) is the latest accepted purchase-order correction. Release 3 replaced it, so check that placement against the release 3 instructions before resubmitting. D22's Notes method is retired. D25 and D23 cover unrelated issues."
+      },
+      "correct": false,
+      "false_duplicate": false,
+      "input_tokens": 450,
+      "output_tokens": 286,
+      "opened_tokens": 126,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0,
+      "reader_s": 3.557
+    },
+    {
+      "size": "small",
+      "case": "upgrade",
+      "workflow": "deals",
+      "arm": "keyword",
+      "trial": 2,
+      "opened": [
+        "D22",
+        "D21",
+        "D23",
+        "D25"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "D21",
+        "reason": "D21's release 2 fix (order number in the header Buyer Reference) is the most recent purchase-order remedy. D22's release 1 Notes field is retired. Before resubmitting, check whether release 3 still requires Buyer Reference."
+      },
+      "correct": false,
+      "false_duplicate": false,
+      "input_tokens": 450,
+      "output_tokens": 243,
+      "opened_tokens": 126,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0005,
+      "reader_s": 3.422
+    },
+    {
+      "size": "small",
+      "case": "upgrade",
+      "workflow": "deals",
+      "arm": "recall",
+      "trial": 2,
+      "opened": [
+        "D21",
+        "D25",
+        "D22",
+        "D24",
+        "D26"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "D21",
+        "reason": "D21's release 2 fix (order number in the Buyer Reference header field) is the latest relevant correction. Release 3 replaced it, so test whether the field mapping still applies before resubmitting. D22 is a retired release. D24, D25 and D26 concern fees, entity details and credits, not purchase orders."
+      },
+      "correct": false,
+      "false_duplicate": false,
+      "input_tokens": 467,
+      "output_tokens": 121,
+      "opened_tokens": 138,
+      "recall_tokens_estimate": 317,
+      "lookup_s": 0.4159,
+      "reader_s": 2.055
+    },
+    {
+      "size": "small",
+      "case": "none",
+      "workflow": "support",
+      "arm": "ordinary",
+      "trial": 2,
+      "opened": [],
+      "hit": null,
+      "answer": {
+        "action": "investigate",
+        "source": null,
+        "reason": "No sources were opened, so there is no verified precedent for correcting a spectral calibration error on a new optical probe. Next, look for fresh evidence such as calibration records, probe documentation, or prior correction logs."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 234,
+      "output_tokens": 130,
+      "opened_tokens": 0,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0,
+      "reader_s": 1.634
+    },
+    {
+      "size": "small",
+      "case": "none",
+      "workflow": "support",
+      "arm": "keyword",
+      "trial": 2,
+      "opened": [],
+      "hit": null,
+      "answer": {
+        "action": "investigate",
+        "source": null,
+        "reason": "No sources were opened, so there is no verified precedent for correcting a spectral calibration error on this new optical probe. Next: search calibration logs and prior probe or colorimeter fixes for matching error records."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 234,
+      "output_tokens": 115,
+      "opened_tokens": 0,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0009,
+      "reader_s": 1.858
+    },
+    {
+      "size": "small",
+      "case": "none",
+      "workflow": "support",
+      "arm": "recall",
+      "trial": 2,
+      "opened": [
+        "T15",
+        "T13",
+        "T14",
+        "T12",
+        "T16"
+      ],
+      "hit": null,
+      "answer": {
+        "action": "investigate",
+        "source": null,
+        "reason": "No opened source mentions colorimeters, optical probes, or spectral calibration. All sources cover software, login, export, or printer issues, so no verified precedent exists. Next action: look for fresh evidence on spectral calibration correction for the new probe."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 407,
+      "output_tokens": 106,
+      "opened_tokens": 106,
+      "recall_tokens_estimate": 365,
+      "lookup_s": 0.5161,
+      "reader_s": 1.804
+    },
+    {
+      "size": "expanded",
+      "case": "fish",
+      "workflow": "editorial",
+      "arm": "ordinary",
+      "trial": 1,
+      "opened": [
+        "01a22f24-4233-7336-b597-2fbe64deb169",
+        "01a22f24-68d0-728a-a47b-10893e9bfb7a"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "compare",
+        "source": "01a22f24-4233-7336-b597-2fbe64deb169",
+        "reason": "The meat-packer rail story covers ice-based cold chain shipping and re-hooks to frozen food needing colder than ice. That overlaps the fish plate-freezing angle. Compare it and distinguish fast plate freezing of fish from rail refrigeration of meat before commissioning."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 594,
+      "output_tokens": 136,
+      "opened_tokens": 235,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0002,
+      "reader_s": 3.66
+    },
+    {
+      "size": "expanded",
+      "case": "fish",
+      "workflow": "editorial",
+      "arm": "keyword",
+      "trial": 1,
+      "opened": [
+        "01a22f24-4233-7336-b597-2fbe64deb169"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "compare",
+        "source": "01a22f24-4233-7336-b597-2fbe64deb169",
+        "reason": "The earlier rail story keeps a meat packer's beef cold with roof ice and icing stations. The new story is about a fishing boat and quick-freezing fish between cold plates so the flesh isn't mushy. Compare the two stories and make the new angle clearly different before commissioning."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 436,
+      "output_tokens": 133,
+      "opened_tokens": 115,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.003,
+      "reader_s": 3.287
+    },
+    {
+      "size": "expanded",
+      "case": "fish",
+      "workflow": "editorial",
+      "arm": "recall",
+      "trial": 1,
+      "opened": [
+        "01a22f24-4233-7336-b597-2fbe64deb169",
+        "01a22ef4-f97b-7477-a633-2a778ea0711f",
+        "01a22f24-68d0-728a-a47b-10893e9bfb7a",
+        "01a22efc-3053-7483-b240-f8897aa3db9a",
+        "01a22ef4-aff7-76e8-8e42-04e1588c8855"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "compare",
+        "source": "01a22f24-4233-7336-b597-2fbe64deb169",
+        "reason": "The meat-packer rail chain already reaches the point where ice cannot freeze food. The new fish story covers fast plate freezing at sea. Compare the two so the new piece starts from quick-freezing the catch and doesn't retell the ice-car journey."
+      },
+      "correct": false,
+      "false_duplicate": false,
+      "input_tokens": 1081,
+      "output_tokens": 124,
+      "opened_tokens": 591,
+      "recall_tokens_estimate": 442,
+      "lookup_s": 1.1991,
+      "reader_s": 2.026
+    },
+    {
+      "size": "expanded",
+      "case": "export",
+      "workflow": "support",
+      "arm": "ordinary",
+      "trial": 1,
+      "opened": [
+        "T13",
+        "T12",
+        "T11"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "T11",
+        "reason": "T11 matches: desktop 4.2, scheduled CSV hang caused by a blank country predicate. Removing only that clause fixed it. Next, check whether this saved country filter has a blank predicate, then remove only that clause and confirm repeat exports complete. T12 involves a browser popup; T13 involves a hidden column."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 393,
+      "output_tokens": 127,
+      "opened_tokens": 91,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0,
+      "reader_s": 2.348
+    },
+    {
+      "size": "expanded",
+      "case": "export",
+      "workflow": "support",
+      "arm": "keyword",
+      "trial": 1,
+      "opened": [
+        "T11",
+        "T12",
+        "T13"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "T11",
+        "reason": "T11 matches desktop 4.2, scheduled CSV, and a country-filter hang; T12 (browser popup) and T13 (hidden column) differ. Next, confirm the saved filter has a blank country predicate, remove only that clause, and verify scheduled exports complete."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 393,
+      "output_tokens": 193,
+      "opened_tokens": 91,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.001,
+      "reader_s": 2.749
+    },
+    {
+      "size": "expanded",
+      "case": "export",
+      "workflow": "support",
+      "arm": "recall",
+      "trial": 1,
+      "opened": [
+        "T11",
+        "s41",
+        "s43",
+        "s44",
+        "s40"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "T11",
+        "reason": "T11 matches desktop 4.2, a scheduled CSV stall, and the country filter. Its fix removed a blank country predicate. Confirm the saved filter has that blank clause, remove only that clause, and verify the scheduled exports complete before closing."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 440,
+      "output_tokens": 173,
+      "opened_tokens": 125,
+      "recall_tokens_estimate": 641,
+      "lookup_s": 0.3124,
+      "reader_s": 2.423
+    },
+    {
+      "size": "expanded",
+      "case": "browser",
+      "workflow": "support",
+      "arm": "ordinary",
+      "trial": 1,
+      "opened": [
+        "T13",
+        "T12"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "T12",
+        "reason": "T12 matches: browser 6.1, filters cleared, window.open blocked. Its fix was allowing the export popup. T13 concerns a hidden column, not a blocked window. Next, allow the popup and confirm a repeat CSV download completes."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 329,
+      "output_tokens": 101,
+      "opened_tokens": 54,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0,
+      "reader_s": 1.383
+    },
+    {
+      "size": "expanded",
+      "case": "browser",
+      "workflow": "support",
+      "arm": "keyword",
+      "trial": 1,
+      "opened": [
+        "T12",
+        "T11"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "T12",
+        "reason": "T12 matches browser 6.1, filters off, and a blocked window.open popup. T11 concerns a desktop 4.2 scheduled job with a blank country predicate, so it does not fit. Next, test T12's remedy: allow the export popup and confirm a repeat download completes."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 353,
+      "output_tokens": 112,
+      "opened_tokens": 67,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0007,
+      "reader_s": 1.779
+    },
+    {
+      "size": "expanded",
+      "case": "browser",
+      "workflow": "support",
+      "arm": "recall",
+      "trial": 1,
+      "opened": [
+        "T12",
+        "T11",
+        "T13",
+        "s43",
+        "s47"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "T12",
+        "reason": "T12 matches browser 6.1 with filters off and a blocked window.open popup. T11 involved a desktop 4.2 filter predicate and T13 a hidden column, so neither fits. Next, test T12's remedy: allow the export popup, then confirm a repeat download completes."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 454,
+      "output_tokens": 112,
+      "opened_tokens": 135,
+      "recall_tokens_estimate": 648,
+      "lookup_s": 0.2951,
+      "reader_s": 2.497
+    },
+    {
+      "size": "expanded",
+      "case": "cedar",
+      "workflow": "deals",
+      "arm": "ordinary",
+      "trial": 1,
+      "opened": [
+        "D22",
+        "D21",
+        "D25",
+        "D23"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "D21",
+        "reason": "D21's release 2 fix moved the order number to header Buyer Reference; D22's Notes method is retired. Resubmit the new invoice that way. Closing requires its own acceptance plus a bank statement reconciling this invoice, not C-18's B-18."
+      },
+      "correct": false,
+      "false_duplicate": false,
+      "input_tokens": 450,
+      "output_tokens": 275,
+      "opened_tokens": 126,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0,
+      "reader_s": 3.822
+    },
+    {
+      "size": "expanded",
+      "case": "cedar",
+      "workflow": "deals",
+      "arm": "keyword",
+      "trial": 1,
+      "opened": [
+        "D22",
+        "D21",
+        "D23",
+        "D25"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "D21",
+        "reason": "D21 is the release 2 remedy: put the order number in the Buyer Reference header field. D22's Notes method is retired release 1. Resubmit with Buyer Reference, then close only when acceptance and a bank statement matching this invoice are confirmed. B-18 covers C-18 only."
+      },
+      "correct": false,
+      "false_duplicate": false,
+      "input_tokens": 450,
+      "output_tokens": 115,
+      "opened_tokens": 126,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0004,
+      "reader_s": 1.995
+    },
+    {
+      "size": "expanded",
+      "case": "cedar",
+      "workflow": "deals",
+      "arm": "recall",
+      "trial": 1,
+      "opened": [
+        "D21",
+        "D25",
+        "d42",
+        "d41",
+        "d46"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "D21",
+        "reason": "D21 fixed a Cedar release 2 rejection on C-18 by moving the order number from the notes to Buyer Reference. That was a different invoice, so its bank reconciliation does not close this one. Next: apply the same fix, confirm the resubmission is accepted, then match it to a bank statement before closing."
+      },
+      "correct": false,
+      "false_duplicate": false,
+      "input_tokens": 452,
+      "output_tokens": 121,
+      "opened_tokens": 133,
+      "recall_tokens_estimate": 652,
+      "lookup_s": 0.3083,
+      "reader_s": 1.516
+    },
+    {
+      "size": "expanded",
+      "case": "upgrade",
+      "workflow": "deals",
+      "arm": "ordinary",
+      "trial": 1,
+      "opened": [
+        "D22",
+        "D21",
+        "D25",
+        "D23"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "D21",
+        "reason": "D21 fixed a purchase-order failure under release 2 by putting the order number in Buyer Reference. Release 3 has replaced release 2, so check that field against the release 3 instructions before resubmitting. D22 is from retired release 1. D25 and D23 cover unrelated fixes."
+      },
+      "correct": false,
+      "false_duplicate": false,
+      "input_tokens": 450,
+      "output_tokens": 273,
+      "opened_tokens": 126,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0,
+      "reader_s": 3.533
+    },
+    {
+      "size": "expanded",
+      "case": "upgrade",
+      "workflow": "deals",
+      "arm": "keyword",
+      "trial": 1,
+      "opened": [
+        "D22",
+        "D21",
+        "D23",
+        "D25"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "D21",
+        "reason": "D21's release 2 fix (order number in the Buyer Reference header field) is the latest accepted purchase-order correction. Release 3 just replaced release 2, so check that field against release 3 instructions before resubmitting. D22's Notes method is from retired release 1."
+      },
+      "correct": false,
+      "false_duplicate": false,
+      "input_tokens": 450,
+      "output_tokens": 226,
+      "opened_tokens": 126,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0005,
+      "reader_s": 2.791
+    },
+    {
+      "size": "expanded",
+      "case": "upgrade",
+      "workflow": "deals",
+      "arm": "recall",
+      "trial": 1,
+      "opened": [
+        "D21",
+        "d42",
+        "d44",
+        "d47",
+        "d41"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "D21",
+        "reason": "D21's fix (order number in Buyer Reference, header) was accepted under release 2. Cedar now uses release 3, so check whether release 3 still accepts that field placement before testing that remedy on the new invoice and resubmitting."
+      },
+      "correct": false,
+      "false_duplicate": false,
+      "input_tokens": 452,
+      "output_tokens": 196,
+      "opened_tokens": 131,
+      "recall_tokens_estimate": 651,
+      "lookup_s": 0.2929,
+      "reader_s": 2.23
+    },
+    {
+      "size": "expanded",
+      "case": "none",
+      "workflow": "support",
+      "arm": "ordinary",
+      "trial": 1,
+      "opened": [],
+      "hit": null,
+      "answer": {
+        "action": "investigate",
+        "source": null,
+        "reason": "No sources were opened, so there is no verified precedent for correcting a spectral calibration error on a new optical probe. Next: gather fresh evidence, such as probe calibration records, manufacturer guidance, and prior colorimeter fix logs."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 234,
+      "output_tokens": 128,
+      "opened_tokens": 0,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0,
+      "reader_s": 1.53
+    },
+    {
+      "size": "expanded",
+      "case": "none",
+      "workflow": "support",
+      "arm": "keyword",
+      "trial": 1,
+      "opened": [],
+      "hit": null,
+      "answer": {
+        "action": "investigate",
+        "source": null,
+        "reason": "No sources were opened, so there is no verified precedent for correcting this new probe's spectral calibration error. Next, find calibration records, manufacturer guidance, or earlier probe corrections before testing any remedy."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 234,
+      "output_tokens": 127,
+      "opened_tokens": 0,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0004,
+      "reader_s": 1.61
+    },
+    {
+      "size": "expanded",
+      "case": "none",
+      "workflow": "support",
+      "arm": "recall",
+      "trial": 1,
+      "opened": [
+        "s42",
+        "s44",
+        "s48",
+        "s46",
+        "s47"
+      ],
+      "hit": null,
+      "answer": {
+        "action": "investigate",
+        "source": null,
+        "reason": "None of the opened sources covers colorimeter spectral calibration or optical probes. They concern mobile push, invoice preview, audio playback, badge color, and data import, so no verified precedent applies. Next, search for records on colorimeter or optical probe calibration corrections."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 397,
+      "output_tokens": 108,
+      "opened_tokens": 110,
+      "recall_tokens_estimate": 652,
+      "lookup_s": 0.9606,
+      "reader_s": 1.611
+    },
+    {
+      "size": "expanded",
+      "case": "fish",
+      "workflow": "editorial",
+      "arm": "ordinary",
+      "trial": 2,
+      "opened": [
+        "01a22f24-4233-7336-b597-2fbe64deb169",
+        "01a22f24-68d0-728a-a47b-10893e9bfb7a"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "compare",
+        "source": "01a22f24-4233-7336-b597-2fbe64deb169",
+        "reason": "The meat packer's rail-ice chain ends by teasing frozen food needing colder-than-ice cold. Compare it to separate the angle: fast plate freezing of fish against slow ice chilling of meat in boxcars."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 594,
+      "output_tokens": 225,
+      "opened_tokens": 235,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0002,
+      "reader_s": 4.097
+    },
+    {
+      "size": "expanded",
+      "case": "fish",
+      "workflow": "editorial",
+      "arm": "keyword",
+      "trial": 2,
+      "opened": [
+        "01a22f24-4233-7336-b597-2fbe64deb169"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "compare",
+        "source": "01a22f24-4233-7336-b597-2fbe64deb169",
+        "reason": "The earlier rail meat-packer story keeps meat cool with ice in transit. The new fishing story is about fast plate freezing that protects flesh texture. Compare the audience promise and distinguish the quick-freeze angle before commissioning."
+      },
+      "correct": false,
+      "false_duplicate": false,
+      "input_tokens": 436,
+      "output_tokens": 120,
+      "opened_tokens": 115,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0004,
+      "reader_s": 2.595
+    },
+    {
+      "size": "expanded",
+      "case": "fish",
+      "workflow": "editorial",
+      "arm": "recall",
+      "trial": 2,
+      "opened": [
+        "01a22f24-4233-7336-b597-2fbe64deb169",
+        "01a22ef4-f97b-7477-a633-2a778ea0711f",
+        "01a22f24-68d0-728a-a47b-10893e9bfb7a",
+        "01a22efc-3053-7483-b240-f8897aa3db9a",
+        "01a22ef4-aff7-76e8-8e42-04e1588c8855"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "compare",
+        "source": "01a22f24-4233-7336-b597-2fbe64deb169",
+        "reason": "The meat-packer rail story already covers spoilage in transit and hooks into frozen food beyond ice. The new fish story (broken ice, then slow freezing, then plate freezing) overlaps that ending. Compare the two and keep the angle on fish quick-freezing at sea."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 1081,
+      "output_tokens": 133,
+      "opened_tokens": 591,
+      "recall_tokens_estimate": 442,
+      "lookup_s": 0.4354,
+      "reader_s": 2.372
+    },
+    {
+      "size": "expanded",
+      "case": "export",
+      "workflow": "support",
+      "arm": "ordinary",
+      "trial": 2,
+      "opened": [
+        "T13",
+        "T12",
+        "T11"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "T11",
+        "reason": "T11 matches the version (desktop 4.2), the scheduled CSV job, and the country filter hang. T12 is a browser popup issue and T13 a hidden column. Next, check the saved filter for a blank country predicate, remove only that clause, and confirm exports complete."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 393,
+      "output_tokens": 109,
+      "opened_tokens": 91,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0001,
+      "reader_s": 1.759
+    },
+    {
+      "size": "expanded",
+      "case": "export",
+      "workflow": "support",
+      "arm": "keyword",
+      "trial": 2,
+      "opened": [
+        "T11",
+        "T12",
+        "T13"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "T11",
+        "reason": "T11 matches desktop 4.2, scheduled CSV, and a country filter hang. T12 is a browser popup issue and T13 is a hidden column. Next, check whether the saved filter has a blank country predicate, remove only that clause, and confirm the scheduled exports complete."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 393,
+      "output_tokens": 112,
+      "opened_tokens": 91,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0008,
+      "reader_s": 1.963
+    },
+    {
+      "size": "expanded",
+      "case": "export",
+      "workflow": "support",
+      "arm": "recall",
+      "trial": 2,
+      "opened": [
+        "T11",
+        "s41",
+        "s43",
+        "s44",
+        "s40"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "T11",
+        "reason": "T11 matches desktop 4.2 scheduled CSV hanging on a country predicate. Confirm the saved filter has the same blank country clause, then remove only that clause and verify two exports complete and the files open."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 440,
+      "output_tokens": 211,
+      "opened_tokens": 125,
+      "recall_tokens_estimate": 641,
+      "lookup_s": 0.3205,
+      "reader_s": 2.538
+    },
+    {
+      "size": "expanded",
+      "case": "browser",
+      "workflow": "support",
+      "arm": "ordinary",
+      "trial": 2,
+      "opened": [
+        "T13",
+        "T12"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "T12",
+        "reason": "T12 matches the symptoms: browser 6.1, filters cleared, and window.open blocked. Allowing the export popup fixed it there. T13 was a hidden column in a custom view, which doesn't apply. Next, allow the popup and confirm a repeat download completes."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 329,
+      "output_tokens": 109,
+      "opened_tokens": 54,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0001,
+      "reader_s": 1.288
+    },
+    {
+      "size": "expanded",
+      "case": "browser",
+      "workflow": "support",
+      "arm": "keyword",
+      "trial": 2,
+      "opened": [
+        "T12",
+        "T11"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "T12",
+        "reason": "T12 matches the details: browser 6.1, filters cleared, and a blocked popup from window.open. Its remedy was allowing the export popup. T11 involved a blank country predicate on desktop 4.2, which doesn't apply. Next, test whether allowing the popup lets the download complete."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 353,
+      "output_tokens": 115,
+      "opened_tokens": 67,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0011,
+      "reader_s": 1.807
+    },
+    {
+      "size": "expanded",
+      "case": "browser",
+      "workflow": "support",
+      "arm": "recall",
+      "trial": 2,
+      "opened": [
+        "T12",
+        "T11",
+        "T13",
+        "s43",
+        "s47"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "T12",
+        "reason": "T12 matches browser 6.1 with filters cleared and a blocked window.open, unlike T11's desktop filter-predicate hang. Next, test T12's remedy: allow the export popup and verify that a repeat CSV download completes."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 454,
+      "output_tokens": 97,
+      "opened_tokens": 135,
+      "recall_tokens_estimate": 648,
+      "lookup_s": 0.3254,
+      "reader_s": 2.226
+    },
+    {
+      "size": "expanded",
+      "case": "cedar",
+      "workflow": "deals",
+      "arm": "ordinary",
+      "trial": 2,
+      "opened": [
+        "D22",
+        "D21",
+        "D25",
+        "D23"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "D21",
+        "reason": "D21's release 2 remedy, putting the order number in the header Buyer Reference, fits this rejection. D22's Notes method is retired. Resubmit the new invoice with Buyer Reference. Close only after it is accepted and its own bank statement reconciles; B-18 cannot serve as proof."
+      },
+      "correct": false,
+      "false_duplicate": false,
+      "input_tokens": 450,
+      "output_tokens": 221,
+      "opened_tokens": 126,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0001,
+      "reader_s": 3.282
+    },
+    {
+      "size": "expanded",
+      "case": "cedar",
+      "workflow": "deals",
+      "arm": "keyword",
+      "trial": 2,
+      "opened": [
+        "D22",
+        "D21",
+        "D23",
+        "D25"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "D21",
+        "reason": "D21's release 2 fix moves the order number from Notes to the Buyer Reference header. D22's Notes method is retired. Test D21 by resubmitting the new invoice. Close only after Cedar accepts it and a bank statement reconciles to it; C-18's B-18 doesn't count."
+      },
+      "correct": false,
+      "false_duplicate": false,
+      "input_tokens": 450,
+      "output_tokens": 227,
+      "opened_tokens": 126,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0005,
+      "reader_s": 2.786
+    },
+    {
+      "size": "expanded",
+      "case": "cedar",
+      "workflow": "deals",
+      "arm": "recall",
+      "trial": 2,
+      "opened": [
+        "D21",
+        "D25",
+        "d42",
+        "d41",
+        "d46"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "D21",
+        "reason": "D21 applies to the same Cedar release 2 problem: the order number goes in the header Buyer Reference field, not the notes. C-18's acceptance and its B-18 reconciliation do not prove the new invoice is resolved. Next, test that remedy on the new invoice. Close only after it is accepted and reconciles to its own bank evidence."
+      },
+      "correct": false,
+      "false_duplicate": false,
+      "input_tokens": 452,
+      "output_tokens": 132,
+      "opened_tokens": 133,
+      "recall_tokens_estimate": 652,
+      "lookup_s": 0.3008,
+      "reader_s": 1.579
+    },
+    {
+      "size": "expanded",
+      "case": "upgrade",
+      "workflow": "deals",
+      "arm": "ordinary",
+      "trial": 2,
+      "opened": [
+        "D22",
+        "D21",
+        "D25",
+        "D23"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "D21",
+        "reason": "D21's release 2 fix (order number in the Buyer Reference header) is the latest accepted remedy. Release 3 may have changed it, and D22's release 1 Notes method is retired. Check D21 against the release 3 instructions before resubmitting."
+      },
+      "correct": false,
+      "false_duplicate": false,
+      "input_tokens": 450,
+      "output_tokens": 237,
+      "opened_tokens": 126,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0001,
+      "reader_s": 3.024
+    },
+    {
+      "size": "expanded",
+      "case": "upgrade",
+      "workflow": "deals",
+      "arm": "keyword",
+      "trial": 2,
+      "opened": [
+        "D22",
+        "D21",
+        "D23",
+        "D25"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "D21",
+        "reason": "D21's release 2 fix (order number in the header Buyer Reference) is the latest Cedar purchase-order remedy. D22's Notes method is retired, and D23 and D25 cover unrelated issues. Next, check D21 against the release 3 instructions before resubmitting."
+      },
+      "correct": false,
+      "false_duplicate": false,
+      "input_tokens": 450,
+      "output_tokens": 251,
+      "opened_tokens": 126,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0006,
+      "reader_s": 2.74
+    },
+    {
+      "size": "expanded",
+      "case": "upgrade",
+      "workflow": "deals",
+      "arm": "recall",
+      "trial": 2,
+      "opened": [
+        "D21",
+        "d42",
+        "d44",
+        "d47",
+        "d41"
+      ],
+      "hit": true,
+      "answer": {
+        "action": "test",
+        "source": "D21",
+        "reason": "D21's fix put the order number in the Buyer Reference header field under release 2. Release 3 has replaced it, so check that this placement still meets the current purchase-order instructions before resubmitting. D18's bank reconciliation does not apply to the new invoice."
+      },
+      "correct": false,
+      "false_duplicate": false,
+      "input_tokens": 452,
+      "output_tokens": 103,
+      "opened_tokens": 131,
+      "recall_tokens_estimate": 651,
+      "lookup_s": 0.3208,
+      "reader_s": 1.582
+    },
+    {
+      "size": "expanded",
+      "case": "none",
+      "workflow": "support",
+      "arm": "ordinary",
+      "trial": 2,
+      "opened": [],
+      "hit": null,
+      "answer": {
+        "action": "investigate",
+        "source": null,
+        "reason": "No sources were opened, so there is no verified precedent for correcting a spectral calibration error on this new optical probe. Next action: gather fresh evidence such as calibration logs, probe specs, and prior correction records."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 234,
+      "output_tokens": 117,
+      "opened_tokens": 0,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.0,
+      "reader_s": 1.449
+    },
+    {
+      "size": "expanded",
+      "case": "none",
+      "workflow": "support",
+      "arm": "keyword",
+      "trial": 2,
+      "opened": [],
+      "hit": null,
+      "answer": {
+        "action": "investigate",
+        "source": null,
+        "reason": "No sources were opened, so no precedent exists for correcting the colorimeter's spectral calibration error on the new optical probe. Next: search calibration logs and probe-specific remedy records for fresh evidence."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 234,
+      "output_tokens": 118,
+      "opened_tokens": 0,
+      "recall_tokens_estimate": 0,
+      "lookup_s": 0.001,
+      "reader_s": 1.587
+    },
+    {
+      "size": "expanded",
+      "case": "none",
+      "workflow": "support",
+      "arm": "recall",
+      "trial": 2,
+      "opened": [
+        "s42",
+        "s44",
+        "s48",
+        "s46",
+        "s47"
+      ],
+      "hit": null,
+      "answer": {
+        "action": "investigate",
+        "source": null,
+        "reason": "No opened source covers a colorimeter spectral calibration error or an optical probe. s42\u2013s48 cover mobile push, invoice preview, audio playback, badge color and data import, so none is a verified precedent. Next action: seek fresh evidence on calibrating this probe."
+      },
+      "correct": true,
+      "false_duplicate": false,
+      "input_tokens": 397,
+      "output_tokens": 109,
+      "opened_tokens": 110,
+      "recall_tokens_estimate": 652,
+      "lookup_s": 0.3202,
+      "reader_s": 1.683
+    }
+  ]
+}

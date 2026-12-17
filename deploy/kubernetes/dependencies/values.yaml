@@ -1,0 +1,22 @@
+nodeSelector: {}
+tolerations: []
+# Release allowed to reach the services within this namespace.
+controlPlaneRelease: flywheel
+postgres:
+  enabled: true
+  image: postgres:16-bookworm
+  secretName: flywheel-postgres
+  storageClassName: ""
+  storageSize: 20Gi
+  resources:
+    requests: { cpu: 250m, memory: 256Mi }
+    limits: { memory: 1Gi }
+hindsight:
+  enabled: true
+  image: ghcr.io/vectorize-io/hindsight:1.2.0
+  secretName: flywheel-memory
+  storageClassName: ""
+  storageSize: 20Gi
+  resources:
+    requests: { cpu: "1", memory: 2Gi }
+    limits: { memory: 6Gi }

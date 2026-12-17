@@ -1,0 +1,1 @@
+ALTER TABLE "flywheel"."rules" ADD COLUMN "last_approved_tool" jsonb;

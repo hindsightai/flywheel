@@ -1,0 +1,5 @@
+# Renders and intermediate files for every project
+**/out/
+**/build/
+node_modules/
+__pycache__/

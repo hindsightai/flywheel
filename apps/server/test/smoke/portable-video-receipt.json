@@ -1,0 +1,99 @@
+{
+  "results": [
+    {
+      "install": "fresh",
+      "packageDigest": "4b89a3a3a1df06eed1cf8c7928576cc28d0d349fe67d69cd41d9e03b9dc05632",
+      "target": "verify",
+      "environmentDigest": "0dd11406060f8fe77f05ac7f590a182f65111a8b30a417b72ce29c2c7be0bdfe",
+      "prepared": [
+        "python-lock",
+        "node-lock",
+        "asr-config",
+        "asr-model",
+        "asr-tokenizer",
+        "asr-vocabulary",
+        "narrator",
+        "voices",
+        "soundfont",
+        "soundfont-license",
+        "media-toolkit"
+      ],
+      "bytes": 4317205,
+      "sha256": "688c0876c2907d9dd9b816fd7021709a9643a147bcf785741c99b41579c988b2",
+      "captions": "ab1a6e5a834fde084338dbddfb5493d48aa36be62e9324f9dd74364d9d72db7c",
+      "inspection": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 1080,
+            "height": 1920
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio"
+          }
+        ],
+        "format": {
+          "duration": "37.433333"
+        }
+      }
+    },
+    {
+      "install": "adopted",
+      "packageDigest": "4b89a3a3a1df06eed1cf8c7928576cc28d0d349fe67d69cd41d9e03b9dc05632",
+      "target": "legacy",
+      "environmentDigest": "0dd11406060f8fe77f05ac7f590a182f65111a8b30a417b72ce29c2c7be0bdfe",
+      "prepared": [
+        "python-lock",
+        "node-lock",
+        "asr-config",
+        "asr-model",
+        "asr-tokenizer",
+        "asr-vocabulary",
+        "narrator",
+        "voices",
+        "soundfont",
+        "soundfont-license",
+        "media-toolkit"
+      ],
+      "bytes": 4315878,
+      "sha256": "170d8915146aefc7983d8cc70049d1352b8f049b9f19e65040f4a5047486567a",
+      "captions": "ab1a6e5a834fde084338dbddfb5493d48aa36be62e9324f9dd74364d9d72db7c",
+      "inspection": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 1080,
+            "height": 1920
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio"
+          }
+        ],
+        "format": {
+          "duration": "37.433333"
+        }
+      }
+    }
+  ],
+  "comparison": {
+    "videoFrames": 1123,
+    "videoSsim": 1.0,
+    "captionSha256Matches": true,
+    "decodedAudioSha256Matches": false,
+    "audioDifferenceRmsDbfs": -29.736547,
+    "audioDifferencePeakDbfs": -9.998942,
+    "rendererReports": [
+      "Both runs used the bundled calm score and local Kokoro narration.",
+      "Both motion checks flagged the same example.",
+      "Both speech checks reported colour/color spelling differences."
+    ]
+  }
+}

@@ -1,0 +1,86 @@
+# The network policy for agent pods.
+#
+# The operator applies this once per namespace that runs agent Jobs:
+#
+#     kubectl apply -n <namespace> -f deploy/kubernetes/agent-networkpolicy.yaml
+#
+# The Kubernetes provider never creates it. The provider's Service Account has no permission to write a
+# NetworkPolicy.
+#
+# The cluster must have a network plugin that enforces NetworkPolicy. A plugin without enforcement accepts this
+# object and ignores it.
+#
+# What it selects. Every pod of an agent Job has the label `flywheel/role: agent`.
+#
+# What it does:
+#
+#   - It denies all ingress to the pod.
+#   - It allows egress to the cluster's DNS. The selector is the one kube-dns and CoreDNS both have
+#     (`k8s-app: kube-dns` in `kube-system`). A cluster with other DNS labels changes that one block.
+#   - It allows egress to public IP addresses, on every port.
+#
+# What this blocks:
+#
+#   - It blocks the cluster's pods and services, when their addresses are in the ranges below.
+#   - It blocks private networks.
+#   - It blocks the metadata server at 169.254.169.254, and the Azure platform address at 168.63.129.16.
+#   - It blocks IPv6 by omission. The policy allows only the IPv4 block below.
+#
+# What this does not do:
+#
+#   - It does not limit public hostnames. An agent can reach any public address.
+#   - It protects only the namespace it is in. A namespace without it allows everything.
+#   - It may not apply in the first moments of a pod. A network plugin can install the rules after the pod starts.
+#     On k3s v1.33.5, a command reached the API server's service address for its first 64 to 953 ms.
+#   - It does not block a public address of the cluster. On a managed cluster, the API server and the nodes can
+#     have public addresses. Add those addresses to `except`. A cluster that gives pods or services public
+#     addresses needs those added too.
+#   - It does not stop another policy. Kubernetes adds policies together, so another policy that selects these pods
+#     can widen this one.
+#   - It blocks NodeLocal DNS at 169.254.20.10. A cluster that uses it needs one more egress rule for that address.
+#   - A server whose public URL resolves to a private address needs one more rule. An agent cannot reach that
+#     server with this policy. Add an egress rule with an `ipBlock` for that address and its port.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: flywheel-agent-egress
+spec:
+  podSelector:
+    matchLabels:
+      flywheel/role: agent
+  policyTypes:
+    - Ingress
+    - Egress
+  # No ingress rules: all ingress is denied.
+  ingress: []
+  egress:
+    # The cluster's DNS.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # Public addresses only.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 0.0.0.0/8
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 168.63.129.16/32
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.0.0.0/24
+              - 192.168.0.0/16
+              - 198.18.0.0/15
+              - 224.0.0.0/4
+              - 240.0.0.0/4

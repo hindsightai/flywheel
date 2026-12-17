@@ -1,0 +1,42 @@
+{
+  "name": "@hindsightai/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --include 'src/**/*.md' src/index.ts",
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "eval:replay": "tsx eval/replay-feedback/run.ts",
+    "eval:decide": "tsx eval/decide-calibration/run.ts"
+  },
+  "dependencies": {
+    "@hindsightai/agent-mcp": "workspace:*",
+    "@hindsightai/db": "workspace:*",
+    "@hindsightai/hindsight-client": "workspace:*",
+    "@hindsightai/plugin-examples": "workspace:*",
+    "@hindsightai/plugin-sdk": "workspace:*",
+    "@hindsightai/shared": "workspace:*",
+    "@hindsightai/skills-catalog": "workspace:*",
+    "@hono/node-server": "^2.1.5",
+    "@hono/zod-openapi": "^1.6.3",
+    "@modelcontextprotocol/sdk": "1.32.1",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^4.13.13",
+    "ipaddr.js": "^2.5.0",
+    "mdast-util-from-markdown": "2.1.0",
+    "modal": "0.11.1",
+    "node-diff3": "4.0.0",
+    "postgres": "^3.4.9",
+    "undici": "^7.30.5",
+    "ws": "^8.22.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "@types/ws": "^8.5.13",
+    "tsx": "^4.23.15",
+    "vitest": "^5.0.5"
+  }
+}

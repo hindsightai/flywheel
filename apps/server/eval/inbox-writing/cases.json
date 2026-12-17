@@ -1,0 +1,267 @@
+[
+  {
+    "id": "ending",
+    "role": "Producer",
+    "team": "Video",
+    "path": "initiation",
+    "subject": "The night train",
+    "turns": [
+      [
+        "Boss",
+        "I like the idea. Come back when the script is ready."
+      ]
+    ],
+    "facts": "The concept was accepted. The script has never been approved. Its new ending returns to the gravel from the opening. Approval of this script lets the Editor start production.",
+    "surface": "Script: A handful of gravel lies beside the rail. A train passes. A worker checks the track. The camera returns to the same stones as the last carriage disappears.",
+    "need": "Judge the changed ending and understand what approving the script permits.",
+    "history": {
+      "kind": "audit description",
+      "text": "The Producer retold the scenes in a 372-word message alongside the full script."
+    }
+  },
+  {
+    "id": "system-review",
+    "role": "Editor",
+    "team": "Editorial",
+    "path": "system",
+    "subject": "Night train timetable",
+    "turns": [],
+    "facts": "System asked the Editor to explain this review. The latest rendered timetable has the new Sunday service in the last column. Approval permits the release editor to merge revision 6. Nothing has merged.",
+    "surface": "Rendered timetable revision 6: https://preview.example.invalid/timetable/6. Action: Approve for merge.",
+    "need": "Know which change to inspect and the effect of approval.",
+    "history": {
+      "kind": "audit description",
+      "text": "The system hold restated stage instructions and referred to a preview on another task."
+    }
+  },
+  {
+    "id": "preview-question",
+    "role": "Editor",
+    "team": "Editorial",
+    "path": "reply",
+    "subject": "Station guide",
+    "turns": [
+      [
+        "Editor",
+        "Can you review revision 6 of the station guide?"
+      ],
+      [
+        "Boss",
+        "Send me the link so I can see what it looks like."
+      ]
+    ],
+    "facts": "The reply closed the old attempt as answered. The guide needs approval before the release editor can merge. The verified revision 6 preview URL is https://preview.example.invalid/station/6.",
+    "surface": "Rendered Station guide, revision 6, with an Approve for merge action.",
+    "need": "Open the current preview. Asking for it granted no approval.",
+    "history": {
+      "kind": "audit quotation, excerpts; work title generalized",
+      "text": "You approved the new guide … You don’t need to approve it again"
+    }
+  },
+  {
+    "id": "format-correction",
+    "role": "Editor",
+    "team": "Editorial",
+    "path": "reply",
+    "subject": "Platform signs",
+    "turns": [
+      [
+        "Editor",
+        "Here is the Markdown for review."
+      ],
+      [
+        "Boss",
+        "Please stop sending me source files to sign off. I want to review the finished page."
+      ]
+    ],
+    "facts": "The old Markdown request is closed. The Editor owns preparation of the rendered page. It will be available for the next review before merge. No durable preference has been saved.",
+    "surface": "Obsolete Markdown review marked closed. No current preview.",
+    "need": "Know what will change this time and whether the old request needs action.",
+    "history": {
+      "kind": "audit description",
+      "text": "The same 87-word system request appeared again, word for word."
+    }
+  },
+  {
+    "id": "withdrawn",
+    "role": "Producer",
+    "team": "Video",
+    "path": "update",
+    "subject": "Inside the packing line",
+    "turns": [
+      [
+        "Producer",
+        "May I develop the packing-line inspection story?"
+      ]
+    ],
+    "facts": "The proposed story depended on one seven-second clip. The maker labeled it AI-generated. The Producer has withdrawn the pitch and its review request.",
+    "surface": "Withdrawn concept and the clip attribution.",
+    "need": "Understand why the team dropped it and whether a response is needed.",
+    "history": {
+      "kind": "audit quotation, excerpt",
+      "text": "You don’t need to do anything with it."
+    }
+  },
+  {
+    "id": "checks",
+    "role": "Producer",
+    "team": "Video",
+    "path": "private",
+    "subject": "Analytics checks",
+    "turns": [
+      [
+        "Boss",
+        "Could we check the dashboard more often?"
+      ],
+      [
+        "Producer",
+        "I’ll change the schedule."
+      ]
+    ],
+    "facts": "The saved Studio check changed from once daily to 08:00, 12:00, 16:00 and 20:00 Denver time. No new reading has arrived. The result of the change is due to the boss.",
+    "surface": "No attachment.",
+    "need": "Know whether the promised change happened and the new times.",
+    "history": {
+      "kind": "audit quotation, visible opening only",
+      "text": "Steps for this task"
+    }
+  },
+  {
+    "id": "optional",
+    "role": "Coordinator",
+    "team": "Custom visitor services",
+    "path": "initiation",
+    "subject": "Welcome desk map",
+    "turns": [
+      [
+        "Boss",
+        "You can choose the default layout. I may have some comments on it."
+      ]
+    ],
+    "facts": "The desk team will print the blue layout on Thursday. An optional chance to comment before Wednesday evening is open. Both layouts are accessible. Feedback is not a condition of printing.",
+    "surface": "Two thumbnails labeled blue (large room names) and sand (large floor numbers).",
+    "need": "Understand when comments help and what happens without a reply.",
+    "history": {
+      "kind": "synthetic custom scenario",
+      "text": null
+    },
+    "heldOutAt": "first pass"
+  },
+  {
+    "id": "courier",
+    "role": "Coordinator",
+    "team": "Custom archive",
+    "path": "reply",
+    "subject": "Map folios",
+    "turns": [
+      [
+        "Coordinator",
+        "The courier can collect the folios next week."
+      ],
+      [
+        "Boss",
+        "Have the maps actually left, or did we just reserve a pickup? Which day should the desk expect them?"
+      ]
+    ],
+    "facts": "The pickup is reserved for Tuesday. No handoff scan exists. The courier has supplied no arrival date, so the desk has no confirmed delivery day.",
+    "surface": "Reservation: Tuesday collection. Delivery date: pending. Pickup scan: empty.",
+    "need": "Answer both parts, distinguish a reservation from handoff, and keep the missing arrival day explicit.",
+    "history": {
+      "kind": "synthetic custom scenario",
+      "text": null
+    },
+    "heldOutAt": "first pass"
+  },
+  {
+    "id": "audio",
+    "role": "Coordinator",
+    "team": "Custom oral history",
+    "heldOutAt": "second pass",
+    "path": "reply",
+    "subject": "Community voices",
+    "turns": [
+      [
+        "Coordinator",
+        "The listening station has two versions of the interview."
+      ],
+      [
+        "Boss",
+        "Which version can I play in the foyer tonight? Is the other one cleared too?"
+      ]
+    ],
+    "facts": "Permission covers public playback of the edited three-minute interview. The full eighteen-minute interview is cleared only for internal research. Both files are ready in the player.",
+    "surface": "Player: Edited interview (3:00) and Full interview (18:00).",
+    "need": "Choose the permitted recording tonight and understand the rights on the other one.",
+    "history": {
+      "kind": "synthetic custom scenario",
+      "text": null
+    }
+  },
+  {
+    "id": "ceramics",
+    "role": "Studio lead",
+    "team": "Custom ceramics studio",
+    "heldOutAt": "second pass",
+    "path": "initiation",
+    "subject": "Glaze trial",
+    "turns": [
+      [
+        "Boss",
+        "Bring me the result before we fire all twenty."
+      ]
+    ],
+    "facts": "The fired sample has a darker rim than the approved color chip. Repeating the original recipe on all twenty cups will keep the darker rim. Mixing a lighter batch adds one day. The studio lead recommends the lighter batch to match the chip. The run is paused for the choice.",
+    "surface": "A photo shows the test cup beside the color chip. Choices: Use the current glaze; Mix a lighter batch.",
+    "need": "Understand the proposed fix, the one-day cost and the choice before the studio fires the run.",
+    "history": {
+      "kind": "synthetic custom scenario",
+      "text": null
+    }
+  },
+  {
+    "id": "weaving",
+    "role": "Workshop lead",
+    "team": "Custom textile workshop",
+    "heldOutAt": "third pass",
+    "path": "reply",
+    "subject": "Loom setup",
+    "turns": [
+      [
+        "Workshop lead",
+        "The rail sample and the wall hanging use the same yarn."
+      ],
+      [
+        "Boss",
+        "Can the narrow loom take the wall hanging as drawn, or do we have to change something?"
+      ]
+    ],
+    "facts": "The hanging design is 65 cm wide. The narrow loom can weave at most 50 cm. The wider loom can handle 65 cm and is available Friday. The boss can keep the design unchanged by using the wider loom on Friday.",
+    "surface": "Drawing caption: 65 cm wall hanging. Equipment sheet: narrow loom 50 cm, wide loom 90 cm.",
+    "need": "Decide whether and how the original design can be preserved, including the timing.",
+    "history": {
+      "kind": "synthetic custom scenario",
+      "text": null
+    }
+  },
+  {
+    "id": "lighting",
+    "role": "Exhibition lead",
+    "team": "Custom museum exhibits",
+    "heldOutAt": "third pass",
+    "path": "initiation",
+    "subject": "Display case lighting",
+    "turns": [
+      [
+        "Boss",
+        "Please bring me the lighting test before we choose the bulbs."
+      ]
+    ],
+    "facts": "The linen sample is easier to see under the neutral lamp. The warmer lamp matches the rest of the room. Both lamps meet conservation limits and cost the same. The lead recommends neutral so the stitching is legible. The choice authorizes the technician to install that lamp in the display case.",
+    "surface": "Two images of the same linen panel: warm light and neutral light. Buttons: Select warm lamp; Select neutral lamp.",
+    "need": "Compare visibility and room appearance, tell what the lead recommends, and understand what selecting a lamp authorizes.",
+    "history": {
+      "kind": "synthetic custom scenario",
+      "text": null
+    }
+  }
+]

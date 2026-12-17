@@ -1,0 +1,69 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignore": [
+    "packages/media-toolkit/**",
+    "flywheel-docs/**"
+  ],
+  "ignoreBinaries": [
+    "helm",
+    "openssl",
+    "script",
+    "kubectl"
+  ],
+  "ignoreExportsUsedInFile": true,
+  "workspaces": {
+    ".": {
+      "entry": [
+        "scripts/**/*.mjs",
+        "docker/**/*.mjs"
+      ]
+    },
+    "apps/server": {
+      "entry": [
+        "eval/**/run.ts",
+        "eval/memory-parts/*.ts",
+        "test/**/*.test.ts"
+      ],
+      "project": [
+        "src/**/*.ts",
+        "eval/**/*.ts",
+        "test/**/*.ts"
+      ]
+    },
+    "apps/web": {
+      "jest": false,
+      "entry": [
+        "test/**/*.test.{ts,tsx}",
+        "jest.setup.ts",
+        "jest.config.cjs",
+        "__mocks__/*.cjs",
+        "e2e/**/*.ts",
+        "scripts/**/*.{mjs,ts}"
+      ],
+      "project": [
+        "src/**/*.{ts,tsx,css}",
+        "test/**/*.{ts,tsx}",
+        "e2e/**/*.ts"
+      ],
+      "ignoreDependencies": [
+        "jest-environment-jsdom"
+      ]
+    },
+    "packages/cli": {
+      "ignoreDependencies": [
+        "next",
+        "react",
+        "react-dom",
+        "@hindsightai/agent-mcp",
+        "@hindsightai/hindsight-client",
+        "@hindsightai/server"
+      ]
+    },
+    "packages/plugin-examples": {
+      "entry": [
+        "*/worker.mjs",
+        "*/ui/*.js"
+      ]
+    }
+  }
+}

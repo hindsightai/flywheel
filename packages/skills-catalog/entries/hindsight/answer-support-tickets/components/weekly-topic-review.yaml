@@ -1,0 +1,12 @@
+label: Weekly topic review
+description: Each Friday, the lead groups recurring questions and proposes updates to the answer book.
+contributes:
+  routines:
+    - key: weekly-topics
+      name: Weekly topics
+      cron: 0 15 * * 5
+      timezone: null
+      ownerRole: lead
+      instruction: Read the four numbers in your prompt, and write none of them into a document. In the topic record, name the topics that came back and the product change that would stop them. Name the answers to add to the answer book.
+      skills: []
+      enabled: true

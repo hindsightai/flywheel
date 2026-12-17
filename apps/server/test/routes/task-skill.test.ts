@@ -1,0 +1,148 @@
+import { and, eq, isNull } from "drizzle-orm";
+import { agentSkills, pipelineStages, skills, tasks } from "@hindsightai/db";
+import { TaskCreate, type Task } from "@hindsightai/shared";
+import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun, firstTaskOf } from "../support/fixtures";
+import { createTestContext, type TestContext } from "../support/harness";
+
+vi.setConfig({ testTimeout: 15_000 });
+
+/** An agent sets the skill of its task. The skills and the texts are placeholders. */
+type Agent = { id: string; apiKey: { token: string } };
+let ctx: TestContext;
+let companyId: string;
+let teamId: string;
+let functionId: string;
+let writer: Agent;
+let other: Agent;
+let skillA: string;
+let skillB: string;
+let workProductId: string;
+let stages: Map<string, string>;
+
+beforeAll(async () => {
+  ctx = await createTestContext({}, { runtime: "manual", databaseSuffix: "taskskill" });
+}, 120_000);
+beforeEach(async () => {
+  await ctx.reset();
+  companyId = ((await createCompany(ctx)) as { id: string }).id;
+  const hire = async (name: string) => (await hireAgent(ctx, companyId, { name, title: name, harness: { kind: "fake", config: {} } })) as Agent;
+  writer = await hire("Writer");
+  other = await hire("Other");
+  teamId = (await createTeam(ctx, companyId, { name: "Team One", slug: "team-one", agentIds: [writer.id, other.id] })).id;
+  const made = await createBusinessFunction(ctx, companyId, { teamId, name: "Work", slug: "work", deliverableTypes: [{ key: "piece", label: "Piece", isDeliverable: true }] });
+  functionId = made.id;
+  stages = await stagesForType(ctx, companyId, made.deliverableTypes[0]!.id, [{ key: "draft", name: "Draft", ownerAgentId: writer.id }, { key: "done", name: "Done" }]);
+  const skill = async (slug: string, holders: string[]) => {
+    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/skills`, { files: [{ path: "SKILL.md", body: `---\nname: ${slug}\ndescription: The skill ${slug}.\n---\n\n# Body\n` }] });
+    const id = ((await res.json()) as { id: string }).id;
+    for (const agentId of holders) await ctx.db.insert(agentSkills).values({ agentId, skillId: id });
+    return id;
+  };
+  skillA = await skill("doing-a", [writer.id]);
+  skillB = await skill("doing-b", [other.id]);
+  const { workProduct } = await firstTaskOf(ctx, made.deliverableTypes[0]!.id).then((task) => ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId: made.deliverableTypes[0]!.id, title: "Piece one", fields: {}, source: "person", by: { kind: "user", id: ctx.operator.id }, task, scheduled: null })));
+  workProductId = workProduct.id;
+});
+afterAll(() => ctx.close());
+
+/** A task of the agent. */
+const aTask = (assignee: Agent, over: { skillId?: string; onWork?: boolean } = {}) =>
+  ctx.db.transaction(async (tx) => {
+    const task = await ctx.services.tasks.createWithin(tx, companyId, TaskCreate.parse({ title: "A task", assignee: { kind: "agent", id: assignee.id }, status: "in_progress", businessFunctionId: functionId }), null, {
+      silentAssign: true,
+      ...(over.onWork ? { workProduct: { id: workProductId, stageId: stages.get("draft")! } } : {}),
+    });
+    if (over.skillId) await tx.update(tasks).set({ skillId: over.skillId }).where(eq(tasks.id, task.id));
+    return task as Task;
+  });
+const keyOn = async (agent: Agent, taskId: string) => boundAgent(agent.apiKey.token, (await startRun(ctx, companyId, agent.id, taskId)).id);
+const useSkill = (taskId: string, skill: string, key: Record<string, string>) => ctx.request("POST", `/api/v1/agents/me/tasks/${taskId}/skill`, { skill }, key);
+const skillOf = async (taskId: string) => (await ctx.db.select({ skillId: tasks.skillId }).from(tasks).where(eq(tasks.id, taskId)))[0]!.skillId;
+
+/** The organization's row of a built-in skill. */
+const builtInRow = async (slug: string) => (await ctx.db.select({ id: skills.id }).from(skills).where(and(eq(skills.companyId, companyId), isNull(skills.teamId), eq(skills.slug, slug))))[0]!.id;
+/** The refusal lists the skills of the writer: the skill it holds and the built-in skills. */
+const expectSkillsOfWriter = (message: string, refused: string) => {
+  const [first, list] = message.split(" Your skills: ");
+  expect(first).toBe(`You do not have the skill ${refused}.`);
+  const listed = list!.replace(/\.$/, "").split(", ");
+  expect(listed).toEqual(expect.arrayContaining(["doing-a", "starting-and-ending-a-task"]));
+  expect(listed).not.toContain(refused);
+};
+
+describe("use_skill", () => {
+  /** Every agent reads the built-in skills, so an agent can give one as the skill of its task. */
+  it("takes a built-in skill that nobody gave to the agent", async () => {
+    const task = await aTask(writer);
+    const res = await useSkill(task.id, "starting-and-ending-a-task", await keyOn(writer, task.id));
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await skillOf(task.id)).toBe(await builtInRow("starting-and-ending-a-task"));
+  });
+
+  it("stores the skill of the agent's own task", async () => {
+    const task = await aTask(writer);
+    const res = await useSkill(task.id, "doing-a", await keyOn(writer, task.id));
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(((await res.json()) as { skill: { id: string } }).skill.id).toBe(skillA);
+    expect(await skillOf(task.id)).toBe(skillA);
+  });
+
+  it("gives 400 for a skill the agent does not have, and names the skills it has", async () => {
+    const task = await aTask(writer);
+    const res = await useSkill(task.id, "doing-b", await keyOn(writer, task.id));
+    expect(res.status).toBe(400);
+    expectSkillsOfWriter(((await res.json()) as { error: { message: string } }).error.message, "doing-b");
+    expect(await skillOf(task.id)).toBeNull();
+  });
+
+  it("gives 400 on a task that uses another skill, and keeps the skill", async () => {
+    await ctx.db.insert(agentSkills).values({ agentId: writer.id, skillId: skillB });
+    const task = await aTask(writer, { skillId: skillA });
+    expect((await useSkill(task.id, "doing-b", await keyOn(writer, task.id))).status).toBe(400);
+    expect(await skillOf(task.id)).toBe(skillA);
+  });
+
+  /** Review of Part F: use_skill reads the skills the prompt reads. A team skill reaches only the agents of its team. */
+  const teamSkill = async (slug: string, ofTeam: string, holder: string) => {
+    const made = await ctx.services.skills.create(companyId, { files: [{ path: "SKILL.md", body: `---\nname: ${slug}\ndescription: The team skill ${slug}.\n---\n\n# Body\n` }] } as Parameters<typeof ctx.services.skills.create>[1], null, { teamId: ofTeam });
+    await ctx.db.insert(agentSkills).values({ agentId: holder, skillId: made.id });
+    return made.id;
+  };
+
+  it("gives 400 on a task whose stage has another skill, and takes the skill of the stage with no write", async () => {
+    await ctx.db.insert(agentSkills).values({ agentId: writer.id, skillId: skillB });
+    await ctx.db.update(pipelineStages).set({ skillId: skillA }).where(eq(pipelineStages.id, stages.get("draft")!));
+    const task = await aTask(writer, { onWork: true });
+    const key = await keyOn(writer, task.id);
+    const refused = await useSkill(task.id, "doing-b", key);
+    expect(refused.status).toBe(400);
+    expect(((await refused.json()) as { error: { message: string } }).error.message).toContain("doing-a");
+    expect((await useSkill(task.id, "doing-a", key)).status).toBe(200);
+    expect(await skillOf(task.id)).toBeNull();
+  });
+
+  it("gives 400 for a skill of another team, even when the agent holds it", async () => {
+    const otherTeam = (await createTeam(ctx, companyId, { name: "Team Two", slug: "team-two", agentIds: [] })).id;
+    await teamSkill("doing-c", otherTeam, writer.id);
+    const task = await aTask(writer);
+    const res = await useSkill(task.id, "doing-c", await keyOn(writer, task.id));
+    expect(res.status).toBe(400);
+    expectSkillsOfWriter(((await res.json()) as { error: { message: string } }).error.message, "doing-c");
+    expect(await skillOf(task.id)).toBeNull();
+  });
+
+  it("takes the team's skill over the organization's skill of the same slug", async () => {
+    const own = await teamSkill("doing-a", teamId, writer.id);
+    const task = await aTask(writer);
+    const res = await useSkill(task.id, "doing-a", await keyOn(writer, task.id));
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await skillOf(task.id)).toBe(own);
+    expect(own).not.toBe(skillA);
+  });
+
+  it("gives 403 on the task of another agent", async () => {
+    const theirs = await aTask(other);
+    const mine = await aTask(writer);
+    expect((await useSkill(theirs.id, "doing-a", await keyOn(writer, mine.id))).status).toBe(403);
+  });
+});

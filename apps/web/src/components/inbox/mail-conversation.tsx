@@ -1,0 +1,118 @@
+"use client";
+import { useTranslations } from "next-intl";
+import { useEffect, useState } from "react";
+import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
+import { TaskComment, type MailThread } from "@hindsightai/shared";
+import { Button, Textarea } from "@hindsightai/ui";
+import { apiFetch } from "@/lib/api/client";
+import { markTaskRead } from "@/lib/api/inbox";
+import { useAgents } from "@/lib/api/agents";
+import { useMe } from "@/lib/api/me";
+import { conversationOptions, useConversation } from "@/lib/api/mailbox";
+import { SharedDocumentCard } from "./document-reader";
+import { useCompany } from "@/components/company-context";
+import { ThreadMessage } from "./thread-message";
+import { Markdown } from "@/components/markdown";
+
+export function MailConversation({ companyId, thread, onSent, decisions = [], renderDecision, showComposer = true }: { decisions?: readonly { id: string; updatedAt: string }[]; renderDecision?: (id: string, messageId: string | undefined, controlsHost: HTMLDivElement | null) => React.ReactNode; showComposer?: boolean; companyId: string; thread: MailThread; onSent: (id: string) => void }) {
+  const [controlsHost, setControlsHost] = useState<HTMLDivElement | null>(null);
+  const company = useCompany();
+  const t = useTranslations("mailbox");
+  const client = useQueryClient();
+  const agents = useAgents(companyId);
+  const boss = useMe().data?.user.id;
+  const draftKey = "inbox-draft:" + boss + ":" + companyId + ":" + thread.id;
+  const [body, setBody] = useState("");
+  const [deliveryKey, setDeliveryKey] = useState(() => crypto.randomUUID());
+  useEffect(() => {
+    setBody(sessionStorage.getItem(draftKey) ?? "");
+    const key = sessionStorage.getItem(draftKey + ":delivery") ?? crypto.randomUUID();
+    sessionStorage.setItem(draftKey + ":delivery", key);
+    setDeliveryKey(key as ReturnType<typeof crypto.randomUUID>);
+  }, [draftKey]);
+  const base = "/companies/" + companyId + "/mailbox/threads";
+  const conversation = useConversation(companyId, thread?.id);
+  const messages = conversation.data?.kind === "private" ? conversation.data.messages : undefined;
+  useEffect(() => {
+    if (thread?.unread && messages)
+      void markTaskRead(companyId, thread.id)
+        .then(() => client.invalidateQueries({ queryKey: ["company", companyId, "mail-conversations"] }))
+        .catch(() => {});
+  }, [thread, companyId, client, messages]);
+  const send = useMutation({
+    mutationFn: async () => {
+      await apiFetch(base + "/" + thread.id, { method: "POST", body: { body, deliveryKey }, schema: TaskComment });
+      return thread.id;
+    },
+    onSuccess: async (id) => {
+      for (const suffix of ["", ":subject", ":agent", ":delivery"]) sessionStorage.removeItem(draftKey + suffix);
+      setBody("");
+      const next = crypto.randomUUID();
+      setDeliveryKey(next);
+      sessionStorage.setItem(draftKey + ":delivery", next);
+      await client.invalidateQueries({ queryKey: ["company", companyId] });
+      onSent(id);
+    },
+  });
+  const linked = useQueries({ queries: decisions.map(d => conversationOptions(companyId, d.id)) });
+  type Turn = { at: string; id: string; message?: (NonNullable<typeof messages>)[number]; decision?: string };
+  const timeline: Turn[] = (messages ?? []).map(message => ({ at: message.createdAt, id: message.id, message }));
+  decisions.forEach((d, index) => {
+    const detail = linked[index]?.data;
+    if (detail?.kind === "request") {
+      for (const turn of detail.messages) timeline.push({ at: turn.createdAt, id: turn.id, decision: d.id });
+    } else timeline.push({ at: d.updatedAt, id: d.id, decision: d.id });
+  });
+  timeline.sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
+  return (
+    <div className="grid gap-4">
+      <h2 className="text-balance text-2xl font-semibold leading-tight tracking-tight">{thread.subject}</h2>
+      {conversation.error && <p role="alert">{conversation.error.message}</p>}
+      <ol className="min-w-0 overflow-hidden rounded-md border border-border">
+        {timeline.map(turn => {
+          if (turn.decision) return <li key={turn.id}>{renderDecision?.(turn.decision, turn.id === turn.decision ? undefined : turn.id, controlsHost)}</li>;
+          const message = turn.message!;
+          const author = message.author;
+          const kind = author?.kind ?? "system";
+          let sender = author ? t("systemSender") : t("unknownSender");
+          if (kind === "agent") {
+            const agent = agents.data?.find((entry) => entry.id === author?.id);
+            sender = author?.id === thread.agentId ? thread.role : agent?.title || agent?.role || t("agentSender");
+          }
+          if (kind === "user") sender = author?.id === boss ? t("you") : t("theBoss");
+          return (
+            <ThreadMessage key={message.id} kind={kind} sender={sender} agentId={author?.id}
+              team={kind === "agent" && author?.id === thread.agentId ? thread.team : null} at={message.createdAt}>
+              <Markdown className="max-w-[70ch] break-words text-[15px] leading-7">{message.body}</Markdown>
+              {message.sharedDocument && <SharedDocumentCard document={message.sharedDocument} slug={company.slug} />}
+            </ThreadMessage>
+          );
+        })}
+      </ol>
+      <div ref={setControlsHost} className="grid gap-3 empty:hidden" />
+      {showComposer && <form
+        className="grid gap-2 rounded-lg border border-border bg-background p-3 focus-within:border-ring"
+        onSubmit={(e) => {
+          e.preventDefault();
+          send.mutate();
+        }}
+      >
+        <label className="text-xs font-medium text-muted-foreground" htmlFor="mail-body">{t("reply")}</label>
+        <Textarea
+          id="mail-body"
+          rows={2} className="min-h-12 border-0 bg-transparent px-1 shadow-none focus-visible:ring-0"
+          value={body}
+          maxLength={10000}
+          onChange={(e) => {
+            setBody(e.target.value);
+            sessionStorage.setItem(draftKey, e.target.value);
+          }}
+        />
+        {send.error && <p role="alert">{send.error.message}</p>}
+        <Button size="sm" className="justify-self-end" disabled={!boss || send.isPending || !body.trim()}>
+          {send.isPending ? t("sending") : t("sendReply")}
+        </Button>
+      </form>}
+    </div>
+  );
+}

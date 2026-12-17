@@ -1,0 +1,1 @@
+ALTER TYPE "flywheel"."wake_reason" ADD VALUE 'task_closed_by_other';

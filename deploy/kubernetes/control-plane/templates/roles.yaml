@@ -1,0 +1,141 @@
+{{- $ca := .Values.extraCA }}
+{{- if and $ca.configMapName $ca.secretName }}{{ fail "extraCA requires only one of configMapName or secretName" }}{{ end }}
+{{- $mountCA := or $ca.configMapName $ca.secretName }}
+{{- range $role := list "migrate" "api" "scheduler" "worker" "web" }}
+{{- $job := eq $role "migrate" }}
+{{- $web := eq $role "web" }}
+---
+apiVersion: {{ ternary "batch/v1" "apps/v1" $job }}
+kind: {{ ternary "Job" "Deployment" $job }}
+metadata:
+  name: {{ $.Release.Name }}-{{ $role }}
+  labels:
+    {{- include "flywheel.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $role }}
+  {{- if $job }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+  {{- end }}
+spec:
+  {{- if $job }}
+  backoffLimit: 1
+  activeDeadlineSeconds: 600
+  {{- else }}
+  replicas: {{ index $.Values.replicas $role }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ $.Release.Name }}
+      app.kubernetes.io/component: {{ $role }}
+  {{- end }}
+  template:
+    metadata:
+      labels:
+        {{- include "flywheel.labels" $ | nindent 8 }}
+        app.kubernetes.io/component: {{ $role }}
+    spec:
+      {{- with $.Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $.Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- if and (eq $role "worker") $.Values.spreadWorkersAcrossNodes }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          nodeTaintsPolicy: Honor
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ $.Release.Name }}
+              app.kubernetes.io/component: worker
+      {{- end }}
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      {{- if $job }}
+      restartPolicy: Never
+      {{- end }}
+      containers:
+        - name: {{ $role }}
+          image: {{ $.Values.image | quote }}
+          imagePullPolicy: {{ $.Values.pullPolicy }}
+          command: ["node"]
+          args: [{{ printf "%s/%s" (include "flywheel.dist" $) (ternary "web/apps/web/server.js" "server.js" $web) | quote }}]
+          resources:
+            {{- toYaml $.Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          {{- if $web }}
+          env:
+            - {name: NODE_ENV, value: production}
+            - {name: HOSTNAME, value: "0.0.0.0"}
+            - {name: PORT, value: "3200"}
+            - {name: FLYWHEEL_API_URL, value: "http://{{ $.Release.Name }}-api:4800"}
+            - {name: FLYWHEEL_PUBLIC_URL, value: {{ $.Values.publicUrl | quote }}}
+            - name: FLYWHEEL_ACCESS_TOKEN
+              valueFrom:
+                secretKeyRef: {name: {{ $.Values.secretName }}, key: FLYWHEEL_ACCESS_TOKEN}
+          {{- else }}
+          env:
+            {{- if $mountCA }}
+            - {name: NODE_EXTRA_CA_CERTS, value: /etc/flywheel/trust/ca.pem}
+            {{- end }}
+            {{- include "flywheel.serverEnv" (dict "root" $ "role" $role) | nindent 12 }}
+          envFrom:
+            - secretRef: { name: {{ $.Values.secretName }} }
+          volumeMounts:
+            - { name: instance, mountPath: /instance }
+            {{- if $mountCA }}
+            - { name: extra-ca, mountPath: /etc/flywheel/trust, readOnly: true }
+            {{- end }}
+          {{- end }}
+          {{- if not $job }}
+          ports:
+            - {name: http, containerPort: {{ ternary 3200 4800 $web }}}
+          startupProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 2
+            failureThreshold: 90
+          readinessProbe:
+            {{- if $web }}
+            tcpSocket: {port: http}
+            {{- else }}
+            exec:
+              command: ["node","-e","fetch('http://127.0.0.1:4800/api/v1/health').then(r=>r.json()).then(h=>process.exit(h.status==='ok'?0:1)).catch(()=>process.exit(1))"]
+            {{- end }}
+            timeoutSeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 20
+          {{- end }}
+      {{- if not $web }}
+      volumes:
+        - name: instance
+          persistentVolumeClaim: {claimName: {{ $.Values.instanceClaim }}}
+        {{- if $mountCA }}
+        - name: extra-ca
+          {{- if $ca.configMapName }}
+          configMap:
+            name: {{ $ca.configMapName | quote }}
+          {{- else }}
+          secret:
+            secretName: {{ $ca.secretName | quote }}
+          {{- end }}
+            items:
+              - {key: {{ required "extraCA.key must name a PEM bundle" $ca.key | quote }}, path: ca.pem}
+        {{- end }}
+      {{- end }}
+{{- end }}

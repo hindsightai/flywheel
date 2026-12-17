@@ -1,0 +1,1 @@
+ALTER TABLE "flywheel"."company_secret_bindings" ADD COLUMN "resource_read" jsonb;

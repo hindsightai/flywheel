@@ -1,0 +1,1 @@
+ALTER TABLE "flywheel"."business_functions" ADD COLUMN "plan_hires" jsonb;

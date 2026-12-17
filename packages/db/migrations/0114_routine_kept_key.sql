@@ -1,0 +1,2 @@
+ALTER TABLE "flywheel"."routines" ADD COLUMN "kept_key" text;--> statement-breakpoint
+CREATE INDEX "routines_function_kept_key_idx" ON "flywheel"."routines" USING btree ("business_function_id","kept_key");

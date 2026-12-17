@@ -1,0 +1,1 @@
+ALTER TABLE "flywheel"."package_run_revisions" ADD COLUMN "input" jsonb;

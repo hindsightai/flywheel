@@ -1,0 +1,3 @@
+-- contract: 0.1.2
+-- The server sends no measured effect of a decision to Hindsight. The table that marked each sent effect goes with its rows.
+DROP TABLE "flywheel"."decision_effects" CASCADE;

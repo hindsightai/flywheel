@@ -1,0 +1,36 @@
+@import "tailwindcss";
+
+/* Class-based dark mode: ThemeProvider toggles `.dark` on <html>. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Tailwind must scan the design system package for class names. */
+@source "../../../../packages/ui/src";
+
+@import "@hindsightai/ui/tokens.css";
+
+/*
+ * Connector tiles. The component sets four custom properties and no colours of its own, so these two rules are
+ * the only place a logo's paint is decided — and the dark one can win, which an inline style would not allow.
+ */
+[data-connector-logo] {
+  background-color: var(--logo-tint);
+  color: var(--logo-ink);
+}
+.dark [data-connector-logo] {
+  background-color: var(--logo-tint-dark);
+  color: var(--logo-ink-dark);
+}
+
+/*
+ * …except where the provider's own mark would vanish into the tint. `scripts/fetch-connector-logos.mjs` samples
+ * each asset's ink and records which ground swallows it; these two rules are the whole of what that buys. Each
+ * is written against the theme it applies in — `:root:not(.dark)` rather than source order — because the tint
+ * rules above have the same specificity and a plate decided by which rule happens to be last is a plate that
+ * breaks the next time this file is edited.
+ */
+:root:not(.dark) [data-connector-logo][data-logo-treatment="inverse"] {
+  background-color: var(--logo-plate-inverse);
+}
+.dark [data-connector-logo][data-logo-treatment="plate"] {
+  background-color: var(--logo-plate);
+}

@@ -1,0 +1,1170 @@
+import type {
+  ActivityHub,
+  Agent,
+  AgentApiKey,
+  AgentHired,
+  AgentTrust,
+  Artifact,
+  BlockedReason,
+  BlockedReasonCode,
+  BlockedReasonParams,
+  BudgetIncident,
+  BudgetOverview,
+  BudgetPolicy,
+  Company,
+  CostBreakdown,
+  CostBreakdownRow,
+  CostSummary,
+  DetectedHarness,
+  DetectedHarnessList,
+  DocumentDetail,
+  DocumentListItem,
+  DocumentRevision,
+  DocumentRevisionSummary,
+  Environment,
+  EnvironmentCapabilities,
+  EnvironmentDeleteImpact,
+  EnvironmentLease,
+  EnvironmentList,
+  EnvironmentProbeResult,
+  EnvironmentTest,
+  HealthResponse,
+  Inbox,
+  InboxItem,
+  LiveRun,
+  MeResponse,
+  OrgChart,
+  Overview,
+  OverviewTeam,
+  Run,
+  RunEvent,
+  Task,
+  TaskActivity,
+  TaskComment,
+  TaskCost,
+  TaskDetail,
+  TaskInteraction,
+  TaskSummary,
+  TaskThread,
+  ToolPermissionList,
+} from "@hindsightai/shared";
+import {
+  AccessRequest,
+  CompanySecretBinding,
+  CompanySecretDetail,
+  CompanySecretDetailList,
+  CompanySecretProposal,
+  CompanySecretVersion,
+  ConnectionGrant,
+  DEFAULT_HEARTBEAT_POLICY,
+  PACING_DEFAULTS,
+  PRESET_CLAIMS,
+  SecretProviderConfig,
+  ToolCatalogEntry,
+  ToolConnection,
+  ToolInvocationSummary,
+  ToolPolicy,
+} from "@hindsightai/shared";
+import type { MockRoute } from "./mock-fetch";
+
+export const ids = {
+  company: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50",
+  other: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f51",
+  cmo: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f60",
+  writer: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f61",
+  retired: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f62",
+  ceo: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f63",
+  operator: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f01",
+  functionId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f70",
+  task1: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f90",
+  task2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f91",
+  task3: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f92",
+  relation: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fa0",
+  comment: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fb0",
+  activity: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fb1",
+  activity2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fb2",
+  document: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fc0",
+  document2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fc1",
+  revision1: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fd0",
+  revision2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fd1",
+  run1: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fe0",
+  run2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fe1",
+  event1: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ff0",
+  event2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ff1",
+  wake1: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ff8",
+  key1: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ff9",
+  key2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ffa",
+  approval: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ffb",
+  approval2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ffc",
+  approval3: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ffd",
+  interaction: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ffe",
+  policy: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fff",
+  incident: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f00",
+  // P5a: the vault and the tool connections.
+  provider: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f10",
+  application: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f11",
+  connection: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f12",
+  catalogEntry: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f13",
+  catalogEntry2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f14",
+  grant: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f15",
+  grant2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f16",
+  binding: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f17",
+  toolPolicy: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f18",
+  toolPolicy2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f19",
+  profile: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f1a",
+  invocation: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f1b",
+  invocation2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f1c",
+  proposal: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f1d",
+  actionRequest: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f1e",
+  /** P10b D7: an agent's ask for an account the work needs. */
+  accessRequest: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f1f",
+  // P4a: the places work runs, and the leases taken on them. Every one of these is parsed by `z.uuid()` on the
+  // way back in through `apiFetch`, so a readable-but-invalid id like `e1111111-…` is not an option.
+  environment: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f20",
+  environment2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f21",
+  lease: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f22",
+  lease2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f23",
+  // P5b: the channels an outside person can reach an agent through.
+  endpoint: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f30",
+  /** An external person in a channel nobody here has linked yet. */
+  principal: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fe1",
+  /** P11d: a handoff artifact and its document. */
+  artifact: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f40",
+} as const;
+
+const at = "2026-10-18T12:00:00.000Z";
+
+/** `/api/v1` + path, which is what the browser-side client requests (apiOrigin() is "" under jsdom). */
+export const api = (path: string) => `/api/v1${path}`;
+
+export function company(overrides: Partial<Company> = {}): Company {
+  return {
+    id: ids.company,
+    slug: "acme",
+    name: "Acme Video",
+    description: "Short videos for small businesses.",
+    settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 }, browsers: { maxOpen: 2, pricePerMinuteCents: 0, egress: { kind: "none" } } },
+    pacing: { cleanApprovalsBeforeOffer: PACING_DEFAULTS.cleanApprovalsBeforeOffer },
+    taskKey: "ACME",
+    nextTaskNumber: 1,
+    pauseReason: null,
+    hindsightBankId: "flywheel-acme",
+    createdAt: at,
+    updatedAt: at,
+    ...overrides,
+  };
+}
+
+export const otherCompany = (): Company => company({ id: ids.other, slug: "northwind", name: "Northwind", taskKey: "NORTHW", hindsightBankId: "flywheel-northwind" });
+
+export function agent(overrides: Partial<Agent> = {}): Agent {
+  return {
+    id: ids.cmo,
+    companyId: ids.company,
+    slug: "cmo",
+    name: "Casey Morgan",
+    role: "cmo",
+    title: "CMO",
+    charter: "Own the channel strategy.",
+    status: "active",
+    pauseReason: null,
+    reportsToAgentId: null,
+    hiredByAgentId: null,
+    harness: null,
+    abilities: { runsCommands: false, readsWeb: false, fetchesFiles: false },
+    working: null,
+    environmentId: null,
+    heartbeat: { ...DEFAULT_HEARTBEAT_POLICY },
+    runtime: { pausedAt: null, lastError: null, blockedReason: null, lastRunAt: null, nextCheckInAt: null, runningRuns: 0 },
+    avatarSeed: ids.cmo,
+    createdAt: at,
+    updatedAt: at,
+    ...overrides,
+  };
+}
+
+export const cmo = (): Agent => agent();
+export const writer = (overrides: Partial<Agent> = {}): Agent => agent({ id: ids.writer, slug: "writer", role: "engineer", name: "Wren Ito", title: "Staff writer", charter: "", reportsToAgentId: ids.cmo, ...overrides });
+export const retiredAgent = (): Agent => agent({ id: ids.retired, slug: "old-hand", role: "general", name: "Old Hand", title: "Editor", status: "retired" });
+
+/** The one person, as `GET /api/v1/me/profile` returns the row. */
+export function profile(overrides: Partial<MeResponse["user"]> = {}): MeResponse["user"] {
+  return { ...me().user, ...overrides };
+}
+
+export function me(): MeResponse {
+  return {
+    user: {
+      id: ids.operator,
+      slug: "local-operator",
+      displayName: "Local Operator",
+      email: null,
+      avatarSeed: ids.operator,
+      title: "",
+      bio: "",
+      timezone: null,
+      lastSeenAt: null,
+      archivedAt: null,
+      createdAt: at,
+    },
+    memberships: [{ companyId: ids.company, companySlug: "acme", companyName: "Acme Video", role: "owner" }],
+  };
+}
+
+export function health(overrides: Partial<HealthResponse> = {}): HealthResponse {
+  return {
+    status: "ok",
+    postgres: { ok: true, latencyMs: 2 },
+    hindsight: { ok: true, latencyMs: 5, url: "http://localhost:8888" },
+    ...overrides,
+  };
+}
+
+export const hindsightDown = (): HealthResponse => ({
+  status: "degraded",
+  postgres: { ok: true, latencyMs: 2 },
+  hindsight: { ok: false, latencyMs: 12, url: "http://localhost:8888", error: "connect ECONNREFUSED 127.0.0.1:8888" },
+});
+
+export function orgChart(): OrgChart {
+  return {
+    roots: [
+      {
+        id: ids.cmo,
+        slug: "cmo",
+        name: "Casey Morgan",
+        title: "CMO",
+        status: "active",
+        reports: [{ id: ids.writer, slug: "writer", name: "Wren Ito", title: "Staff writer", status: "active", reports: [] }],
+      },
+    ],
+  };
+}
+
+// ---- Phase 5: work model ----
+
+export function task(overrides: Partial<Task> = {}): Task {
+  return {
+    id: ids.task1,
+    companyId: ids.company,
+    teamId: null,
+    identifier: "ACME-1",
+    title: "Write the script",
+    description: "",
+    status: "todo",
+    priority: 2,
+    assignee: { kind: "agent", id: ids.writer },
+    parentTaskId: null,
+    dueDate: "2026-11-01",
+    createdBy: { kind: "user", id: ids.operator },
+    completedAt: null,
+    blockedReason: null,
+    routineRunId: null,
+    businessFunctionId: null,
+    fields: {},
+    workProductId: null,
+    workProductStageId: null,
+    waitingOn: null,
+    waitingSince: null,
+    resolution: null,
+    movesMeasureId: null,
+    setupSlotKey: null,
+    setupToolIdentity: null,
+    setupOptional: false,
+    startsAt: null,
+    goalId: null,
+    createdAt: at,
+    updatedAt: at,
+    ...overrides,
+  };
+}
+
+export const secondTask = (): Task => task({ id: ids.task2, identifier: "ACME-2", title: "Record voiceover", status: "in_review", priority: 1, createdAt: "2026-10-18T13:00:00.000Z" });
+export const thirdTask = (): Task => task({ id: ids.task3, identifier: "OPS-1", title: "Book the studio", status: "done", priority: 0, assignee: null, dueDate: null });
+
+export function taskSummary(t: Task = task()): TaskSummary {
+  return { id: t.id, identifier: t.identifier, title: t.title, status: t.status, priority: t.priority, assignee: t.assignee, blockedReason: t.blockedReason };
+}
+
+export function taskDetail(overrides: Partial<TaskDetail> = {}): TaskDetail {
+  return {
+    ...task(),
+    workProduct: null,
+    waitsOnPerson: false,
+    goal: null,
+    parent: null,
+    children: [],
+    relations: [],
+    blockingChain: [],
+    checkout: null,
+    fromSolution: null,
+    origin: { kind: "person", by: { kind: "user", id: ids.operator }, via: [], run: null },
+    createdByRunId: null,
+    moves: null,
+    attachedDocuments: [],
+    reasonKind: null,
+    ...overrides,
+  };
+}
+
+/**
+ * One thing an agent produced. Text by default, because a text artifact is the only kind that carries its own
+ * content and needs nothing else mocked.
+ */
+export function artifact(overrides: Partial<Artifact> = {}): Artifact {
+  return {
+    id: ids.artifact,
+    kind: "text",
+    title: "The summary",
+    asset: null,
+    documentId: null,
+    body: "Revenue was up.",
+    preview: null,
+    taskId: ids.task1,
+    taskIdentifier: "ACME-1",
+    taskTitle: "Quarterly report",
+    workProductId: null,
+    producedByRunId: ids.run1,
+    producedByAgentId: ids.writer,
+    producedByAgentName: "Wren Ito",
+    createdAt: "2026-10-22T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
+/** A document as the list route gives it. */
+export function documentRow(overrides: Partial<DocumentListItem> = {}): DocumentListItem {
+  return {
+    id: ids.document,
+    companyId: ids.company,
+    ownerKind: "task",
+    ownerId: ids.task1,
+    key: "script",
+    title: "Script",
+    format: "markdown",
+    currentRevisionId: ids.revision1,
+    sourceTrust: null,
+    purpose: null,
+    maxChars: null,
+    createdAt: at,
+    updatedAt: at,
+    chars: 36,
+    changedOn: at.slice(0, 10),
+    note: null,
+    ...overrides,
+  };
+}
+
+export function revision(overrides: Partial<DocumentRevision> = {}): DocumentRevision {
+  return {
+    id: ids.revision1,
+    companyId: ids.company,
+    documentId: ids.document,
+    revisionNumber: 1,
+    body: "# Script\n\nHook first, then the offer.",
+    author: { kind: "user", id: ids.operator },
+    summary: null,
+    createdAt: at,
+    ...overrides,
+  };
+}
+
+export function revisionSummary(overrides: Partial<DocumentRevisionSummary> = {}): DocumentRevisionSummary {
+  return { id: ids.revision1, documentId: ids.document, revisionNumber: 1, author: { kind: "user", id: ids.operator }, summary: null, createdAt: at, ...overrides };
+}
+
+export function documentDetail(overrides: Partial<DocumentDetail> = {}): DocumentDetail {
+  return { ...documentRow(), currentRevision: revision(), ...overrides };
+}
+
+export function comment(overrides: Partial<TaskComment> = {}): TaskComment {
+  return {
+    id: ids.comment,
+    companyId: ids.company,
+    taskId: ids.task1,
+    author: { kind: "user", id: ids.operator },
+    body: "Looks good, ship it.",
+    sourceTrust: null,
+    createdAt: "2026-10-18T11:00:00.000Z",
+    updatedAt: "2026-10-18T11:00:00.000Z",
+    editedAt: null,
+    ...overrides,
+  };
+}
+
+export function activity(overrides: Partial<TaskActivity> = {}): TaskActivity {
+  return {
+    id: ids.activity,
+    companyId: ids.company,
+    taskId: ids.task1,
+    actor: { kind: "user", id: ids.operator },
+    kind: "status_changed",
+    data: { before: "triage", after: "todo" },
+    createdAt: "2026-10-18T10:00:00.000Z",
+    ...overrides,
+  };
+}
+
+/** Ascending: a status change, then the operator's comment, then an assignment by the CMO. */
+export function thread(): TaskThread {
+  return {
+    items: [
+      { type: "activity", activity: activity() },
+      { type: "comment", comment: comment() },
+      { type: "activity", activity: activity({ id: ids.activity2, actor: { kind: "agent", id: ids.cmo }, kind: "assigned", data: { before: null, after: { kind: "agent", id: ids.writer } }, createdAt: "2026-10-18T12:00:00.000Z" }) },
+    ],
+    notes: [],
+  };
+}
+
+/** One inbox row. `stoppedBehind` and `waitingSince` default to the quiet case: nothing waits on it, nobody is late. */
+export function inboxItem(overrides: Partial<InboxItem> & Pick<InboxItem, "task" | "reason">): InboxItem {
+  return { unread: false, stoppedBehind: 0, waitingSince: null, ...overrides };
+}
+
+/** Review first (unread), then the operator's own task (read). */
+export function inbox(overrides: Partial<Inbox> = {}): Inbox {
+  return {
+    items: [
+      inboxItem({ task: secondTask(), reason: "awaiting_review", unread: true }),
+      inboxItem({ task: task({ assignee: { kind: "user", id: ids.operator } }), reason: "assigned_to_you" }),
+    ],
+    unreadCount: 1,
+    decisions: [],
+    ...overrides,
+  };
+}
+
+export const overviewTeamIds = {
+  seo: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a01",
+  video: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a02",
+  support: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a03",
+};
+
+/** One team row of the overview: two items wait, and the main measure has three readings. */
+export function overviewTeam(overrides: Partial<OverviewTeam> = {}): OverviewTeam {
+  return {
+    id: overviewTeamIds.seo,
+    slug: "seo-team",
+    name: "SEO team",
+    status: "working",
+    waitingCount: 2,
+    oldestWaitingSince: "2026-10-17T12:00:00.000Z",
+    mainMeasure: {
+      id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b01",
+      businessFunctionId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8c01",
+      businessFunctionName: "SEO content",
+      name: "Clicks from search",
+      unit: "count",
+      latest: { value: 1412, readAt: "2026-10-18T23:59:59.000Z" },
+      previous: { value: 1190, readAt: "2026-10-17T23:59:59.000Z" },
+      trend: [
+        { value: 1000, readAt: "2026-10-11T23:59:59.000Z" },
+        { value: 1190, readAt: "2026-10-17T23:59:59.000Z" },
+        { value: 1412, readAt: "2026-10-18T23:59:59.000Z" },
+      ],
+    },
+    spendMonthCents: 1234,
+    unpricedRunsMonth: 0,
+    includedRunsMonth: 0,
+    ...overrides,
+  };
+}
+
+/** Three teams: one with work waiting, one whose measure has no reading, and one with no measure. */
+export function overview(overrides: Partial<Overview> = {}): Overview {
+  const seo = overviewTeam();
+  return {
+    waitingCount: 3,
+    oldestWaitingSince: seo.oldestWaitingSince,
+    teams: [
+      seo,
+      overviewTeam({
+        id: overviewTeamIds.support,
+        slug: "support-team",
+        name: "Support team",
+        status: "idle",
+        waitingCount: 0,
+        oldestWaitingSince: null,
+        mainMeasure: { ...seo.mainMeasure!, id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b02", businessFunctionName: "Support queue", name: "Tickets closed", latest: null, previous: null, trend: [] },
+        spendMonthCents: 0,
+        includedRunsMonth: 12,
+      }),
+      overviewTeam({ id: overviewTeamIds.video, slug: "video-team", name: "Video team", status: "setting_up", waitingCount: 0, oldestWaitingSince: null, mainMeasure: null, spendMonthCents: 0 }),
+    ],
+    ...overrides,
+  };
+}
+
+
+// ---- P2: runtime ----
+
+export function blocked(code: BlockedReasonCode, params: BlockedReasonParams = {}): BlockedReason {
+  return { code, params, since: "2026-10-19T10:00:00.000Z" };
+}
+
+/** A finished run by the writer on ACME-1: one comment, a cent booked to the ledger. Override `status` and the timestamps for the live states. */
+export function run(overrides: Partial<Run> = {}): Run {
+  return {
+    id: ids.run1,
+    companyId: ids.company,
+    agentId: ids.writer,
+    taskId: ids.task1,
+    wakeId: ids.wake1,
+    scope: "task",
+    invocationSource: "assigned",
+    status: "completed",
+    harness: "fake",
+    model: null,
+    sessionId: null,
+    attempt: 1,
+    retryOfRunId: null,
+    retryAt: null,
+    startedAt: "2026-10-19T10:00:00.000Z",
+    processStartedAt: "2026-10-19T10:00:00.000Z",
+    lastOutputAt: "2026-10-19T10:00:20.000Z",
+    finishedAt: "2026-10-19T10:00:20.000Z",
+    executionControlDeadlineAt: null,
+    exitCode: 0,
+    signal: null,
+    usage: { inputTokens: 10, outputTokens: 5, cachedInputTokens: 0, cacheWriteTokens: 0, model: null, provider: null },
+    costCents: 1,
+    billedCents: 1,
+    outcome: "advanced",
+    effects: { comments: 1, taskPatches: 0, documents: 0, childTasks: 0, blocked: false, reviewRequested: false, wakeScheduled: false },
+    failureCode: null,
+    failureMessage: null,
+    summary: null,
+    logBytes: 0,
+    watchdog: "ok",
+    marks: {},
+    createdAt: "2026-10-19T10:00:00.000Z",
+    updatedAt: "2026-10-19T10:00:20.000Z",
+    ...overrides,
+  };
+}
+
+/** A run that started a few seconds ago and is still going. */
+export function liveRun(overrides: Partial<Run> = {}): Run {
+  const startedAt = new Date(Date.now() - 42_000).toISOString();
+  return run({ status: "running", startedAt, processStartedAt: startedAt, lastOutputAt: null, finishedAt: null, exitCode: null, usage: null, costCents: null, billedCents: null, outcome: null, effects: null, updatedAt: startedAt, ...overrides });
+}
+
+export function liveRunItem(overrides: Partial<LiveRun> = {}): LiveRun {
+  return { run: liveRun(), agent: { id: ids.writer, name: "Wren Ito", slug: "writer" }, task: taskSummary(task({ status: "in_progress" })), ...overrides };
+}
+
+export function runEvent(overrides: Partial<RunEvent> = {}): RunEvent {
+  return { id: ids.event1, runId: ids.run1, seq: 1, kind: "assistant", data: { text: "On it." }, createdAt: "2026-10-19T10:00:05.000Z", ...overrides };
+}
+
+export function agentKey(overrides: Partial<AgentApiKey> = {}): AgentApiKey {
+  return { id: ids.key1, agentId: ids.writer, name: "default", purpose: "standing", keyPrefix: "flywheel_ak_wren", claims: [], createdAt: at, lastUsedAt: null, revokedAt: null, ...overrides };
+}
+
+/** The 201 of a hire: the agent plus its standing key, whose plaintext the web app discards. */
+export function hired(agentRow: Agent = writer()): AgentHired {
+  return { ...agentRow, apiKey: { ...agentKey({ agentId: agentRow.id }), token: "flywheel_ak_wren_1234567890abcdef" } };
+}
+
+export function detectedHarness(overrides: Partial<DetectedHarness> = {}): DetectedHarness {
+  return {
+    kind: "process",
+    label: "Command",
+    binary: null,
+    status: "ready",
+    path: null,
+    version: null,
+    account: null,
+    adapter: true,
+    install: null,
+    apiKeyEnv: null,
+    models: [],
+    defaultModel: null,
+    fields: [
+      { key: "command", label: "Command", type: "text", required: true, hint: "A binary on PATH or an absolute path." },
+      { key: "args", label: "Arguments", type: "text", hint: "Space-separated." },
+      { key: "cwd", label: "Working directory", type: "text" },
+      { key: "timeoutSec", label: "Time limit (seconds)", type: "number", default: 0, hint: "0 means no limit." },
+    ],
+    ...overrides,
+  };
+}
+
+/** Claude Code, installed and signed in: what onboarding recommends on a machine that has it. */
+export function harness(overrides: Partial<DetectedHarness> = {}): DetectedHarness {
+  return detectedHarness({
+    kind: "claude_local",
+    label: "Claude Code",
+    binary: "claude",
+    status: "ready",
+    path: "/usr/local/bin/claude",
+    version: "2.1.269",
+    account: "a@b.c \u00b7 max",
+    install: "npm install -g @anthropic-ai/claude-code",
+    apiKeyEnv: "ANTHROPIC_API_KEY",
+    models: [{ id: "sonnet", detail: "" }, { id: "opus", detail: "" }],
+    defaultModel: "opus",
+    fields: [{ key: "model", label: "Model", type: "select", options: [{ label: "Default", value: "" }, { label: "Opus", value: "opus" }] }, { key: "cwd", label: "Working directory", type: "text" }],
+    ...overrides,
+  });
+}
+
+/** Codex, installed but not signed in. */
+export function codexHarness(overrides: Partial<DetectedHarness> = {}): DetectedHarness {
+  return harness({
+    kind: "codex_local",
+    label: "Codex",
+    binary: "codex",
+    status: "needs_login",
+    path: "/usr/local/bin/codex",
+    version: "0.145.0",
+    account: null,
+    install: "npm install -g @openai/codex",
+    apiKeyEnv: "OPENAI_API_KEY",
+    models: [],
+    defaultModel: null,
+    fields: [],
+    ...overrides,
+  });
+}
+
+/** Claude Code detected and signed in, the plain command harness, and a coding agent that is installed but has no adapter. */
+export function harnessList(items: DetectedHarness[] = [harness(), detectedHarness(), detectedHarness({ kind: "cursor", label: "Cursor", binary: "cursor-agent", status: "needs_login", path: "/bin/cursor-agent", adapter: false, fields: [] })], recommended: DetectedHarnessList["recommended"] = "claude_local"): DetectedHarnessList {
+  return { items, recommended };
+}
+
+export function environmentTest(overrides: Partial<EnvironmentTest> = {}): EnvironmentTest {
+  return {
+    harness: "claude_local",
+    status: "fail",
+    checks: [
+      { code: "binary", level: "info", message: "claude is installed at /usr/local/bin/claude." },
+      { code: "login", level: "error", message: "claude is not signed in.", hint: "Run `claude login` in a terminal." },
+    ],
+    testedAt: "2026-10-19T10:00:00.000Z",
+    ...overrides,
+  };
+}
+
+/** Three runs today (one failed), 5¢ spent, and the overview's feed. */
+export function activityHub(overrides: Partial<ActivityHub> = {}): ActivityHub {
+  return {
+    runs: [run({ id: ids.run2, status: "failed", failureCode: "provider_quota", outcome: "failed", effects: null, costCents: null, billedCents: null, createdAt: "2026-10-19T11:00:00.000Z" }), run()],
+    today: { runs: 3, costCents: 5, failed: 1 },
+    feed: [
+      { activity: activity({ id: ids.activity2, kind: "commented", data: { commentId: ids.comment }, createdAt: "2026-10-18T12:30:00.000Z" }), task: taskSummary(task()) },
+      { activity: activity(), task: taskSummary(task()) },
+    ],
+    ...overrides,
+  };
+}
+
+// ---- P3: governance ----
+
+/** One pending yes-or-no the writer asked on ACME-1. Pass `kind` and `payload` together: the payload is read against the kind. */
+export function interaction(overrides: Partial<TaskInteraction> = {}): TaskInteraction {
+  return {
+    id: ids.interaction,
+    companyId: ids.company,
+    taskId: ids.task1,
+    kind: "confirmation",
+    status: "pending",
+    title: "Delete the old files?",
+    payload: { prompt: "Delete the old files?", details: "", acceptLabel: "Delete them", rejectLabel: "Keep them", rejectRequiresReason: false },
+    result: null,
+    requestedByAgentId: ids.writer,
+    sourceRunId: ids.run1,
+    resolvedBy: null,
+    resolvedAt: null,
+    delivery: "not_applicable",
+    deliveredAt: null,
+    pendingSince: at,
+    changesRequested: 0,
+    createdAt: at,
+    updatedAt: at,
+    ...overrides,
+  };
+}
+
+/** One month budget on the writer, a quarter of the way through it. Every computed field is present: the client validates the whole shape. */
+export function budgetPolicy(overrides: Partial<BudgetPolicy> = {}): BudgetPolicy {
+  return {
+    id: ids.policy,
+    companyId: ids.company,
+    scopeKind: "agent",
+    scopeId: ids.writer,
+    scopeName: "Wren Ito",
+    windowKind: "month",
+    amountCents: 1000,
+    reservationCents: 0,
+    warnPercent: 80,
+    hardStopEnabled: true,
+    unpricedUsagePolicy: "block",
+    isActive: true,
+    observedCents: 250,
+    heldCents: 0,
+    unpricedEventCount: 0,
+    windowStart: "2026-10-01T00:00:00.000Z",
+    windowEnd: "2026-11-01T00:00:00.000Z",
+    state: "ok",
+    pausedForBudget: false,
+    createdAt: at,
+    updatedAt: at,
+    ...overrides,
+  };
+}
+
+/** One open hard-stop incident with the amount the server proposes, so the operator confirms a number rather than inventing one. */
+export function budgetIncident(overrides: Partial<BudgetIncident> = {}): BudgetIncident {
+  return {
+    id: ids.incident,
+    companyId: ids.company,
+    policyId: ids.policy,
+    scopeKind: "agent",
+    scopeId: ids.writer,
+    scopeName: "Wren Ito",
+    windowKind: "month",
+    windowStart: "2026-10-01T00:00:00.000Z",
+    windowEnd: "2026-11-01T00:00:00.000Z",
+    thresholdKind: "hard",
+    amountLimitCents: 1000,
+    amountObservedCents: 1020,
+    suggestedAmountCents: 1300,
+    status: "open",
+    resolution: null,
+    resolvedAt: null,
+    createdAt: at,
+    ...overrides,
+  };
+}
+
+export function budgetOverview(overrides: Partial<BudgetOverview> = {}): BudgetOverview {
+  return { policies: [budgetPolicy()], incidents: [], pausedAgentCount: 0, ...overrides };
+}
+
+export function costSummary(overrides: Partial<CostSummary> = {}): CostSummary {
+  return {
+    from: "2026-10-01T00:00:00.000Z",
+    to: "2026-10-18T12:00:00.000Z",
+    costCents: 1000,
+    eventCount: 7,
+    estimatedEventCount: 7,
+    unpricedEventCount: 0,
+    includedEventCount: 0,
+    inputTokens: 1200,
+    cachedInputTokens: 300,
+    cacheWriteTokens: 0,
+    outputTokens: 500,
+    runCount: 7,
+    ...overrides,
+  };
+}
+
+/** What one task and its subtasks cost. Every event here was priced, so a test asks for the other cases. */
+export function taskCost(overrides: Partial<TaskCost> = {}): TaskCost {
+  return { taskId: ids.task1, costCents: 1000, runCount: 2, inputTokens: 1200, outputTokens: 500, unpricedEventCount: 0, includedEventCount: 0, ...overrides };
+}
+
+export function costRow(overrides: Partial<CostBreakdownRow> = {}): CostBreakdownRow {
+  return { key: ids.writer, label: "Wren Ito", costCents: 1000, eventCount: 7, unpricedEventCount: 0, includedEventCount: 0, inputTokens: 1200, cachedInputTokens: 300, outputTokens: 500, runCount: 7, ...overrides };
+}
+
+export function costBreakdown(overrides: Partial<CostBreakdown> = {}): CostBreakdown {
+  return { by: "agent", from: "2026-10-01T00:00:00.000Z", to: "2026-10-18T12:00:00.000Z", rows: [costRow()], ...overrides };
+}
+
+/** A standard-preset agent: the boundary is null and the claims are the preset's, which is what the section renders as badges. */
+export function agentTrust(overrides: Partial<AgentTrust> = {}): AgentTrust {
+  return {
+    agentId: ids.writer,
+    preset: "standard",
+    extraClaims: [],
+    revokedClaims: [],
+    boundary: null,
+    assignment: { mode: "company_default", blockAssignment: false },
+    effectiveClaims: [...PRESET_CLAIMS.standard],
+    canAssignTasks: true,
+    ...overrides,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// P5a: the vault and the tool connections.
+//
+// Each of these parses itself through its shared schema before it is returned. The web client validates every
+// response it receives, so a fixture that is missing a required field would otherwise fail deep inside a
+// component with "unexpected_response"; parsed here, it fails on the line that wrote it.
+// ---------------------------------------------------------------------------
+
+export function secretDetail(overrides: Partial<CompanySecretDetail> = {}): CompanySecretDetail {
+  return CompanySecretDetail.parse({
+    key: "NOTION_TOKEN",
+    name: "Notion token",
+    description: "",
+    scope: "company",
+    provider: "local_encrypted",
+    latestVersion: 1,
+    fingerprint: "1f3a9c02",
+    lastRotatedAt: null,
+    lastUsedAt: null,
+    bindingCount: 0,
+    createdAt: at,
+    updatedAt: at,
+    ...overrides,
+  });
+}
+
+export function secretList(items: CompanySecretDetail[] = [secretDetail()]): CompanySecretDetailList {
+  return CompanySecretDetailList.parse({ items });
+}
+
+export function secretVersion(overrides: Partial<CompanySecretVersion> = {}): CompanySecretVersion {
+  return CompanySecretVersion.parse({ version: 1, status: "current", fingerprint: "1f3a9c02", createdAt: at, revokedAt: null, ...overrides });
+}
+
+export function providerConfig(overrides: Partial<SecretProviderConfig> = {}): SecretProviderConfig {
+  return SecretProviderConfig.parse({
+    id: ids.provider,
+    companyId: ids.company,
+    provider: "local_encrypted",
+    displayName: "This instance",
+    status: "ready",
+    isDefault: true,
+    health: "healthy",
+    healthMessage: null,
+    healthCheckedAt: at,
+    ...overrides,
+  });
+}
+
+export function toolConnection(overrides: Partial<ToolConnection> = {}): ToolConnection {
+  return ToolConnection.parse({
+    id: ids.connection,
+    companyId: ids.company,
+    applicationId: ids.application,
+    applicationKey: "notion",
+    name: "Notion (team)",
+    description: "The team workspace.",
+    transport: "mcp_http",
+    authKind: "api_key",
+    credentialPolicy: "shared",
+    status: "active",
+    enabled: true,
+    config: { url: "https://mcp.notion.com" },
+    credentialKeys: ["NOTION_TOKEN"],
+    stdioTemplateKey: null,
+    health: "healthy",
+    healthMessage: null,
+    healthCheckedAt: at,
+    catalogRefreshedAt: at,
+    toolCount: 12,
+    createdAt: at,
+    updatedAt: at,
+    ...overrides,
+  });
+}
+
+export function toolCatalogEntry(overrides: Partial<ToolCatalogEntry> = {}): ToolCatalogEntry {
+  return ToolCatalogEntry.parse({
+    id: ids.catalogEntry,
+    companyId: ids.company,
+    connectionId: ids.connection,
+    name: "notion__search_pages",
+    toolName: "search_pages",
+    title: "Search pages",
+    description: "Find pages in the workspace.",
+    inputSchema: { type: "object", properties: { query: { type: "string" } } },
+    riskLevel: "read",
+    status: "active",
+    versionHash: "9f2c1b7e",
+    firstSeenAt: at,
+    lastSeenAt: at,
+    reviewedAt: null,
+    quarantineReason: null,
+    ...overrides,
+  });
+}
+
+export function secretBinding(overrides: Partial<CompanySecretBinding> = {}): CompanySecretBinding {
+  return CompanySecretBinding.parse({
+    id: ids.binding,
+    companyId: ids.company,
+    key: "NOTION_TOKEN",
+    scope: "company",
+    targetType: "tool_connection",
+    targetId: ids.connection,
+    configPath: "headers.Authorization",
+    versionSelector: "latest",
+    required: true,
+    label: "Notion (team)",
+    createdAt: at,
+    updatedAt: at,
+    ...overrides,
+  });
+}
+
+export function connectionGrant(overrides: Partial<ConnectionGrant> = {}): ConnectionGrant {
+  return ConnectionGrant.parse({ id: ids.grant, companyId: ids.company, connectionId: ids.connection, kind: "organization", agentId: null, status: "active", lastUsedAt: null, createdAt: at, ...overrides });
+}
+
+/**
+ * The Secrets page's routes, with a store behind them, as a `MockRoute[]`. `mockFetch` takes an **array**, and a
+ * route's `body` may be a function of the parsed request body and the request URL — which is how a PUT can change
+ * what the next GET answers. The key is read off the URL, not the body: `CompanySecretPut` is `{ value }` and
+ * nothing else, so a dialog that sent a key as well would be sending a field the API does not declare.
+ * Returns the array; the caller passes it straight to `mockFetch`.
+ */
+export function statefulSecrets(initial: CompanySecretDetail[] = []): MockRoute[] {
+  const store = [...initial];
+  return [
+    { path: api(`/companies/${ids.company}/secrets`), body: () => ({ items: store }) },
+    { path: api(`/companies/${ids.company}/secret-providers`), body: { items: [providerConfig()] } },
+    {
+      method: "PUT",
+      path: new RegExp(`/companies/${ids.company}/secrets/[A-Z0-9_]+$`),
+      status: 204,
+      body: (_requested: unknown, url: string) => {
+        const key = decodeURIComponent(url.split("/").at(-1) ?? "");
+        if (!store.some((s) => s.key === key)) store.push(secretDetail({ key, name: key, latestVersion: 1 }));
+        return undefined;
+      },
+    },
+  ];
+}
+
+// ---------------------------------------------------------------------------
+// P5a Task 14: the rulebook, the audit trail, and the two new inbox decisions.
+// ---------------------------------------------------------------------------
+
+/** One rule in the rulebook. `policyType` and `selector` are what the page turns into a sentence. */
+export function toolPolicy(overrides: Partial<ToolPolicy> = {}): ToolPolicy {
+  return ToolPolicy.parse({
+    id: ids.toolPolicy,
+    companyId: ids.company,
+    name: "No deletes",
+    description: "",
+    policyType: "block",
+    priority: 0,
+    enabled: true,
+    selector: { riskLevel: "destructive" },
+    config: {},
+    createdAt: at,
+    updatedAt: at,
+    ...overrides,
+  });
+}
+
+/** One call that was attempted. `argumentsSummary` is keys and bytes — never a value, in a fixture either. */
+export function toolInvocation(overrides: Partial<ToolInvocationSummary> = {}): ToolInvocationSummary {
+  return ToolInvocationSummary.parse({
+    id: ids.invocation,
+    companyId: ids.company,
+    toolName: "notion__search_pages",
+    connectionId: ids.connection,
+    connectionName: "Notion (team)",
+    agentId: ids.writer,
+    runId: null,
+    taskId: null,
+    status: "succeeded",
+    decision: "allow",
+    reason: "profile",
+    policyIds: [],
+    argumentsSummary: { keys: ["q"], bytes: 18 },
+    resultBytes: 420,
+    errorCode: null,
+    latencyMs: 142,
+    startedAt: at,
+    completedAt: at,
+    createdAt: at,
+    ...overrides,
+  });
+}
+
+/** An agent asking for a credential the company does not have yet. */
+export function secretProposal(overrides: Partial<CompanySecretProposal> = {}): CompanySecretProposal {
+  return CompanySecretProposal.parse({
+    id: ids.proposal,
+    companyId: ids.company,
+    kind: "secret",
+    status: "pending",
+    key: "FIGMA_TOKEN",
+    name: "Figma token",
+    description: "",
+    justification: "The mockups live in Figma and I cannot open them.",
+    targetConnectionId: null,
+    targetConnectionName: null,
+    proposedByAgentId: ids.writer,
+    taskId: null,
+    expiresAt: "2026-10-25T12:00:00.000Z",
+    resolvedAt: null,
+    createdAt: at,
+    ...overrides,
+  });
+}
+
+/** P10b D7: an agent asking the Boss to connect an account the work needs. Not a credential, and not a task. */
+export function accessRequest(overrides: Partial<AccessRequest> = {}): AccessRequest {
+  return AccessRequest.parse({
+    id: ids.accessRequest,
+    companyId: ids.company,
+    account: "YouTube Studio",
+    purpose: "The analyst reads watch hours from Studio; without it the gate is unmeasured.",
+    origins: ["https://studio.youtube.com"],
+    requestedBy: { kind: "agent", id: ids.writer },
+    status: "pending",
+    connectionId: null,
+    taskId: null,
+    identity: null,
+    kind: null,
+    ways: null,
+    sameLogin: null,
+    seenInBrowser: null,
+    decidedBy: null,
+    decidedAt: null,
+    createdAt: at,
+    ...overrides,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// P4a Task 11: the places work runs, what a provider declares about itself, and the leases taken on them.
+// ---------------------------------------------------------------------------
+
+/** The `Local` row every company has and nobody made. Override `driver`/`provider` for the ones they did make. */
+export const environment = (over: Partial<Environment> = {}): Environment => ({
+  id: ids.environment,
+  companyId: ids.company,
+  name: "Local",
+  description: "",
+  driver: "local",
+  provider: null,
+  status: "active",
+  isDefault: true,
+  config: {},
+  envVars: {},
+  lastProbe: null,
+  activeLeases: 0,
+  agentCount: 0,
+  createdAt: at,
+  updatedAt: at,
+  ...over,
+});
+
+export const environmentList = (items: Environment[] = [environment()]): EnvironmentList => ({ items });
+
+/**
+ * What `GET …/environments/capabilities` answers on a server with both P4a providers registered: the drivers, the
+ * per-harness matrix, and each provider's **own** declaration — which is the only thing the create form is
+ * generated from.
+ *
+ * `reusableLeases: false` and no `reuseLease` field: this mirrors what `createModalProvider()` actually declares
+ * in P4a, and a fixture that declared more would make the page's tests pass for a page the server can never feed.
+ */
+export const environmentCapabilities = (): EnvironmentCapabilities => ({
+  drivers: ["local", "ssh", "sandbox"],
+  harnesses: [
+    { kind: "process", drivers: { local: "supported", ssh: "supported", sandbox: "supported" } },
+    { kind: "claude_local", drivers: { local: "supported", ssh: "unsupported", sandbox: "unsupported" } },
+  ],
+  providers: [
+    {
+      key: "kubernetes",
+      displayName: "Kubernetes",
+      description: "Runs each command as a Job.",
+      capabilities: { savedProbe: true, unsavedProbe: true, runExecution: true, reusableLeases: false, interactiveSetup: false, templateCapture: false, templateDelete: false, loginTerminal: false, browser: true },
+      configFields: [
+        { key: "apiServerUrl", label: "API server", kind: "text", required: true },
+        { key: "namespace", label: "Namespace", kind: "text", required: true },
+        { key: "token", label: "Service account token", kind: "secret", required: true, derivedSecretKey: "K8S_API_TOKEN" },
+        { key: "image", label: "Image", kind: "text", required: true, default: "node:24" },
+      ],
+    },
+    {
+      key: "modal",
+      displayName: "Modal",
+      description: "Starts a Modal sandbox.",
+      capabilities: { savedProbe: true, unsavedProbe: true, runExecution: true, reusableLeases: false, interactiveSetup: false, templateCapture: false, templateDelete: false, loginTerminal: false, browser: false },
+      configFields: [
+        { key: "appName", label: "App", kind: "text", required: true, default: "flywheel" },
+        { key: "image", label: "Image", kind: "text", required: true, default: "node:24" },
+        { key: "tokenId", label: "Token ID", kind: "secret", required: true, derivedSecretKey: "MODAL_TOKEN_ID" },
+        { key: "tokenSecret", label: "Token secret", kind: "secret", required: true, derivedSecretKey: "MODAL_TOKEN_SECRET" },
+      ],
+    },
+  ],
+});
+
+/** The `{code, params}` pair the server answers a probe with. The words are in `en.json`; this is the data. */
+export const probeResult = (over: Partial<EnvironmentProbeResult> = {}): EnvironmentProbeResult => ({
+  ok: true,
+  code: "environments.probe.ok",
+  params: { provider: "Modal" },
+  providerMessage: null,
+  durationMs: 1200,
+  at,
+  ...over,
+});
+
+/** One lease. A `failed` one carries the provider's last words and the id of whatever is still out there. */
+export const environmentLease = (over: Partial<EnvironmentLease> = {}): EnvironmentLease => ({
+  id: ids.lease,
+  environmentId: ids.environment2,
+  environmentName: "Cloud",
+  agentId: null,
+  taskId: null,
+  runId: null,
+  browserSessionId: null,
+  status: "active",
+  leasePolicy: "ephemeral",
+  provider: "modal",
+  providerLeaseId: "sb-1",
+  failureReason: null,
+  acquiredAt: at,
+  lastUsedAt: at,
+  expiresAt: null,
+  releasedAt: null,
+  ...over,
+});
+
+/** What deleting one would take with it, so the confirmation names agents instead of warning about them. */
+export const environmentDeleteImpact = (over: Partial<EnvironmentDeleteImpact> = {}): EnvironmentDeleteImpact => ({
+  agents: [],
+  activeLeases: 0,
+  isDefault: false,
+  ...over,
+});
+
+/**
+ * The Environments page's routes, with a store behind them, as a `MockRoute[]` — the same shape `statefulSecrets`
+ * has and for the same reason: the list has to answer differently after the create dialog has closed.
+ *
+ * The vault is deliberately not here: a test that pastes a value composes `...statefulSecrets()` beside this, and
+ * two helpers both answering `GET …/secrets` would make which one wins depend on argument order.
+ */
+export function statefulEnvironments(initial: Environment[] = [environment()]): MockRoute[] {
+  const store = [...initial];
+  const base = api(`/companies/${ids.company}/environments`);
+  return [
+    { path: base, body: () => ({ items: store }) },
+    { path: `${base}/capabilities`, body: environmentCapabilities() },
+    {
+      method: "POST",
+      path: base,
+      status: 201,
+      body: (requested: unknown) => {
+        const input = (requested ?? {}) as Partial<Environment>;
+        const made = environment({ ...input, id: ids.environment2, isDefault: false, lastProbe: null, activeLeases: 0, agentCount: 0 });
+        store.push(made);
+        return made;
+      },
+    },
+    { path: new RegExp(`/companies/${ids.company}/environments/[^/]+/leases$`), body: { items: [] } },
+  ];
+}
+
+/** The web tools of the Tools page, each at its default. */
+export const webTools = (): ToolPermissionList["webTools"] => [
+  { toolName: "web_search", permission: "allow", source: "default", scope: null },
+  { toolName: "web_fetch", permission: "allow", source: "default", scope: null },
+];

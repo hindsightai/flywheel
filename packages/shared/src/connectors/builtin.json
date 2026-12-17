@@ -1,0 +1,2224 @@
+{
+  "source": "flywheel/builtin",
+  "verifiedAt": "2026-10-21",
+  "connectors": [
+    {
+      "identity": "slack",
+      "slug": "slack",
+      "name": "Slack",
+      "description": "Post messages, read channels, and reach people where they already are.",
+      "categories": [
+        "communication"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Slack",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://mcp.slack.com/mcp",
+          "fields": [],
+          "whenToUse": "Sign in to Slack in your browser; no key is made and nothing is pasted."
+        }
+      ],
+      "docsUrl": null,
+      "signInUrl": "https://slack.com/signin",
+      "featured": true
+    },
+    {
+      "identity": "notion",
+      "slug": "notion",
+      "name": "Notion",
+      "description": "Read and write pages and databases in a Notion workspace.",
+      "categories": [
+        "productivity",
+        "content"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Notion",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://mcp.notion.com/mcp",
+          "fields": [],
+          "whenToUse": "Sign in to Notion in your browser; no key is made and nothing is pasted."
+        }
+      ],
+      "docsUrl": null,
+      "signInUrl": "https://notion.so",
+      "featured": true
+    },
+    {
+      "identity": "linear",
+      "slug": "linear",
+      "name": "Linear",
+      "description": "Issues, projects and cycles in Linear.",
+      "categories": [
+        "developer",
+        "productivity"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Linear",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S2",
+          "serverUrl": "https://mcp.linear.app/mcp",
+          "fields": [],
+          "whenToUse": "Sign in to Linear in your browser; no key is made and nothing is pasted."
+        },
+        {
+          "key": "api_key",
+          "label": "Paste a Linear key",
+          "auth": "api_key",
+          "transport": "mcp_http",
+          "riskTier": "S2",
+          "serverUrl": "https://mcp.linear.app/mcp",
+          "fields": [
+            {
+              "key": "apiKey",
+              "label": "Linear API key",
+              "type": "password",
+              "required": true,
+              "secret": true
+            }
+          ],
+          "keyPlacement": {
+            "location": "header",
+            "name": "Authorization",
+            "prefix": "Bearer "
+          },
+          "whenToUse": "When you would rather hand Linear a key you made than sign in; the key is stored once, in the vault, and never shown again."
+        }
+      ],
+      "docsUrl": null,
+      "featured": true
+    },
+    {
+      "identity": "github",
+      "slug": "github",
+      "name": "GitHub",
+      "description": "Repositories, issues, pull requests and code review.",
+      "categories": [
+        "developer"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to GitHub",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://api.githubcopilot.com/mcp/",
+          "fields": [],
+          "whenToUse": "Sign in to GitHub in your browser; no key is made and nothing is pasted."
+        },
+        {
+          "key": "api_key",
+          "label": "Paste a GitHub key",
+          "auth": "api_key",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://api.githubcopilot.com/mcp/",
+          "fields": [
+            {
+              "key": "apiKey",
+              "label": "GitHub API key",
+              "type": "password",
+              "required": true,
+              "secret": true
+            }
+          ],
+          "keyPlacement": {
+            "location": "header",
+            "name": "Authorization",
+            "prefix": "Bearer "
+          },
+          "whenToUse": "When you would rather hand GitHub a key you made than sign in; the key is stored once, in the vault, and never shown again."
+        }
+      ],
+      "docsUrl": null,
+      "signInUrl": "https://github.com",
+      "featured": true
+    },
+    {
+      "identity": "gmail",
+      "slug": "gmail",
+      "name": "Gmail",
+      "description": "Read, draft and send mail from a Google account.",
+      "categories": [
+        "communication"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Gmail",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://gmailmcp.googleapis.com/mcp/v1",
+          "oauthClient": "google",
+          "oauthScopes": [
+            "https://www.googleapis.com/auth/gmail.modify"
+          ],
+          "fields": [],
+          "whenToUse": "Sign in to Gmail with your organization’s Google OAuth client."
+        }
+      ],
+      "docsUrl": null,
+      "signInUrl": "https://mail.google.com",
+      "featured": true
+    },
+    {
+      "identity": "googledrive",
+      "slug": "google-drive",
+      "name": "Google Drive",
+      "description": "Find, read and create files in Drive.",
+      "categories": [
+        "productivity",
+        "content"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Google Drive",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://drivemcp.googleapis.com/mcp/v1",
+          "oauthClient": "google",
+          "oauthScopes": [
+            "https://www.googleapis.com/auth/drive"
+          ],
+          "fields": [],
+          "whenToUse": "Sign in to Google Drive with your organization’s Google OAuth client."
+        }
+      ],
+      "docsUrl": null,
+      "signInUrl": "https://drive.google.com",
+      "featured": true
+    },
+    {
+      "identity": "googlesheets",
+      "slug": "google-sheets",
+      "name": "Google Sheets",
+      "description": "Read and write spreadsheet data.",
+      "categories": [
+        "productivity",
+        "data"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Google Sheets",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://sheetsmcp.googleapis.com/mcp/v1",
+          "oauthClient": "google",
+          "oauthScopes": [
+            "https://www.googleapis.com/auth/spreadsheets"
+          ],
+          "fields": [],
+          "whenToUse": "Sign in to Google Sheets with your organization’s Google OAuth client."
+        }
+      ],
+      "docsUrl": null,
+      "featured": true
+    },
+    {
+      "identity": "googlecalendar",
+      "slug": "google-calendar",
+      "name": "Google Calendar",
+      "description": "Read availability and create events.",
+      "categories": [
+        "productivity"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Google Calendar",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://calendarmcp.googleapis.com/mcp/v1",
+          "oauthClient": "google",
+          "oauthScopes": [
+            "https://www.googleapis.com/auth/calendar.events",
+            "https://www.googleapis.com/auth/calendar.readonly"
+          ],
+          "fields": [],
+          "whenToUse": "Sign in to Google Calendar with your organization’s Google OAuth client."
+        }
+      ],
+      "docsUrl": null,
+      "signInUrl": "https://calendar.google.com",
+      "featured": true
+    },
+    {
+      "identity": "googledocs",
+      "slug": "google-docs",
+      "name": "Google Docs",
+      "description": "Read and write documents.",
+      "categories": [
+        "productivity",
+        "content"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Google Docs",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://docsmcp.googleapis.com/mcp/v1",
+          "oauthClient": "google",
+          "oauthScopes": [
+            "https://www.googleapis.com/auth/documents"
+          ],
+          "fields": [],
+          "whenToUse": "Sign in to Google Docs with your organization’s Google OAuth client."
+        }
+      ],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "jira",
+      "slug": "jira",
+      "name": "Jira",
+      "description": "Issues, boards and workflows in Jira.",
+      "categories": [
+        "developer",
+        "productivity"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Jira",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://mcp.atlassian.com/v1/mcp/authv2",
+          "fields": [],
+          "whenToUse": "Sign in to Jira in your browser; no key is made and nothing is pasted."
+        }
+      ],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "confluence",
+      "slug": "confluence",
+      "name": "Confluence",
+      "description": "Spaces and pages in Confluence.",
+      "categories": [
+        "content",
+        "productivity"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "asana",
+      "slug": "asana",
+      "name": "Asana",
+      "description": "Tasks and projects in Asana.",
+      "categories": [
+        "productivity"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Asana",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://mcp.asana.com/v2/mcp",
+          "fields": [],
+          "whenToUse": "Sign in to Asana in your browser; no key is made and nothing is pasted."
+        }
+      ],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "trello",
+      "slug": "trello",
+      "name": "Trello",
+      "description": "Boards, lists and cards.",
+      "categories": [
+        "productivity"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "clickup",
+      "slug": "clickup",
+      "name": "ClickUp",
+      "description": "Tasks, docs and goals in ClickUp.",
+      "categories": [
+        "productivity"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to ClickUp",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S4",
+          "serverUrl": "https://mcp.clickup.com/mcp",
+          "fields": [],
+          "whenToUse": "Sign in to ClickUp in your browser; no key is made and nothing is pasted."
+        }
+      ],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "mondaycom",
+      "slug": "monday",
+      "name": "monday.com",
+      "description": "Boards and items in monday.com.",
+      "categories": [
+        "productivity"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to monday.com",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S4",
+          "serverUrl": "https://mcp.monday.com/mcp",
+          "fields": [],
+          "whenToUse": "Sign in to monday.com in your browser; no key is made and nothing is pasted."
+        }
+      ],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "airtable",
+      "slug": "airtable",
+      "name": "Airtable",
+      "description": "Records and views in an Airtable base.",
+      "categories": [
+        "data",
+        "productivity"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Airtable",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://mcp.airtable.com/mcp",
+          "fields": [],
+          "whenToUse": "Sign in to Airtable in your browser; no key is made and nothing is pasted."
+        },
+        {
+          "key": "api_key",
+          "label": "Paste a Airtable key",
+          "auth": "api_key",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://mcp.airtable.com/mcp",
+          "fields": [
+            {
+              "key": "apiKey",
+              "label": "Airtable API key",
+              "type": "password",
+              "required": true,
+              "secret": true
+            }
+          ],
+          "keyPlacement": {
+            "location": "header",
+            "name": "Authorization",
+            "prefix": "Bearer "
+          },
+          "whenToUse": "When you would rather hand Airtable a key you made than sign in; the key is stored once, in the vault, and never shown again."
+        }
+      ],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "hubspot",
+      "slug": "hubspot",
+      "name": "HubSpot",
+      "description": "Contacts, deals and companies in HubSpot.",
+      "categories": [
+        "commerce",
+        "data"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "signInUrl": "https://app.hubspot.com/login",
+      "featured": false
+    },
+    {
+      "identity": "salesforce",
+      "slug": "salesforce",
+      "name": "Salesforce",
+      "description": "Accounts, opportunities and records in Salesforce.",
+      "categories": [
+        "commerce",
+        "data"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "stripe",
+      "slug": "stripe",
+      "name": "Stripe",
+      "description": "Payments, customers and subscriptions.",
+      "categories": [
+        "commerce"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Stripe",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S4",
+          "serverUrl": "https://mcp.stripe.com",
+          "fields": [],
+          "whenToUse": "Sign in to Stripe in your browser; no key is made and nothing is pasted."
+        },
+        {
+          "key": "api_key",
+          "label": "Paste a Stripe key",
+          "auth": "api_key",
+          "transport": "mcp_http",
+          "riskTier": "S4",
+          "serverUrl": "https://mcp.stripe.com",
+          "fields": [
+            {
+              "key": "apiKey",
+              "label": "Stripe API key",
+              "type": "password",
+              "required": true,
+              "secret": true
+            }
+          ],
+          "keyPlacement": {
+            "location": "header",
+            "name": "Authorization",
+            "prefix": "Bearer "
+          },
+          "whenToUse": "When you would rather hand Stripe a key you made than sign in; the key is stored once, in the vault, and never shown again."
+        }
+      ],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "shopify",
+      "slug": "shopify",
+      "name": "Shopify",
+      "description": "Products, orders and customers in a Shopify store.",
+      "categories": [
+        "commerce"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "open",
+          "label": "Connect Shopify",
+          "auth": "none",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": null,
+          "fields": [],
+          "serverUrlPlaceholder": "https://…",
+          "whenToUse": "Shopify needs no credential for this server."
+        }
+      ],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "zendesk",
+      "slug": "zendesk",
+      "name": "Zendesk",
+      "description": "Tickets and customer conversations.",
+      "categories": [
+        "communication"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "intercom",
+      "slug": "intercom",
+      "name": "Intercom",
+      "description": "Conversations and contacts in Intercom.",
+      "categories": [
+        "communication"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "signInUrl": "https://app.intercom.com",
+      "featured": false
+    },
+    {
+      "identity": "discord",
+      "slug": "discord",
+      "name": "Discord",
+      "description": "Messages and channels in a Discord server.",
+      "categories": [
+        "communication"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "telegram",
+      "slug": "telegram",
+      "name": "Telegram",
+      "description": "Messages through a Telegram bot.",
+      "categories": [
+        "communication"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "teams",
+      "slug": "microsoft-teams",
+      "name": "Microsoft Teams",
+      "description": "Messages and channels in Teams.",
+      "categories": [
+        "communication"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "outlook",
+      "slug": "outlook",
+      "name": "Outlook",
+      "description": "Mail and calendar in a Microsoft account.",
+      "categories": [
+        "communication",
+        "productivity"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "sharepoint",
+      "slug": "sharepoint",
+      "name": "SharePoint",
+      "description": "Sites, lists and documents.",
+      "categories": [
+        "content",
+        "productivity"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "onedrive",
+      "slug": "onedrive",
+      "name": "OneDrive",
+      "description": "Files in a Microsoft account.",
+      "categories": [
+        "content"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "dropbox",
+      "slug": "dropbox",
+      "name": "Dropbox",
+      "description": "Files and folders in Dropbox.",
+      "categories": [
+        "content"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "box",
+      "slug": "box",
+      "name": "Box",
+      "description": "Files and folders in Box.",
+      "categories": [
+        "content"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Box",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://mcp.box.com",
+          "fields": [],
+          "whenToUse": "Sign in to Box in your browser; no key is made and nothing is pasted."
+        }
+      ],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "figma",
+      "slug": "figma",
+      "name": "Figma",
+      "description": "Files, frames and comments in Figma.",
+      "categories": [
+        "content",
+        "developer"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "miro",
+      "slug": "miro",
+      "name": "Miro",
+      "description": "Boards and items in Miro.",
+      "categories": [
+        "content",
+        "productivity"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Miro",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://mcp.miro.com/",
+          "fields": [],
+          "whenToUse": "Sign in to Miro in your browser; no key is made and nothing is pasted."
+        }
+      ],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "posthog",
+      "slug": "posthog",
+      "name": "PostHog",
+      "description": "Product analytics, events and feature flags.",
+      "categories": [
+        "analytics"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to PostHog",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://mcp.posthog.com/mcp",
+          "fields": [],
+          "whenToUse": "Sign in to PostHog in your browser; no key is made and nothing is pasted."
+        },
+        {
+          "key": "api_key",
+          "label": "Paste a PostHog key",
+          "auth": "api_key",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://mcp.posthog.com/mcp",
+          "fields": [
+            {
+              "key": "apiKey",
+              "label": "PostHog API key",
+              "type": "password",
+              "required": true,
+              "secret": true
+            }
+          ],
+          "keyPlacement": {
+            "location": "header",
+            "name": "Authorization",
+            "prefix": "Bearer "
+          },
+          "whenToUse": "When you would rather hand PostHog a key you made than sign in; the key is stored once, in the vault, and never shown again."
+        }
+      ],
+      "docsUrl": null,
+      "signInUrl": "https://posthog.com",
+      "featured": false
+    },
+    {
+      "identity": "mixpanel",
+      "slug": "mixpanel",
+      "name": "Mixpanel",
+      "description": "Events and funnels in Mixpanel.",
+      "categories": [
+        "analytics"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Mixpanel",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://mcp.mixpanel.com/mcp",
+          "fields": [],
+          "whenToUse": "Sign in to Mixpanel in your browser; no key is made and nothing is pasted."
+        }
+      ],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "amplitude",
+      "slug": "amplitude",
+      "name": "Amplitude",
+      "description": "Product analytics and cohorts.",
+      "categories": [
+        "analytics"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "googleanalytics",
+      "slug": "google-analytics",
+      "name": "Google Analytics",
+      "description": "Traffic, conversions and audiences.",
+      "categories": [
+        "analytics"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "signInUrl": "https://analytics.google.com",
+      "featured": false
+    },
+    {
+      "identity": "sentry",
+      "slug": "sentry",
+      "name": "Sentry",
+      "description": "Errors, issues and releases.",
+      "categories": [
+        "developer",
+        "analytics"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Sentry",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S2",
+          "serverUrl": "https://mcp.sentry.dev/mcp",
+          "fields": [],
+          "whenToUse": "Sign in to Sentry in your browser; no key is made and nothing is pasted."
+        }
+      ],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "datadog",
+      "slug": "datadog",
+      "name": "Datadog",
+      "description": "Metrics, logs and monitors.",
+      "categories": [
+        "developer",
+        "analytics"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "pagerduty",
+      "slug": "pagerduty",
+      "name": "PagerDuty",
+      "description": "Incidents and on-call schedules.",
+      "categories": [
+        "developer"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "api_key_us",
+          "label": "Paste a PagerDuty key",
+          "auth": "api_key",
+          "transport": "mcp_http",
+          "riskTier": "S4",
+          "serverUrl": "https://mcp.pagerduty.com/mcp",
+          "fields": [
+            {
+              "key": "apiKey",
+              "label": "PagerDuty API key",
+              "type": "password",
+              "required": true,
+              "secret": true
+            }
+          ],
+          "keyPlacement": {
+            "location": "header",
+            "name": "Authorization",
+            "prefix": "Bearer "
+          },
+          "whenToUse": "When you would rather hand PagerDuty a key you made than sign in; the key is stored once, in the vault, and never shown again."
+        },
+        {
+          "key": "api_key_eu",
+          "label": "Paste a PagerDuty key",
+          "auth": "api_key",
+          "transport": "mcp_http",
+          "riskTier": "S4",
+          "serverUrl": "https://mcp.eu.pagerduty.com/mcp",
+          "fields": [
+            {
+              "key": "apiKey",
+              "label": "PagerDuty API key",
+              "type": "password",
+              "required": true,
+              "secret": true
+            }
+          ],
+          "keyPlacement": {
+            "location": "header",
+            "name": "Authorization",
+            "prefix": "Bearer "
+          },
+          "whenToUse": "When you would rather hand PagerDuty a key you made than sign in; the key is stored once, in the vault, and never shown again."
+        }
+      ],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "vercel",
+      "slug": "vercel",
+      "name": "Vercel",
+      "description": "Deployments, projects and domains.",
+      "categories": [
+        "developer"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Vercel",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://mcp.vercel.com/mcp",
+          "fields": [],
+          "whenToUse": "Sign in to Vercel in your browser; no key is made and nothing is pasted."
+        }
+      ],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "cloudflare",
+      "slug": "cloudflare",
+      "name": "Cloudflare",
+      "description": "DNS, workers and zone settings.",
+      "categories": [
+        "developer"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Cloudflare",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://mcp.cloudflare.com/mcp",
+          "fields": [],
+          "whenToUse": "Sign in to Cloudflare in your browser; no key is made and nothing is pasted."
+        },
+        {
+          "key": "api_key",
+          "label": "Paste a Cloudflare key",
+          "auth": "api_key",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://mcp.cloudflare.com/mcp",
+          "fields": [
+            {
+              "key": "apiKey",
+              "label": "Cloudflare API key",
+              "type": "password",
+              "required": true,
+              "secret": true
+            }
+          ],
+          "keyPlacement": {
+            "location": "header",
+            "name": "Authorization",
+            "prefix": "Bearer "
+          },
+          "whenToUse": "When you would rather hand Cloudflare a key you made than sign in; the key is stored once, in the vault, and never shown again."
+        }
+      ],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "railway",
+      "slug": "railway",
+      "name": "Railway",
+      "description": "Services, deployments and variables.",
+      "categories": [
+        "developer"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Railway",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S4",
+          "serverUrl": "https://mcp.railway.com",
+          "fields": [],
+          "whenToUse": "Sign in to Railway in your browser; no key is made and nothing is pasted."
+        }
+      ],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "aws",
+      "slug": "aws",
+      "name": "AWS",
+      "description": "Resources across an AWS account.",
+      "categories": [
+        "developer",
+        "data"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "snowflake",
+      "slug": "snowflake",
+      "name": "Snowflake",
+      "description": "Warehouses, databases and queries.",
+      "categories": [
+        "data"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "bigquery",
+      "slug": "bigquery",
+      "name": "BigQuery",
+      "description": "Datasets and queries in BigQuery.",
+      "categories": [
+        "data"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "postgresql",
+      "slug": "postgres",
+      "name": "PostgreSQL",
+      "description": "Query and inspect a Postgres database.",
+      "categories": [
+        "data"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "supabase",
+      "slug": "supabase",
+      "name": "Supabase",
+      "description": "Database, auth and storage in a Supabase project.",
+      "categories": [
+        "data",
+        "developer"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Supabase",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S4",
+          "serverUrl": "https://mcp.supabase.com/mcp",
+          "fields": [],
+          "whenToUse": "Sign in to Supabase in your browser; no key is made and nothing is pasted."
+        },
+        {
+          "key": "api_key",
+          "label": "Paste a Supabase key",
+          "auth": "api_key",
+          "transport": "mcp_http",
+          "riskTier": "S4",
+          "serverUrl": "https://mcp.supabase.com/mcp",
+          "fields": [
+            {
+              "key": "apiKey",
+              "label": "Supabase API key",
+              "type": "password",
+              "required": true,
+              "secret": true
+            }
+          ],
+          "keyPlacement": {
+            "location": "header",
+            "name": "Authorization",
+            "prefix": "Bearer "
+          },
+          "whenToUse": "When you would rather hand Supabase a key you made than sign in; the key is stored once, in the vault, and never shown again."
+        }
+      ],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "mongodb",
+      "slug": "mongodb",
+      "name": "MongoDB",
+      "description": "Collections and documents.",
+      "categories": [
+        "data"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "elasticsearch",
+      "slug": "elasticsearch",
+      "name": "Elasticsearch",
+      "description": "Indices and search.",
+      "categories": [
+        "data"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "anthropic",
+      "slug": "anthropic",
+      "name": "Anthropic",
+      "description": "Claude models through the Anthropic API.",
+      "categories": [
+        "ai"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "openai",
+      "slug": "openai",
+      "name": "OpenAI",
+      "description": "Models through the OpenAI API.",
+      "categories": [
+        "ai"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "api_key",
+          "label": "Paste an OpenAI key",
+          "auth": "api_key",
+          "transport": "rest_api",
+          "riskTier": "S2",
+          "serverUrl": "https://api.openai.com/v1",
+          "keyPlacement": {
+            "location": "header",
+            "name": "Authorization",
+            "prefix": "Bearer "
+          },
+          "fields": [
+            {
+              "key": "apiKey",
+              "label": "OpenAI API key",
+              "type": "password",
+              "required": true,
+              "secret": true,
+              "placeholder": "sk-…"
+            }
+          ],
+          "whenToUse": "OpenAI is reached with a key from its API keys page. Its text to speech reads a script aloud, and each use costs money.",
+          "docsUrl": "https://platform.openai.com/api-keys"
+        }
+      ],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "elevenlabs",
+      "slug": "elevenlabs",
+      "name": "ElevenLabs",
+      "description": "Voices that read a script aloud.",
+      "categories": [
+        "ai"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "api_key",
+          "label": "Paste an ElevenLabs key",
+          "auth": "api_key",
+          "transport": "rest_api",
+          "riskTier": "S2",
+          "serverUrl": "https://api.elevenlabs.io/v1",
+          "keyPlacement": {
+            "location": "header",
+            "name": "xi-api-key",
+            "prefix": null
+          },
+          "fields": [
+            {
+              "key": "apiKey",
+              "label": "ElevenLabs API key",
+              "type": "password",
+              "required": true,
+              "secret": true
+            }
+          ],
+          "whenToUse": "ElevenLabs is reached with a key from its settings. Each use costs money from the plan.",
+          "docsUrl": "https://elevenlabs.io/app/settings/api-keys"
+        }
+      ],
+      "docsUrl": "https://elevenlabs.io/app/settings/api-keys",
+      "featured": false
+    },
+    {
+      "identity": "gemini",
+      "slug": "gemini",
+      "name": "Gemini",
+      "description": "Google's models through the Gemini API, with text to speech.",
+      "categories": [
+        "ai"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "api_key",
+          "label": "Paste a Gemini key",
+          "auth": "api_key",
+          "transport": "rest_api",
+          "riskTier": "S2",
+          "serverUrl": "https://generativelanguage.googleapis.com/v1beta",
+          "keyPlacement": {
+            "location": "header",
+            "name": "x-goog-api-key",
+            "prefix": null
+          },
+          "fields": [
+            {
+              "key": "apiKey",
+              "label": "Gemini API key",
+              "type": "password",
+              "required": true,
+              "secret": true,
+              "placeholder": "AIza…"
+            }
+          ],
+          "whenToUse": "Gemini is reached with a key from Google AI Studio. Its text to speech reads a script aloud, and use above the free tier costs money.",
+          "docsUrl": "https://aistudio.google.com/apikey"
+        }
+      ],
+      "docsUrl": "https://aistudio.google.com/apikey",
+      "featured": false
+    },
+    {
+      "identity": "googlecloudtexttospeech",
+      "slug": "google-cloud-text-to-speech",
+      "name": "Google Cloud Text-to-Speech",
+      "description": "Google Cloud voices that read a script aloud.",
+      "categories": [
+        "ai"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "api_key",
+          "label": "Paste a Google Cloud key",
+          "auth": "api_key",
+          "transport": "rest_api",
+          "riskTier": "S2",
+          "serverUrl": "https://texttospeech.googleapis.com/v1",
+          "keyPlacement": {
+            "location": "header",
+            "name": "X-Goog-Api-Key",
+            "prefix": null
+          },
+          "fields": [
+            {
+              "key": "apiKey",
+              "label": "Google Cloud API key",
+              "type": "password",
+              "required": true,
+              "secret": true,
+              "placeholder": "AIza…"
+            }
+          ],
+          "whenToUse": "Google Cloud Text-to-Speech is reached with an API key from a Google Cloud project. Use above the free tier costs money.",
+          "docsUrl": "https://console.cloud.google.com/apis/credentials"
+        }
+      ],
+      "docsUrl": "https://console.cloud.google.com/apis/credentials",
+      "featured": false
+    },
+    {
+      "identity": "huggingface",
+      "slug": "hugging-face",
+      "name": "Hugging Face",
+      "description": "Models, datasets and inference endpoints.",
+      "categories": [
+        "ai"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Hugging Face",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S2",
+          "serverUrl": "https://huggingface.co/mcp?login&gradio=none",
+          "fields": [],
+          "whenToUse": "Sign in to Hugging Face in your browser; no key is made and nothing is pasted."
+        },
+        {
+          "key": "open",
+          "label": "Connect Hugging Face",
+          "auth": "none",
+          "transport": "mcp_http",
+          "riskTier": "S1",
+          "serverUrl": "https://huggingface.co/mcp",
+          "fields": [],
+          "whenToUse": "Hugging Face needs no credential for this server."
+        }
+      ],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "perplexity",
+      "slug": "perplexity",
+      "name": "Perplexity",
+      "description": "Search-grounded answers.",
+      "categories": [
+        "ai"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "signInUrl": "https://www.perplexity.ai",
+      "featured": false
+    },
+    {
+      "identity": "youtube",
+      "slug": "youtube",
+      "name": "YouTube",
+      "description": "Videos, channels and analytics.",
+      "categories": [
+        "content",
+        "analytics"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "signInUrl": "https://accounts.google.com",
+      "featured": false
+    },
+    {
+      "identity": "twitter",
+      "slug": "x",
+      "name": "X",
+      "description": "Posts and timelines.",
+      "categories": [
+        "communication",
+        "content"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "linkedin",
+      "slug": "linkedin",
+      "name": "LinkedIn",
+      "description": "Posts, pages and engagement.",
+      "categories": [
+        "communication",
+        "content"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "buffer",
+      "slug": "buffer",
+      "name": "Buffer",
+      "description": "Scheduled social posts.",
+      "categories": [
+        "content"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "mailchimp",
+      "slug": "mailchimp",
+      "name": "Mailchimp",
+      "description": "Audiences and campaigns.",
+      "categories": [
+        "communication"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "signInUrl": "https://login.mailchimp.com",
+      "featured": false
+    },
+    {
+      "identity": "twilio",
+      "slug": "twilio",
+      "name": "Twilio",
+      "description": "SMS, voice and verification.",
+      "categories": [
+        "communication"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "calendly",
+      "slug": "calendly",
+      "name": "Calendly",
+      "description": "Scheduled meetings and availability.",
+      "categories": [
+        "productivity"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Calendly",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://mcp.calendly.com",
+          "fields": [],
+          "whenToUse": "Sign in to Calendly in your browser; no key is made and nothing is pasted."
+        }
+      ],
+      "docsUrl": null,
+      "signInUrl": "https://calendly.com/app",
+      "featured": false
+    },
+    {
+      "identity": "zoom",
+      "slug": "zoom",
+      "name": "Zoom",
+      "description": "Meetings, recordings and transcripts.",
+      "categories": [
+        "communication"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "quickbooks",
+      "slug": "quickbooks",
+      "name": "QuickBooks",
+      "description": "Invoices, expenses and reports.",
+      "categories": [
+        "commerce"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "xero",
+      "slug": "xero",
+      "name": "Xero",
+      "description": "Accounting records and invoices.",
+      "categories": [
+        "commerce"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Xero",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S4",
+          "serverUrl": "https://mcp.xero.com/mcp",
+          "fields": [],
+          "whenToUse": "Sign in to Xero in your browser; no key is made and nothing is pasted."
+        }
+      ],
+      "docsUrl": null,
+      "signInUrl": "https://login.xero.com",
+      "featured": false
+    },
+    {
+      "identity": "browseruse",
+      "slug": "browser-use",
+      "name": "Browser Use",
+      "description": "Cloud browsers an agent can drive: open a page, read it, fill a form, run a task.",
+      "categories": [
+        "productivity"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "api_key",
+          "label": "Paste a Browser Use key",
+          "auth": "api_key",
+          "transport": "rest_api",
+          "riskTier": "S3",
+          "serverUrl": "https://api.browser-use.com/api/v4",
+          "keyPlacement": {
+            "location": "header",
+            "name": "X-Browser-Use-API-Key",
+            "prefix": null
+          },
+          "fields": [
+            {
+              "key": "apiKey",
+              "label": "Browser Use API key",
+              "type": "password",
+              "required": true,
+              "secret": true,
+              "placeholder": "bu_…",
+              "help": "Make the key with read and write permissions; a key cannot be widened after the fact."
+            }
+          ],
+          "whenToUse": "Browser Use is reached with a key from its dashboard; there is no sign-in."
+        }
+      ],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "flywheelbrowser",
+      "slug": "flywheel-browser",
+      "name": "Flywheel Browser",
+      "description": "A browser this instance runs itself. The agent drives it; you watch and take over from the task's Browser tab. No account, no key.",
+      "categories": [
+        "developer"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "open",
+          "label": "Open a browser here",
+          "auth": "none",
+          "transport": "rest_api",
+          "riskTier": "S3",
+          "serverUrl": "flywheel://browser",
+          "fields": [],
+          "whenToUse": "When the site is one you would rather not send to a hosted service, or there is no Browser Use account. Needs Google Chrome or Chromium on the machine that runs this instance."
+        }
+      ],
+      "docsUrl": null,
+      "featured": true
+    },
+    {
+      "identity": "chatgpt",
+      "slug": "chatgpt",
+      "name": "ChatGPT",
+      "description": "The assistant a person asks questions in a browser.",
+      "categories": [
+        "ai"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": "/brands/openai.svg",
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "signInUrl": "https://chatgpt.com",
+      "featured": false
+    },
+    {
+      "identity": "googlesearchconsole",
+      "slug": "google_search_console",
+      "name": "Google Search Console",
+      "description": "Clicks, impressions and the average position of a site in search.",
+      "categories": [
+        "analytics"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "signInUrl": "https://search.google.com/search-console",
+      "featured": false
+    },
+    {
+      "identity": "mercury",
+      "slug": "mercury",
+      "name": "Mercury",
+      "description": "A business bank account.",
+      "categories": [
+        "commerce"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "signInUrl": "https://app.mercury.com/login",
+      "featured": false
+    }
+  ]
+}

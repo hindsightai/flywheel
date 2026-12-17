@@ -1,0 +1,1 @@
+ALTER TABLE "flywheel"."access_requests" ADD COLUMN "verification_block" jsonb;

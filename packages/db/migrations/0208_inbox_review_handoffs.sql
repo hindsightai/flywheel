@@ -1,0 +1,1 @@
+ALTER TABLE "flywheel"."request_threads" ADD COLUMN "handoff" jsonb;

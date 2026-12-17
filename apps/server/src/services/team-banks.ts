@@ -1,0 +1,222 @@
+import { businessFunctions, teams, type Database, type Executor } from "@hindsightai/db";
+import { ConflictError } from "../errors";
+import { HindsightError } from "@hindsightai/hindsight-client";
+import { PLAN_DOCUMENT, type Disposition, type SlotOrganization } from "@hindsightai/shared";
+import { and, eq, isNotNull } from "drizzle-orm";
+import type { Logger } from "../log";
+import { findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
+import { teamOfFunctionId } from "../repos/function-of-task";
+import { findTeam, listTeams, type TeamRow } from "../repos/teams";
+import type { OrganizationBank, OrganizationBanks } from "../slots/banks";
+import { findCompanyById, type CompanyRow } from "../repos/companies";
+import { activeNorthStarOf } from "./north-stars";
+
+export interface TeamBankDeps {
+  db: Database;
+  banks: OrganizationBanks;
+  log: Logger;
+}
+
+/** The plan heading whose text is the purpose. An older plan and a catalog draft have it. */
+const PURPOSE_HEADING = "What we are trying to achieve";
+
+/** The text under "What we are trying to achieve" in a plan. Empty when the plan has no text there. */
+function textUnderPurpose(body: string): string {
+  const lines: string[] = [];
+  let level: number | null = null;
+  for (const line of body.replace(/\r\n?/g, "\n").split("\n")) {
+    const match = /^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
+    if (match) {
+      const depth = match[1]!.length;
+      if (level !== null && depth <= level) break;
+      if (level === null && match[2]!.trim().toLowerCase() === PURPOSE_HEADING.toLowerCase()) {
+        level = depth;
+        continue;
+      }
+    }
+    if (level !== null) lines.push(line);
+  }
+  return lines.join("\n").trim();
+}
+
+/** The first paragraph of the plan that is not a heading. Empty when the plan has no text. */
+function firstParagraph(body: string): string {
+  const lines: string[] = [];
+  for (const line of body.replace(/\r\n?/g, "\n").split("\n")) {
+    const blank = line.trim().length === 0;
+    const heading = /^ {0,3}#{1,6}(\s|$)/.test(line);
+    if (lines.length > 0 && (blank || heading)) break;
+    if (!blank && !heading) lines.push(line);
+  }
+  return lines.join("\n").trim();
+}
+
+/**
+ * Part F: the purpose of a plan. The plan has no fixed headings, so three sources are read in order: the text under
+ * "What we are trying to achieve", then the statement of the active north star, then the first paragraph.
+ */
+export function purposeOfPlan(body: string, northStar: string | null): string {
+  return textUnderPurpose(body) || northStar?.trim() || firstParagraph(body);
+}
+
+/**
+ * Part A: one Hindsight bank for each team.
+ *
+ * The bank's reflect mission is the purpose of the team's plans. The disposition is the organization's. The
+ * organization keeps no bank.
+ */
+export function createTeamBanks(deps: TeamBankDeps) {
+  const { db, banks, log } = deps;
+
+  const slotOf = (company: CompanyRow): SlotOrganization => ({ id: company.id, slug: company.slug, hindsightBankId: company.hindsightBankId });
+
+  /** The purpose of each plan of the team's functions, in function order. Empty when no plan has one yet. */
+  async function missionOf(executor: Executor, companyId: string, teamId: string): Promise<string> {
+    const fns = await executor
+      .select({ id: businessFunctions.id, pipelineId: businessFunctions.pipelineId })
+      .from(businessFunctions)
+      .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, teamId)))
+      .orderBy(businessFunctions.createdAt);
+    const purposes: string[] = [];
+    for (const fn of fns) {
+      if (!fn.pipelineId) continue;
+      const doc = await findDocumentByOwnerKey(executor, companyId, "pipeline", fn.pipelineId, PLAN_DOCUMENT.key);
+      const revision = doc?.currentRevisionId ? await findRevisionById(executor, companyId, doc.currentRevisionId) : null;
+      const purpose = revision ? purposeOfPlan(revision.body, (await activeNorthStarOf(executor, companyId, fn.id))?.statement ?? null) : "";
+      if (purpose) purposes.push(purpose);
+    }
+    return purposes.join("\n\n");
+  }
+
+  /** Writes the bank's reflect mission and disposition. Hindsight's create is an upsert. */
+  async function writeBank(target: OrganizationBank, company: CompanyRow, teamId: string, disposition: Disposition = company.settings.disposition): Promise<void> {
+    await target.hindsight.ensureBank({ bankId: target.bankId, reflectMission: await missionOf(db, company.id, teamId), disposition });
+  }
+
+  /**
+   * Makes the team's bank and stores its id on the team. A second call finds the same id and changes nothing more.
+   * Throws on a Hindsight failure, and the team keeps no bank id. A team that the caller has not inserted yet gets
+   * its bank here, and the caller stores the id with the insert.
+   */
+  async function ensure(company: CompanyRow, team: Pick<TeamRow, "id" | "slug" | "hindsightBankId">): Promise<OrganizationBank> {
+    const target = await banks.for(slotOf(company), { id: team.id, slug: team.slug, hindsightBankId: team.hindsightBankId });
+    await writeBank(target, company, team.id);
+    if (team.hindsightBankId !== target.bankId) {
+      await db.update(teams).set({ hindsightBankId: target.bankId }).where(and(eq(teams.companyId, company.id), eq(teams.id, team.id)));
+      log.info("team bank created", { companyId: company.id, teamId: team.id, bankId: target.bankId });
+    }
+    return target;
+  }
+
+  /** The team's bank. A team with no bank yet gets one now. Throws on a Hindsight failure. */
+  async function of(company: CompanyRow, team: TeamRow): Promise<OrganizationBank> {
+    if (team.hindsightBankId === null) return ensure(company, team);
+    return banks.for(slotOf(company), { id: team.id, slug: team.slug, hindsightBankId: team.hindsightBankId });
+  }
+
+  /** The bank of the team with this id, or null when the organization has no such team. */
+  async function ofTeamId(company: CompanyRow, teamId: string): Promise<OrganizationBank | null> {
+    const team = await findTeam(db, company.id, teamId);
+    return team ? of(company, team) : null;
+  }
+
+  /** The bank of a team that has one, or null. It makes no bank. A reader of an empty team needs none. */
+  async function existing(company: CompanyRow, teamId: string): Promise<OrganizationBank | null> {
+    const team = await findTeam(db, company.id, teamId);
+    if (!team?.hindsightBankId) return null;
+    return banks.for(slotOf(company), { id: team.id, slug: team.slug, hindsightBankId: team.hindsightBankId });
+  }
+
+  /** Every team of the organization that has a bank, with its bank. */
+  async function everyBank(company: CompanyRow): Promise<{ team: TeamRow; target: OrganizationBank }[]> {
+    const rows = await db.select().from(teams).where(and(eq(teams.companyId, company.id), isNotNull(teams.hindsightBankId)));
+    return Promise.all(rows.map(async (team) => ({ team, target: await banks.for(slotOf(company), { id: team.id, slug: team.slug, hindsightBankId: team.hindsightBankId }) })));
+  }
+
+  /** A plan changed: the team's bank takes the new purpose. A team with no bank yet gets one now. */
+  async function syncMission(company: CompanyRow, teamId: string): Promise<void> {
+    const team = await findTeam(db, company.id, teamId);
+    if (!team) return;
+    if (team.hindsightBankId === null) {
+      await ensure(company, team);
+      return;
+    }
+    await writeBank(await of(company, team), company, team.id);
+  }
+
+  return {
+    ensure,
+    async provisionReplacement(company: CompanyRow, team: TeamRow, bankId: string, fingerprint: string) {
+      const target = await banks.for(slotOf(company), { id: team.id, slug: team.slug, hindsightBankId: bankId });
+      if (target.bankId !== bankId || target.providerFingerprint !== fingerprint)
+        throw new ConflictError("The configured memory destination changed or cannot provision a replacement bank.");
+      await writeBank(target, company, team.id);
+      return target;
+    },
+    ofTeamId,
+    existing,
+    everyBank,
+    /** Resolve a previously recorded destination so a deleted or moved team can erase its old document. */
+    async destination(company: CompanyRow, teamId: string, bankId: string): Promise<OrganizationBank> {
+      const team = await findTeam(db, company.id, teamId);
+      const target = await banks.for(slotOf(company), { id: teamId, slug: team?.slug ?? teamId, hindsightBankId: bankId });
+      return { ...target, bankId };
+    },
+
+    /** Every team of the organization. */
+    teamsOf: (company: CompanyRow) => listTeams(db, company.id),
+
+    /**
+     * A function is new: the bank of its team takes the purpose again. A team with no bank yet gets one now. A
+     * Hindsight failure is logged. This never throws.
+     */
+    async syncMissionOfFunction(companyId: string, functionId: string): Promise<void> {
+      try {
+        const company = await findCompanyById(db, companyId);
+        const teamId = await teamOfFunctionId(db, companyId, functionId);
+        if (company && teamId) await syncMission(company, teamId);
+      } catch (err) {
+        log.warn("the bank of a new function did not reach Hindsight", { companyId, functionId, error: err instanceof Error ? err.message : String(err) });
+      }
+    },
+
+    /**
+     * The plan of a pipeline changed: the bank of each team with a function on the pipeline takes the new purpose.
+     * A team that fails is logged, and the next team goes on. This never throws.
+     */
+    async syncMissionOfPlan(companyId: string, pipelineId: string): Promise<void> {
+      try {
+        const company = await findCompanyById(db, companyId);
+        if (!company) return;
+        const fns = await db.select({ teamId: businessFunctions.teamId }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.pipelineId, pipelineId)));
+        for (const teamId of new Set(fns.map((fn) => fn.teamId))) {
+          try {
+            await syncMission(company, teamId);
+          } catch (err) {
+            log.warn("the team bank did not take the plan's purpose", { companyId, teamId, error: err instanceof Error ? err.message : String(err) });
+          }
+        }
+      } catch (err) {
+        log.warn("the team banks did not take the plan's purpose", { companyId, pipelineId, error: err instanceof Error ? err.message : String(err) });
+      }
+    },
+
+    /** The organization's disposition changed: every team bank takes it. Throws on the first Hindsight failure. */
+    async syncDisposition(company: CompanyRow, disposition: Disposition): Promise<void> {
+      for (const { team, target } of await everyBank(company)) await writeBank(target, company, team.id, disposition);
+    },
+
+    /** Deletes the team's bank. A bank that Hindsight does not hold is already gone. */
+    async remove(company: CompanyRow, team: TeamRow): Promise<string | null> {
+      if (team.hindsightBankId === null) return null;
+      const target = await banks.for(slotOf(company), { id: team.id, slug: team.slug, hindsightBankId: team.hindsightBankId });
+      try {
+        await target.hindsight.deleteBank(target.bankId);
+      } catch (err) {
+        if (!(err instanceof HindsightError && err.status === 404)) throw err;
+      }
+      return target.bankId;
+    },
+  };
+}
+export type TeamBanks = ReturnType<typeof createTeamBanks>;

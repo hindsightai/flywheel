@@ -1,0 +1,6 @@
+{
+  "note": "Each decision has one threshold, for every backend. An answer with a confidence at or above it is decided.",
+  "decisions": {
+    "d1": { "threshold": 0.8 }
+  }
+}

@@ -1,0 +1,48 @@
+# Optional. `pnpm dev` and `flywheel start` run their own Postgres under ~/.flywheel/<instance>/postgres;
+# this file is here for developers who would rather point FLYWHEEL_DATABASE_URL at a container they control.
+name: flywheel
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: flywheel-postgres
+    environment:
+      POSTGRES_USER: flywheel
+      POSTGRES_PASSWORD: flywheel
+      POSTGRES_DB: postgres
+    ports:
+      - "127.0.0.1:${FLYWHEEL_PG_PORT:-5440}:5432"
+    volumes:
+      - flywheel-postgres-data:/var/lib/postgresql/data
+      - ./init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U flywheel -d postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # The browser relay (docker/browser). `docker compose --profile browser up` runs it beside the control plane,
+  # which points FLYWHEEL_BROWSER_RELAY_URL at http://127.0.0.1:${FLYWHEEL_BROWSER_PORT:-9222} with the same token.
+  browser:
+    image: ${FLYWHEEL_BROWSER_IMAGE:-flywheel-browser:dev}
+    container_name: flywheel-browser
+    profiles: ["browser"]
+    environment:
+      FLYWHEEL_RELAY_TOKEN: ${FLYWHEEL_BROWSER_RELAY_TOKEN:?set FLYWHEEL_BROWSER_RELAY_TOKEN}
+      # `full` (D8) needs the image built with `--target full`: a virtual display, a window manager, and a
+      # Chromium with no `--headless` at all. It is what a site that refuses automated browsers will accept,
+      # and what a person gets to watch and type in. `page` is the bare image and the headless page view.
+      FLYWHEEL_BROWSER_MODE: ${FLYWHEEL_BROWSER_MODE:-page}
+    ports:
+      - "127.0.0.1:${FLYWHEEL_BROWSER_PORT:-9222}:9222"
+    volumes:
+      - flywheel-browser-data:/data
+    # Chromium runs sandboxed as uid 10001, and that sandbox is built on a user namespace Docker's default seccomp
+    # profile refuses. The shipped profile is Docker's own plus the four namespace syscalls, which is what keeps
+    # Chromium's sandbox on rather than turning it off with --no-sandbox. Kubernetes pods are unconfined by default.
+    security_opt:
+      - seccomp:./browser/seccomp.json
+
+volumes:
+  flywheel-postgres-data:
+  flywheel-browser-data:

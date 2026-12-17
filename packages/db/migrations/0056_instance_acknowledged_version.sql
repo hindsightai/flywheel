@@ -1,0 +1,1 @@
+ALTER TABLE "flywheel"."instance_settings" ADD COLUMN "acknowledged_version" text;

@@ -1,0 +1,25 @@
+[
+  {
+    "task":"MYORGA-184", "commentAt":"2026-12-01T02:27:26.410Z",
+    "quote":"never show me scripts in diff view. I only want to see the final narration that I will hear on the video.",
+    "changes":[
+      {"actor":"boss","text":"It carries no earlier version and marks no changes.","reason":"The earlier version made the approval request show a comparison."},
+      {"actor":"lead","text":"A team change the boss did not ask for gets one sentence in the reason line.","reason":"The Producer wanted the boss to know which edit came from the team."}
+    ]
+  },
+  {
+    "task":"MYORGA-270", "commentAt":"2026-12-02T03:25:01.453Z",
+    "quote":"Uninteresting concept and too similar to the story we already did about beef transport.",
+    "changes":[
+      {"actor":"lead","text":"A topic that has the same enemy or the same world as an approved Short now counts as a repeat, even when the two share no fixes.","reason":"The conflict felt familiar even though the hardware differed."}
+    ]
+  },
+  {
+    "task":"MYORGA-385", "commentAt":"2026-12-02T03:37:44.680Z",
+    "quote":"One concept at a time. Explain the build and format the message so I can read it.",
+    "changes":[
+      {"actor":"boss","text":"concepts go one at a time","reason":"The boss asked to review the concepts individually."},
+      {"actor":"lead","text":"Each one is laid out with headings and short parts, and has a \"How it's built\" part that says what the viewer sees for each problem and fix.","reason":"The Producer chose a presentation format for the boss's readability and build requirements."}
+    ]
+  }
+]

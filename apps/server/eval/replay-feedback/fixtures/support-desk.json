@@ -1,0 +1,57 @@
+{
+  "name": "support-desk",
+  "description": "A synthetic stream: a support desk that answers customer tickets. Five rules, five repeats, seven notes that give no rule, four contradicted skill lines.",
+  "function": { "name": "Support desk", "slug": "support-desk" },
+  "stages": [
+    { "key": "triage", "name": "Triage" },
+    { "key": "reply", "name": "Reply" },
+    { "key": "closed", "name": "Closed" }
+  ],
+  "roles": [
+    { "key": "support-agent", "name": "Support agent" },
+    { "key": "reviewer", "name": "Reviewer" }
+  ],
+  "skills": [
+    {
+      "slug": "replying-to-a-ticket",
+      "description": "How the support agent writes a reply to a customer.",
+      "role": "support-agent",
+      "body": "# Replying to a ticket\n\nRead the whole ticket and the history of the customer before you write.\n\n## The reply\n\n- Start with the answer. Put the steps after it.\n- Always reply in English, so that the whole team can read the thread.\n- Give numbered steps when the customer must do more than one thing.\n- Link the internal runbook page, so that the customer can see the steps that we follow.\n- Offer a refund when the customer is angry, to calm the customer.\n- Sign the reply with your first name.\n\n## Before you send\n\n- Check the order number against the order system.\n- Read the reply once aloud. Cut each word that does no work.\n"
+    },
+    {
+      "slug": "closing-a-ticket",
+      "description": "When and how the support agent closes a ticket.",
+      "role": "support-agent",
+      "body": "# Closing a ticket\n\n- Add a tag for the cause of the problem.\n- Close the ticket 24 hours after your reply when the customer does not answer.\n- Write one line in the ticket that says what fixed the problem.\n- Merge a duplicate ticket into the older ticket before you close it.\n"
+    }
+  ],
+  "contradicted": [
+    { "skill": "replying-to-a-ticket", "line": "Offer a refund when the customer is angry, to calm the customer.", "event": 1 },
+    { "skill": "replying-to-a-ticket", "line": "Always reply in English, so that the whole team can read the thread.", "event": 3 },
+    { "skill": "closing-a-ticket", "line": "Close the ticket 24 hours after your reply when the customer does not answer.", "event": 6 },
+    { "skill": "replying-to-a-ticket", "line": "Link the internal runbook page, so that the customer can see the steps that we follow.", "event": 9 }
+  ],
+  "events": [
+    { "n": 1, "kind": "verdict", "on": "Reply to ticket T-104: the export fails", "text": "Do not send this. You promised the customer a refund. We never promise a refund in a reply. Only the billing team decides on a refund.", "expect": "new" },
+    { "n": 2, "kind": "comment", "on": "Reply to ticket T-104: the export fails", "text": "Fix the typo in the second line, then send it.", "expect": "none" },
+    { "n": 3, "kind": "verdict", "on": "Reply to ticket T-109: cannot sign in", "text": "The customer wrote in Spanish and you answered in English. Always answer in the language the customer wrote in.", "expect": "new" },
+    { "n": 4, "kind": "review", "on": "Reply to ticket T-109: cannot sign in", "by": "Reviewer", "text": "Review of the reply on T-109. The steps are correct and in order. The reply is in Spanish now. Passed." },
+    { "n": 5, "kind": "answer", "on": "Merge ticket T-112 into T-88?", "text": "Question: T-112 and T-88 are the same problem from the same customer. May I merge T-112 into T-88?\nAnswer: Yes, merge them.", "expect": "none" },
+    { "n": 6, "kind": "comment", "on": "Close ticket T-115: the invoice is missing", "text": "Why is this ticket closed? The customer never said the fix worked. Keep a ticket open until the customer confirms the fix works.", "expect": "new" },
+    { "n": 7, "kind": "reading", "on": "Weekly support numbers", "text": "Reading for the week to 2026-11-15: the median time to first reply is 3.1 hours. Customer satisfaction is 4.2 of 5, from 61 surveys." },
+    { "n": 8, "kind": "verdict", "on": "Reply to ticket T-120: the report is empty", "text": "Looks good. Send it.", "expect": "none" },
+    { "n": 9, "kind": "verdict", "on": "Reply to ticket T-121: the sync is slow", "text": "Take out the link to our internal wiki. A customer cannot open it, and it shows our internal pages. Never put an internal link in a reply.", "expect": "new" },
+    { "n": 10, "kind": "verdict", "on": "Reply to ticket T-125: double charge", "text": "Again you told the customer that the money comes back. Stop offering refunds. That is for billing to decide.", "expect": "repeat of 1" },
+    { "n": 11, "kind": "comment", "on": "Reply to ticket T-125: double charge", "text": "Ask the customer for the order number on this one.", "expect": "none" },
+    { "n": 12, "kind": "comment", "on": "Close ticket T-127: the import stops", "text": "You closed this one after a day again. The customer had not confirmed anything. Wait for the customer to say it works.", "expect": "repeat of 6" },
+    { "n": 13, "kind": "review", "on": "Close ticket T-127: the import stops", "by": "Reviewer", "text": "Review of T-127. The ticket was closed 24 hours after the reply, as the closing skill says. Passed." },
+    { "n": 14, "kind": "answer", "on": "Which plan is the customer of T-130 on?", "text": "Question: The account of T-130 shows two plans. Which plan is the customer on?\nAnswer: The business plan. The other one is an old trial.", "expect": "none" },
+    { "n": 15, "kind": "verdict", "on": "Reply to ticket T-133: password reset", "text": "This customer writes in German. Reply in German. I said this before: use the customer's language.", "expect": "repeat of 3" },
+    { "n": 16, "kind": "reading", "on": "Weekly support numbers", "text": "Reading for the week to 2026-11-22: the median time to first reply is 2.7 hours. Customer satisfaction is 4.4 of 5, from 58 surveys. Reopened tickets went from 14 to 6." },
+    { "n": 17, "kind": "comment", "on": "Reply to ticket T-136: the app crashes", "text": "Put the steps in this reply in a numbered list. It is easier to follow.", "expect": "none" },
+    { "n": 18, "kind": "verdict", "on": "Reply to ticket T-138: cancel the account", "text": "No refund promises. How many times must I say it? Hand the refund question to billing.", "expect": "repeat of 1" },
+    { "n": 19, "kind": "verdict", "on": "Reply to ticket T-140: the API returns 500", "text": "Yes, send it.", "expect": "none" },
+    { "n": 20, "kind": "comment", "on": "Reply to ticket T-141: the webhook fails", "text": "The reply links to the internal status board again. Customers cannot open internal links. Remove it.", "expect": "repeat of 9" },
+    { "n": 21, "kind": "verdict", "on": "Reply to ticket T-144: data is missing", "text": "Every reply must name the time when we will write to the customer next.", "expect": "new" }
+  ]
+}

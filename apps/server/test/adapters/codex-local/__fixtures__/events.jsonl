@@ -1,0 +1,7 @@
+{"type":"thread.started","thread_id":"01a153c1-ec55-7c11-a90e-fb0eda657b1c"}
+{"type":"turn.started"}
+{"type":"item.started","item":{"id":"item_0","type":"command_execution","command":"cat README.md","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_0","type":"command_execution","command":"cat README.md","aggregated_output":"# Hooks\n","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_1","type":"mcp_tool_call","server":"flywheel","tool":"comment_on_task","arguments":{"taskId":"7b1d0d2e-0c1a-4f6e-9a8b-2c3d4e5f6a7b","body":"Hook: Your agents already know what they did yesterday."},"result":{"content":[{"type":"text","text":"{\"ok\":true,\"commentId\":\"c1\"}"}]},"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"Posted the hook as a comment."}}
+{"type":"turn.completed","usage":{"input_tokens":1500,"cached_input_tokens":300,"output_tokens":80}}

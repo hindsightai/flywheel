@@ -1,0 +1,1 @@
+ALTER TABLE "flywheel"."skill_amendments" ADD COLUMN "business_function_id" uuid;

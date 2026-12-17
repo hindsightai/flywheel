@@ -1,0 +1,557 @@
+/* Hindsight design tokens. Source of intent: the Hindsight Make Kit via hindsight-cloud-ui globals.css.
+   Consuming apps import Tailwind, declare the class-based dark variant (.dark on <html>), then import this file.
+   --font-sans and --font-mono are set on <html> by next/font in the app layout. */
+
+:root {
+  /* Figma redesign palette — light mode. Replaces shadcn defaults so every
+     bg-card / text-foreground / border-border utility across the whole site
+     immediately picks up the Hindsight design system. */
+  --background: #F3F5F9;
+  --foreground: #0D1117;
+  --card: #FFFFFF;
+  --card-foreground: #0D1117;
+  --popover: #FFFFFF;
+  --popover-foreground: #0D1117;
+  /* Was #0074D9: 4.3:1 against the page bg, so a 12px link failed AA. #0068C2 is 5.1:1 there and 5.6:1 on card white. */
+  --primary: #0068C2;
+  --primary-foreground: #FFFFFF;
+  --primary-gradient: linear-gradient(135deg, #0074d9 0%, #009296 100%);
+  --secondary: #EDF0F6;
+  --secondary-foreground: #0D1117;
+  --muted: #EDF0F6;
+  /* Was #6C7586 — that's WCAG AA borderline against #F3F5F9 (4.4:1, fails).
+     #525866 is 5.3:1 against the page bg and 7.1:1 against card white, hits
+     AA comfortably for body text at every size we use. */
+  --muted-foreground: #525866;
+  --accent: #EDF0F6;
+  --accent-foreground: #0D1117;
+  --destructive: #D4183D;
+  --destructive-foreground: #FFFFFF;
+  --border: rgba(0, 0, 0, 0.08);
+  --input: rgba(0, 0, 0, 0.08);
+  --ring: #0074D9;
+  --chart-1: #2C82F5;
+  --chart-2: #10B981;
+  --chart-3: #8B5CF6;
+  --chart-4: #F59E0B;
+  --chart-5: #EC4899;
+  --chart-6: #009296;
+  --sidebar: #FFFFFF;
+  --sidebar-foreground: #6C7586;
+  --sidebar-primary: #0074D9;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #EDF0F6;
+  --sidebar-accent-foreground: #0D1117;
+  --sidebar-border: rgba(0, 0, 0, 0.05);
+  --sidebar-ring: #0074D9;
+  /* P9: cards and panels are 12px; the Kit's 8px stays as --radius-md for inputs and buttons. */
+  --radius: 0.75rem;
+  --shadow-x: 0px;
+  --shadow-y: 1px;
+  --shadow-blur: 3px;
+  --shadow-spread: 0px;
+  --shadow-opacity: 0.17;
+  --shadow-color: #000000;
+  --shadow-2xs: 0px 1px 3px 0px hsl(0 0% 0% / 0.09);
+  --shadow-xs: 0px 1px 3px 0px hsl(0 0% 0% / 0.09);
+  --shadow-sm: 0px 1px 3px 0px hsl(0 0% 0% / 0.17), 0px 1px 2px -1px hsl(0 0% 0% / 0.17);
+  --shadow: 0px 1px 3px 0px hsl(0 0% 0% / 0.17), 0px 1px 2px -1px hsl(0 0% 0% / 0.17);
+  --shadow-md: 0px 1px 3px 0px hsl(0 0% 0% / 0.17), 0px 2px 4px -1px hsl(0 0% 0% / 0.17);
+  --shadow-lg: 0px 1px 3px 0px hsl(0 0% 0% / 0.17), 0px 4px 6px -1px hsl(0 0% 0% / 0.17);
+  --shadow-xl: 0px 1px 3px 0px hsl(0 0% 0% / 0.17), 0px 8px 10px -1px hsl(0 0% 0% / 0.17);
+  --shadow-2xl: 0px 1px 3px 0px hsl(0 0% 0% / 0.43);
+  /* Inter renders best at 0 tracking for body text; negative at heading
+     sizes. Was 0.025em (positive) which made all body/label text feel
+     spaced-out and wrong vs the Figma rendering. */
+  --tracking-normal: 0em;
+  --spacing: 0.25rem;
+
+  /* Hindsight design tokens (light) — semantic surface/text/border/status/chart palette
+     pulled from the Figma redesign spec. Brand gradient is the pre-existing
+     --primary-gradient above. New tokens are namespaced with --hs- to avoid
+     colliding with the shadcn token set. */
+  --hs-surface-page: #F3F5F9;
+  --hs-surface-card: #FFFFFF;
+  --hs-surface-sidebar: #FFFFFF;
+  --hs-surface-hover: #EDF0F6;
+  --hs-surface-muted: #EDF0F6;
+
+  --hs-fg-primary: #0D1117;
+  --hs-fg-muted: #6C7586;
+  --hs-fg-on-accent: #FFFFFF;
+
+  --hs-border-default: rgba(0, 0, 0, 0.08);
+  --hs-border-subtle: rgba(0, 0, 0, 0.05);
+
+  /* Figma spec uses #00BC7D for the success accent across light mode
+     (Progress %, Done value, Operations dot/bar). Previously #10B981 which
+     is the Experience-series chart color — different token. */
+  --hs-success: #00BC7D;
+  --hs-warning: #F59E0B;
+  --hs-danger: #D4183D;
+  --hs-info: #0074D9;
+  --hs-neutral: #6C7586;
+  /* Text in a status colour, on the card, the page or a 10% tint of the same colour. Each is at least 4.5:1 on
+     the tint over the page (#F3F5F9). The fills above stay bright for dots, bars and tints. */
+  --hs-success-text: #036B4B;
+  --hs-warning-text: #A14806;
+  --hs-info-text: #0060B8;
+  --hs-danger-text: #B8122F;
+
+  /* Editorial photograph backdrops for the catalog. Shared across light and dark themes. */
+  --catalog-hero-surface: #101c24;
+  --catalog-hero-youtube: #092e30;
+  --catalog-hero-search: #122e24;
+  --catalog-hero-conversion: #291d29;
+  --catalog-hero-caption: #e5e9eb;
+
+  --hs-brand-blue: #0074D9;
+  --hs-brand-teal: #009296;
+
+  --hs-chart-world: #2C82F5;
+  --hs-chart-experience: #10B981;
+  --hs-chart-observations: #8B5CF6;
+  --hs-chart-temporal: #F59E0B;
+  --hs-chart-semantic: #009296;
+  --hs-chart-entity: #EC4899;
+
+  /* Chip treatment — used by components/ui/facet-chip.tsx (ported from the
+     upstream control plane, #3049/#4277). Tonal variants of one neutral family,
+     told apart by lightness plus a slight hue shift for entity; each carries
+     its own border because at chip size the border is as much of the perceived
+     tone as the fill. Theme variables rather than `dark:` utilities so light
+     and dark resolve through the .dark block below.
+
+     Cloud divergence: the accent (reserved for an active-filter chip) follows
+     the cloud brand primary rather than upstream's brand cyan. */
+  --chip-tag: #e7edf5; /* slate */
+  --chip-tag-border: #d3dfec;
+  --chip-entity: #eaeaf7; /* indigo-ward */
+  --chip-entity-border: #dcdcf1;
+  --chip-meta: #f4f6f8; /* lighter — metadata recedes toward the page */
+  --chip-meta-border: #e7ebef;
+  --chip-fg: #55677d;
+  --chip-accent: var(--primary);
+
+  /* Brand-mark plates. A third party's logo is artwork drawn for their background, and roughly a tenth of the
+     connector catalogue is drawn for one ground only — black line art that disappears on the dark card, white
+     marks that disappear on the light one. Recolouring somebody's logo is not an option, so the tile puts a
+     plate behind it: --logo-plate is the light one, used in dark mode only, and --logo-plate-inverse the dark
+     one, used in light mode only. Each is defined once because each is used in exactly one theme. The values
+     are the opposite theme's own surfaces, so a plated tile reads as a tile from the other mode rather than as
+     a hole punched in this one. */
+  --logo-plate: #F3F5F9;
+  --logo-plate-inverse: #1F1F23;
+
+  /* The plate behind a catalog mark. It is light grey in light mode and white in dark mode, so a logo drawn for
+     a white ground stays visible in both themes. The ink is for a mark the product draws on that plate. */
+  --brand-plate: #F4F4F5;
+  --brand-plate-ink: #18181B;
+
+  /* P9 status vocabulary. One hue per task or run state, used identically by the glyph in a list, the badge
+     on a detail page and a bar in a chart, so an operator learns the colour once. Review gets its own hue:
+     it is the one state that is neither "moving" (info) nor "finished" (success) nor "stuck" (danger). */
+  --status-triage: #6C7586;
+  --status-backlog: #8A94A6;
+  --status-scheduled: #0B7A8A;
+  --status-todo: #525866;
+  --status-in-progress: #0074D9;
+  --status-in-review: #7C5CE6;
+  --status-blocked: #D4183D;
+  --status-done: #00BC7D;
+  --status-cancelled: #8A94A6;
+  --status-run-queued: #8A94A6;
+  --status-run-running: #0074D9;
+  --status-run-retry: #F59E0B;
+  --status-run-completed: #00BC7D;
+  --status-run-failed: #D4183D;
+  --status-run-cancelled: #8A94A6;
+
+  /* P9 identity palettes: ten gradient pairs an agent is assigned by a stable hash of its id. Chosen for
+     contrast against both themes with white marks on top; the brand pair is one of the ten, not the only one. */
+  --identity-1a: #FF7A59; --identity-1b: #FF3D81;
+  --identity-2a: #7C5CE6; --identity-2b: #4F8CFF;
+  --identity-3a: #00B894; --identity-3b: #00CEC9;
+  --identity-4a: #F5A623; --identity-4b: #FF6B6B;
+  --identity-5a: #2D9CDB; --identity-5b: #56CCF2;
+  --identity-6a: #9B51E0; --identity-6b: #EB5757;
+  --identity-7a: #27AE60; --identity-7b: #B8C93A;
+  --identity-8a: #FF8A00; --identity-8b: #E52E71;
+  --identity-9a: #0074D9; --identity-9b: #009296;
+  --identity-10a: #6C5CE7; --identity-10b: #00CEC9;
+}
+
+.dark {
+  /* Dark mode: neutral greys with no blue tint. The page is near black, a card is one step lighter, and an edge is
+     a white hairline at 8%. The accent, success, warning, danger and info hues stay the same as before. */
+  --background: #0A0A0B;
+  --foreground: #F5F5F5;
+  --card: #141416;
+  --card-foreground: #F5F5F5;
+  --popover: #141416;
+  --popover-foreground: #F5F5F5;
+  --primary: #5BB0FF;
+  --primary-foreground: #0A0A0B;
+  --primary-gradient: linear-gradient(135deg, #0074d9 0%, #009296 100%);
+  --secondary: #1F1F23;
+  --secondary-foreground: #F5F5F5;
+  --muted: #1F1F23;
+  /* #A1A1AA is 7.2:1 on the card and 7.7:1 on the page. */
+  --muted-foreground: #A1A1AA;
+  --accent: #1C1C1F;
+  --accent-foreground: #F5F5F5;
+  --destructive: #C0183A;
+  --destructive-foreground: #FFFFFF;
+  --border: rgba(255, 255, 255, 0.08);
+  --input: rgba(255, 255, 255, 0.12);
+  --ring: #5BB0FF;
+  --chart-1: #2C82F5;
+  --chart-2: #10B981;
+  --chart-3: #8B5CF6;
+  --chart-4: #F59E0B;
+  --chart-5: #EC4899;
+  --chart-6: #00BBA7;
+  --sidebar: #0F0F11;
+  --sidebar-foreground: #A1A1AA;
+  --sidebar-primary: #5BB0FF;
+  --sidebar-primary-foreground: #0A0A0B;
+  --sidebar-accent: #1C1C1F;
+  --sidebar-accent-foreground: #F5F5F5;
+  --sidebar-border: rgba(255, 255, 255, 0.06);
+  --sidebar-ring: #5BB0FF;
+
+  /* Hindsight design tokens (dark). See the :root block above for the reason for each token. */
+  --hs-surface-page: #0A0A0B;
+  --hs-surface-card: #141416;
+  --hs-surface-sidebar: #0F0F11;
+  --hs-surface-hover: #1C1C1F;
+  --hs-surface-muted: #1F1F23;
+
+  --hs-fg-primary: #F5F5F5;
+  --hs-fg-muted: #A1A1AA;
+  --hs-fg-on-accent: #FFFFFF;
+
+  --hs-border-default: rgba(255, 255, 255, 0.08);
+  --hs-border-subtle: rgba(255, 255, 255, 0.06);
+
+  /* Dark mode uses the vivid success green. It reads better on the near-black ground. */
+  --hs-success: #00D492;
+  --hs-warning: #FBB040;
+  --hs-danger: #C0183A;
+  --hs-info: #5BB0FF;
+  --hs-neutral: #8B8B94;
+  /* Status text on the dark card and its tints. Each is at least 4.5:1 on a 10% tint of its hue over the card.
+     The danger fill is too dark for text, so its text is lighter. */
+  --hs-success-text: #00D492;
+  --hs-warning-text: #FBB040;
+  --hs-info-text: #5BB0FF;
+  --hs-danger-text: #FF5C7A;
+
+  /* Brand stops are mode-invariant; gradient stays as --primary-gradient. */
+
+  /* Chip treatment on the dark surface (see :root for rationale). */
+  --chip-tag: #1F1F23;
+  --chip-tag-border: #2E2E34;
+  --chip-entity: #23222B; /* indigo-ward */
+  --chip-entity-border: #35343F;
+  --chip-meta: #18181B; /* darker: metadata recedes toward the page */
+  --chip-meta-border: #26262B;
+  --chip-fg: #A1A1AA;
+  --chip-accent: var(--primary);
+
+  /* The plate behind a catalog mark: white in dark mode. */
+  --brand-plate: #FFFFFF;
+
+  /* P9 status vocabulary, lifted for the dark surface. */
+  --status-triage: #8B8B94;
+  --status-backlog: #85858E;
+  --status-scheduled: #5CC8D6;
+  --status-todo: #A1A1AA;
+  --status-in-progress: #5BB0FF;
+  --status-in-review: #A78BFA;
+  --status-blocked: #FF5C7A;
+  --status-done: #00D492;
+  --status-cancelled: #85858E;
+  --status-run-queued: #85858E;
+  --status-run-running: #5BB0FF;
+  --status-run-retry: #FBB040;
+  --status-run-completed: #00D492;
+  --status-run-failed: #FF5C7A;
+  --status-run-cancelled: #85858E;
+}
+
+@theme inline {
+  --color-chip-tag: var(--chip-tag);
+  --color-chip-tag-border: var(--chip-tag-border);
+  --color-chip-entity: var(--chip-entity);
+  --color-chip-entity-border: var(--chip-entity-border);
+  --color-chip-meta: var(--chip-meta);
+  --color-chip-meta-border: var(--chip-meta-border);
+  --color-chip-fg: var(--chip-fg);
+  --color-chip-accent: var(--chip-accent);
+  --color-brand-plate: var(--brand-plate);
+  --color-brand-plate-ink: var(--brand-plate-ink);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+  /* Headings use Inter per the Figma redesign — alias --font-heading to
+     --font-sans so any legacy `font-heading` utility falls through to Inter. */
+  --font-heading: var(--font-sans);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --shadow-2xs: var(--shadow-2xs);
+  --shadow-xs: var(--shadow-xs);
+  --shadow-sm: var(--shadow-sm);
+  --shadow: var(--shadow);
+  --shadow-md: var(--shadow-md);
+  --shadow-lg: var(--shadow-lg);
+  --shadow-xl: var(--shadow-xl);
+  --shadow-2xl: var(--shadow-2xl);
+
+  --tracking-tighter: calc(var(--tracking-normal) - 0.05em);
+  --tracking-tight: calc(var(--tracking-normal) - 0.025em);
+  --tracking-normal: var(--tracking-normal);
+  --tracking-wide: calc(var(--tracking-normal) + 0.025em);
+  --tracking-wider: calc(var(--tracking-normal) + 0.05em);
+  --tracking-widest: calc(var(--tracking-normal) + 0.1em);
+
+  /* Hindsight semantic utilities — generate bg-surface-*, text-fg-*, bg-success,
+     border-border-*, text-chart-* etc. from the --hs-* tokens above. */
+  --color-surface-page: var(--hs-surface-page);
+  --color-surface-card: var(--hs-surface-card);
+  --color-surface-sidebar: var(--hs-surface-sidebar);
+  --color-surface-hover: var(--hs-surface-hover);
+  --color-surface-muted: var(--hs-surface-muted);
+
+  --color-fg-primary: var(--hs-fg-primary);
+  --color-fg-muted: var(--hs-fg-muted);
+  --color-fg-on-accent: var(--hs-fg-on-accent);
+
+  --color-border-default: var(--hs-border-default);
+  --color-border-subtle: var(--hs-border-subtle);
+
+  --color-success: var(--hs-success);
+  --color-warning: var(--hs-warning);
+  --color-danger: var(--hs-danger);
+  --color-info: var(--hs-info);
+  --color-neutral: var(--hs-neutral);
+  --color-success-text: var(--hs-success-text);
+  --color-warning-text: var(--hs-warning-text);
+  --color-info-text: var(--hs-info-text);
+  --color-danger-text: var(--hs-danger-text);
+
+  --color-brand-blue: var(--hs-brand-blue);
+  --color-brand-teal: var(--hs-brand-teal);
+
+  --color-chart-world: var(--hs-chart-world);
+  --color-chart-experience: var(--hs-chart-experience);
+  --color-chart-observations: var(--hs-chart-observations);
+  --color-chart-temporal: var(--hs-chart-temporal);
+  --color-chart-semantic: var(--hs-chart-semantic);
+  --color-chart-entity: var(--hs-chart-entity);
+
+  /* P9: status and identity colours as utilities (bg-status-done, text-status-run-failed, from-identity-3a …). */
+  --color-status-triage: var(--status-triage);
+  --color-status-backlog: var(--status-backlog);
+  --color-status-scheduled: var(--status-scheduled);
+  --color-status-todo: var(--status-todo);
+  --color-status-in-progress: var(--status-in-progress);
+  --color-status-in-review: var(--status-in-review);
+  --color-status-blocked: var(--status-blocked);
+  --color-status-done: var(--status-done);
+  --color-status-cancelled: var(--status-cancelled);
+  --color-status-run-queued: var(--status-run-queued);
+  --color-status-run-running: var(--status-run-running);
+  --color-status-run-retry: var(--status-run-retry);
+  --color-status-run-completed: var(--status-run-completed);
+  --color-status-run-failed: var(--status-run-failed);
+  --color-status-run-cancelled: var(--status-run-cancelled);
+}
+
+/* Force the Inter chain on body AND every descendant so no element falls
+   back to the browser's default serif font. The `*` selector covers cases
+   where downstream component CSS doesn't inherit font-family for some
+   reason (form elements, divs with overridden families, etc.) and was the
+   root cause of serif-looking text appearing across the page. */
+html, body, button, input, select, textarea, optgroup {
+  font-family: var(--font-sans), 'Inter', -apple-system, BlinkMacSystemFont,
+    system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+/* Don't override letter-spacing or font-weight on headings — let Tailwind
+   utilities like text-[18px] font-semibold tracking-[-0.02em] win, matching
+   the Figma redesign spec exactly. Inter is loaded via next/font/google so
+   the variable resolves cleanly across all weights. */
+
+code, pre {
+  font-family: var(--font-mono);
+}
+
+
+/* P9 identity marks: the gradient per palette, keyed by the data attribute the component sets. */
+.identity-mark[data-identity-palette="1"] { background: linear-gradient(135deg, var(--identity-1a) 0%, var(--identity-1b) 100%); }
+.identity-mark[data-identity-palette="2"] { background: linear-gradient(135deg, var(--identity-2a) 0%, var(--identity-2b) 100%); }
+.identity-mark[data-identity-palette="3"] { background: linear-gradient(135deg, var(--identity-3a) 0%, var(--identity-3b) 100%); }
+.identity-mark[data-identity-palette="4"] { background: linear-gradient(135deg, var(--identity-4a) 0%, var(--identity-4b) 100%); }
+.identity-mark[data-identity-palette="5"] { background: linear-gradient(135deg, var(--identity-5a) 0%, var(--identity-5b) 100%); }
+.identity-mark[data-identity-palette="6"] { background: linear-gradient(135deg, var(--identity-6a) 0%, var(--identity-6b) 100%); }
+.identity-mark[data-identity-palette="7"] { background: linear-gradient(135deg, var(--identity-7a) 0%, var(--identity-7b) 100%); }
+.identity-mark[data-identity-palette="8"] { background: linear-gradient(135deg, var(--identity-8a) 0%, var(--identity-8b) 100%); }
+.identity-mark[data-identity-palette="9"] { background: linear-gradient(135deg, var(--identity-9a) 0%, var(--identity-9b) 100%); }
+.identity-mark[data-identity-palette="10"] { background: linear-gradient(135deg, var(--identity-10a) 0%, var(--identity-10b) 100%); }
+
+/* Gradient utilities */
+.bg-primary-gradient {
+  background: var(--primary-gradient);
+}
+
+/* Switch primitive states. Tailwind `data-[state=...]` variants don't reach
+   the custom `.bg-primary-gradient` class (it's not a generated utility), so
+   we wire the visible track colors here. Targets Radix's `data-state` on
+   the Switch root rendered by `src/components/ui/switch.tsx`. */
+[data-slot="hs-switch"][data-state="checked"] {
+  background: var(--primary-gradient) !important;
+}
+[data-slot="hs-switch"][data-state="unchecked"] {
+  background-color: #c3cad6; /* between slate-300 and slate-400 — visible on white without feeling heavy */
+}
+.dark [data-slot="hs-switch"][data-state="unchecked"] {
+  background-color: #475569; /* slate-600 — visible on navy card without being loud */
+}
+
+.border-primary-gradient {
+  border-image: var(--primary-gradient) 1;
+}
+
+.text-primary-gradient {
+  background: var(--primary-gradient);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+/* Fix datetime-local calendar icon visibility in both light and dark modes */
+input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+  filter: invert(0.5);
+}
+
+.dark input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+  filter: invert(1);
+}
+
+/* Sonner toast close button: inside the toast, top-right, no circle.
+   Sonner's default is top-left with a circular border that sits half-
+   outside the toast. We strip the chrome AND inset the button so the X
+   is fully inside the toast bounds and visible against the toast bg. */
+[data-sonner-toast][data-styled="true"] [data-close-button] {
+  left: auto !important;
+  right: 6px !important;
+  top: 6px !important;
+  transform: none !important;
+  border: none !important;
+  background: transparent !important;
+  border-radius: 0 !important;
+  width: 16px !important;
+  height: 16px !important;
+}
+[data-sonner-toaster][data-sonner-theme="dark"]
+  [data-sonner-toast]
+  [data-close-button],
+[data-rich-colors="true"][data-sonner-toast] [data-close-button] {
+  background: transparent !important;
+  border: none !important;
+}
+
+/* Soft fade-in (upstream globals.css): the extraction tester's columns and
+   result swap in with it. */
+/* List rows that stream in a page at a time (the nav bank selector pages as it
+   is scrolled). Port of the upstream control plane's utilities. Callers stagger
+   rows with an inline animation-delay, so `both` matters — without it a delayed
+   row would sit fully drawn until its turn came, which is the pop the stagger
+   exists to avoid. */
+@keyframes list-row-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.animate-list-row-enter {
+  animation: list-row-enter 200ms ease-out both;
+}
+
+@keyframes soft-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-soft-fade-in {
+  animation: soft-fade-in 200ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-list-row-enter,
+  .animate-soft-fade-in {
+    animation: none;
+  }
+}
+
+/* The focus indicator of every control the components do not style: a 2px solid ring in --ring, 2px clear of
+   the control. It is at least 3:1 against the page, the card and the decision bar in both themes. `:where` keeps
+   it at zero specificity, so a component that draws its own indicator wins. */
+@layer base {
+  :where(a, button, summary, [role="button"], [tabindex]):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}

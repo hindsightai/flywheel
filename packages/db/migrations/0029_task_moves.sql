@@ -1,0 +1,2 @@
+ALTER TABLE "flywheel"."tasks" ADD COLUMN "moves_measure_id" uuid;--> statement-breakpoint
+ALTER TABLE "flywheel"."tasks" ADD CONSTRAINT "tasks_moves_measure_id_measures_id_fk" FOREIGN KEY ("moves_measure_id") REFERENCES "flywheel"."measures"("id") ON DELETE set null ON UPDATE no action;

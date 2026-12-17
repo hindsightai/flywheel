@@ -1,0 +1,37 @@
+apiVersion: catalog.hindsight/v1
+id: hindsight/process-vendor-invoices
+version: 1.0.0
+definition: definitions/team.yaml
+skills:
+  what-is-normal-in-vendor-invoices: skills/what-is-normal-in-vendor-invoices
+  researching-before-the-plan:
+    source: hindsight/shared-skills@1.0.0#skills/researching-before-the-plan
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  writing-the-north-star:
+    source: hindsight/shared-skills@1.0.0#skills/writing-the-north-star
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  writing-the-first-plan:
+    source: hindsight/shared-skills@1.0.0#skills/writing-the-first-plan
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  changing-the-plan:
+    source: hindsight/shared-skills@1.0.0#skills/changing-the-plan
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  changing-how-the-team-works:
+    source: hindsight/shared-skills@1.0.0#skills/changing-how-the-team-works
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  keeping-hypotheses:
+    source: hindsight/shared-skills@1.0.0#skills/keeping-hypotheses
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  planning-the-schedule-of-a-goal:
+    source: hindsight/shared-skills@1.0.0#skills/planning-the-schedule-of-a-goal
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  reviewing-the-strategy:
+    source: hindsight/shared-skills@1.0.0#skills/reviewing-the-strategy
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  working-in-a-browser:
+    source: hindsight/shared-skills@1.0.0#skills/working-in-a-browser
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+documents:
+  payment-policy: documents/payment-policy.md
+  vendor-record: documents/vendor-record.md
+  payment-record: documents/payment-record.md

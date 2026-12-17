@@ -1,0 +1,142 @@
+/* The look shared by every video: graphite canvas, large type, one meaning per colour.
+   The page sets --W and --H (render.js) and adds the class "portrait" when the frame is taller than wide. */
+:root {
+  --bg: #0c1015;
+  --panel: #141a22;
+  --panel-2: #1a222d;
+  --line: #2a3441;
+  --line-2: #3a4655;
+  --text: #eef2f6;
+  --muted: #94a1b2;
+  --dim: #5f6b7b;
+
+  --green: #76b900;
+  --blue: #5b9cff;
+  --teal: #2ec4b6;
+  --amber: #f5b84a;
+  --grey: #7d8899;
+  --violet: #b392f0;
+  --pass: #45d68f;
+  --fail: #ff6b6b;
+  --warm: #f0ece4;
+
+  --sans: -apple-system, "SF Pro Display", Inter, "Helvetica Neue", Helvetica, Arial, "Liberation Sans", "DejaVu Sans", sans-serif;
+  --mono: "SF Mono", Menlo, Monaco, "DejaVu Sans Mono", "Liberation Mono", monospace;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: var(--W); height: var(--H); overflow: hidden; background: var(--bg); }
+body { font-family: var(--sans); color: var(--text); -webkit-font-smoothing: antialiased; }
+
+#stage { position: absolute; inset: 0; width: var(--W); height: var(--H); overflow: hidden; }
+#bg { position: absolute; inset: 0; }
+#bg .grid {
+  position: absolute; inset: -80px;
+  background-image:
+    linear-gradient(rgba(255,255,255,0.028) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,0.028) 1px, transparent 1px);
+  background-size: 80px 80px;
+}
+#bg .glow { position: absolute; width: 1400px; height: 1400px; border-radius: 50%; filter: blur(40px); }
+.scene { position: absolute; left: 0; right: 0; top: 44px; height: var(--H); will-change: opacity; }
+
+/* Chapter tag, top left */
+#chapter {
+  position: absolute; left: 64px; top: 52px; display: flex; align-items: center; gap: 14px;
+  font-size: 22px; font-weight: 600; letter-spacing: 0.02em; color: var(--muted);
+}
+#chapter .num {
+  width: 34px; height: 34px; border-radius: 50%; background: var(--panel-2); border: 1px solid var(--line-2);
+  display: flex; align-items: center; justify-content: center; font-size: 17px; color: var(--text);
+}
+#series { position: absolute; right: 64px; top: 56px; font-size: 18px; color: var(--dim); letter-spacing: 0.04em; }
+.portrait #chapter { left: 48px; top: 96px; }
+.portrait #series { left: 48px; right: auto; top: 150px; }
+
+/* Building blocks */
+.abs { position: absolute; }
+.h1 { font-size: 76px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.05; }
+.h2 { font-size: 54px; font-weight: 700; letter-spacing: -0.015em; line-height: 1.1; }
+.h3 { font-size: 38px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.15; }
+.body { font-size: 30px; line-height: 1.4; color: var(--text); }
+.small { font-size: 23px; line-height: 1.35; color: var(--muted); }
+.tiny { font-size: 18px; line-height: 1.3; color: var(--dim); letter-spacing: 0.03em; }
+.eyebrow { font-size: 20px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+.mono { font-family: var(--mono); }
+.center { text-align: center; }
+.portrait .h1 { font-size: 80px; }
+.portrait .h2 { font-size: 58px; }
+.portrait .body { font-size: 36px; }
+.portrait .small { font-size: 28px; }
+.portrait .tiny { font-size: 22px; }
+
+.card {
+  position: absolute; background: var(--panel); border: 1.5px solid var(--line); border-radius: 18px;
+  padding: 22px 26px; overflow: hidden;
+}
+.card .eyebrow { font-size: 16px; margin-bottom: 10px; }
+.card .title { font-size: 30px; font-weight: 650; line-height: 1.2; }
+.card .sub { font-size: 22px; color: var(--muted); margin-top: 8px; line-height: 1.35; }
+
+.chip {
+  position: absolute; display: inline-flex; align-items: center; gap: 10px; white-space: nowrap;
+  padding: 10px 18px; border-radius: 999px; font-size: 22px; font-weight: 600;
+  background: var(--panel-2); border: 1.5px solid var(--line-2); color: var(--text);
+}
+.chip .dot { width: 12px; height: 12px; border-radius: 50%; }
+
+.bubble {
+  position: absolute; background: #1d1a15; border: 1.5px solid #4a4234; color: var(--warm);
+  border-radius: 20px 20px 20px 6px; padding: 20px 24px; font-size: 25px; line-height: 1.42;
+}
+.reply {
+  position: absolute; background: #142034; border: 1.5px solid #2b4a78; color: #dce8ff;
+  border-radius: 20px 20px 6px 20px; padding: 18px 22px; font-size: 23px; line-height: 1.4;
+}
+.code {
+  position: absolute; background: #0f141b; border: 1.5px solid var(--line); border-radius: 14px;
+  padding: 20px 24px; font-family: var(--mono); font-size: 20px; line-height: 1.55; color: #c9d4e2; white-space: pre;
+}
+.code .k { color: #ff9f6b; } .code .s { color: #9be08a; } .code .n { color: #8fc7ff; } .code .c { color: var(--dim); }
+
+.table { position: absolute; border-collapse: collapse; font-size: 21px; }
+.table td, .table th { padding: 9px 16px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+.table th { color: var(--muted); font-weight: 600; font-size: 17px; letter-spacing: 0.06em; text-transform: uppercase; }
+
+.bar-track { position: absolute; background: #1b232e; border-radius: 8px; overflow: hidden; }
+.bar-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 8px; }
+
+.badge {
+  position: absolute; width: 46px; height: 46px; border-radius: 50%; display: flex; align-items: center;
+  justify-content: center; font-size: 26px; font-weight: 800; color: #0c1015;
+}
+
+svg.layer { position: absolute; inset: 0; width: var(--W); height: var(--H); overflow: visible; }
+
+/* Captions, rendered on their own layer. Portrait captions sit above the area that Shorts and TikTok cover with
+   their own controls. */
+#captions { position: absolute; left: 0; right: 0; bottom: 54px; display: flex; justify-content: center; }
+#captions .cap {
+  max-width: min(1440px, calc(var(--W) - 120px)); padding: 12px 26px; border-radius: 14px; background: rgba(6, 8, 11, 0.82);
+  font-size: 36px; line-height: 1.32; font-weight: 500; color: #f6f8fa; text-align: center;
+  text-wrap: balance;  /* two even lines, never one word left alone on the second */
+}
+.portrait #captions { bottom: 400px; padding: 0 60px; }
+.portrait #captions .cap { max-width: 960px; font-size: 52px; line-height: 1.28; padding: 16px 30px; border-radius: 18px; }
+
+/* Short captions (script.py CAPTIONS = {'style': 'short'}): 1 to 3 words, heavy rounded type with a dark outline,
+   the spoken word in the accent colour, no box. Centred at about 70 percent of the frame height in portrait. */
+@font-face { font-family: 'Fredoka'; src: url('fonts/Fredoka.ttf'); font-weight: 300 700; }
+@font-face { font-family: 'Caveat Brush'; src: url('fonts/CaveatBrush.ttf'); }
+#captions.words { bottom: auto; top: 0; height: var(--H); align-items: center; }
+#captions .shortcap { transform: translateY(calc(var(--H) * 0.36)); }
+#captions .shortcap {
+  font-family: 'Fredoka', var(--sans); font-weight: 700; font-size: 60px; line-height: 1.1; color: #ffffff;
+  text-align: center; white-space: nowrap; letter-spacing: 0.005em;
+  -webkit-text-stroke: 14px #1a1424; paint-order: stroke fill;
+  filter: drop-shadow(0 5px 0 rgba(26, 20, 36, 0.55));
+}
+body:not(.portrait) #captions .shortcap { font-size: 64px; }
+#captions .shortcap .on { color: #ffb21d; }
+.portrait #captions.words { padding: 0 60px; }
+.portrait #captions .shortcap { font-size: 74px; transform: translateY(380px); }

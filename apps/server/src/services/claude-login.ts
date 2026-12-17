@@ -1,0 +1,139 @@
+import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import type { EventEmitter } from "node:events";
+import { EventEmitter as NodeEventEmitter } from "node:events";
+import type { ClaudeLoginSession, ClaudeLoginStatus } from "@hindsightai/shared";
+import { ConflictError, NotFoundError } from "../errors";
+
+/** A pseudo-terminal child: `data` events carry the terminal stream, `exit` the code; write() sends keystrokes. */
+export interface PtyChild extends EventEmitter {
+  write(input: string): void;
+  kill(): void;
+}
+
+export interface ClaudeLoginDeps {
+  spawnPty: () => PtyChild;
+  storeToken: (companyId: string, token: string) => Promise<void>;
+  /** Pause between the code and the Return key so the CLI's paste handling settles (150 ms on the real CLI). */
+  settleMs?: number;
+}
+
+const URL_RE = /https:\/\/claude\.(?:ai|com)\/(?:cai\/)?oauth\/authorize\?[^\s"'<>]+/;
+const PROMPT_RE = /paste\s+code\s+here/i;
+const TOKEN_RE = /CLAUDE_CODE_OAUTH_TOKEN=([A-Za-z0-9_\-.]+)/;
+// Ink redraws with ANSI escapes and carriage returns; strip them before matching. Built from the character code
+// because an escape character in a regular-expression literal is exactly what `no-control-regex` forbids.
+const ANSI_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[A-Za-z]`, "g");
+
+export function parseSetupTokenOutput(text: string): { url: string | null; promptSeen: boolean; token: string | null } {
+  const clean = text.replace(ANSI_RE, "").replace(/\r/g, "\n");
+  return { url: clean.match(URL_RE)?.[0] ?? null, promptSeen: PROMPT_RE.test(clean), token: clean.match(TOKEN_RE)?.[1] ?? null };
+}
+
+/**
+ * The real PTY: `script` lends `claude setup-token` a terminal without a native module.
+ * macOS: /usr/bin/script -q /dev/null claude setup-token · Linux (util-linux): script -qfc "claude setup-token" /dev/null
+ */
+export function spawnSetupTokenPty(): PtyChild {
+  const args = process.platform === "darwin" ? ["-q", "/dev/null", "claude", "setup-token"] : ["-qfc", "claude setup-token", "/dev/null"];
+  const child = spawn("script", args, { env: { ...process.env, TERM: "xterm-256color", NO_COLOR: "1" }, stdio: ["pipe", "pipe", "pipe"] });
+  const emitter = new NodeEventEmitter() as PtyChild;
+  child.stdout.on("data", (b: Buffer) => emitter.emit("data", b.toString("utf8")));
+  child.stderr.on("data", (b: Buffer) => emitter.emit("data", b.toString("utf8")));
+  child.once("error", (err: Error) => emitter.emit("error", err));
+  child.once("exit", (code) => emitter.emit("exit", code ?? 1));
+  emitter.write = (input) => void child.stdin.write(input);
+  emitter.kill = () => void child.kill("SIGKILL");
+  return emitter;
+}
+
+interface Session {
+  view: ClaudeLoginSession;
+  companyId: string;
+  pty: PtyChild;
+  buffer: string;
+  /**
+   * The token has been read out of the stream and is on its way to the vault, so the terminal is being killed on
+   * purpose and the exit that follows is expected. Without this the kill below raced its own store: the exit handler
+   * saw a still-live session and wrote "Claude Code exited before the sign-in finished", and the store's own result
+   * landed afterwards, if it landed first at all. The operator could be told a sign-in failed whose token was
+   * already safely stored. What decides the outcome now is the store, and nothing else.
+   */
+  capturing: boolean;
+}
+const LIVE: readonly ClaudeLoginStatus[] = ["starting", "waiting_for_code", "completing"];
+
+/**
+ * One sign-in at a time, in memory. Nothing it sees is persisted except the token, which goes straight into the
+ * company's secrets; the session view never carries the token, and a failure message never quotes the stream.
+ */
+export function createClaudeLoginService(deps: ClaudeLoginDeps) {
+  const sessions = new Map<string, Session>();
+  const settleMs = deps.settleMs ?? 150;
+  const MAX_BUFFER = 64 * 1024;
+
+  const active = () => [...sessions.values()].find((s) => LIVE.includes(s.view.status));
+
+  function finish(s: Session, status: ClaudeLoginStatus, error: string | null = null) {
+    s.view = { ...s.view, status, url: null, error };
+    s.buffer = "";
+    setTimeout(() => sessions.delete(s.view.id), 10 * 60 * 1000).unref();
+  }
+
+  return {
+    async start(input: { companyId: string }): Promise<ClaudeLoginSession> {
+      if (active()) throw new ConflictError("A Claude Code sign-in is already in progress", { field: "session" });
+      const pty = deps.spawnPty();
+      const s: Session = { view: { id: randomUUID(), status: "starting", url: null, error: null }, companyId: input.companyId, pty, buffer: "", capturing: false };
+      sessions.set(s.view.id, s);
+      pty.on("data", (chunk: string) => {
+        if (s.capturing || !LIVE.includes(s.view.status)) return;
+        s.buffer = (s.buffer + chunk).slice(-MAX_BUFFER);
+        const parsed = parseSetupTokenOutput(s.buffer);
+        if (parsed.token) {
+          const token = parsed.token;
+          s.buffer = "";
+          s.capturing = true;
+          void deps.storeToken(s.companyId, token).then(
+            () => finish(s, "completed"),
+            (err: unknown) => finish(s, "failed", `Could not store the sign-in: ${err instanceof Error ? err.message : "unknown error"}`),
+          );
+          pty.kill();
+          return;
+        }
+        if (s.view.status === "starting" && parsed.url && parsed.promptSeen) s.view = { ...s.view, status: "waiting_for_code", url: parsed.url };
+      });
+      pty.on("error", (err: Error) => {
+        if (s.capturing || !LIVE.includes(s.view.status)) return;
+        finish(s, "failed", `Could not start the Claude Code sign-in: ${err.message}`);
+      });
+      pty.once("exit", (code: number) => {
+        if (s.capturing || !LIVE.includes(s.view.status)) return;
+        finish(s, "failed", code === 0 ? "Claude Code ended the sign-in without a token" : `Claude Code exited with code ${code} before the sign-in finished`);
+      });
+      return s.view;
+    },
+    get(id: string): ClaudeLoginSession | null {
+      return sessions.get(id)?.view ?? null;
+    },
+    async submitCode(id: string, code: string): Promise<ClaudeLoginSession> {
+      const s = sessions.get(id);
+      if (!s) throw new NotFoundError("Sign-in session not found", { sessionId: id });
+      if (s.view.status !== "waiting_for_code") throw new ConflictError("This sign-in is not waiting for a code", { status: s.view.status });
+      s.view = { ...s.view, status: "completing", url: null };
+      s.pty.write(code);
+      await new Promise((r) => setTimeout(r, settleMs));
+      s.pty.write("\r");
+      return s.view;
+    },
+    cancel(id: string): ClaudeLoginSession {
+      const s = sessions.get(id);
+      if (!s) throw new NotFoundError("Sign-in session not found", { sessionId: id });
+      if (!LIVE.includes(s.view.status)) return s.view;
+      finish(s, "cancelled");
+      s.pty.kill();
+      return s.view;
+    },
+  };
+}
+export type ClaudeLoginService = ReturnType<typeof createClaudeLoginService>;

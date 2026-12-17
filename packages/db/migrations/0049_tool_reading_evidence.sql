@@ -1,0 +1,1 @@
+ALTER TABLE "flywheel"."tool_invocations" ADD COLUMN "reading_evidence" jsonb;

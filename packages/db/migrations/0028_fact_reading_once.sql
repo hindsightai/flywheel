@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "facts_task_measure_read_at_unique" ON "flywheel"."facts" USING btree ("task_id","measure_id","read_at") WHERE "flywheel"."facts"."task_id" IS NOT NULL;

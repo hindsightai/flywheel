@@ -1,0 +1,1 @@
+ALTER TABLE "flywheel"."teams" ADD COLUMN "hindsight_bank_id" text;

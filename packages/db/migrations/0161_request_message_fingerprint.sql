@@ -1,0 +1,1 @@
+ALTER TABLE "flywheel"."request_thread_messages" ADD COLUMN "request_fingerprint" text;

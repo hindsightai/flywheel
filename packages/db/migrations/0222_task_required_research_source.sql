@@ -1,0 +1,1 @@
+ALTER TABLE "flywheel"."tasks" ADD COLUMN "required_source" jsonb;

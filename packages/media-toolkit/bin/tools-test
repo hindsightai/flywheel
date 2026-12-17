@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""Run the tests of the media toolkit's tools.
+
+    tools-test qc clip              the tests of these tools
+    tools-test --changed REV        the tests of every tool with a file changed between REV and HEAD (in git)
+    tools-test --all                every tool's tests (test.sh runs this)
+
+Each tool prints its pass count and every skipped test with the reason. Exit status 0 when every test passed, 1 when
+one failed, 2 for a usage error. Standard library only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+# qc's and pixel-art's tests need svgelements, Pillow and numpy: the media install's venv (QC_VENV), else any Python
+# with them.
+QC_PYTHON = Path(os.environ.get("QC_VENV", "/opt/qc-venv")) / "bin" / "python3"
+
+
+@dataclass(frozen=True)
+class Suite:
+    tool: str
+    start: str = "."  # the folder unittest discovers tests in, from the tool's folder
+    pattern: str = "test*.py"
+    qc_python: bool = False
+    folder: str = ''  # the folder the tests run in, when it is not the tool's own
+
+    @property
+    def cwd(self) -> Path:
+        return REPO / (self.folder or self.tool)
+
+
+SUITES = {s.tool: s for s in (
+    Suite("video-engine", start="tests"),
+    Suite("qc", pattern="test_*.py", qc_python=True),
+    Suite("pixel-art", pattern="test_*.py", qc_python=True),
+    Suite("project-backup", pattern="test_*.py"),
+    Suite("clip", pattern="test_*.py"),
+    Suite("export", pattern="test_*.py"),
+    Suite("imagegen", pattern="test_*.py"),
+    # the one-engine tests (video-engine/tests/test_one_engine.py) also guard qc against branching on the format, so a
+    # change to qc runs them too
+    Suite("one-engine", start="tests", pattern="test_one_engine.py", qc_python=True, folder="video-engine"),
+)}
+# clip imports the engine's finish, formats and voice modules, and export its formats, schema and ad_breaks modules, so
+# a change to the engine runs their tests too.
+ALSO = {"qc": ("one-engine",), "video-engine": ("clip", "export")}
+# Runs one suite like `python3 -m unittest discover`, then writes the count, the skips with their reasons and the
+# outcome as JSON to the file in argv[3].
+RUNNER = r"""
+import json, sys, unittest
+start, pattern, out = sys.argv[1:4]
+result = unittest.TextTestRunner(verbosity=1).run(unittest.defaultTestLoader.discover(start, pattern=pattern))
+with open(out, "w") as f:
+    json.dump({"ran": result.testsRun, "ok": result.wasSuccessful(),
+               "skipped": [[test.id(), reason] for test, reason in result.skipped]}, f)
+sys.exit(0 if result.wasSuccessful() else 1)
+"""
+
+
+class UsageError(Exception):
+    pass
+
+
+def changed_tools(rev: str) -> list[str]:
+    out = subprocess.run(["git", "-C", str(REPO), "diff", "--name-only", "--relative", f"{rev}..HEAD"],
+                         capture_output=True, text=True)
+    if out.returncode != 0:
+        raise UsageError(f"git diff {rev}..HEAD failed: {out.stderr.strip()}")
+    tops = {line.split("/", 1)[0] for line in out.stdout.splitlines() if "/" in line}
+    return expand(sorted(t for t in tops if t in SUITES))
+
+
+def expand(tools: list[str]) -> list[str]:
+    wanted = list(tools)
+    for t in tools:
+        wanted += [a for a in ALSO.get(t, ()) if a not in wanted]
+    return wanted
+
+
+@dataclass
+class Result:
+    passed: bool
+    ran: int
+    skipped: list[tuple[str, str]]  # (test, reason)
+
+
+def run(suite: Suite) -> Result:
+    python = str(QC_PYTHON) if suite.qc_python and QC_PYTHON.exists() else sys.executable
+    started = time.monotonic()
+    print(f"tools-test: {suite.tool} ...", file=sys.stderr, flush=True)
+    with tempfile.TemporaryDirectory(prefix="tools-test-") as tmp:
+        report = Path(tmp) / "report.json"
+        res = subprocess.run([python, "-c", RUNNER, suite.start, suite.pattern, str(report)], cwd=suite.cwd,
+                             capture_output=True, text=True)
+        data = json.loads(report.read_text()) if report.exists() else {"ran": 0, "ok": False, "skipped": []}
+    seconds = time.monotonic() - started
+    skipped = [(str(test), str(reason)) for test, reason in data["skipped"]]
+    if res.returncode != 0 or not data["ok"]:
+        sys.stderr.write(res.stdout + res.stderr)
+        print(f"tools-test: {suite.tool} FAILED in {seconds:.0f} s", file=sys.stderr)
+        return Result(False, int(data["ran"]), skipped)
+    print(f"tools-test: {suite.tool} passed in {seconds:.0f} s ({data['ran']} tests, {len(skipped)} skipped)",
+          file=sys.stderr)
+    for test, reason in skipped:
+        print(f"tools-test:   skipped {test}: {reason}", file=sys.stderr)
+    return Result(True, int(data["ran"]), skipped)
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="tools-test", description=(__doc__ or "").splitlines()[0])
+    parser.add_argument("tools", nargs="*", help=f"one or more of: {', '.join(SUITES)}")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--changed", metavar="REV", help="test the tools changed between REV and HEAD")
+    group.add_argument("--all", action="store_true", help="test every tool")
+    args = parser.parse_args(argv)
+    try:
+        if args.all:
+            tools = list(SUITES)
+        elif args.changed:
+            tools = changed_tools(args.changed)
+        else:
+            unknown = [t.rstrip("/") for t in args.tools if t.rstrip("/") not in SUITES]
+            if unknown or not args.tools:
+                raise UsageError(f"name a tool ({', '.join(SUITES)}), or use --changed REV or --all")
+            tools = expand([t.rstrip("/") for t in args.tools])
+    except UsageError as err:
+        print(f"tools-test: {err}", file=sys.stderr)
+        return 2
+    if not tools:
+        print("tools-test: no tool with tests changed", file=sys.stderr)
+        return 0
+    if "video-engine" in tools:  # its suite already runs the one-engine tests
+        tools = [t for t in tools if t != "one-engine"]
+    results = [run(SUITES[t]) for t in tools]
+    ran = sum(r.ran for r in results)
+    skipped = sum(len(r.skipped) for r in results)
+    failed = [t for t, r in zip(tools, results) if not r.passed]
+    print(f"tools-test: {ran} tests in {len(tools)} tools, {ran - skipped} ran, {skipped} skipped"
+          + (f"; FAILED: {', '.join(failed)}" if failed else "; all passed"), file=sys.stderr)
+    return 0 if not failed else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

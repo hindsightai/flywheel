@@ -1,0 +1,13 @@
+{
+  "name": "@hindsightai/hindsight-client",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "typecheck": "tsc --noEmit", "test": "vitest run" },
+  "dependencies": {
+    "@hindsightai/shared": "workspace:*",
+    "@vectorize-io/hindsight-client": "1.0.0"
+  },
+  "devDependencies": { "@types/node": "^24.10.0", "vitest": "^5.0.5" }
+}

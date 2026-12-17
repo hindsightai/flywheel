@@ -1,0 +1,1 @@
+ALTER TABLE "flywheel"."rules" ADD COLUMN "reason" text;

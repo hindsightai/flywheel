@@ -1,0 +1,71 @@
+apiVersion: catalog.hindsight/v1
+id: hindsight/run-a-youtube-channel
+version: 1.0.1
+definition: definitions/team.yaml
+skills:
+  designing-and-animating-a-video:
+    source: hindsight/run-a-youtube-channel@1.0.0#skills/designing-and-animating-a-video
+    releaseDigest: 4b89a3a3a1df06eed1cf8c7928576cc28d0d349fe67d69cd41d9e03b9dc05632
+  finding-the-channel-with-the-boss:
+    source: hindsight/run-a-youtube-channel@1.0.0#skills/finding-the-channel-with-the-boss
+    releaseDigest: 4b89a3a3a1df06eed1cf8c7928576cc28d0d349fe67d69cd41d9e03b9dc05632
+  inspecting-a-video-before-it-goes-out:
+    source: hindsight/run-a-youtube-channel@1.0.0#skills/inspecting-a-video-before-it-goes-out
+    releaseDigest: 4b89a3a3a1df06eed1cf8c7928576cc28d0d349fe67d69cd41d9e03b9dc05632
+  researching-a-video-topic:
+    source: hindsight/run-a-youtube-channel@1.0.0#skills/researching-a-video-topic
+    releaseDigest: 4b89a3a3a1df06eed1cf8c7928576cc28d0d349fe67d69cd41d9e03b9dc05632
+  uploading-a-video:
+    source: hindsight/run-a-youtube-channel@1.0.0#skills/uploading-a-video
+    releaseDigest: 4b89a3a3a1df06eed1cf8c7928576cc28d0d349fe67d69cd41d9e03b9dc05632
+  what-is-normal-on-a-youtube-channel:
+    source: hindsight/run-a-youtube-channel@1.0.0#skills/what-is-normal-on-a-youtube-channel
+    releaseDigest: 4b89a3a3a1df06eed1cf8c7928576cc28d0d349fe67d69cd41d9e03b9dc05632
+  working-on-the-youtube-channel:
+    source: hindsight/run-a-youtube-channel@1.0.0#skills/working-on-the-youtube-channel
+    releaseDigest: 4b89a3a3a1df06eed1cf8c7928576cc28d0d349fe67d69cd41d9e03b9dc05632
+  writing-and-reviewing-a-video-script:
+    source: hindsight/run-a-youtube-channel@1.0.0#skills/writing-and-reviewing-a-video-script
+    releaseDigest: 4b89a3a3a1df06eed1cf8c7928576cc28d0d349fe67d69cd41d9e03b9dc05632
+  researching-before-the-plan:
+    source: hindsight/shared-skills@1.0.0#skills/researching-before-the-plan
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  writing-the-north-star:
+    source: hindsight/shared-skills@1.0.0#skills/writing-the-north-star
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  writing-the-first-plan:
+    source: hindsight/shared-skills@1.0.0#skills/writing-the-first-plan
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  changing-the-plan:
+    source: hindsight/shared-skills@1.0.0#skills/changing-the-plan
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  changing-how-the-team-works:
+    source: hindsight/shared-skills@1.0.0#skills/changing-how-the-team-works
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  keeping-hypotheses:
+    source: hindsight/shared-skills@1.0.0#skills/keeping-hypotheses
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  planning-the-schedule-of-a-goal:
+    source: hindsight/shared-skills@1.0.0#skills/planning-the-schedule-of-a-goal
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  reviewing-the-strategy:
+    source: hindsight/shared-skills@1.0.0#skills/reviewing-the-strategy
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+documents:
+  release-record:
+    source: hindsight/run-a-youtube-channel@1.0.0#documents/release-record
+    releaseDigest: 4b89a3a3a1df06eed1cf8c7928576cc28d0d349fe67d69cd41d9e03b9dc05632
+  channel-changes:
+    source: hindsight/run-a-youtube-channel@1.0.0#documents/channel-changes
+    releaseDigest: 4b89a3a3a1df06eed1cf8c7928576cc28d0d349fe67d69cd41d9e03b9dc05632
+  channel-study:
+    source: hindsight/run-a-youtube-channel@1.0.0#documents/channel-study
+    releaseDigest: 4b89a3a3a1df06eed1cf8c7928576cc28d0d349fe67d69cd41d9e03b9dc05632
+  targets:
+    source: hindsight/run-a-youtube-channel@1.0.0#documents/targets
+    releaseDigest: 4b89a3a3a1df06eed1cf8c7928576cc28d0d349fe67d69cd41d9e03b9dc05632
+components:
+  production-tools: { file: components/production-tools.yaml }
+stageRequirements:
+  build:
+    - { id: hindsight/local-media-toolkit@1 }

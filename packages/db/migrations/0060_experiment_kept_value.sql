@@ -1,0 +1,1 @@
+ALTER TABLE "flywheel"."experiments" ADD COLUMN "kept_value" text;

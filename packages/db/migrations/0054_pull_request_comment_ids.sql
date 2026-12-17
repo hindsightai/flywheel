@@ -1,0 +1,1 @@
+ALTER TABLE "flywheel"."pull_requests" DROP COLUMN "last_comment_id";

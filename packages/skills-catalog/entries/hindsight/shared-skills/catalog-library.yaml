@@ -1,0 +1,15 @@
+apiVersion: catalog.hindsight/v1
+id: hindsight/shared-skills
+version: 1.0.0
+skills:
+  answering-a-chat-message: skills/answering-a-chat-message
+  changing-how-the-team-works: skills/changing-how-the-team-works
+  changing-the-plan: skills/changing-the-plan
+  keeping-hypotheses: skills/keeping-hypotheses
+  planning-the-schedule-of-a-goal: skills/planning-the-schedule-of-a-goal
+  researching-before-the-plan: skills/researching-before-the-plan
+  reviewing-the-strategy: skills/reviewing-the-strategy
+  working-in-a-browser: skills/working-in-a-browser
+  writing-down-a-suggestion: skills/writing-down-a-suggestion
+  writing-the-first-plan: skills/writing-the-first-plan
+  writing-the-north-star: skills/writing-the-north-star

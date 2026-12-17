@@ -1,0 +1,94 @@
+/**
+ * Task A3: the labeled set of the decision model, and the numbers a calibration prints from it.
+ *
+ * The set is JSONL. One line is one case: `{ "decision", "state", "options", "label" }`, and an optional
+ * `instructions`. A case with no instructions uses the instructions of its decision below. The runner is
+ * `eval/decide-calibration/run.ts`. This file has no I/O, so a unit test reads it.
+ */
+import { DECIDE_KINDS, type DecideKind } from "@hindsightai/db";
+import { z } from "zod";
+import { D1_INSTRUCTIONS } from "../services/decide-instructions";
+
+/** The step of the confidence table. */
+export const STEP = 0.05;
+/** Spec §10: a threshold is the lowest step where the accuracy at or above it is at least this. */
+export const TARGET_ACCURACY = 0.95;
+
+/**
+ * The instructions of a case that gives none. They are the constant that the feedback router sends for D1
+ * (services/decide-instructions.ts), so a calibration measures what the server asks.
+ */
+export const DEFAULT_INSTRUCTIONS: Record<DecideKind, string> = {
+  d1: D1_INSTRUCTIONS,
+};
+
+const Case = z.object({
+  decision: z.enum(DECIDE_KINDS),
+  state: z.string().min(1),
+  instructions: z.string().min(1).optional(),
+  options: z.array(z.string().min(1)).min(2),
+  label: z.string().min(1),
+});
+export type LabeledCase = z.infer<typeof Case> & { line: number; instructions: string };
+
+/** The cases of a JSONL text. A bad line throws an error that names its line number. Blank lines are skipped. */
+export function parseLabeledSet(text: string): LabeledCase[] {
+  const cases: LabeledCase[] = [];
+  for (const [index, raw] of text.split("\n").entries()) {
+    const line = index + 1;
+    if (raw.trim() === "") continue;
+    let value: unknown;
+    try {
+      value = JSON.parse(raw);
+    } catch {
+      throw new Error(`Line ${line}: it is not JSON.`);
+    }
+    const parsed = Case.safeParse(value);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0]!;
+      throw new Error(`Line ${line}: ${issue.path.join(".") || "the case"}: ${issue.message}`);
+    }
+    const c = parsed.data;
+    if (new Set(c.options).size !== c.options.length) throw new Error(`Line ${line}: an option is there twice.`);
+    if (!c.options.includes(c.label)) throw new Error(`Line ${line}: the label "${c.label}" is not one of the options.`);
+    const instructions = c.instructions ?? DEFAULT_INSTRUCTIONS[c.decision];
+    cases.push({ ...c, instructions, line });
+  }
+  return cases;
+}
+
+/** One answer of the model to one case. A null confidence is an answer the model did not give. */
+export interface ScoredAnswer {
+  confidence: number | null;
+  correct: boolean;
+}
+
+/** One row of the table: the answers at or above `step`, and the share of the answers below it. */
+export interface CalibrationRow {
+  step: number;
+  /** The answers at or above the step. */
+  decided: number;
+  /** Their accuracy. Null when no answer is at or above the step. */
+  accuracy: number | null;
+  /** The share of all answers below the step. The server does not act on them. An unreachable answer counts here. */
+  askedShare: number;
+}
+
+const round = (value: number) => Math.round(value * 100) / 100;
+
+/** The table of a calibration, in steps of 0.05 from 0 to 1. */
+export function calibrationTable(answers: ScoredAnswer[]): CalibrationRow[] {
+  const rows: CalibrationRow[] = [];
+  for (let i = 0; i <= Math.round(1 / STEP); i++) {
+    const step = round(i * STEP);
+    const above = answers.filter((a) => a.confidence !== null && a.confidence >= step);
+    const correct = above.filter((a) => a.correct).length;
+    rows.push({ step, decided: above.length, accuracy: above.length === 0 ? null : correct / above.length, askedShare: answers.length === 0 ? 0 : (answers.length - above.length) / answers.length });
+  }
+  return rows;
+}
+
+/** The lowest step whose accuracy is at least the target. Null when no step reaches it. */
+export function lowestPassingStep(rows: CalibrationRow[], target = TARGET_ACCURACY): number | null {
+  return rows.find((row) => row.accuracy !== null && row.accuracy >= target)?.step ?? null;
+}
