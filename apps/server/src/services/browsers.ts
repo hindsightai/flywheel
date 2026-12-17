@@ -10,7 +10,7 @@ import { BrowserCapacityWait, registerBrowserWait, wakeBrowserWaiters, reservedB
 import { stat } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { and, asc, desc, eq, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
-import { agents, businessFunctions, routineRuns, routines, evidenceTypeVersions, finalStagePolicies, deliverableTypes, browserIdentities, browserInstances, browserRuns, browserSessions, browserSettings, environmentLeases, newId, runs, tasks, toolConnections, type Database, type Executor } from "@hindsightai/db";
+import { agents, businessFunctions, routineRuns, routines, evidenceTypeVersions, finalStagePolicies, deliverableTypes, browserIdentities, browserInstances, browserRuns, browserSessions, browserSettings, environmentLeases, newId, runs, taskActivity, tasks, toolConnections, type Database, type Executor } from "@hindsightai/db";
 import { BROWSER_IDLE_MS, BROWSER_VIEWPORT_PRESETS, HOSTED_BROWSER_TOOL_NAMES, LOCAL_BROWSER_TOOL_NAMES, type HostedBrowserToolName, type LocalBrowserToolName, type BrowserControl, type CompanyBrowserEgress, type BrowserDevice, type BrowserIdentity, type BrowserIdentityCreate, type BrowserIdentityPatch, type BrowserInputEvent, type BrowserProvider, type BrowserRunStatus, type BrowserSaveLogin, type BrowserSessionStatus, type BrowserSettings, type BrowserSignIn, type BrowserView, type BrowserViewer, type BrowserViewportPreset, type CompanyBrowser, type BrowserOpen, type TaskBrowser } from "@hindsightai/shared";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
@@ -64,7 +64,7 @@ export interface BrowserServiceDeps {
   /** The connection's key for the profile list, and the vault a saved login's state and proxy live in. */
   secrets: Pick<SecretsService, "resolveForTool" | "put" | "readValue" | "remove">;
   /** For the company's sign-in task, where a person signs an identity in through the live view. */
-  tasks?: Pick<TaskService, "create"> | undefined;
+  tasks?: Pick<TaskService, "createWithin"> | undefined;
   /** How requests reach Browser Use Cloud; a test is the provider. */
   request: BrowserUseRequest;
   /** A CDP command against a hosted browser, for resizing. Injected so a test need not open a socket. */
@@ -231,6 +231,15 @@ function asksToSignInFor(url: string, tree: string, origins: readonly string[]):
 }
 const SIGN_IN_TASK_TITLE = "Browser sign-ins";
 const SIGN_IN_TASK_MARKER = "[browser-sign-ins]";
+
+// A task's creation activity is immutable. Renaming a sign-in task cannot change who can open its browser.
+const teamBrowserSignInTask = sql<boolean>`exists (select 1 from ${taskActivity}
+  where ${taskActivity.taskId} = ${tasks.id} and ${taskActivity.kind} = 'created'
+    and ${taskActivity.data}->>'teamBrowserSignIn' = 'true')`;
+
+function browserTaskVisibleTo(userId: string | null) {
+  return and(mailVisibleTo(userId), or(sql`not ${teamBrowserSignInTask}`, userId ? eq(tasks.createdById, userId) : undefined));
+}
 const identityKeys = (id: string) => {
   const hex = id.replace(/-/g, "").toUpperCase();
   return { state: `BROWSER_IDENTITY_${hex}_STATE`, proxy: `BROWSER_IDENTITY_${hex}_PROXY` };
@@ -757,7 +766,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       .leftJoin(businessFunctions, and(eq(businessFunctions.companyId, companyId),
         eq(businessFunctions.id, sql`coalesce(${tasks.businessFunctionId}, ${routines.businessFunctionId})`)))
       .leftJoin(agents, and(eq(agents.companyId, companyId), eq(tasks.assigneeKind, "agent"), eq(agents.id, tasks.assigneeId)))
-      .where(and(eq(tasks.companyId, companyId), mailVisibleTo(userId), inArray(owner, teamIds)))
+      .where(and(eq(tasks.companyId, companyId), browserTaskVisibleTo(userId), inArray(owner, teamIds)))
       .orderBy(owner, desc(tasks.createdAt), tasks.id);
     return new Map(rows.map(row => [row.teamId, row.taskId]));
   }
@@ -1154,13 +1163,24 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     return row;
   }
 
-  /** The company's one task for signing logins in, made the first time it is needed. */
-  async function signInTask(companyId: string, user: { id: string }): Promise<{ id: string; identifier: string }> {
-    const [existing] = await db.select({ id: tasks.id, identifier: tasks.identifier }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, SIGN_IN_TASK_TITLE), sql`${tasks.description} like ${SIGN_IN_TASK_MARKER + "%"}`)).limit(1);
-    if (existing) return existing;
-    if (!deps.tasks) throw new ConflictError("This instance cannot make the sign-in task");
-    const created = await deps.tasks.create(companyId, { title: SIGN_IN_TASK_TITLE, description: `${SIGN_IN_TASK_MARKER} Browsers opened here are for signing saved logins in. Open the Browser tab, sign in, and press I have signed in.`, status: "todo", priority: 0, assignee: null, parentTaskId: null } as Parameters<TaskService["create"]>[1], { kind: "user", id: user.id });
-    return { id: created.id, identifier: created.identifier };
+  async function signInTask(companyId: string, user: { id: string }, teamId: string | null = null): Promise<{ id: string; identifier: string }> {
+    return db.transaction(async tx => {
+      await lockCompany(tx, companyId);
+      const [existing] = await tx.select({ id: tasks.id, identifier: tasks.identifier }).from(tasks).where(and(
+        eq(tasks.companyId, companyId),
+        teamId
+          ? and(eq(tasks.teamId, teamId), eq(tasks.createdById, user.id), teamBrowserSignInTask)
+          : and(isNull(tasks.teamId), eq(tasks.title, SIGN_IN_TASK_TITLE), sql`${tasks.description} like ${SIGN_IN_TASK_MARKER + "%"}`, sql`not ${teamBrowserSignInTask}`),
+        browserTaskVisibleTo(user.id),
+      )).limit(1);
+      if (existing) return existing;
+      if (!deps.tasks) throw new ConflictError("This instance cannot make the sign-in task");
+      const created = await deps.tasks.createWithin(tx, companyId, {
+        title: SIGN_IN_TASK_TITLE, description: `${SIGN_IN_TASK_MARKER} Browsers opened here are for signing saved logins in. Open the Browser tab, sign in, and press I have signed in.`,
+        status: teamId ? "done" : "todo", priority: 0, assignee: null, parentTaskId: null, dueDate: null, ...(teamId && { teamId }),
+      }, { kind: "user", id: user.id }, { teamBrowserSignIn: !!teamId });
+      return { id: created.id, identifier: created.identifier };
+    });
   }
 
   // ---- the agent's side ----
@@ -1928,7 +1948,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
 
     async scopeOfPerson(companyId: string, taskId: string | undefined, userId: string) {
       if (!taskId) return null;
-      const [task] = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId), mailVisibleTo(userId)));
+      const [task] = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId), browserTaskVisibleTo(userId)));
       if (!task) throw new NotFoundError("Task not found", { taskId });
       return browserScopeOfTask(db, companyId, task.id);
     },
@@ -1986,7 +2006,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
        */
       let here: { id: string; identifier: string } | null = null;
       if (input.taskId) {
-        const [task] = await db.select({ id: tasks.id, identifier: tasks.identifier }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, input.taskId), mailVisibleTo(user.id))).limit(1);
+        const [task] = await db.select({ id: tasks.id, identifier: tasks.identifier }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, input.taskId), browserTaskVisibleTo(user.id))).limit(1);
         if (!task) throw new NotFoundError("Task not found", { taskId: input.taskId });
         here = task;
       }
@@ -2000,7 +2020,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       if (identity && !loginInScope(identity, scope)) throw new ForbiddenError("That saved login belongs to another team");
       // One window: the browser already open goes where they asked, rather than a second one being refused. It
       // moves to the task the person is on.
-      const already = await openBrowserOfPerson(companyId, connection.id, identity, scope);
+      const already = await openBrowserOfPerson(companyId, connection.id, identity, scope, user.id);
       if (already) {
         if (here && already.taskId !== here.id) await db.update(browserSessions).set({ taskId: here.id, updatedAt: new Date() }).where(eq(browserSessions.id, already.id));
         const handle = await reach(already);
@@ -2263,6 +2283,13 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       const [updated] = await db.update(browserIdentities).set({ ...checked, status: verdict.status }).where(eq(browserIdentities.id, id)).returning();
       return identityView(updated!);
     },
+    async signInTaskForRequest(companyId: string, user: { id: string }, teamId: string | null, sourceTaskId: string | null) {
+      if (sourceTaskId) {
+        const [visible] = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, sourceTaskId), browserTaskVisibleTo(user.id)));
+        if (visible && (!teamId || await browserScopeOfTask(db, companyId, visible.id) === teamId)) return visible.id;
+      }
+      return (await signInTask(companyId, user, teamId)).id;
+    },
     /** A browser for a person to sign in with, on the company's sign-in task, already at the site. */
     async signIn(companyId: string, connectionId: string, id: string, user: { id: string }, teamId: string | null = null, sourceTaskId?: string | null): Promise<BrowserSignIn> {
       const connection = await connectionRow(companyId, connectionId);
@@ -2272,7 +2299,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       if (teamId && (!sourceTask || await browserScopeOfTask(db, companyId, sourceTask.id) !== teamId)) throw new ForbiddenError("This login needs a task belonging to its team");
       const task = sourceTask ?? await signInTask(companyId, user);
       // One window: a browser this person already has open is sent to the site rather than refused a second one.
-      const already = await openBrowserOfPerson(companyId, connectionId, row, row.teamId);
+      const already = await openBrowserOfPerson(companyId, connectionId, row, row.teamId, user.id);
       if (already) {
         const handle = await reach(already);
         if (handle && row.checkUrl) await handle.navigate(row.checkUrl).catch(() => undefined);
@@ -2578,7 +2605,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
    *
    * Anything else gets its own window, and a provider that allows only one says so.
    */
-  async function openBrowserOfPerson(companyId: string, connectionId: string, wanted: IdentityRow | null, scope: string | null): Promise<SessionRow | null> {
+  async function openBrowserOfPerson(companyId: string, connectionId: string, wanted: IdentityRow | null, scope: string | null, userId: string): Promise<SessionRow | null> {
     // Only a browser in the same profile: a person's browser of one function never opens another function's login.
     const profile = await profileIdFor(companyId, connectionId, wanted, scope);
     const rows = await db
@@ -2589,6 +2616,8 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       .limit(1);
     const row = rows[0];
     if (!row || row.stopRequested === "end") return null;
+    const [visible] = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, row.taskId), browserTaskVisibleTo(userId)));
+    if (!visible) throw new ConflictError("The browser profile is in use. Try again after its current window is closed.");
     if (!wanted) return (await handleFor(row)) ? row : null;
     const adoptable = !wanted.hasState && !wanted.hasProxy && row.identityId === null;
     if (row.identityId !== wanted.id && !adoptable) return null;

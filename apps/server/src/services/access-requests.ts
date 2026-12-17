@@ -146,7 +146,7 @@ export interface AccessRequestDeps extends TeamMemoryAccess, VaultResourceAccess
   /** The saved logins, and the live browser a person signs in with. */
   browsers: Pick<
     BrowserService,
-    "listIdentities" | "createIdentity" | "signIn"
+    "listIdentities" | "createIdentity" | "signIn" | "signInTaskForRequest"
   >;
   /** Part 3: the connect task an ask names closes with the answer, and the function may start. */
   setup: Pick<SetupService, "signInDecidedWithin">;
@@ -942,7 +942,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
      *
      * One call does every step, because each step alone is a page the Boss would have to understand: it opens the
      * company's browser if there is none, finds or makes the saved login for the site, and starts the browser on
-     * the company's sign-in task. The answer says which task, so the web can go straight to the live view.
+     * the source task or a sign-in task in the request’s scope. The answer names the task holding the live view.
      */
     async signIn(
       companyId: string,
@@ -984,6 +984,8 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           "Say which page you sign in on: this ask names no site",
           { accessRequestId: id },
         );
+      const sourceTaskId = row.taskId ?? (row.sourceRunId ? (await findRun(db, companyId, row.sourceRunId))?.taskId : null);
+      const taskId = await deps.browsers.signInTaskForRequest(companyId, user, row.teamId, sourceTaskId ?? null);
       const connectionId =
         (await browserConnectionId(companyId, !!row.target)) ??
         (await openBrowser(companyId, !!row.target));
@@ -1024,7 +1026,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         identity.id,
         user,
         row.teamId,
-        row.taskId ?? (row.sourceRunId ? (await findRun(db, companyId, row.sourceRunId))?.taskId : null),
+        taskId,
       );
       // The native browser can create its own task and cannot run while this request holds a row lock.
       await db.transaction(async (tx) => {

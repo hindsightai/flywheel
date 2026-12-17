@@ -1174,6 +1174,37 @@ describe("the Boss signs in to an account the team asked for", () => {
   const signIn = (company: string, id: string, body: Record<string, unknown> = {}) => ctx.request("POST", `/api/v1/companies/${company}/access-requests/${id}/sign-in`, body);
   const askFor = (company: string, account: string, origins: string[]) => ctx.services.accessRequests.raise(company, { account, purpose: `The analyst reads ${account}`, origins }, null, null);
 
+  it("opens a team login for a taskless requesting run and reuses its sign-in task and browser", async () => {
+    const team = await createTeam(ctx, companyId, { name: "Procurement", slug: "procurement", agentIds: [agent.id] });
+    const source = await startRun(ctx, companyId, agent.id, null);
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agent.id}/trust`, { extraClaims: ["tools:request"] });
+    const raised = await ctx.request("POST", "/api/v1/agents/me/access-requests", {
+      account: "Supplier portal", purpose: "Read the procurement quotes", origins: ["https://supplier.example.com"],
+    }, boundAgent(agent.apiKey.token, source.id));
+    expect(raised.status, await raised.clone().text()).toBe(201);
+    const ask = await raised.json();
+    const [request] = await ctx.db.select().from(accessRequests).where(eq(accessRequests.id, ask.id));
+    expect(request).toMatchObject({ teamId: team.id, taskId: null, sourceRunId: source.id });
+    const stale = await signIn(companyId, ask.id, { expectedAttemptId: newId() });
+    expect(stale.status).toBe(409);
+    expect(await ctx.db.select().from(browserIdentities).where(eq(browserIdentities.teamId, team.id))).toHaveLength(0);
+    const saved = await ctx.services.browsers.createIdentity(companyId, connection.id, { name: "Purchasing account", origins: ["https://supplier.example.com"] }, team.id);
+    const first = await signIn(companyId, ask.id);
+    expect(first.status, await first.clone().text()).toBe(200);
+    const opened = await first.json();
+    expect(opened.identityId).toBe(saved.id);
+    const [where] = await ctx.db.select().from(tasks).where(eq(tasks.id, opened.taskId));
+    expect(where).toMatchObject({ teamId: team.id, createdById: ctx.operator.id, status: "done" });
+    const outstanding = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks?teamId=${team.id}&status=todo&status=in_progress&status=blocked`)).json();
+    expect(outstanding.items.map((item: { id: string }) => item.id)).not.toContain(opened.taskId);
+    await expect(ctx.services.browsers.scopeOfPerson(companyId, opened.taskId, newId())).rejects.toThrow("Task not found");
+    const [session] = await ctx.db.select().from(browserSessions).where(eq(browserSessions.taskId, opened.taskId));
+    expect(session).toMatchObject({ teamId: team.id, processProfileId: `team-${team.id}`, identityId: opened.identityId });
+    const again = await signIn(companyId, ask.id);
+    expect(await again.json()).toMatchObject(opened);
+    expect(await ctx.db.select().from(browserIdentities).where(eq(browserIdentities.teamId, team.id))).toHaveLength(1);
+  });
+
   it("hands a browser sign-in redirect to the inbox and wakes the requesting task after sign-in", async () => {
     await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agent.id}/trust`, { extraClaims: ["tools:read", "tools:use", "tools:request"] });
     chromium.state.loginWall = "https://accounts.google.com/v3/signin/identifier?continue=private";

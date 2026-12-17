@@ -1,7 +1,7 @@
 import { functionDefinition } from "../repos/function-definition";
 import catalogue from "@hindsightai/shared/connectors/catalogue.json" with { type: "json" };
 import { and, eq, ne, sql } from "drizzle-orm";
-import { agents, browserSettings, businessFunctions, tasks, type Executor } from "@hindsightai/db";
+import { agents, browserSettings, businessFunctions, routineRuns, routines, tasks, type Executor } from "@hindsightai/db";
 import { findKind } from "@hindsightai/shared";
 import { functionIdOfAgent, functionIdOfTask } from "./function-of-task";
 
@@ -27,13 +27,14 @@ export async function entryInstalledBefore(db: Executor, companyId: string, solu
   return Boolean(earlier);
 }
 
-/** The scope of the function a task works for. A task of no function uses the shared ones. */
+/** A task uses its function’s team, its explicitly assigned team, or its agent’s team, in that order. */
 export async function browserScopeOfTask(db: Executor, companyId: string, taskId: string | null): Promise<string | null> {
   if (!taskId) return null;
-  const team = await browserScopeOfFunction(db, companyId, await functionIdOfTask(db, companyId, taskId));
-  if (team) return team;
-  const [row] = await db.select({ teamId: agents.teamId }).from(tasks)
-    .innerJoin(agents, and(eq(agents.companyId, companyId), eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, agents.id)))
+  const [row] = await db.select({ teamId: sql<string | null>`coalesce(${businessFunctions.teamId}, ${tasks.teamId}, ${agents.teamId})` }).from(tasks)
+    .leftJoin(routineRuns, eq(routineRuns.id, tasks.routineRunId))
+    .leftJoin(routines, eq(routines.id, routineRuns.routineId))
+    .leftJoin(businessFunctions, and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, sql`coalesce(${tasks.businessFunctionId}, ${routines.businessFunctionId})`)))
+    .leftJoin(agents, and(eq(agents.companyId, companyId), eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, agents.id)))
     .where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId)));
   return row?.teamId ?? null;
 }
