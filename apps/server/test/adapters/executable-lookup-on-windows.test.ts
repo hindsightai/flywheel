@@ -18,10 +18,25 @@ import { describe, expect, it, vi } from "vitest";
 import { resolveExecutable, resolveOnPath } from "../../src/adapters/process";
 import { resolveClaudeBinary } from "../../src/adapters/claude-local/args";
 
-/** The disk of this machine cannot open a path that holds `\`. Each call turns one back into `/`. */
+/**
+ * The disk of this machine cannot open a path that holds `\`. Each call turns one back into `/`. Windows also matches
+ * file names without regard to case, so `claude.EXE` from PATHEXT opens `claude.exe`. A Linux disk is case-sensitive,
+ * so the name is matched against the folder the way Windows would.
+ */
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof NodeFs>();
-  const onDisk = (path: string): string => path.replaceAll("\\", "/");
+  const onDisk = (path: string): string => {
+    const slashed = path.replaceAll("\\", "/");
+    const cut = slashed.lastIndexOf("/");
+    const dir = slashed.slice(0, cut);
+    const name = slashed.slice(cut + 1).toLowerCase();
+    try {
+      const entry = actual.readdirSync(dir).find((one) => one.toLowerCase() === name);
+      return entry ? `${dir}/${entry}` : slashed;
+    } catch {
+      return slashed;
+    }
+  };
   return {
     ...actual,
     accessSync: (path: string, mode?: number) => actual.accessSync(onDisk(path), mode),
