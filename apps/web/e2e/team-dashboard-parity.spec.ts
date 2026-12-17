@@ -196,7 +196,7 @@ async function snapshot(page: Page, name: string) {
     await expect(page).toHaveScreenshot(file, { ...capture, threshold: 0, maxDiffPixels: linux ? 8 : 0 });
     if (linux) await expect(page).toHaveScreenshot(file, { ...capture, threshold: 0.2, maxDiffPixels: 0 });
   } finally {
-    await alignment?.evaluate((style) => style.remove());
+    await alignment?.evaluate((style) => { style.parentNode?.removeChild(style); });
   }
 }
 
