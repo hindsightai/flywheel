@@ -21,7 +21,7 @@ Say you want ten qualified sales meetings a week. One audience replies to almost
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/images/feedback-loop.svg">
   <source media="(prefers-color-scheme: light)" srcset=".github/images/feedback-loop-light.svg">
-  <img src=".github/images/feedback-loop-light.svg" width="510" alt="The team sets a goal, plans and executes, measures results, runs experiments, remembers what it learns, and adapts the plan.">
+  <img src=".github/images/feedback-loop-light.svg" width="800" alt="With Hindsight memory, the team sets a goal, plans and executes, measures results, identifies improvements, and adapts its plan.">
 </picture>
 
 When a team runs an experiment, the lead picks what to vary, the measure to watch, and a day to review the result. Flywheel brings the decision back to the lead on that day. The lead can keep a choice or extend the test if the evidence is thin. [Experiment review tests](apps/server/test/services/experiments.test.ts)
