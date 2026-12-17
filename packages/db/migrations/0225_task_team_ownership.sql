@@ -1,0 +1,2 @@
+ALTER TABLE "flywheel"."tasks" ADD COLUMN "team_id" uuid CONSTRAINT "tasks_team_id_teams_id_fk" REFERENCES "flywheel"."teams"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "tasks_company_team_idx" ON "flywheel"."tasks" USING btree ("company_id","team_id");

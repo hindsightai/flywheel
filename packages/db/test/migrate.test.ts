@@ -233,7 +233,7 @@ describe("migrate", () => {
     const [open] = await t.sql<{ indexdef: string }[]>`select indexdef from pg_indexes where schemaname = 'flywheel' and indexname = 'budget_incidents_open_unique'`;
     expect(open?.indexdef).toMatch(/WHERE \(status = 'open'/);
     const cols = await t.sql<{ table_name: string; column_name: string }[]>`select table_name, column_name from information_schema.columns where table_schema = 'flywheel' and column_name in ('pause_reason','permissions','source_trust') order by table_name, column_name`;
-    expect(cols.map((c) => `${c.table_name}.${c.column_name}`)).toEqual(["agents.pause_reason", "agents.permissions", "companies.pause_reason", "documents.source_trust", "projects.pause_reason", "task_comments.source_trust"]);
+    expect(cols.map((c) => `${c.table_name}.${c.column_name}`)).toEqual(["agents.pause_reason", "agents.permissions", "companies.pause_reason", "documents.source_trust", "task_comments.source_trust"]);
     const labels = await t.sql<{ enumlabel: string }[]>`select e.enumlabel from pg_enum e join pg_type ty on ty.oid = e.enumtypid join pg_namespace n on n.oid = ty.typnamespace where n.nspname = 'flywheel' and ty.typname = 'task_activity_kind'`;
     expect(labels.map((l) => l.enumlabel)).toEqual(expect.arrayContaining(["approval_requested", "approval_decided", "question_asked", "question_answered", "budget_incident", "supervisor_action", "promoted"]));
     const wakeLabels = await t.sql<{ enumlabel: string }[]>`select e.enumlabel from pg_enum e join pg_type ty on ty.oid = e.enumtypid join pg_namespace n on n.oid = ty.typnamespace where n.nspname = 'flywheel' and ty.typname = 'wake_reason'`;
@@ -1460,6 +1460,7 @@ describe("0117 removes what only the supervisor agent used", () => {
   it("removes each row of the agent, and keeps each row beside it", async () => {
     const dir = await migrationsThrough(116);
     const at0116 = await createTestDatabase({ fresh: true, suffix: "at_0116", dir });
+    const release = await migrationsThrough(117);
     const sql = at0116.sql;
     const id = () => newId();
     const [org, project] = [id(), id()];
@@ -1491,8 +1492,8 @@ describe("0117 removes what only the supervisor agent used", () => {
         await tx`insert into flywheel.task_blockers (id, company_id, task_id, cause, resolved_at, resolved_by) values (${blockers.clearedByIt}, ${org}, ${taskIds.retry}, 'agent_error', now(), 'supervisor'), (${blockers.clearedByPerson}, ${org}, ${taskIds.retry}, 'agent_error', now(), 'operator')`;
       });
 
-      await migrate(at0116.db);
-      expect(await pendingMigrations(at0116.db)).toEqual([]);
+      await migrate(at0116.db, { dir: release });
+      expect(await pendingMigrations(at0116.db, { dir: release })).toEqual([]);
 
       const agentRows = await sql<{ id: string; role: string; status: string; pause_reason: string | null; preset: string | null }[]>`select id, role, status, pause_reason, permissions->>'preset' as preset from flywheel.agents where company_id = ${org}`;
       const agentOf = (agentId: string) => agentRows.find((row) => row.id === agentId)!;
@@ -1521,6 +1522,7 @@ describe("0117 removes what only the supervisor agent used", () => {
       expect(await labelsOf("supervisor_action_kind")).toEqual(["retried", "reconciled", "released_and_rewoke", "waited_and_rewoke", "paged"]);
     } finally {
       await at0116.close();
+      await rm(release, { recursive: true, force: true });
       await rm(dir, { recursive: true, force: true });
     }
   });
@@ -2313,29 +2315,46 @@ it("keeps the old gate for a channel with no publications until each terminal st
   }
 }, 120_000);
 
-it("reserves legacy task prefixes before teams can issue identifiers", async () => {
+it("retains reserved prefixes, counters and issued task links when projects retire", async () => {
   const dir = await migrationsThrough(214);
   const old = await createTestDatabase({ fresh: true, suffix: "task_namespaces", dir });
+  const beforeRetirement = await migrationsThrough(223);
   try {
     const org = newId(), task = newId();
     await old.sql`insert into flywheel.companies(id,name,slug,task_key,settings) values (${org},'Example','example','ORG','{}')`;
     await old.sql`insert into flywheel.projects(id,company_id,name,key) values (${newId()},${org},'Legacy','BUY')`;
     await old.sql`insert into flywheel.tasks(id,company_id,identifier,title) values
       (${task},${org},'ORG-17','Existing link'),(${newId()},${org},'PAST-4','Deleted project')`;
+    const activity = newId();
+    await old.sql`insert into flywheel.task_activity(id,company_id,task_id,kind,data)
+      values (${activity},${org},${task},'project_changed','{"name":"Legacy"}')`;
     const firstTeam = newId(), secondTeam = newId();
     await old.sql`insert into flywheel.teams(id,company_id,name,slug,created_at) values
       (${firstTeam},${org},'Buy Team','buyers','2026-01-01'),(${secondTeam},${org},'Buy Team','buyers-two','2026-02-01')`;
+    await migrate(old.db, { dir: beforeRetirement });
+    await expect(migrate(old.db)).rejects.toMatchObject({ cause: { message: "Cannot retire projects while flywheel.projects contains records" } });
+    expect(await old.sql`select name from flywheel.projects where company_id=${org}`).toEqual([{ name: "Legacy" }]);
+    await old.sql`delete from flywheel.projects where company_id=${org}`;
+    await old.sql`update flywheel.task_namespaces set next_task_number=6 where team_id=${secondTeam}`;
     await migrate(old.db);
+    expect(await old.sql`select to_regclass('flywheel.projects') is null as retired`).toEqual([{ retired: true }]);
+    expect(await old.sql`select table_name from information_schema.columns where table_schema='flywheel' and column_name in ('project_id', 'hired_for_project_id')`).toEqual([]);
+    expect(await old.sql`select task_id,kind,data from flywheel.task_activity where id=${activity}`)
+      .toEqual([{ task_id: task, kind: "project_changed", data: { name: "Legacy" } }]);
+    expect(await old.sql`select team_id from flywheel.tasks where id=${task}`).toEqual([{ team_id: null }]);
+    expect(await old.sql`select next_task_number from flywheel.task_namespaces where team_id=${secondTeam}`).toEqual([{ next_task_number: 6 }]);
     expect(await old.sql`select key, issuer from flywheel.task_namespaces where company_id=${org} order by key`)
       .toEqual([{ key: "BUY", issuer: "project" }, { key: "BUYA", issuer: "team" }, { key: "BUYB", issuer: "team" }, { key: "ORG", issuer: "company" }, { key: "PAST", issuer: "historical" }]);
+    await old.sql`update flywheel.tasks set team_id=${firstTeam} where id=${task}`;
     await old.sql`delete from flywheel.teams where id=${firstTeam}`;
+    expect(await old.sql`select team_id, identifier from flywheel.tasks where id=${task}`).toEqual([{ team_id: null, identifier: "ORG-17" }]);
     expect(await old.sql`select key,team_id from flywheel.task_namespaces where company_id=${org} and key='BUYA'`)
       .toEqual([{ key: "BUYA", team_id: null }]);
     expect(await old.sql`select key from flywheel.task_namespaces where team_id=${secondTeam}`).toEqual([{ key: "BUYB" }]);
     expect(await old.sql`select next_task_number from flywheel.companies where id=${org}`).toEqual([{ next_task_number: 18 }]);
-    expect(await old.sql`select identifier from flywheel.tasks where id=${task}`).toEqual([{ identifier: "ORG-17" }]);
   } finally {
     await old.close();
+    await rm(beforeRetirement, { recursive: true, force: true });
     await rm(dir, { recursive: true, force: true });
   }
 });

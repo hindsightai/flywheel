@@ -1569,6 +1569,20 @@
       "when": 1797404623385,
       "tag": "0223_assigned_browser_verification",
       "breakpoints": true
+    },
+    {
+      "idx": 224,
+      "version": "7",
+      "when": 1797467252847,
+      "tag": "0224_retire_projects",
+      "breakpoints": true
+    },
+    {
+      "idx": 225,
+      "version": "7",
+      "when": 1797467422460,
+      "tag": "0225_task_team_ownership",
+      "breakpoints": true
     }
   ]
 }

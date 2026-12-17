@@ -36,9 +36,6 @@ export const agentRole = flywheel.enum("agent_role", ["ceo", "cto", "cmo", "cfo"
 export const agentStatus = flywheel.enum("agent_status", ["draft", "active", "paused", "retired", "pending_approval"]);
 export const documentOwnerKind = flywheel.enum("document_owner_kind", ["company", "agent", "task", "routine", "pipeline", "work_product"]);
 export const documentFormat = flywheel.enum("document_format", ["markdown"]);
-export const projectStatus = flywheel.enum("project_status", ["planned", "active", "completed", "cancelled"]);
-/** D5: how a project is scheduled. `asap` is the default; `by_date` holds a day the world fixed; `recurring` repeats. */
-export const projectScheduleKind = flywheel.enum("project_schedule_kind", ["asap", "by_date", "recurring"]);
 export const taskStatus = flywheel.enum("task_status", ["triage", "backlog", "scheduled", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"]);
 export const taskRelationKind = flywheel.enum("task_relation_kind", ["blocks", "relates_to", "duplicates"]);
 export const taskActivityKind = flywheel.enum("task_activity_kind", [
@@ -113,7 +110,7 @@ export const blockerResolution = flywheel.enum("blocker_resolution", ["wake_admi
 export const interactionKind = flywheel.enum("interaction_kind", ["questions", "confirmation", "checkbox_confirmation", "item_verdicts", "suggested_tasks", "approve"]);
 export const interactionStatus = flywheel.enum("interaction_status", ["pending", "answered", "accepted", "rejected", "withdrawn", "change_requested"]);
 export const deliveryStatus = flywheel.enum("delivery_status", ["not_applicable", "pending", "delivered", "failed"]);
-export const budgetScopeKind = flywheel.enum("budget_scope_kind", ["company", "project", "agent"]);
+export const budgetScopeKind = flywheel.enum("budget_scope_kind", ["company", "agent"]);
 export const budgetWindowKind = flywheel.enum("budget_window_kind", ["day", "week", "month"]);
 export const unpricedUsagePolicy = flywheel.enum("unpriced_usage_policy", ["block", "allow"]);
 export const reservationState = flywheel.enum("reservation_state", ["held", "settled", "released"]);
@@ -151,7 +148,7 @@ export const conversationState = flywheel.enum("conversation_state", ["waiting",
 
 // ---- P6b W8 status cards ----
 export const statusCardState = flywheel.enum("status_card_state", ["active", "paused", "error"]);
-export const summaryScopeKind = flywheel.enum("summary_scope_kind", ["company", "project", "agent"]);
+export const summaryScopeKind = flywheel.enum("summary_scope_kind", ["company", "agent"]);
 
 // ---- P6b W13 plugins ----
 /** Where a plugin stands. `error` is a lifecycle hook that failed: the plugin is off and the manager says why. */
@@ -371,11 +368,6 @@ export const agents = flywheel.table(
     /** The last timer consideration; the next check-in is derived as lastCheckInAt + intervalSec. */
     lastCheckInAt: tz("last_check_in_at"),
     /**
-     * P10c R20: a temporary agent. The company hires it for one project and retires it when that project closes.
-     * Null for every permanent agent. No new role and no new claims: a temp is a lifespan, not a kind of worker.
-     */
-    hiredForProjectId: uuid("hired_for_project_id").references((): AnyPgColumn => projects.id, { onDelete: "set null" }),
-    /**
      * P2: the team this agent works in. Null for an agent nobody put in one.
      *
      * The only thing that grouped agents before this was `reportsToAgentId`, which is who they answer to and not
@@ -481,48 +473,14 @@ export const documentWriteOperations = flywheel.table(
   t => [primaryKey({ columns: [t.documentId, t.agentId, t.operationId] })],
 );
 
-export const projects = flywheel.table(
-  "projects",
-  {
-    id: uuid("id").primaryKey(),
-    companyId: companyId(),
-    key: text("key").notNull(),
-    name: text("name").notNull(),
-    summary: text("summary").notNull().default(""),
-    status: projectStatus("status").notNull().default("planned"),
-    leadKind: actorKind("lead_kind"),
-    leadId: uuid("lead_id"),
-    startDate: date("start_date"),
-    targetDate: date("target_date"),
-    /**
-     * D5: how this project is scheduled.
-     *
-     * Every row that predates this phase takes the default. A row carrying a target date is restated as
-     * `by_date` by the same migration, because somebody had already chosen that day.
-     */
-    scheduleKind: projectScheduleKind("schedule_kind").notNull().default("asap"),
-    /** P10c R9/R10: the project this one is part of. One level only; the service refuses a parent that has a parent. */
-    parentProjectId: uuid("parent_project_id").references((): AnyPgColumn => projects.id, { onDelete: "set null" }),
-    nextTaskNumber: integer("next_task_number").notNull().default(1),
-    pauseReason: pauseReason("pause_reason"),
-    createdAt: createdAt(),
-    updatedAt: updatedAt(),
-  },
-  (t) => [
-    unique("projects_company_key_unique").on(t.companyId, t.key),
-    index("projects_company_id_idx").on(t.companyId),
-    check("projects_key_format", sql`${t.key} ~ '^[A-Z]{2,6}$'`),
-    actorPair("projects_lead_pair", t.leadKind, t.leadId),
-  ],
-);
-
 export const tasks = flywheel.table(
   "tasks",
   {
     id: uuid("id").primaryKey(),
     requiredSource: jsonb("required_source").$type<RequiredResearchSource>(),
     companyId: companyId(),
-    projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+    /** Owning team, independent of the namespace that issued the identifier. */
+    teamId: uuid("team_id").references((): AnyPgColumn => teams.id, { onDelete: "set null" }),
     issuingNamespaceId: uuid("issuing_namespace_id").references((): AnyPgColumn => taskNamespaces.id),
     identifier: text("identifier").notNull(),
     title: text("title").notNull(),
@@ -644,12 +602,12 @@ export const tasks = flywheel.table(
   },
   (t) => [
     unique("tasks_company_identifier_unique").on(t.companyId, t.identifier),
+    index("tasks_company_team_idx").on(t.companyId, t.teamId),
     index("tasks_company_work_product_idx").on(t.companyId, t.workProductId),
     index("tasks_company_function_idx").on(t.companyId, t.businessFunctionId),
     /** A party and a time, or neither. A party with no time cannot be sorted by how long it waited. */
     check("tasks_waiting_shape", sql`(${t.waitingOn} is null) = (${t.waitingSince} is null)`),
     index("tasks_company_status_idx").on(t.companyId, t.status),
-    index("tasks_company_project_idx").on(t.companyId, t.projectId),
     index("tasks_parent_idx").on(t.parentTaskId),
     index("tasks_company_blocked_idx").on(t.companyId, t.blockedReasonCode),
     /** The start phase reads the scheduled tasks that are due. */
@@ -1065,7 +1023,6 @@ export const budgetReservations = flywheel.table(
       .references(() => budgetPolicies.id, { onDelete: "cascade" }),
     runId: uuid("run_id").notNull(),
     agentId: uuid("agent_id").notNull(),
-    projectId: uuid("project_id"),
     amountCents: integer("amount_cents").notNull().default(0),
     state: reservationState("state").notNull().default("held"),
     createdAt: createdAt(),
@@ -1108,7 +1065,6 @@ export const costEvents = flywheel.table(
     companyId: companyId(),
     agentId: uuid("agent_id").references(() => agents.id, { onDelete: "set null" }),
     taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
-    projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
     /** No FK: the ledger outlives a pruned run row. */
     runId: uuid("run_id"),
     responsibleUserId: uuid("responsible_user_id"),
@@ -1130,7 +1086,6 @@ export const costEvents = flywheel.table(
     unique("cost_events_company_key_unique").on(t.companyId, t.idempotencyKey),
     index("cost_events_company_occurred_idx").on(t.companyId, t.occurredAt),
     index("cost_events_agent_occurred_idx").on(t.agentId, t.occurredAt),
-    index("cost_events_project_occurred_idx").on(t.projectId, t.occurredAt),
     index("cost_events_task_idx").on(t.taskId),
     index("cost_events_run_idx").on(t.runId),
     check("cost_events_non_negative", sql`${t.costCents} >= 0`),
@@ -1652,13 +1607,13 @@ export const toolProfileBindings = flywheel.table(
       .notNull()
       .references(() => toolProfiles.id, { onDelete: "cascade" }),
     targetType: text("target_type").notNull(),
-    /** Null for the company binding; an agent id or a project id otherwise. */
+    /** Null for the company binding; an agent id otherwise. */
     targetId: uuid("target_id"),
     priority: integer("priority").notNull().default(100),
     createdAt: createdAt(),
   },
   (t) => [
-    check("tool_profile_bindings_target", sql`(${t.targetType} = 'company' and ${t.targetId} is null) or (${t.targetType} in ('agent', 'project') and ${t.targetId} is not null)`),
+    check("tool_profile_bindings_target", sql`(${t.targetType} = 'company' and ${t.targetId} is null) or (${t.targetType} = 'agent' and ${t.targetId} is not null)`),
     uniqueIndex("tool_profile_bindings_target_profile_uq").on(t.companyId, t.targetType, t.targetId, t.profileId),
     index("tool_profile_bindings_target_idx").on(t.companyId, t.targetType, t.targetId),
   ],
@@ -3230,7 +3185,7 @@ export const artifacts = flywheel.table(
 /**
  * A card that watches some work and says what changed.
  *
- * `query` is a structured filter over tasks — statuses, an assignee, labels, a project — and it is what makes
+ * `query` is a structured filter over tasks — statuses, an assignee, labels — and it is what makes
  * the card work with no model at all. `interest_prompt` holds an English prompt to compile into the same shape.
  * It is advisory until there is something to compile it
  * with (see D5 in the plan: a surface that needs a model degrades to the part that does not).
@@ -3291,10 +3246,10 @@ export const statusCardUpdates = flywheel.table(
 );
 
 /**
- * A written summary that belongs to a thing rather than to a card: the company, a project, a goal, an agent.
+ * A written summary that belongs to a thing rather than to a card: the company or an agent.
  *
  * Keyed by scope and slot so one subject can carry several — "what happened this week" and "what is at risk"
- * are different slots on the same project. Revisions are kept because a summary that silently replaces
+ * are different slots on the same subject. Revisions are kept because a summary that silently replaces
  * itself gives a reader no way to see what changed since they last looked.
  */
 export const summarySlots = flywheel.table(
@@ -4009,7 +3964,6 @@ export const routines = flywheel.table(
     taskTitle: text("task_title").notNull(),
     /** Whose routine it is. Null is a routine nobody owns yet, which is a legitimate half-written state. */
     agentId: uuid("agent_id").references(() => agents.id, { onDelete: "set null" }),
-    projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
     /**
      * The function this routine runs for, when a solution made it.
      *

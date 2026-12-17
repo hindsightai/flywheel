@@ -24,7 +24,6 @@ export const EXPECTED_TABLES = [
  "pending_connects", "pipeline_stages", "pipeline_transitions", "pipelines",
  "plugin_company_settings", "plugin_config", "plugin_job_runs", "plugin_job_schedules", "plugin_lifecycle_acknowledgments",
  "plugin_logs", "plugin_managed_resources", "plugin_migrations", "plugin_state", "plugin_webhook_deliveries", "plugins",
- "projects",
  "public_mcp_clients", "public_mcp_deliveries", "public_mcp_device_requests", "public_mcp_file_tickets", "public_mcp_grants", "public_mcp_receipts", "public_mcp_requests", "public_mcp_subscriptions", "public_mcp_tokens", "queued_comments",
  "request_decision_deliveries", "request_review_obligations", "request_thread_attachments", "request_thread_attempts", "request_thread_commands", "request_thread_messages", "request_thread_readers", "request_thread_sources", "request_threads",
  "result_check_measures", "review_checks", "routine_revisions", "routine_runs", "routine_skills", "routine_triggers", "routines", "rule_hits", "rule_tasks", "rules", "run_events", "run_logs",
