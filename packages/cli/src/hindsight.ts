@@ -14,6 +14,8 @@ export interface EnsureHindsightInput {
   env: NodeJS.ProcessEnv;
   log: (line: string) => void;
   say: (line: string) => void;
+  /** Defaults to the platform this process runs on. A test passes the platform it is simulating. */
+  platform?: NodeJS.Platform | undefined;
 }
 
 export interface EnsureHindsightResult {
@@ -85,17 +87,60 @@ const PROVIDER_CREDENTIALS: Record<ManagedHindsight["llmProvider"], readonly str
 /** Every variable any provider signs in with; the docker command line names them all so a later sign-in needs no new flags. */
 export const ALL_PROVIDER_CREDENTIALS: readonly string[] = [...new Set(Object.values(PROVIDER_CREDENTIALS).flat())];
 
-export function providerCredentials(config: ManagedConfig, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+/** Variables the memory service reads that mean the same thing on every platform. */
+const PASSTHROUGH_ON_EVERY_PLATFORM = ["LANG", "LC_ALL", "XDG_CACHE_HOME", "HF_HOME"] as const;
+
+/**
+ * The variables that carry the search path, the home directory and the temporary directory. Windows spells the search
+ * path `Path`. It has no HOME or TMPDIR. It needs SystemRoot and PATHEXT to start a program at all.
+ */
+function passthroughVariables(platform: NodeJS.Platform): readonly string[] {
+  const platformSpecific = platform === "win32" ? ["Path", "PATHEXT", "SystemRoot", "USERPROFILE", "TEMP", "TMP"] : ["PATH", "HOME", "TMPDIR"];
+  return [...platformSpecific, ...PASSTHROUGH_ON_EVERY_PLATFORM];
+}
+
+/**
+ * The value of one variable. Windows stores variable names case-insensitively. The system usually spells the search
+ * path `Path`, so a variable the shell set as `path` still answers for `Path`. POSIX names are case-sensitive. There
+ * the match is exact, and a differently spelled variable is a different variable. When an environment holds more than
+ * one spelling, the exact spelling wins. The child then holds one name for names that differ only in case.
+ */
+function lookupVariable(env: NodeJS.ProcessEnv, name: string, caseInsensitive: boolean): string | undefined {
+  const exact = env[name];
+  if (exact !== undefined) return exact;
+  if (!caseInsensitive) return undefined;
+  const wanted = name.toLowerCase();
+  for (const [key, value] of Object.entries(env)) if (value !== undefined && key.toLowerCase() === wanted) return value;
+  return undefined;
+}
+
+/** The search path entry a child of this platform needs: one variable, spelled the way this platform spells it. */
+function searchPath(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): NodeJS.ProcessEnv {
+  const windows = platform === "win32";
+  const name = windows ? "Path" : "PATH";
+  const value = lookupVariable(env, name, windows);
+  return value === undefined ? {} : { [name]: value };
+}
+
+export function providerCredentials(config: ManagedConfig, env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = {};
-  for (const key of PROVIDER_CREDENTIALS[config.hindsight.llmProvider]) if (env[key] !== undefined) out[key] = env[key];
+  for (const key of PROVIDER_CREDENTIALS[config.hindsight.llmProvider]) {
+    const value = lookupVariable(env, key, platform === "win32");
+    if (value !== undefined) out[key] = value;
+  }
   return out;
 }
 
-export function hindsightChildEnv(config: ManagedConfig, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+export function hindsightChildEnv(config: ManagedConfig, env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = {};
-  const credentials = PROVIDER_CREDENTIALS[config.hindsight.llmProvider];
-  for (const [k, v] of Object.entries(env))
-    if (v !== undefined && (k.startsWith("HINDSIGHT_API_") || credentials.includes(k) || ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "XDG_CACHE_HOME", "HF_HOME"].includes(k))) out[k] = v;
+  const caseInsensitive = platform === "win32";
+  for (const [k, v] of Object.entries(env)) if (v !== undefined && k.startsWith("HINDSIGHT_API_")) out[k] = v;
+  // Write the name from the list below. The child then holds one variable per name, and the docker command line can
+  // name it whatever case the shell used.
+  for (const name of [...PROVIDER_CREDENTIALS[config.hindsight.llmProvider], ...passthroughVariables(platform)]) {
+    const value = lookupVariable(env, name, caseInsensitive);
+    if (value !== undefined) out[name] = value;
+  }
   out.HINDSIGHT_API_HOST = "127.0.0.1";
   out.HINDSIGHT_API_PORT = String(config.hindsight.port);
   // pg0: the memory service's own Postgres with pgvector, named per instance; the port is the free one `onboard`
@@ -107,15 +152,18 @@ export function hindsightChildEnv(config: ManagedConfig, env: NodeJS.ProcessEnv)
   const baseUrl = hindsightBaseUrl({ provider: config.hindsight.llmProvider, baseUrl: config.hindsight.llmBaseUrl });
   if (baseUrl) out.HINDSIGHT_API_LLM_BASE_URL ??= baseUrl;
   if (env.FLYWHEEL_LOG_LEVEL) out.HINDSIGHT_API_LOG_LEVEL ??= env.FLYWHEEL_LOG_LEVEL;
+  // Python writes its startup banner to a pipe in the console code page. It stops at a character that code page holds
+  // no name for, and the service dies before it listens. UTF-8 mode makes the pipe UTF-8. A value the operator set wins.
+  if (caseInsensitive) out.PYTHONUTF8 = lookupVariable(env, "PYTHONUTF8", true) ?? "1";
   return out;
 }
 
 /** What `-e NAME` would carry into the container: the memory service's own variables plus the provider's sign-in. */
-export function hindsightContainerEnv(config: ManagedConfig, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+export function hindsightContainerEnv(config: ManagedConfig, env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): NodeJS.ProcessEnv {
   const containerOwned = ["HINDSIGHT_API_DATABASE_URL", "HINDSIGHT_API_HOST", "HINDSIGHT_API_PORT"];
   return {
-    ...Object.fromEntries(Object.entries(hindsightChildEnv(config, env)).filter(([k]) => k.startsWith("HINDSIGHT_API_") && !containerOwned.includes(k))),
-    ...providerCredentials(config, env),
+    ...Object.fromEntries(Object.entries(hindsightChildEnv(config, env, platform)).filter(([k]) => k.startsWith("HINDSIGHT_API_") && !containerOwned.includes(k))),
+    ...providerCredentials(config, env, platform),
   };
 }
 
@@ -151,6 +199,7 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
   const exec = deps.exec ?? realExec;
   const ensureUv = deps.ensureUv ?? realEnsureUv;
   const { env, log, paths, say } = input;
+  const platform = input.platform ?? process.platform;
 
   if (input.config.hindsight.mode === "fake") return { url: env.FLYWHEEL_HINDSIGHT_URL ?? hindsightUrl(input.config), child: null, source: "fake" };
 
@@ -173,7 +222,7 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
     say(`memory service already running at ${managedUrl}`);
     return { url: managedUrl, child: null, source: "external" };
   }
-  const childEnv = hindsightChildEnv(config, env);
+  const childEnv = hindsightChildEnv(config, env, platform);
   // Container releases install the pinned service at build time. Keep the supervisor, readiness
   // checks, credential filtering, and managed Postgres settings identical to the desktop install.
   if (env.FLYWHEEL_BUNDLED_MEMORY) {
@@ -222,7 +271,7 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
     // from the container's own 8888, so HINDSIGHT_API_PORT and HINDSIGHT_API_HOST stay the container's defaults —
     // overriding them would make it listen where nothing is published and the health probe could never pass. The same
     // reasoning already excludes HINDSIGHT_API_DATABASE_URL, whose pg0 instance lives inside the container.
-    const containerEnv = hindsightContainerEnv(config, env);
+    const containerEnv = hindsightContainerEnv(config, env, platform);
     // Every provider's sign-in variable is named, not only the configured one's: `-e NAME` passes nothing when the
     // variable is unset, and naming them all keeps the command line the same when a sign-in arrives later and the
     // supervisor restarts this child with a different provider's credential in its environment.
@@ -235,11 +284,13 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
     return {
       url: managedUrl,
       source: "docker",
-      envFor: (c, e) => ({ PATH: e.PATH, ...hindsightContainerEnv(c, e) }),
+      envFor: (c, e) => ({ ...searchPath(e, platform), ...hindsightContainerEnv(c, e, platform) }),
       child: hindsightSpec({
         command: "docker",
         args: ["run", "--rm", "--name", name, "-p", `127.0.0.1:${config.hindsight.port}:8888`, "-v", `${name}:/home/hindsight/.pg0`, ...envFlags, image],
-        env: { PATH: env.PATH, ...containerEnv },
+        // This search path is for the docker CLI that runs the command. The container is Linux and takes its own.
+        // Spell it the way this platform spells it. It stays out of the `-e` flags above.
+        env: { ...searchPath(env, platform), ...containerEnv },
         port: config.hindsight.port,
         log: input.log,
       }),

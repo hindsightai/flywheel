@@ -98,6 +98,12 @@ test("childEnv maps the config to FLYWHEEL_* variables and lets .env and the pro
   assert.equal(env.PATH, join(home, "bin") + ":/usr/bin");
 });
 
+test("childEnv puts bin first on the Windows search path, which Windows spells Path, and separates entries with ;", () => {
+  const env = childEnv(paths, defaultConfig("default"), { Path: "C:\\Windows;C:\\Users\\me\\.local\\bin" }, { platform: "win32" });
+  assert.equal(env.Path, `${join(home, "bin")};C:\\Windows;C:\\Users\\me\\.local\\bin`);
+  assert.deepEqual(Object.keys(env).filter((key) => key.toUpperCase() === "PATH"), ["Path"], "the child gets one search path variable");
+});
+
 test("childEnv tells the server the version it runs, and neither .env nor the process environment can change it", () => {
   const paths = instancePaths(home, "versioned");
   mkdirSync(paths.root, { recursive: true });
