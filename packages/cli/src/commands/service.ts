@@ -1,10 +1,11 @@
+import { existsSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import type { Command } from "commander";
 import pc from "picocolors";
 import { readConfig } from "../config";
 import { currentPaths, type InstancePaths } from "../home";
-import { installManagedCli, isEphemeralNpx, packageRoot, readManifest } from "../managed-install";
+import { installManagedCli, packageRoot, readManifest } from "../managed-install";
 import { detectServiceManager, SystemdManager, type ServiceManager, type ServiceStatus } from "../service-manager";
 import { VERSION } from "../version";
 
@@ -25,7 +26,7 @@ async function reachable(url: string): Promise<boolean> {
 
 /** The managed copy the unit runs: never an npx cache path, which is deleted under it. */
 export function ensureManagedCli(paths: InstancePaths, say: (line: string) => void): void {
-  if (!isEphemeralNpx() && readManifest(paths)?.version === VERSION) return;
+  if (existsSync(paths.managedCli) && readManifest(paths)?.version === VERSION) return;
   const manifest = installManagedCli(paths, { version: VERSION, packageRoot: packageRoot() });
   say(`Installed flywheel ${manifest.version} at ${pc.dim(paths.managedCli)}`);
 }

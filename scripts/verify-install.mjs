@@ -356,8 +356,8 @@ async function main() {
   // Whatever this machine's shell says about databases, memory services, and web ports is none of this install's
   // business: a verification that adopted them would not be verifying an install.
   for (const key of ["FLYWHEEL_DATABASE_URL", "FLYWHEEL_HINDSIGHT_URL", "FLYWHEEL_HINDSIGHT_API_KEY", "FLYWHEEL_API_URL", "FLYWHEEL_PUBLIC_URL", "PORT", "HOSTNAME"]) delete env[key];
-  if (args.upgrade) {
-    // update and rollback read HOME for the service definitions and ~/.pg0. A HOME of its own keeps this machine's
+  {
+    // Onboarding writes shell startup files. Update and rollback read HOME for the service definitions and ~/.pg0. A HOME of its own keeps this machine's
     // services and data out of reach. npm keeps its cache in HOME, so the real cache stays in use.
     const cache = spawnSync("npm", ["config", "get", "cache"], { encoding: "utf8", env }).stdout.trim();
     env.HOME = join(workDir, "home");
@@ -386,7 +386,6 @@ async function main() {
   let startArgs = [cli, "start"];
   if (args.managed) {
     say("the managed copy");
-    run(process.execPath, [cli, "install-managed"], { env });
     command = join(args.home, "bin", "flywheel");
     startArgs = ["start"];
   }

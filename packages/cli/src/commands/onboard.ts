@@ -15,7 +15,9 @@ import { claudeSignedIn, codexSignedIn, setUpHarnesses, terminalHarnessDeps, wri
 import { setUpImages, terminalImageChoice } from "../image-setup";
 import { healthy as realHealthy, memoryAccess, type MemoryAccess } from "../hindsight";
 import { currentPaths, resolveInstanceId, type InstancePaths } from "../home";
-import { installManagedCli, isEphemeralNpx, packageRoot, readManifest } from "../managed-install";
+import { installManagedCli, packageRoot } from "../managed-install";
+import { ensureManagedCli } from "./service";
+import { addLauncherToPath } from "../shell-path";
 import { readPid } from "../pid";
 import { isPortFree as realIsPortFree } from "../ports";
 import { ensureSecretsKey } from "../secrets-key";
@@ -382,10 +384,6 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
   const url = webUrl(config.web.port);
   const shown = accessToken ? accessLink(config, accessToken) : shownUrl(config);
   if (manager && installService) {
-    if (isEphemeralNpx() || readManifest(paths)?.version !== VERSION) {
-      const manifest = installManagedCli(paths, { version: VERSION, packageRoot: packageRoot() });
-      say(`Installed flywheel ${manifest.version} at ${pc.dim(paths.managedCli)}`);
-    }
     await (deps.installService ?? (async (m: ServiceManager) => void (await m.install({ startNow: true, startOnLogin: true }))))(manager);
     say(`Running in the background from now on, and after every login (${manager.name}).`);
     const ready = await (deps.waitForUrl ?? webReachable)(url, READY_TIMEOUT_MS);
@@ -426,6 +424,11 @@ export function registerOnboardCommand(program: Command): void {
     .action(async (opts: { yes: boolean; service: boolean; browser: boolean; media: boolean; start: boolean; dev: boolean; publicUrl?: string }) => {
       // The developer stack has its own instance, so it never shares a directory with a real install.
       const instanceId = resolveInstanceId(process.env, program.opts<{ instance?: string }>().instance ?? (opts.dev ? "dev" : undefined));
+      if (!opts.dev) {
+        const paths = currentPaths(instanceId);
+        ensureManagedCli(paths, console.log);
+        addLauncherToPath(paths.bin, process.env, console.log);
+      }
       await runOnboard({ instanceId, yes: opts.yes, service: opts.service, browser: opts.browser, media: opts.media, start: opts.start, dev: opts.dev, publicUrl: opts.publicUrl, env: process.env });
     });
 }
