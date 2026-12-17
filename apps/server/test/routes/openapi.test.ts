@@ -162,6 +162,7 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/business-functions/{id}/slots",
       "/api/v1/companies/{companyId}/business-functions/{id}/work-definitions",
       "/api/v1/companies/{companyId}/business-functions/{id}/work-memory/{typeId}",
+      "/api/v1/companies/{companyId}/business-functions/{id}/work-memory/{typeId}/reconnect",
       "/api/v1/companies/{companyId}/chat/endpoints",
       "/api/v1/companies/{companyId}/chat/endpoints/discord/install",
       "/api/v1/companies/{companyId}/chat/endpoints/email/install",
