@@ -176,23 +176,28 @@ async function snapshot(page: Page, name: string) {
   const linux = process.platform === "linux";
   // The native player's compositor can paint its fractional bottom edge on either row.
   // Align its measured box to device pixels for both Linux captures, keeping the controls visible.
-  let style = "";
+  let alignment;
   if (linux) {
     const video = page.getByTestId("deliverable-video");
     const rect = await video.count() ? await video.boundingBox() : null;
     if (rect) {
-      style = `[data-testid="deliverable-video"] {
+      // toHaveScreenshot accepts static stylePath files. This rule depends on the current layout.
+      alignment = await page.addStyleTag({ content: `[data-testid="deliverable-video"] {
         width: ${Math.round(rect.width)}px !important;
         height: ${Math.round(rect.height)}px !important;
         translate: ${Math.round(rect.x) - rect.x}px ${Math.round(rect.y) - rect.y}px;
-      }`;
+      }` });
     }
   }
-  const capture = { fullPage: true, animations: "disabled", style } as const;
-  // Linux captures vary at a handful of background and antialiased edge pixels.
-  // Cap their count at zero color tolerance, then reject perceptible changes using Playwright’s default threshold.
-  await expect(page).toHaveScreenshot(file, { ...capture, threshold: 0, maxDiffPixels: linux ? 8 : 0 });
-  if (linux) await expect(page).toHaveScreenshot(file, { ...capture, threshold: 0.2, maxDiffPixels: 0 });
+  const capture = { fullPage: true, animations: "disabled" } as const;
+  try {
+    // Linux captures vary at a handful of background and antialiased edge pixels.
+    // Cap their count at zero color tolerance, then reject perceptible changes using Playwright’s default threshold.
+    await expect(page).toHaveScreenshot(file, { ...capture, threshold: 0, maxDiffPixels: linux ? 8 : 0 });
+    if (linux) await expect(page).toHaveScreenshot(file, { ...capture, threshold: 0.2, maxDiffPixels: 0 });
+  } finally {
+    await alignment?.evaluate((style) => style.remove());
+  }
 }
 
 for (const [size, width] of [
