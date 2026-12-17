@@ -7,5 +7,5 @@ export default defineConfig({
   grep: /@dashboard-reference/,
   workers: 2,
   use: { baseURL: "http://localhost:4231" },
-  projects: [{ name: "chromium" }],
+  projects: [{ name: "chromium", metadata: { historicalDashboard: true } }],
 });

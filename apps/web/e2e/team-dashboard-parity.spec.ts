@@ -9,15 +9,18 @@ import {
   type FunctionProgress,
   type ProgressMeasure,
 } from "@hindsightai/shared";
-import { company, ids, me, overview, profile } from "../test/support/fixtures";
+import { agent, company, ids, me, overview, profile } from "../test/support/fixtures";
 import {
   businessFunction,
+  deliverable,
   deliverableType,
   functionIds,
   kpiIds,
   measureIds,
+  routine,
   teamRoutes,
   videoArtifact,
+  workProduct,
 } from "../src/components/teams/test-fixtures";
 import { publishedOutcome, workProductItem } from "../src/components/work-products/test-fixtures";
 
@@ -106,6 +109,12 @@ async function openChannel(page: Page, empty = false, report: FunctionProgress =
     }),
   );
   if (draft) items.unshift(draft);
+  // The pinned dashboard validates these nullable fields before rendering the team.
+  const referenceRows = test.info().project.metadata.historicalDashboard ? {
+    tasks: [deliverable(), workProduct()].map(task => ({ ...task, projectId: null })),
+    agents: [{ ...agent(), hiredForProjectId: null }],
+    routines: [{ ...routine(), projectId: null, projectName: null }],
+  } : {};
   const routes = [
     { path: "/api/v1/companies/by-slug/acme", body: company() },
     { path: "/api/v1/companies", body: { items: [company()] } },
@@ -115,6 +124,7 @@ async function openChannel(page: Page, empty = false, report: FunctionProgress =
     { path: `${base}/runs/live`, body: { items: [] } },
     { path: `${base}/artifacts/${artifact.id}`, body: artifact },
     ...teamRoutes({
+      ...referenceRows,
       functions: [businessFunction({ deliverableTypes: [deliverableType({ deliverableMedia: "video" })] })],
       workProducts: items,
     }),
