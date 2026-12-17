@@ -1,18 +1,39 @@
-import { accessSync, constants, statSync } from "node:fs";
-import { delimiter, isAbsolute, join } from "node:path";
+import { accessSync, constants, readdirSync, statSync } from "node:fs";
+import { posix, win32 } from "node:path";
 import type { AdapterModule } from "./contract";
 import { failed, summarizeChecks } from "./contract";
 import { childEnvironment } from "./spawn";
 
-export function resolveOnPath(command: string, env: NodeJS.ProcessEnv = process.env): string | null {
-  if (isAbsolute(command) || command.includes("/")) return exists(command) ? command : null;
-  for (const dir of (env.PATH ?? "").split(delimiter)) {
-    const candidate = join(dir, command);
-    if (exists(candidate)) return candidate;
-  }
-  return null;
+/** The extensions Windows tries when PATHEXT does not say. `where` runs a command through them in this order. */
+const WINDOWS_DEFAULT_EXTENSIONS = [".com", ".exe", ".bat", ".cmd"];
+
+/** The extensions PATHEXT names, each one starting with a dot. PATHEXT holds them in the order Windows tries them. */
+function pathExtensions(env: NodeJS.ProcessEnv): string[] {
+  const declared = (env.PATHEXT ?? "").split(";").map((one) => one.trim()).filter(Boolean);
+  return (declared.length > 0 ? declared : WINDOWS_DEFAULT_EXTENSIONS).map((one) => (one.startsWith(".") ? one : `.${one}`));
 }
-export const isExecutableFile = (p: string): boolean => {
+
+/** The file as it was written, then the file with each extension. Windows keeps an executable as `claude.exe`. */
+function candidateNames(file: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string[] {
+  return platform === "win32" ? [file, ...pathExtensions(env).map((one) => file + one)] : [file];
+}
+
+/**
+ * The path the disk spells. PATHEXT is written in upper case and a file name usually is not, and the Test setup screen
+ * shows the path this returns. A folder that cannot be read leaves the path as it was built.
+ */
+function asTheDiskSpellsIt(candidate: string): string {
+  const dir = win32.dirname(candidate);
+  const name = win32.basename(candidate).toLowerCase();
+  try {
+    const entry = readdirSync(dir).find((one) => one.toLowerCase() === name);
+    return entry ? win32.join(dir, entry) : candidate;
+  } catch {
+    return candidate;
+  }
+}
+
+const isExecutableFile = (p: string): boolean => {
   try {
     accessSync(p, constants.X_OK);
     return statSync(p).isFile();
@@ -20,7 +41,31 @@ export const isExecutableFile = (p: string): boolean => {
     return false;
   }
 };
-const exists = isExecutableFile;
+
+/**
+ * The executable at `file`: `file` itself, or `file` with one of the PATHEXT extensions. Windows keeps an executable
+ * as `claude.exe`, and a package installed with npm as a `claude.cmd` shim, so a lookup for the name `claude` finds
+ * nothing without the extensions. PATHEXT names them and gives their order; the operating system says whether there
+ * are any. The lookup takes the operating system as an argument so a test can ask for Windows on any machine.
+ */
+export function resolveExecutable(file: string, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string | null {
+  for (const candidate of candidateNames(file, env, platform)) {
+    if (!isExecutableFile(candidate)) continue;
+    return platform === "win32" ? asTheDiskSpellsIt(candidate) : candidate;
+  }
+  return null;
+}
+
+export function resolveOnPath(command: string, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string | null {
+  const paths = platform === "win32" ? win32 : posix;
+  if (paths.isAbsolute(command) || command.includes("/")) return resolveExecutable(command, env, platform);
+  for (const dir of (env.PATH ?? "").split(paths.delimiter)) {
+    const found = resolveExecutable(paths.join(dir, command), env, platform);
+    if (found) return found;
+  }
+  return null;
+}
+
 const asStrings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 
 /** Prompt on stdin, output on stdout; the last 2000 characters of stdout are the summary. The adapter passes the prompt, so a shell script can be an agent. */
