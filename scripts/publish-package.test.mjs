@@ -31,7 +31,7 @@ test("a pre-release goes to next and a release goes to latest", () => {
 test("publishes when the registry does not have the version", () => {
   const { result, calls, lines } = publish({ view: [{ stdout: "" }], publish: [{}] });
   assert.equal(result, "published");
-  assert.deepEqual(calls, [`npm view ${NAME}@0.1.1-next.42 version`, "npm publish /tmp/p.tgz --tag next"]);
+  assert.deepEqual(calls, [`npm view ${NAME}@0.1.1-next.42 version`, "npm publish /tmp/p.tgz --tag next --loglevel=error"]);
   assert.match(lines[0], /Published .*0\.1\.1-next\.42 to the next channel/);
 });
 

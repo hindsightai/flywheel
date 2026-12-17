@@ -40,7 +40,7 @@ export function publishOnce({ run, log, name, version, tarball }) {
     return "skipped";
   }
   const tag = channelOf(version);
-  const publish = run("npm", ["publish", tarball, "--tag", tag]);
+  const publish = run("npm", ["publish", tarball, "--tag", tag, "--loglevel=error"]);
   if (publish.code === 0) {
     log(`Published ${name}@${version} to the ${tag} channel.`);
     return "published";
@@ -72,6 +72,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     publishOnce({ run, log: (line) => console.log(line), name, version, tarball });
   } catch (err) {
     console.error(err.message);
-    process.exit(1);
+    process.exitCode = 1;
   }
 }
