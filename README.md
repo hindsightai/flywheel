@@ -32,7 +32,11 @@ When the team reviews a finished piece of work, its lead can record what happene
 
 Decide what work the team owns, which tools it can use, and which decisions need you. You can give agents your own skills and documents, schedule recurring work, and define the results you want to track. The team dashboard shows work in progress. Its inbox brings you the draft, question, or decision that needs your attention.
 
+<p align="center"><img src=".github/images/inbox-north-star-approval.png" width="800" alt="The inbox with a request from the team lead to confirm the north star. The request lists the measures and has the buttons Approve, Decline, Request changes and Ask a question."></p>
+
 The catalog is a shortcut for a team someone has already designed. Inspect its roles, skills, and routines, adapt it to your organization, or package your own setup for others to install. [Browse catalog packages](packages/skills-catalog/entries/hindsight) · [Package authoring guide](packages/skills-catalog/entries/README.md)
+
+<p align="center"><img src=".github/images/team-catalog.png" width="800" alt="The Team catalog. Each card is a team you can install, such as Answer support tickets or Book sales meetings, with the first measure it reports."></p>
 
 ## Quick start
 
@@ -51,6 +55,8 @@ In the web app, create a team from scratch or install one from the catalog. For 
 ## How it runs
 
 Flywheel coordinates the team. It keeps plans, tasks, work products, and approval history in Postgres. Agents wake for assignments, replies, and scheduled routines. Between runs, you can inspect what they produced, what they’re waiting on, and what each run cost.
+
+<p align="center"><img src=".github/images/plan-review.png" width="800" alt="A team plan open beside its task. The lead’s activity is on the right. The bar at the foot has the buttons Ask for a change and Accept the plan."></p>
 
 The default installation runs on your own computer. Model providers and connected tools receive the data needed for the work you assign. [Docker setup](docker/app/README.md) · [Kubernetes deployment](deploy/kubernetes/control-plane/README.md)
 

@@ -13,6 +13,8 @@ Open Flywheel in your browser. At the top of the left rail, open the team menu a
 
 You see the **Team catalog** page. The left column lists **All teams**, **Featured**, then one row for each category, such as **Sales** and **Support**. Each card shows the logos of the tools the team works in, the entry's name, one line about the work, and the first measure the team reports.
 
+![The Team catalog page. The left column lists the categories. Each card shows tool logos, the entry name, one line about the work and the first measure.](/img/screenshots/team-catalog.png)
+
 ## 2. Open the entry
 
 Type `support` in **Search teams**, or choose **Support** in the left column. Click **Answer support tickets**.
@@ -23,6 +25,8 @@ The entry page opens. The left column is **Build your team**, the form you fill 
 - **Who does the work** shows the lead, **Support lead**, marked **Team lead · Starts with the team**. Open **Roles the Support lead can hire** to see the other roles, **Responder** and **Triager**.
 - **What this team will improve** lists the measures the team reports.
 - **Tools to connect** lists each kind of tool the team uses.
+
+![The entry page for Answer support tickets. The left column describes the team. The right column is the Build your team form.](/img/screenshots/catalog-entry.png)
 
 ## 3. Read the install preview
 
@@ -63,6 +67,8 @@ Click **Build this team**. The button reads **Building the team** while the serv
 
 A message confirms the build. Its first line gives the team name and the task abbreviation, such as "Support team (ABC) is built." Its second line reads "First, the Support lead writes the team's plan." The browser opens the team's **Home** page. If you added the entry to an existing team, the browser opens the lead's message in the inbox instead.
 
+![The team's Home page after the build. A message says the team is built. The Getting started panel says that the Support lead is preparing the plan.](/img/screenshots/team-home-getting-started.png)
+
 The install runs as one transaction. Either everything below exists, or nothing does.
 
 | What | After install |
@@ -100,13 +106,21 @@ Click **Inbox**. The lead's message, "Getting started with Support team", introd
 
 Open **Connect help desk**. The item lists the help desk tools and the ways to connect each one. Connect your account by the steps in [Connect an account](../how-to/connect-an-account.md).
 
+![The inbox with the Connect help desk item open. The item has a Connect Intercom button, Connection options and Skip this connection.](/img/screenshots/inbox-connect-account.png)
+
 No tool holds the start. The team does the work that needs no account first. An optional item has **Skip this connection** if you do not use that kind of tool.
 
 ## 8. Accept the plan
 
 Click **Home**. The **Getting started** panel reads "Support lead is preparing your Customer support plan." **Working on** links to the task the lead has open.
 
-When the plan is ready, the panel reads "Your Customer support plan is ready for review." Click **Read the plan**. The plan opens beside its task. A bar at the foot of the window shows "Accept the plan of" and the function name, and the roles the lead will hire.
+When the plan is ready, the panel reads "Your Customer support plan is ready for review."
+
+![The Getting started panel when the plan is ready for review, with the links Read the plan and Review.](/img/screenshots/team-home-plan-ready.png)
+
+Click **Read the plan**. The plan opens beside its task. A bar at the foot of the window shows "Accept the plan of" and the function name, and the roles the lead will hire.
+
+![The plan open beside its task. A bar at the foot of the window has the buttons Ask for a change and Accept the plan.](/img/screenshots/plan-review.png)
 
 - To accept, click **Accept the plan**.
 - To change it, click **Ask for a change**, write in **What to change**, and click **Send it back**. The lead revises the plan and asks again.

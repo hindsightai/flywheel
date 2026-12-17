@@ -41,6 +41,8 @@ Save ends the active north star and writes a new one. Each agent run of the func
 
 When an agent proposes a north star, the guardrail "Ask me before the lead changes the north star." holds it for you. The request reaches the inbox. You can approve it or send it back with a note. The current north star stays until you approve. See [Approvals](../concepts/approvals.md) and [Work through the inbox](inbox.md).
 
+![A proposed north star in the inbox. Below the goal are its measures and the buttons Approve, Decline, Request changes and Ask a question.](/img/screenshots/inbox-north-star-approval.png)
+
 If you removed that guardrail, a proposed north star takes effect at once.
 
 ## 3. Answer a proposed goal

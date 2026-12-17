@@ -41,6 +41,8 @@ When Needs action is empty, the list says "Your teams have everything they need.
 3. Click Answer.
 4. To give your own answer, click Write a reply, type the answer, and click Send reply.
 
+![A question from the Support lead in the inbox. It has three options for the first-reply window, with the buttons Answer and Write a reply.](/img/screenshots/inbox-question.png)
+
 For a confirmation, a checklist or a list of items, the request shows its own controls. A list of items asks for a verdict on each item: Approve, Reject or Defer. Some verdicts require a reason. Click Submit verdicts when each item has a verdict.
 
 Flywheel wakes the agent with your answer. When the request closes, it shows under Resolved.
@@ -59,6 +61,8 @@ Your answer goes to the agent as a comment on its task. The request closes by it
 1. Open the row. The request says who asks, what the act does, and which rule or tool setting held it.
 2. For a held tool call or a hire, read "What your answer does". It lists the effect of each button.
 3. Click Approve or Decline. A held tool call has its own buttons, listed below.
+
+![A request to confirm a north star. Below the goal are its measures and the buttons Approve, Decline, Request changes and Ask a question.](/img/screenshots/inbox-north-star-approval.png)
 
 For a held tool call the buttons are:
 
