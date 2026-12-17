@@ -1,0 +1,102 @@
+{{- range $component := list "postgres" "hindsight" }}
+{{- $cfg := index $.Values $component }}
+{{- if $cfg.enabled }}
+{{- $pg := eq $component "postgres" }}
+{{- $name := printf "%s-%s" $.Release.Name $component }}
+{{- $port := ternary 5432 8888 $pg }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+spec:
+  clusterIP: None
+  selector: {app.kubernetes.io/instance: {{ $.Release.Name }}, app.kubernetes.io/component: {{ $component }}}
+  ports: [{name: service, port: {{ $port }}, targetPort: service}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/instance: {{ $.Release.Name }}, app.kubernetes.io/component: {{ $component }}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/instance: {{ $.Values.controlPlaneRelease | quote }}}
+            matchExpressions:
+              - {key: app.kubernetes.io/component, operator: In, values: [migrate, api, scheduler, worker]}
+      ports: [{protocol: TCP, port: {{ $port }}}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+spec:
+  serviceName: {{ $name }}
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/instance: {{ $.Release.Name }}, app.kubernetes.io/component: {{ $component }}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/instance: {{ $.Release.Name }}, app.kubernetes.io/component: {{ $component }}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        fsGroup: {{ ternary 999 1000 $pg }}
+        seccompProfile: {type: RuntimeDefault}
+        {{- if $pg }}
+        runAsUser: 999
+        runAsGroup: 999
+        runAsNonRoot: true
+        {{- end }}
+      containers:
+        - name: {{ $component }}
+          image: {{ $cfg.image | quote }}
+          resources: {{- toYaml $cfg.resources | nindent 12 }}
+          ports: [{name: service, containerPort: {{ $port }}}]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          {{- if $pg }}
+          env:
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ $cfg.secretName }}, key: POSTGRES_PASSWORD}}
+            - name: FLYWHEEL_DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ $cfg.secretName }}, key: FLYWHEEL_DB_PASSWORD}}
+          readinessProbe:
+            exec: {command: ["pg_isready", "-h", "127.0.0.1", "-U", "flywheel", "-d", "flywheel"]}
+          {{- else }}
+          envFrom: [{secretRef: {name: {{ $cfg.secretName }}}}]
+          startupProbe:
+            httpGet: {path: /health, port: service}
+            periodSeconds: 10
+            failureThreshold: 120
+          readinessProbe:
+            httpGet: {path: /health, port: service}
+          {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: {{ ternary "/var/lib/postgresql/data" "/home/hindsight/.pg0" $pg }}
+            {{- if $pg }}
+            - {name: init, mountPath: /docker-entrypoint-initdb.d, readOnly: true}
+            {{- end }}
+      {{- if $pg }}
+      volumes:
+        - {name: init, configMap: {name: {{ $name }}-init}}
+      {{- end }}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with $cfg.storageClassName }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources: {requests: {storage: {{ $cfg.storageSize | quote }}}}
+{{- end }}
+{{- end }}

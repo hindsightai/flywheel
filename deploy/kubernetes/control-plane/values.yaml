@@ -1,6 +1,6 @@
 # Set this to the tested application image (prefer an immutable digest).
-image: flywheel:dev
-pullPolicy: IfNotPresent
+image: ghcr.io/hindsightai/flywheel:next-runtime
+pullPolicy: Always
 # Create these in the release namespace before install. The migration hook uses them too.
 secretName: flywheel-runtime
 instanceClaim: flywheel-instance
@@ -25,7 +25,7 @@ nodeSelector: {}
 # Optional team-profile relay. Keep this a singleton with its own durable profile volume.
 browser:
   enabled: false
-  image: flywheel-browser:dev
+  image: ghcr.io/vectorize-io/flywheel-browser:next-full
   profileClaim: flywheel-browser-profiles
   runtimeClassName: ""
   # Relative to kubelet's seccomp directory on every eligible browser node.
@@ -33,3 +33,9 @@ browser:
   resources:
     requests: { cpu: 250m, memory: 512Mi }
     limits: { memory: 2Gi }
+# Route requests for the host in publicUrl to the gateway.
+ingress:
+  enabled: false
+  className: ""
+  tlsSecret: ""
+  annotations: {}

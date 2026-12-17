@@ -63,7 +63,7 @@ FLYWHEEL_RUN_RECALL_CONTRACT=1 FLYWHEEL_HINDSIGHT_URL=https://api.hindsight.ai \
 
 ## Changing the Hindsight endpoint or API key
 
-The server records a fingerprint of the configured Hindsight endpoint and credential before the first work-memory request for each organization and bank ID. A change to either pauses lookup and delivery for that bank. A deletion stays pending until the original destination confirms it. The delivery error appears on the case row in `flywheel.work_product_memory_cases`.
+The server records a fingerprint of the configured Hindsight endpoint and credential before the first work-memory request for each organization and bank ID. A change to either pauses lookup and delivery for that bank. In the function’s **Past work memory** settings, the organization owner can confirm that a rotated credential still reaches the original bank, or provision a fresh bank on a replacement service. Replacement replays eligible local work accounts and leaves withdrawals pending against the original connection. The settings show outstanding former-bank deletions and account delivery errors.
 
 For a move to another tenant, keep the original credential available. Disable capture for the affected types while connected to the old tenant, then verify that every case for the old bank has `desired_operation = 'remove'` and `acknowledged_revision = desired_revision`. Configure a fresh bank ID for the destination tenant and enable the chosen types again. Keep the old bank and its binding associated with their original tenant.
 

@@ -140,7 +140,11 @@ export function buildClaudeArgs(input: { config: ClaudeConfig; webTools: WebTool
  */
 export function buildClaudeEnv(parent: NodeJS.ProcessEnv, runEnv: Record<string, string>, config: ClaudeConfig): Record<string, string> {
   const env = childEnvironment({}, parent);
-  if (!config.useApiKeyFromEnvironment) delete env.ANTHROPIC_API_KEY;
+  // Onboarding stores an explicitly chosen harness key separately from a shell or memory-service key.
+  const instanceKey = parent.FLYWHEEL_CLAUDE_API_KEY;
+  if (instanceKey && config.useApiKeyFromEnvironment !== false) env.ANTHROPIC_API_KEY = instanceKey;
+  else if (config.useApiKeyFromEnvironment !== true) delete env.ANTHROPIC_API_KEY;
+  if (runEnv.CLAUDE_CODE_OAUTH_TOKEN) delete env.ANTHROPIC_API_KEY;
   // The role harness. The CLI reads both from its environment and has no flag for either.
   const role: Record<string, string> = {
     ...(config.subAgents?.model ? { CLAUDE_CODE_SUBAGENT_MODEL: config.subAgents.model } : {}),

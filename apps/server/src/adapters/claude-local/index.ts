@@ -51,7 +51,7 @@ function loggedOutIn(stdout: string | undefined): boolean {
 
 async function claudeAuthStatus(path: string, timeoutMs: number): Promise<{ state: "ready" | "needs_login" | "unknown"; account: string | null; detail: string | null }> {
   try {
-    const res = await run(path, ["auth", "status", "--json"], { timeout: timeoutMs });
+    const res = await run(path, ["auth", "status", "--json"], { timeout: timeoutMs, env: buildClaudeEnv(process.env, {}, {}) });
     const parsed = JSON.parse(res.stdout) as { loggedIn?: unknown; authMethod?: unknown };
     if (parsed.loggedIn !== true) return { state: "needs_login", account: null, detail: null };
     const method = typeof parsed.authMethod === "string" && parsed.authMethod ? parsed.authMethod : null;
@@ -167,7 +167,7 @@ export function createClaudeLocalAdapter(options: ClaudeLocalOptions = {}): Adap
         { key: "maxTurns", label: "Max turns per run", type: "number", default: 0, hint: "0 means the CLI's default." },
         { key: "maxBudgetUsd", label: "Max spend per run (USD)", type: "number", default: 0 },
         { key: "cwd", label: "Working directory", type: "text", hint: "Where the agent runs; its files live here." },
-        { key: "useApiKeyFromEnvironment", label: "Use ANTHROPIC_API_KEY from the server's environment", type: "toggle", default: false },
+        { key: "useApiKeyFromEnvironment", label: "Use the server's Anthropic API key", type: "toggle", default: Boolean(process.env.FLYWHEEL_CLAUDE_API_KEY), hint: "Uses the Claude key saved during setup, or ANTHROPIC_API_KEY from the server environment." },
       ];
     },
     async detectModel(config) {

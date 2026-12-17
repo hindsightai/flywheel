@@ -12,7 +12,7 @@ export async function workMemoryInventory(tx: Executor, scope: Scope) {
     work: workProducts.id, title: c.title, fingerprint: c.sourceFingerprint, team: teams.id, fn: businessFunctions.id, enabled: businessFunctions.lookbacksEnabled,
     bank: teams.hindsightBankId, destination: c.bankId, desired: c.desiredRevision, acknowledged: c.acknowledgedRevision,
     source: c.sourceRevisionId, doc: documentRevisions.documentId, number: documentRevisions.revisionNumber,
-    delivery: c.status, receipt: l.workProductId, owner: l.teamId, historicalFunction: l.businessFunctionId,
+    delivery: c.status, deliveryError: c.lastDeliveryError, receipt: l.workProductId, owner: l.teamId, historicalFunction: l.businessFunctionId,
     disposition: l.disposition, retired: l.retiredReason, legacy: g.status, finding: c.lookbackRevisionId, report: l.reportRevisionId,
   }).from(workProducts)
     .innerJoin(businessFunctions, eq(businessFunctions.id, workProducts.businessFunctionId))
@@ -42,7 +42,7 @@ export async function workMemoryInventory(tx: Executor, scope: Scope) {
       review: r.legacy === "review" ? "legacy_unresolved" : r.retired ? "retired" : r.disposition === "finding"
         ? (r.finding && r.finding === r.report && r.desired === r.acknowledged && r.delivery === "delivered" ? "finding_attached" : "finding_pending")
         : r.disposition ?? (r.receipt ? "pending" : r.enabled === false ? "disabled" : "missing"),
-      delivery: r.delivery ?? "missing", desiredRevision: r.desired, acknowledgedRevision: r.acknowledged,
+      delivery: r.delivery ?? "missing", deliveryError: r.deliveryError, desiredRevision: r.desired, acknowledgedRevision: r.acknowledged,
       sourcePath: r.doc && r.number ? `/api/v1/companies/${scope.companyId}/documents/${r.doc}/revisions/${r.number}` : null,
       repairable: repairBlock === null, repairBlock,
     };

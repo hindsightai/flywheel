@@ -28,6 +28,7 @@ function AccountStatus({ item }: { item: WorkProductDetail }) {
     {query.isError ? <p role="alert">{query.error.message}</p> : account ? <>
       <p>{t("accountState", { quality: account.quality, review: account.review.replaceAll("_", " "), delivery: account.delivery })}</p>
       <p>{t("accountRevisions", { remote: account.acknowledgedRevision ?? 0, local: account.desiredRevision ?? 0 })}</p>
+      {account.deliveryError && <p role="alert">{account.deliveryError}</p>}
       {account.reason && <p>{account.reason}</p>}
       {account.sourcePath && <a className="underline" href={account.sourcePath}>{t("accountSource")}</a>}
     </> : open && <p>{t("loading")}</p>}

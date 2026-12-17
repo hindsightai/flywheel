@@ -1,0 +1,11 @@
+{{- if .Values.postgres.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-postgres-init
+data:
+  01-flywheel.sql: |
+    \getenv app_password FLYWHEEL_DB_PASSWORD
+    CREATE ROLE flywheel LOGIN PASSWORD :'app_password';
+    CREATE DATABASE flywheel OWNER flywheel;
+{{- end }}

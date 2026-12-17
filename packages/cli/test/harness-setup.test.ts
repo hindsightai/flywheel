@@ -67,7 +67,7 @@ test("a key goes to the env file with mode 0600, the file's other lines stay, an
   writeFileSync(file, "FLYWHEEL_LOG_LEVEL=warn\n");
   const { d, said } = deps({ chosen: ["claude-key"], table: { "claude --version": {} }, secret: "sk-test-value" });
   assert.equal(await setUpHarnesses(file, d), true);
-  assert.equal(readFileSync(file, "utf8"), "FLYWHEEL_LOG_LEVEL=warn\nANTHROPIC_API_KEY=sk-test-value\n");
+  assert.equal(readFileSync(file, "utf8"), "FLYWHEEL_LOG_LEVEL=warn\nFLYWHEEL_CLAUDE_API_KEY=sk-test-value\n");
   assert.equal(statSync(file).mode & 0o777, 0o600);
   assert.ok(!said.join().includes("sk-test-value"));
 });
@@ -78,4 +78,25 @@ test("writing a key again replaces its line, and a value the env file cannot hol
   writeEnvValue(file, "OPENAI_API_KEY", "two");
   assert.equal(readFileSync(file, "utf8"), "OPENAI_API_KEY=two\n");
   assert.throws(() => writeEnvValue(file, "OPENAI_API_KEY", "has space"), /space/);
+});
+
+test("selecting a Claude subscription clears the instance harness key only after sign-in succeeds", async () => {
+  const file = join(home, "switch.env");
+  writeFileSync(file, "FLYWHEEL_CLAUDE_API_KEY=chosen\nANTHROPIC_API_KEY=legacy\n");
+  const table = { "claude --version": {}, "claude auth status": { stdout: '{"loggedIn":false}' } };
+  const { d } = deps({ chosen: ["claude-subscription"], table });
+  assert.equal(await setUpHarnesses(file, d), false);
+  assert.match(readFileSync(file, "utf8"), /FLYWHEEL_CLAUDE_API_KEY=chosen/);
+  table["claude auth status"] = signedIn;
+  assert.equal(await setUpHarnesses(file, d), true);
+  assert.equal(readFileSync(file, "utf8"), "ANTHROPIC_API_KEY=legacy\n");
+});
+
+test("an existing installation can explicitly reuse its saved Anthropic key without exposing it", async () => {
+  const file = join(home, "prior-install.env");
+  writeFileSync(file, "ANTHROPIC_API_KEY=old-secret\n");
+  const { d, said } = deps({ chosen: ["claude-key"], table: { "claude --version": {} }, secret: "" });
+  assert.equal(await setUpHarnesses(file, d), true);
+  assert.match(readFileSync(file, "utf8"), /^FLYWHEEL_CLAUDE_API_KEY=old-secret$/m);
+  assert.ok(!said.join().includes("old-secret"));
 });

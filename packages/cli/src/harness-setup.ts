@@ -2,9 +2,12 @@ import { spawn } from "node:child_process";
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import * as p from "@clack/prompts";
 import type { Exec } from "./exec";
+import { readEnvFile } from "./config";
 
 export async function claudeSignedIn(exec: Exec): Promise<boolean> {
-  const status = await exec("claude", ["auth", "status"], { timeoutMs: 8000 });
+  const env = { ...process.env };
+  delete env.ANTHROPIC_API_KEY;
+  const status = await exec("claude", ["auth", "status"], { timeoutMs: 8000, env });
   if (status.code !== 0) return false;
   try {
     return (JSON.parse(status.stdout) as { loggedIn?: boolean }).loggedIn === true;
@@ -22,9 +25,11 @@ interface Harness {
   label: string;
   binary: string;
   install: readonly string[];
+  /** A key stored exclusively for this harness. Subscription sign-in supersedes it. */
+  instanceKey?: string;
 }
 
-const CLAUDE: Harness = { label: "Claude Code", binary: "claude", install: ["install", "-g", "@anthropic-ai/claude-code"] };
+const CLAUDE: Harness = { label: "Claude Code", binary: "claude", instanceKey: "FLYWHEEL_CLAUDE_API_KEY", install: ["install", "-g", "@anthropic-ai/claude-code"] };
 const CODEX: Harness = { label: "Codex", binary: "codex", install: ["install", "-g", "@openai/codex"] };
 
 /** A way to pay for one harness. A subscription runs the vendor's own sign-in. A key is asked for and kept in the instance .env. */
@@ -94,24 +99,26 @@ export async function setUpHarnesses(envFile: string, deps: HarnessSetupDeps): P
       }
     }
     if (choice.auth === "api_key") {
-      const key = await deps.askSecret(`${choice.env}:`);
+      const storedAs = harness.instanceKey ?? choice.env;
+      const saved = readEnvFile(envFile);
+      const savedAs = saved[storedAs] ? storedAs : choice.env;
+      const existing = saved[savedAs];
+      const entered = await deps.askSecret(existing ? `${choice.env} (press Enter to use the saved ${savedAs} for ${harness.label}):` : `${choice.env}:`);
+      const key = entered === null ? null : entered.trim() || existing;
       if (!key) {
         deps.say(`Skipped ${choice.env}.`);
         continue;
       }
-      writeEnvValue(envFile, choice.env, key.trim());
-      deps.say(`Saved ${choice.env} in ${envFile}.`);
+      writeEnvValue(envFile, storedAs, key);
+      deps.say(`Saved ${storedAs} in ${envFile}.`);
       changed = true;
       continue;
     }
-    if (await choice.signedIn(deps.exec)) {
-      deps.say(`${harness.label} is already signed in.`);
-      changed = true;
-      continue;
-    }
-    await deps.runInTerminal(harness.binary, choice.signIn);
-    if (await choice.signedIn(deps.exec)) {
-      deps.say(`${harness.label} is signed in.`);
+    const alreadySignedIn = await choice.signedIn(deps.exec);
+    if (!alreadySignedIn) await deps.runInTerminal(harness.binary, choice.signIn);
+    if (alreadySignedIn || await choice.signedIn(deps.exec)) {
+      if (harness.instanceKey) removeEnvValue(envFile, harness.instanceKey);
+      deps.say(alreadySignedIn ? `${harness.label} is already signed in.` : `${harness.label} is signed in.`);
       changed = true;
     } else {
       deps.say(`${harness.label} is not signed in. You can sign in from the web app.`);

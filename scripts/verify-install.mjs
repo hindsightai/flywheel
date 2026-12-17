@@ -24,6 +24,7 @@
 // adapter, which calls the agent API over HTTP exactly as a real coding agent does. Everything else — the embedded
 // Postgres, the migrations, the secrets key, the bundled API server, the bundled web app, the scheduler — is the
 // real thing.
+import { verifyAccessProxy } from "./verify-access-proxy.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -371,6 +372,7 @@ async function main() {
   const expected = JSON.parse(readFileSync(join(root, "packages/cli/package.json"), "utf8")).version;
   if (version.stdout.trim() !== expected) throw new Error(`the installed command reports version "${version.stdout.trim()}", not ${expected}`);
   say(`installed flywheel ${expected}`);
+  await verifyAccessProxy(join(dirname(realpathSync(cli)), "web/apps/web/server.js"));
 
   say(`onboard --yes into ${args.home}`);
   run(process.execPath, [cli, "onboard", "--yes", "--no-service", "--no-browser", "--no-start"], { env });

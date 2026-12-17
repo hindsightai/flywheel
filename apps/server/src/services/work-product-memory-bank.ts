@@ -5,7 +5,7 @@ import type { OrganizationBank } from "../slots/banks";
 export class WorkMemoryProviderChanged extends Error {
   constructor() {
     super(
-      "The Hindsight endpoint or credential differs from the recorded work-memory destination. Restore the original connection to reconcile this bank.",
+      "The Hindsight endpoint or credential differs from the recorded work-memory destination. Restore the original connection or review the connection in Past work memory settings.",
     );
   }
 }

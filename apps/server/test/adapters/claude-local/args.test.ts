@@ -135,6 +135,15 @@ describe("resolveClaudeBinary", () => {
 });
 
 describe("buildClaudeEnv", () => {
+  it("uses the instance's chosen harness key, honors an agent opt-out, and gives company credentials priority", () => {
+    const parent = { FLYWHEEL_CLAUDE_API_KEY: "chosen", ANTHROPIC_API_KEY: "ambient" };
+    const env = buildClaudeEnv(parent, {}, {});
+    expect(env.ANTHROPIC_API_KEY).toBe("chosen");
+    expect(env.FLYWHEEL_CLAUDE_API_KEY).toBeUndefined();
+    expect(buildClaudeEnv(parent, { CLAUDE_CODE_OAUTH_TOKEN: "company" }, {}).ANTHROPIC_API_KEY).toBeUndefined();
+    expect(buildClaudeEnv(parent, {}, { useApiKeyFromEnvironment: false }).ANTHROPIC_API_KEY).toBeUndefined();
+    expect(buildClaudeEnv(parent, { ANTHROPIC_API_KEY: "company" }, {}).ANTHROPIC_API_KEY).toBe("company");
+  });
   it("keeps HOME and PATH, drops ANTHROPIC_API_KEY unless asked, never leaks a parent FLYWHEEL_API_KEY, adds the run env", () => {
     const env = buildClaudeEnv({ HOME: "/Users/me", PATH: "/bin", ANTHROPIC_API_KEY: "sk", FLYWHEEL_API_KEY: "parent", CLAUDECODE: "1" }, { FLYWHEEL_API_KEY: "child", FLYWHEEL_RUN_ID: "r" }, {});
     expect(env).toMatchObject({ HOME: "/Users/me", PATH: "/bin", FLYWHEEL_API_KEY: "child", FLYWHEEL_RUN_ID: "r" });

@@ -1,3 +1,4 @@
+import { roleIn } from "../auth/capabilities";
 import type { WorkReceiptCompletion } from "./work-memory-receipts";
 import { registerWorkMemoryReceiptRoute } from "./work-memory-receipts";
 import type { Context } from "hono";
@@ -182,5 +183,17 @@ export function similarWorkRoutes(
       return c.json(await settings.write(companyId, functionId, typeId, c.req.valid("json")), 200);
     },
   );
+  app.openapi(createRoute({
+    method: "post", path: `${config}/reconnect` as const, tags: ["Business functions"], request: { params,
+      body: { required: true, content: { "application/json": { schema: z.object({
+        mode: z.enum(["same_bank", "replacement"]), confirmation: z.string().regex(/^[a-f0-9]{64}$/),
+      }) } } } }, responses,
+  }), async c => {
+    const user = await requireUser(principal, c);
+    const { companyId, id: functionId, typeId } = c.req.valid("param");
+    if (await roleIn({ db, tenancy: completion.tenancy }, user, companyId) !== "owner")
+      throw new ForbiddenError("The organization owner confirms a team memory destination.");
+    return c.json(await settings.reconnect(companyId, functionId, typeId, c.req.valid("json")), 200);
+  });
   return app;
 }

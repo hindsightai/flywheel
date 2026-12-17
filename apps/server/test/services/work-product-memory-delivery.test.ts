@@ -350,3 +350,66 @@ it("keeps a deletion pending if a new credential resolves the same bank ID in an
   expect(old.documents.get(row.bankId)?.has(id)).toBe(false);
   expect(other.documents.get(row.bankId)?.has(id)).toBe(true);
 });
+
+it.each(["same_bank", "replacement"] as const)("recovers a confirmed %s destination for a custom team's ticket accounts", async mode => {
+  await setup();
+  const { row } = await ticket("Delivery after a connection change");
+  await worker().deliverPending();
+  const slot = t.ctx.slots.MEMORY;
+  const original = slot.forOrganization.bind(slot);
+  const override = vi.spyOn(slot, "forOrganization").mockImplementation(async (...args) => ({
+    ...await original(...args), ...(mode === "replacement" ? { url: "https://replacement.test" } : { apiKey: "rotated-key" }),
+  }));
+  const path = `/api/v1/companies/${t.companyId}/business-functions/${t.functionId}/work-memory/${t.ticketTypeId}`;
+  try {
+    const get = await t.ctx.app.request(path);
+    expect(get.status).toBe(200);
+    const { connectionChange } = await get.json();
+    expect(connectionChange.bankId).toBe(row.bankId);
+    const post = (confirmation: string) => t.ctx.app.request(path + "/reconnect", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode, confirmation }),
+    });
+    expect((await post("a".repeat(64))).status).toBe(409);
+    const role = vi.spyOn(t.ctx.slots.TENANCY, "role").mockResolvedValueOnce("viewer");
+    try { expect((await post(connectionChange.confirmation)).status).toBe(403); } finally { role.mockRestore(); }
+    if (mode === "same_bank") {
+      const missing = vi.spyOn(t.ctx.hindsight, "getDocumentRevision").mockResolvedValueOnce(null);
+      try { expect((await post(connectionChange.confirmation)).status).toBe(409); } finally { missing.mockRestore(); }
+    }
+    if (mode === "replacement") {
+      // Even a matching live document cannot authorize a different connection to acknowledge an original withdrawal.
+      const removal = await ticket("A withdrawn record");
+      await t.ctx.db.transaction(async tx => {
+        await tx.delete(workProducts).where(eq(workProducts.id, removal.row.workProductId));
+        await refreshWorkMemoryWithin(tx, removal.row.workProductId);
+      });
+      const unsafe = await t.ctx.app.request(path + "/reconnect", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mode: "same_bank", confirmation: connectionChange.confirmation }) });
+      expect(unsafe.status).toBe(409);
+    }
+    const response = await post(connectionChange.confirmation);
+    expect(response.status).toBe(200);
+    const result = await response.json();
+    expect(result.connectionChange).toBeNull();
+    expect(result.formerBanks).toEqual(mode === "replacement" ? [{ bankId: row.bankId, pendingDeletions: 2 }] : []);
+    expect((await post(connectionChange.confirmation)).status).toBe(409);
+    await worker().deliverPending();
+    const rows = await t.ctx.db.select().from(cases).where(eq(cases.workProductId, row.workProductId));
+    const live = rows.find(r => r.desiredOperation === "retain")!;
+    expect(live.status).toBe("delivered");
+    expect(t.ctx.hindsight.documents.get(live.bankId)?.has(`work_product:${row.workProductId}`)).toBe(true);
+    if (mode === "same_bank") {
+      expect(live.bankId).toBe(row.bankId);
+      expect(rows).toHaveLength(1);
+    } else {
+      expect(live.bankId).not.toBe(row.bankId);
+      const removal = rows.find(r => r.bankId === row.bankId)!;
+      expect(removal.desiredOperation).toBe("remove");
+      expect(removal.acknowledgedRevision).toBeLessThan(removal.desiredRevision);
+      expect(t.ctx.hindsight.documents.get(row.bankId)?.has(`work_product:${row.workProductId}`)).toBe(true);
+      override.mockRestore();
+      await worker().deliverPending(removal.nextDeliveryAt);
+      expect(t.ctx.hindsight.documents.get(row.bankId)?.has(`work_product:${row.workProductId}`)).toBe(false);
+    }
+  } finally { override.mockRestore(); }
+});

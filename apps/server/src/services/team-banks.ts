@@ -1,4 +1,5 @@
 import { businessFunctions, teams, type Database, type Executor } from "@hindsightai/db";
+import { ConflictError } from "../errors";
 import { HindsightError } from "@hindsightai/hindsight-client";
 import { PLAN_DOCUMENT, type Disposition, type SlotOrganization } from "@hindsightai/shared";
 import { and, eq, isNotNull } from "drizzle-orm";
@@ -145,6 +146,13 @@ export function createTeamBanks(deps: TeamBankDeps) {
 
   return {
     ensure,
+    async provisionReplacement(company: CompanyRow, team: TeamRow, bankId: string, fingerprint: string) {
+      const target = await banks.for(slotOf(company), { id: team.id, slug: team.slug, hindsightBankId: bankId });
+      if (target.bankId !== bankId || target.providerFingerprint !== fingerprint)
+        throw new ConflictError("The configured memory destination changed or cannot provision a replacement bank.");
+      await writeBank(target, company, team.id);
+      return target;
+    },
     ofTeamId,
     existing,
     everyBank,

@@ -1,13 +1,13 @@
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statfsSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join } from "node:path";
-import { isManaged, type InstanceConfig, type ManagedConfig } from "./config";
+import { basename, dirname, join, resolve, sep } from "node:path";
+import { childEnv, isManaged, type InstanceConfig, type ManagedConfig } from "./config";
 import { realExec, type Exec } from "./exec";
 import type { InstancePaths } from "./home";
 
 /**
  * Backups that `update` takes before it changes a version, and that `rollback` restores. Each one holds the control
- * plane's data directory, the memory service's data, and `config.json`. The databases must be stopped: the copy is of
+ * plane's data directory, the memory service's data, instance configuration, credentials, and local assets. The databases must be stopped: the copy is of
  * the files, and a running Postgres changes them during the copy.
  *
  * They go in `<instance>/upgrade-backups/`. The server's own `pg_dump` backups use `<instance>/backups/`, and the two
@@ -91,6 +91,26 @@ function controlDir(paths: InstancePaths, config: InstanceConfig): string | null
   return config.database.mode === "embedded" ? paths.postgres : null;
 }
 
+const instanceFiles = (paths: InstancePaths, sharedAssets: boolean) => ({
+  "secrets.key": paths.secretsKey,
+  ".env": paths.envFile,
+  ...(sharedAssets ? {} : { assets: join(paths.root, "assets") }),
+});
+
+/** Shared storage can be mounted directly at the local provider path, or below it. */
+function assetsOverlapSharedStore(paths: InstancePaths, env: NodeJS.ProcessEnv): boolean {
+  if (!env.FLYWHEEL_SHARED_ASSET_DIR) return false;
+  const canonical = (path: string) => existsSync(path) ? realpathSync(path) : resolve(path);
+  const local = canonical(join(paths.root, "assets"));
+  const shared = canonical(env.FLYWHEEL_SHARED_ASSET_DIR);
+  return local === shared || local.startsWith(shared + sep) || shared.startsWith(local + sep);
+}
+
+// A credential can be a symlink to a key managed elsewhere. Save its bytes inside the backup.
+function copyPrivateFile(from: string, to: string): void {
+  writeFileSync(to, readFileSync(from), { mode: 0o600, flag: "wx" });
+}
+
 function directorySize(dir: string): number {
   if (!existsSync(dir)) return 0;
   const info = lstatSync(dir);
@@ -132,7 +152,8 @@ async function memoryBytes(store: MemoryStore, exec: Exec): Promise<number> {
 export async function assertBackupSpace(paths: InstancePaths, config: InstanceConfig, deps: BackupDeps = {}): Promise<void> {
   const exec = deps.exec ?? realExec;
   const control = controlDir(paths, config);
-  const data = (control ? directorySize(control) : 0) + (await memoryBytes(memoryStore(config, deps.userHome), exec));
+  const localBytes = [paths.config, ...Object.values(instanceFiles(paths, assetsOverlapSharedStore(paths, childEnv(paths, config))))].reduce((sum, path) => sum + directorySize(path), 0);
+  const data = localBytes + (control ? directorySize(control) : 0) + (await memoryBytes(memoryStore(config, deps.userHome), exec));
   mkdirSync(paths.root, { recursive: true });
   const free = (deps.freeBytes ?? realFreeBytes)(paths.root);
   if (free < 2 * data) {
@@ -157,7 +178,7 @@ function stamp(date: Date): string {
 }
 
 /**
- * Copies both databases and `config.json` into `<instance>/upgrade-backups/<version>-<time>/`. The copy goes to a
+ * Copies the databases, configuration, credentials, and local attachment bytes into `<instance>/upgrade-backups/<version>-<time>/`. The copy goes to a
  * `.partial` name and moves with a rename at the end, so a crash leaves nothing that looks like a whole backup.
  */
 export async function takeBackup(paths: InstancePaths, config: InstanceConfig, version: string, deps: BackupDeps = {}): Promise<UpgradeBackup> {
@@ -182,9 +203,26 @@ export async function takeBackup(paths: InstancePaths, config: InstanceConfig, v
     mkdirSync(join(partial, "memory"), { mode: 0o700 });
     await inContainer(exec, [`${store.volume}:/from`, `${join(partial, "memory")}:/to`], ["cp", "-a", "/from/.", "/to/"]);
   }
-  if (existsSync(paths.config)) cpSync(paths.config, join(partial, "config.json"));
+  if (existsSync(paths.config)) copyPrivateFile(paths.config, join(partial, "config.json"));
+  const env = childEnv(paths, config);
+  const sharedAssets = assetsOverlapSharedStore(paths, env);
+  const included: string[] = [];
+  for (const [name, path] of Object.entries(instanceFiles(paths, sharedAssets))) {
+    if (!existsSync(path)) continue;
+    if (name === "assets") {
+      if (!lstatSync(path).isDirectory()) throw new Error(`Local assets at ${path} must be a directory to back up their contents.`);
+      copy(path, join(partial, name));
+    } else {
+      copyPrivateFile(path, join(partial, name));
+    }
+    included.push(name);
+  }
+  const warn = deps.warn ?? console.warn;
+  if (env.FLYWHEEL_SHARED_ASSET_DIR) warn("Shared attachment storage requires a separate backup coordinated with its other users.");
+  if (resolve(env.FLYWHEEL_INSTANCE_DIR!) !== resolve(paths.root)) warn("The server uses an overridden instance directory. Back up its assets separately.");
+  if (resolve(env.FLYWHEEL_SECRETS_KEY_FILE!) !== resolve(paths.secretsKey)) warn("The server uses an overridden secrets key file. Back up that file separately.");
   const backup: UpgradeBackup = { dir, version, takenAt: takenAt.toISOString() };
-  writeFileSync(join(partial, "manifest.json"), `${JSON.stringify({ version, takenAt: backup.takenAt }, null, 2)}\n`);
+  writeFileSync(join(partial, "manifest.json"), `${JSON.stringify({ version, takenAt: backup.takenAt, instanceFiles: included, sharedAssets }, null, 2)}\n`);
   renameSync(partial, dir);
   return backup;
 }
@@ -219,7 +257,7 @@ interface RestorePart {
   drop(): Promise<void>;
 }
 
-function directoryPart(current: string, saved: string, copy: (from: string, to: string) => void, deps: BackupDeps): RestorePart {
+function directoryPart(current: string, saved: string | null, copy: (from: string, to: string) => void, deps: BackupDeps): RestorePart {
   const aside = `${current}.before-restore`;
   const remove = deps.remove ?? removeTree;
   let moved = false;
@@ -237,7 +275,7 @@ function directoryPart(current: string, saved: string, copy: (from: string, to: 
       renameSync(current, aside);
       moved = true;
     },
-    put: async () => copy(saved, current),
+    put: async () => { if (saved !== null) copy(saved, current); },
     revert: async () => {
       remove(current);
       if (moved) renameSync(aside, current);
@@ -280,7 +318,22 @@ export async function restoreBackup(paths: InstancePaths, config: InstanceConfig
   const savedMemory = join(backup.dir, "memory");
   if (store?.kind === "directory" && existsSync(savedMemory)) parts.push(directoryPart(store.dir, savedMemory, copy, deps));
   if (store?.kind === "volume" && existsSync(savedMemory)) parts.push(volumePart(store.volume, savedMemory, join(paths.root, BACKUPS, "memory.before-restore"), exec, deps));
-  if (existsSync(join(backup.dir, "config.json"))) parts.push(directoryPart(paths.config, join(backup.dir, "config.json"), (from, to) => cpSync(from, to), deps));
+  if (existsSync(join(backup.dir, "config.json"))) parts.push(directoryPart(paths.config, join(backup.dir, "config.json"), copyPrivateFile, deps));
+
+  const manifest = JSON.parse(readFileSync(join(backup.dir, "manifest.json"), "utf8")) as { instanceFiles?: unknown; sharedAssets?: boolean };
+  // Older manifests did not cover these paths. Leave the current files in place for those backups.
+  if (manifest.instanceFiles !== undefined) {
+    if (!Array.isArray(manifest.instanceFiles)) throw new Error("Invalid instance file list in the backup manifest.");
+    if (!manifest.sharedAssets && assetsOverlapSharedStore(paths, childEnv(paths, config))) {
+      throw new Error("The local assets directory now overlaps shared storage. Relocate the shared mount before restoring this local backup.");
+    }
+    for (const [name, path] of Object.entries(instanceFiles(paths, manifest.sharedAssets === true))) {
+      const saved = join(backup.dir, name);
+      const present = manifest.instanceFiles.includes(name);
+      if (present !== existsSync(saved)) throw new Error(`Backup contents disagree with the manifest for ${name}.`);
+      parts.push(directoryPart(path, present ? saved : null, name === "assets" ? copy : copyPrivateFile, deps));
+    }
+  }
 
   const done: RestorePart[] = [];
   try {

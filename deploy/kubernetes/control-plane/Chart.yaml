@@ -1,5 +1,5 @@
 apiVersion: v2
 name: flywheel
-description: Development deployment of the Flywheel control plane and workers
+description: Flywheel control plane, web gateway, scheduler and workers
 version: 0.1.0
 type: application

@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { WorkMemorySettings, type BusinessFunction, type WorkMemoryPolicy } from "@hindsightai/shared";
 import { Button } from "@hindsightai/ui";
+import { useMe } from "@/lib/api/me";
 import { apiFetch } from "@/lib/api/client";
 import { WorkMemoryPreset } from "./work-memory-preset";
 import { ErrorState } from "@/components/error-state";
@@ -16,10 +17,21 @@ type Mapping = WorkMemoryPolicy["terminals"][number];
 function TypeSettings({ companyId, slug, functionId, type }: { companyId: string; slug: string; functionId: string; type: WorkType }) {
   const t = useTranslations("workMemory");
   const cache = useQueryClient();
+  const canReconnect = useMe().data?.memberships.some(m => m.companyId === companyId && m.role === "owner");
   const path = `/companies/${companyId}/business-functions/${functionId}/work-memory/${type.id}`;
   const queryKey = ["company", companyId, "work-memory", functionId, type.id];
   const query = useQuery({ queryKey, queryFn: ({ signal }) => apiFetch(path, { schema: WorkMemorySettings, signal }) });
   const [draft, setDraft] = useState<WorkMemoryPolicy | null>(null);
+  const [recoveryMode, setRecoveryMode] = useState<"" | "same_bank" | "replacement">("");
+  const reconnect = useMutation({
+    mutationFn: (body: { mode: "same_bank" | "replacement"; confirmation: string }) =>
+      apiFetch(path + "/reconnect", { method: "POST", schema: WorkMemorySettings, body }),
+    onSuccess: (data) => {
+      setRecoveryMode("");
+      cache.setQueryData(queryKey, data);
+      void cache.invalidateQueries({ queryKey: ["company", companyId, "work-memory"] });
+    },
+  });
   const save = useMutation({
     mutationFn: (policy: WorkMemoryPolicy) => apiFetch(path, { method: "PUT", schema: WorkMemorySettings, body: policy }),
     onSuccess: (data) => {
@@ -30,23 +42,45 @@ function TypeSettings({ companyId, slug, functionId, type }: { companyId: string
   if (query.isError) return <ErrorState error={query.error} onRetry={query.refetch} />;
   if (!query.data) return <p role="status">{t("loading")}</p>;
   const { policy, suggested, terminalStages, missingStageIds, coverage } = query.data;
+  const change = query.data.connectionChange;
   const form = draft ?? policy;
   const patch = (next: Partial<WorkMemoryPolicy>) => setDraft({ ...form, ...next });
   const setMapping = (stageId: string, value: Mapping | null) =>
     patch({ terminals: [...form.terminals.filter((m) => m.stageId !== stageId), ...(value ? [value] : [])] });
   return (
-    <fieldset disabled={save.isPending} className="space-y-3 rounded-md border border-border p-4 text-sm">
+    <fieldset disabled={save.isPending || reconnect.isPending} className="space-y-3 rounded-md border border-border p-4 text-sm">
       <legend className="px-1 font-medium">{type.label}</legend>
       <p className="text-muted-foreground">
         {t("coverage", { eligible: coverage.eligible, pending: coverage.pending })}
         {coverage.lastUpdatedAt && <> · {t("updated", { date: new Date(coverage.lastUpdatedAt).toLocaleString() })}</>}
       </p>
+      {change && <section className="space-y-2">
+        <p role="alert">{t("destinationChanged", { bank: change.bankId, host: change.origin ?? t("configuredService") })}</p>
+        {canReconnect ? <>
+          <label className="grid gap-1">{t("chooseConnection")}
+            <select className={control} value={recoveryMode} onChange={e => setRecoveryMode(e.target.value as typeof recoveryMode)}>
+              <option value="">{t("chooseDestination")}</option>
+              <option value="same_bank">{t("sameBank")}</option>
+              <option value="replacement">{t("replacementBank")}</option>
+            </select>
+          </label>
+          {recoveryMode && <p>{t(recoveryMode === "same_bank" ? "sameBankHelp" : "replacementBankHelp")}</p>}
+          <Button size="sm" disabled={!recoveryMode} onClick={() => recoveryMode && reconnect.mutate({ mode: recoveryMode, confirmation: change.confirmation })}>
+            {t("confirmConnection")}
+          </Button>
+          {reconnect.isError && <p role="alert">{reconnect.error.message}</p>}
+        </> : <p>{t("chooseConnection")}</p>}
+      </section>}
+      {query.data.formerBanks?.map(bank => <p role="status" key={bank.bankId}>
+        {t("formerDeletions", { bank: bank.bankId, count: bank.pendingDeletions })}
+      </p>)}
       {!!query.data.recentAccounts?.length && <details>
         <summary>{t("inspect")}</summary>
         <ul>{query.data.recentAccounts.map(account => <li key={account.workProductId} className="my-2">
           <a className="underline" href={`/c/${slug}/work/${account.workProductId}`}>{account.title || t("openWork")}</a>
           <p>{t("accountState", { quality: account.quality, review: account.review.replaceAll("_", " "), delivery: account.delivery })}</p>
           {account.desiredRevision !== null && <p>{t("accountRevisions", { remote: account.acknowledgedRevision ?? 0, local: account.desiredRevision })}</p>}
+          {account.deliveryError && <p role="alert">{account.deliveryError}</p>}
           {account.reason && <p>{account.reason}</p>}
           {account.sourcePath && <a href={account.sourcePath}>{t("accountSource")}</a>}
         </li>)}</ul>

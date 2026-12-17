@@ -90,6 +90,7 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "business-functions/{id}/measures", "agents:hire"],
   ["PATCH", "business-functions/{id}/measures", "agents:hire"],
   // PRD 4.1: the outcome the person gives the team. The same authority as the function's settings.
+  ["POST", "business-functions/{id}/work-memory/{typeId}/reconnect", "company:configure"],
   ["PUT", "business-functions/{id}/work-memory/{typeId}", "agents:hire"],
   ["PUT", "business-functions/{id}/north-star", "agents:hire"],
   /**

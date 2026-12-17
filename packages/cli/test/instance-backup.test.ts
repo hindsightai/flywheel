@@ -209,3 +209,92 @@ test("pruneBackups deletes a copy it cannot remove through a container, and warn
   await pruneBackups(paths, 1, { remove: (dir) => { if (dir === stuck.dir) throw new Error("permission denied"); rmSync(dir, { recursive: true, force: true }); }, exec: fakeExec({}), warn: (l) => warnings.push(l) });
   assert.ok(warnings.some((w) => w.includes(stuck.dir)));
 });
+
+test("rollback restores private credentials and the attachment trees for every organization", async () => {
+  const { paths, config, userHome } = instance("asset-restore");
+  const assets = join(paths.root, "assets");
+  for (const org of ["catalog-team", "custom-team"]) {
+    mkdirSync(join(assets, org), { recursive: true });
+    writeFileSync(join(assets, org, "asset"), Buffer.from([0, 10, 255]));
+  }
+  writeFileSync(paths.secretsKey, "original key", { mode: 0o644 });
+  writeFileSync(paths.envFile, "TOKEN=original\n", { mode: 0o644 });
+  const backup = await takeBackup(paths, config, "0.2.1", { userHome, freeBytes: plenty, now });
+  for (const name of ["secrets.key", ".env"]) assert.equal(statSync(join(backup.dir, name)).mode & 0o777, 0o600);
+  writeFileSync(paths.secretsKey, "changed key");
+  rmSync(paths.envFile);
+  rmSync(assets, { recursive: true });
+  mkdirSync(assets);
+  writeFileSync(join(assets, "new"), "new");
+  await restoreBackup(paths, config, backup, { userHome });
+  assert.equal(readFileSync(paths.secretsKey, "utf8"), "original key");
+  assert.equal(readFileSync(paths.envFile, "utf8"), "TOKEN=original\n");
+  assert.equal(statSync(paths.secretsKey).mode & 0o777, 0o600);
+  assert.equal(statSync(paths.envFile).mode & 0o777, 0o600);
+  assert.deepEqual(readdirSync(assets).sort(), ["catalog-team", "custom-team"]);
+  for (const org of readdirSync(assets)) assert.deepEqual(readFileSync(join(assets, org, "asset")), Buffer.from([0, 10, 255]));
+});
+
+test("new backups restore an absent .env while legacy backups preserve it", async () => {
+  const { paths, config, userHome } = instance("missing-env");
+  const backup = await takeBackup(paths, config, "0.2.1", { userHome, freeBytes: plenty, now });
+  writeFileSync(paths.envFile, "TOKEN=new");
+  await restoreBackup(paths, config, backup, { userHome });
+  assert.equal(existsSync(paths.envFile), false);
+  writeFileSync(join(backup.dir, "manifest.json"), JSON.stringify({ version: backup.version, takenAt: backup.takenAt }));
+  writeFileSync(paths.envFile, "TOKEN=kept");
+  await restoreBackup(paths, config, backup, { userHome });
+  assert.equal(readFileSync(paths.envFile, "utf8"), "TOKEN=kept");
+});
+
+test("backup space preflight includes attachment bytes", async () => {
+  const { paths, config, userHome } = instance("asset-space");
+  mkdirSync(join(paths.root, "assets"));
+  writeFileSync(join(paths.root, "assets", "asset"), Buffer.alloc(100_000));
+  await assert.rejects(assertBackupSpace(paths, config, { userHome, freeBytes: () => 190_000 }), /free disk space/);
+});
+
+test("a missing attachment snapshot aborts restore before it changes live files", async () => {
+  const { paths, config, userHome } = instance("missing-assets");
+  mkdirSync(join(paths.root, "assets"));
+  const backup = await takeBackup(paths, config, "0.2.1", { userHome, freeBytes: plenty, now });
+  rmSync(join(backup.dir, "assets"), { recursive: true });
+  writeFileSync(paths.secretsKey, "live");
+  await assert.rejects(restoreBackup(paths, config, backup, { userHome }), /manifest.*assets/);
+  assert.equal(readFileSync(paths.secretsKey, "utf8"), "live");
+});
+
+test("the CLI identifies shared asset storage for a separate backup and preserves its contents on rollback", async () => {
+  const { paths, config, userHome } = instance("shared-assets");
+  const shared = join(userHome, "shared");
+  mkdirSync(shared);
+  writeFileSync(paths.envFile, `FLYWHEEL_SHARED_ASSET_DIR=${shared}\n`);
+  const warnings: string[] = [];
+  const backup = await takeBackup(paths, config, "0.2.1", { userHome, freeBytes: plenty, now, warn: (line) => warnings.push(line) });
+  assert.ok(warnings.some(line => line.includes("Shared attachment storage")));
+  writeFileSync(join(shared, "another-instance"), "live");
+  await restoreBackup(paths, config, backup, { userHome });
+  assert.equal(readFileSync(join(shared, "another-instance"), "utf8"), "live");
+});
+
+test("rollback leaves the asset directory alone when it is also the shared provider", async () => {
+  const { paths, config, userHome } = instance("shared-local");
+  const assets = join(paths.root, "assets");
+  mkdirSync(assets);
+  writeFileSync(paths.envFile, `FLYWHEEL_SHARED_ASSET_DIR=${assets}\n`);
+  const backup = await takeBackup(paths, config, "0.2.1", { userHome, freeBytes: plenty, now, warn: () => {} });
+  writeFileSync(join(assets, "another-instance"), "live");
+  await restoreBackup(paths, config, backup, { userHome });
+  assert.equal(readFileSync(join(assets, "another-instance"), "utf8"), "live");
+});
+
+test("a formerly local asset snapshot cannot replace a new shared mount", async () => {
+  const { paths, config, userHome } = instance("new-shared");
+  const assets = join(paths.root, "assets");
+  mkdirSync(assets);
+  const backup = await takeBackup(paths, config, "0.2.1", { userHome, freeBytes: plenty, now });
+  writeFileSync(paths.envFile, `FLYWHEEL_SHARED_ASSET_DIR=${assets}\n`);
+  writeFileSync(join(assets, "another-instance"), "live");
+  await assert.rejects(restoreBackup(paths, config, backup, { userHome }), /overlaps shared storage/);
+  assert.equal(readFileSync(join(assets, "another-instance"), "utf8"), "live");
+});

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { WorkMemorySection } from "@/components/business-functions/work-memory-settings";
 import { caseFunction, invoiceType } from "@/components/teams/test-fixtures";
 import type { WorkMemorySettings } from "@hindsightai/shared";
-import { api, ids } from "@test/fixtures";
+import { api, ids, me } from "@test/fixtures";
 import { mockFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 
@@ -12,13 +12,15 @@ const fn = caseFunction({ deliverableTypes: [type] });
 const stage = { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9f22", key: "closed", name: "Closed" };
 const path = api(`/companies/${ids.company}/business-functions/${fn.id}/work-memory/${type.id}`);
 
-async function openSettings(recentAccounts: WorkMemorySettings["recentAccounts"] = []) {
+async function openSettings(recentAccounts: WorkMemorySettings["recentAccounts"] = [], connectionChange?: WorkMemorySettings["connectionChange"]) {
   const settings: WorkMemorySettings = {
-    recentAccounts, policy: { mode: "disabled", terminals: [] }, terminalStages: [stage], suggested: null,
+    recentAccounts, connectionChange: connectionChange ?? null, formerBanks: connectionChange ? [{ bankId: "former-bank", pendingDeletions: 2 }] : [], policy: { mode: "disabled", terminals: [] }, terminalStages: [stage], suggested: null,
     coverage: { eligible: 0, pending: 0, lastUpdatedAt: null }, missingStageIds: [],
   };
   const calls = mockFetch([
+    { path: api("/me"), body: { ...me(), memberships: [{ ...me().memberships[0]!, role: "owner" }] } },
     { path, body: settings },
+    { method: "POST", path: path + "/reconnect", body: { ...settings, connectionChange: null } },
     { method: "PUT", path, body: (policy: WorkMemorySettings["policy"]) => ({ ...settings, policy }) },
   ]);
   const user = userEvent.setup();
@@ -26,7 +28,7 @@ async function openSettings(recentAccounts: WorkMemorySettings["recentAccounts"]
   await user.click(screen.getByText("Past work memory"));
   const mode = await screen.findByLabelText("Save to team memory");
   const save = screen.getByRole("button", { name: "Save settings" });
-  return { user, mode, save, writes: () => calls.filter(call => call.method === "PUT") };
+  return { user, mode, save, calls, writes: () => calls.filter(call => call.method === "PUT") };
 }
 
 it("edits the coverage and stage in a draft and enables capture only on Save", async () => {
@@ -116,10 +118,24 @@ it("downloads only portable type settings and stage keys from the unsaved draft"
 
 it("shows what was retained independently of delivery and links back to the work", async () => {
   const { user } = await openSettings([{ workProductId: ids.company, title: "First guide", quality: "receipt",
-    review: "no_finding", delivery: "delivered", reason: "No eligible source revision attached",
+    review: "no_finding", delivery: "delivered", deliveryError: "Delivery could not be confirmed.", reason: "No eligible source revision attached",
     desiredRevision: 1, acknowledgedRevision: 1, sourcePath: null }]);
   await user.click(await screen.findByText("Inspect finished-work accounts"));
   expect(screen.getByRole("link", { name: "First guide" })).toHaveAttribute("href", `/c/my-org/work/${ids.company}`);
   expect(screen.getByText("Account: receipt. Review: no finding. Delivery: delivered.")).toBeVisible();
+  expect(screen.getByText("Delivery could not be confirmed.")).toBeVisible();
   expect(screen.getByText("No eligible source revision attached")).toBeVisible();
+});
+
+it("requires an explicit choice before confirming a replacement for the team", async () => {
+  const { user, calls } = await openSettings([], { bankId: "original-bank", origin: "https://new.test", confirmation: "confirmation" });
+  expect(await screen.findByRole("alert")).toHaveTextContent("https://new.test");
+  expect(screen.getByText(/2 deletions await the former bank former-bank/)).toBeVisible();
+  const confirm = screen.getByRole("button", { name: "Confirm team destination" });
+  expect(confirm).toBeDisabled();
+  await user.selectOptions(screen.getByLabelText(/organization owner can reconnect/), "replacement");
+  expect(screen.getByText(/Deletions at the former bank stay pending/)).toBeVisible();
+  await user.click(confirm);
+  expect(calls.filter(call => call.method === "POST")).toEqual([{ method: "POST", url: path + "/reconnect",
+    body: { mode: "replacement", confirmation: "confirmation" } }]);
 });

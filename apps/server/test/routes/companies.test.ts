@@ -151,7 +151,7 @@ describe("POST /api/v1/companies", () => {
     expect(team.status).toBe(502);
     const body = await team.json();
     expect(body.error.code).toBe("hindsight_unavailable");
-    expect(body.error.details).toEqual({ operation: "ensureBank", bankId: expect.stringMatching(/^hos2-acme-video-studio-[A-Za-z0-9_-]{8}$/) });
+    expect(body.error.details).toEqual({ operation: "ensureBank", bankId: expect.stringMatching(/^flywheel-acme-video-studio-[A-Za-z0-9_-]{8}$/) });
     ctx.hindsight.setUnreachable(null);
     expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/teams`)).json()).items).toEqual([]);
   });

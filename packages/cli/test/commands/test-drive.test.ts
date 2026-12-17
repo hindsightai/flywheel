@@ -8,7 +8,7 @@ after(cleanup);
 
 test("resolveTestDrive uses a fresh data dir, defaults, and the best detected harness", () => {
   const r = resolveTestDrive({ companyName: undefined, harness: undefined, dataDir: undefined }, { recommended: "codex_local" });
-  assert.equal(r.companyName, "Test Company");
+  assert.equal(r.companyName, "Test Organization");
   assert.equal("ceoName" in r, false);
   assert.equal(r.harness, "codex_local");
   assert.match(r.dataDir, /flywheel-test-drive-/);

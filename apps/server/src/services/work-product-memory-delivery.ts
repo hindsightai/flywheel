@@ -1,7 +1,7 @@
 import { terminalReadings } from "./terminal-work-account";
 import { memoryContext } from "./work-product-memory-evidence";
 import { reconcileLegacyLookbacks } from "./legacy-lookback-reconciliation";
-import { workProductMemoryCases as cases, workProducts, allWorkProductLookbacks, workProductLookbackHistory, workProductLookbacks, documentRevisions, type Executor, type Database } from "@hindsightai/db";
+import { teams, workProductMemoryBanks as bindings, workProductMemoryCases as cases, workProducts, allWorkProductLookbacks, workProductLookbackHistory, workProductLookbacks, documentRevisions, type Executor, type Database } from "@hindsightai/db";
 import type { RetainDocumentInput } from "@hindsightai/hindsight-client";
 import { and, eq, gt, lte, sql } from "drizzle-orm";
 import type { Logger } from "../log";
@@ -93,14 +93,14 @@ export function createWorkProductMemoryDelivery(
     const auditAt = new Date(now.getTime() + AUDIT_MS);
     const due = (audit: boolean) =>
       db
-        .select({ id: cases.id, revision: cases.desiredRevision, companyId: cases.companyId, teamId: cases.teamId, bankId: cases.bankId })
+        .select({ id: cases.id, revision: cases.desiredRevision, companyId: cases.companyId, teamId: cases.teamId, bankId: cases.bankId, operation: cases.desiredOperation, workId: cases.workProductId })
         .from(cases)
         .where(and(lte(cases.nextDeliveryAt, now), audit ? eq(cases.desiredRevision, cases.acknowledgedRevision) : outstanding))
         .orderBy(cases.nextDeliveryAt, cases.id)
         .limit(10);
     const [pending, audits] = await Promise.all([due(false), due(true)]);
     let count = 0;
-    for (const { id, revision, companyId, teamId, bankId } of [...pending, ...audits]) {
+    for (const { id, revision, companyId, teamId, bankId, operation, workId } of [...pending, ...audits]) {
       if (shutdown.signal.aborted) break;
       const key = and(eq(cases.id, id), eq(cases.desiredRevision, revision), eq(cases.teamId, teamId));
       try {
@@ -121,6 +121,10 @@ export function createWorkProductMemoryDelivery(
         if (target.bankId !== bankId) throw new Error("Work memory bank unavailable");
         await requireWorkMemoryBank(db, companyId, target);
         count += await db.transaction(async (tx) => {
+          // A reconnect takes the exclusive lock before replaying acknowledgements.
+          const [binding] = await tx.select().from(bindings)
+            .where(and(eq(bindings.companyId, companyId), eq(bindings.bankId, bankId))).for("share");
+          if (binding?.providerFingerprint !== target.providerFingerprint) throw new WorkMemoryProviderChanged();
           // One immutable row per destination and work ID. Capture never takes this advisory lock.
           const locked = await tx.execute<{ acquired: boolean }>(
             sql`select pg_try_advisory_xact_lock(hashtextextended(${`work-memory-delivery:${id}`},0)) as acquired`,
@@ -188,6 +192,16 @@ export function createWorkProductMemoryDelivery(
           return 1;
         });
       } catch (error) {
+        if (error instanceof WorkMemoryProviderChanged && operation === "retain") {
+          // A capture in flight during replacement may still refer to the former bank.
+          // Reconcile that local address even while its provider is unavailable.
+          const [team] = await db.select({ bank: teams.hindsightBankId }).from(teams)
+            .where(and(eq(teams.companyId, companyId), eq(teams.id, teamId)));
+          if (team?.bank !== bankId) {
+            await db.transaction(tx => refreshWorkMemoryWithin(tx, workId));
+            continue;
+          }
+        }
         log.warn("Work memory delivery will retry", { caseId: id, error: String(error) });
         await db
           .update(cases)

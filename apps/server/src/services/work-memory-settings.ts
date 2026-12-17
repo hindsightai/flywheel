@@ -1,3 +1,4 @@
+import { recoverWorkMemoryConnection, workMemoryConnection } from "./work-memory-connection";
 import { functionDefinition } from "../repos/function-definition";
 import { workMemoryInventory } from "./work-memory-inventory";
 import { and, eq } from "drizzle-orm";
@@ -14,7 +15,7 @@ import type { createWorkProductMemorySearch } from "./work-product-memory-search
 export function createWorkMemorySettings(
   db: Database,
   search: Pick<ReturnType<typeof createWorkProductMemorySearch>, "coverage">,
-  banks: Pick<TeamBanks, "ofTeamId">,
+  banks: Pick<TeamBanks, "ofTeamId" | "existing" | "provisionReplacement">,
 ) {
   async function scope(tx: Executor, companyId: string, functionId: string, typeId: string) {
     const type = await findDeliverableType(tx, companyId, typeId);
@@ -50,6 +51,7 @@ export function createWorkMemorySettings(
     }
     return {
       ...(await getWorkMemoryPolicy(db, companyId, typeId)),
+      ...(await workMemoryConnection(db, banks, companyId, fn.teamId)),
       recentAccounts: await workMemoryInventory(db, { companyId, functionId, typeId, latest: true, limit: 25 }),
       terminalStages,
       suggested,
@@ -70,5 +72,10 @@ export function createWorkMemorySettings(
     });
     return read(companyId, functionId, typeId);
   }
-  return { read, write };
+  async function reconnect(companyId: string, functionId: string, typeId: string, input: Parameters<typeof recoverWorkMemoryConnection>[4]) {
+    const { fn } = await scope(db, companyId, functionId, typeId);
+    await recoverWorkMemoryConnection(db, banks, companyId, fn.teamId, input);
+    return read(companyId, functionId, typeId);
+  }
+  return { read, write, reconnect };
 }

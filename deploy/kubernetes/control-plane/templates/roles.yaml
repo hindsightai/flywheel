@@ -74,6 +74,7 @@ spec:
             - {name: HOSTNAME, value: "0.0.0.0"}
             - {name: PORT, value: "3200"}
             - {name: FLYWHEEL_API_URL, value: "http://{{ $.Release.Name }}-api:4800"}
+            - {name: FLYWHEEL_PUBLIC_URL, value: {{ $.Values.publicUrl | quote }}}
             - name: FLYWHEEL_ACCESS_TOKEN
               valueFrom:
                 secretKeyRef: {name: {{ $.Values.secretName }}, key: FLYWHEEL_ACCESS_TOKEN}

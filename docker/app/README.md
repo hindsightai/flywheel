@@ -1,14 +1,16 @@
 # Run Flywheel in one container
 
-Build from the repository root with Node 22, pnpm and Docker.
+Pull the all-in-one image from GitHub Container Registry. Development builds use `next`. Stable releases use `latest`. Pin a version tag or digest for repeatable deployments.
 
 ```sh
-scripts/build-app-image.sh -t flywheel:local
+IMAGE=ghcr.io/hindsightai/flywheel:next
+docker pull "$IMAGE"
+docker run --rm --entrypoint cat "$IMAGE" /opt/flywheel/node_modules/@hindsightai/flywheel/dist/seccomp.json > flywheel-seccomp.json
 docker volume create hindsight-data
 docker run -d --name flywheel --restart unless-stopped \
   -p 127.0.0.1:8080:8080 --shm-size=1g \
-  --security-opt "seccomp=$(pwd)/docker/browser/seccomp.json" \
-  -v hindsight-data:/data flywheel:local
+  --security-opt "seccomp=$(pwd)/flywheel-seccomp.json" \
+  -v hindsight-data:/data "$IMAGE"
 ```
 
 When `docker ps` shows the instance is healthy, print its sign-in link.
@@ -32,7 +34,7 @@ docker stop -t 60 flywheel
 docker volume create hindsight-backup
 docker run --rm --user 0 --entrypoint cp \
   -v hindsight-data:/source:ro -v hindsight-backup:/target \
-  flywheel:local -a /source/. /target/
+  "$IMAGE" -a /source/. /target/
 ```
 
 Remove the stopped application container with `docker rm flywheel`. Recreate it with the upgraded image and the original data volume. For a rollback after a schema migration, start the previous image against a fresh volume copied from the backup using the same cold-copy command. Keep the backup until the upgraded instance is verified.
@@ -40,10 +42,10 @@ Remove the stopped application container with `docker rm flywheel`. Recreate it 
 ## Verify a build
 
 ```sh
-FLYWHEEL_VERIFY_IMAGE=flywheel:local node scripts/verify-container.mjs
-FLYWHEEL_VERIFY_IMAGE=flywheel:local node scripts/verify-container.mjs --real-memory
+FLYWHEEL_VERIFY_IMAGE="$IMAGE" node scripts/verify-container.mjs
+FLYWHEEL_VERIFY_IMAGE="$IMAGE" node scripts/verify-container.mjs --real-memory
 ```
 
 The smoke test creates unique temporary volumes, publishes a loopback-only port and runs a deterministic agent fixture. It verifies browser isolation, the first-party viewer, video approval, byte-range playback, encrypted secrets and a cold restore. Pass `--keep` to retain its fixture for diagnosis. The first command uses in-memory test memory. The second starts the release’s managed memory service and retains a document using Hindsight’s chunks extraction mode. Set `FLYWHEEL_VERIFY_UPGRADE_FROM` to an earlier image to seed the volume on that release, upgrade it, and verify rollback by restoring the pre-upgrade copy. Neither command consumes a production sign-in.
 
-For deployments supplying separate services, build the runtime target with `scripts/build-app-image.sh --target runtime -t flywheel:runtime`. The bundled server is at `/opt/flywheel/node_modules/@hindsightai/flywheel/dist/server.js` and the web entry point at `/opt/flywheel/node_modules/@hindsightai/flywheel/dist/web/apps/web/server.js`.
+For deployments supplying separate services, pull `ghcr.io/hindsightai/flywheel:<version>-runtime`. The runtime also has `next-runtime` and `latest-runtime` channel tags. Both variants support Linux AMD64 and ARM64. To build from source, use `scripts/build-app-image.sh`. The bundled server is at `/opt/flywheel/node_modules/@hindsightai/flywheel/dist/server.js` and the web entry point at `/opt/flywheel/node_modules/@hindsightai/flywheel/dist/web/apps/web/server.js`.

@@ -26,13 +26,15 @@ export interface TestDriveDeps {
   say: (line: string) => void;
 }
 
+const DEFAULT_ORGANIZATION_NAME = "Test Organization";
+
 const freshDataDir = () => mkdtempSync(join(tmpdir(), "flywheel-test-drive-"));
 
 /** Everything a test drive would otherwise ask for, answered: a throwaway directory, a name, and the signed-in agent. */
 export function resolveTestDrive(o: TestDriveOptions, detected: { recommended: string | null }): { companyName: string; harness: string; dataDir: string } {
   const harness = o.harness ?? detected.recommended;
   if (!harness) throw new Error("No coding agent on this computer is signed in, so there is nothing to run an agent on. Run `flywheel doctor` to see what each one needs, or name one with --harness.");
-  return { companyName: o.companyName?.trim() || "Test Company", harness, dataDir: o.dataDir ?? freshDataDir() };
+  return { companyName: o.companyName?.trim() || DEFAULT_ORGANIZATION_NAME, harness, dataDir: o.dataDir ?? freshDataDir() };
 }
 
 const slugify = (name: string) =>
@@ -64,7 +66,7 @@ export async function runTestDrive(o: TestDriveOptions, deps: TestDriveDeps): Pr
     return;
   }
 
-  const name = o.companyName?.trim() || "Test Company";
+  const name = o.companyName?.trim() || DEFAULT_ORGANIZATION_NAME;
   const company = (await deps.api("POST", "/api/v1/companies", { name, slug: slugify(name) })) as { id: string; slug: string };
   const harnesses = (await deps.api("GET", `/api/v1/instance/harnesses?companyId=${company.id}`)) as { recommended: string | null; items: { kind: string; label?: string; status: string; adapter: boolean }[] };
   const picked = resolveTestDrive({ ...o, dataDir }, harnesses);
@@ -98,7 +100,7 @@ export function registerTestDriveCommand(program: Command): void {
     .command("test-drive")
     .description("Set up a throwaway instance in its own directory with a company and one agent, and open it")
     .option("-d, --data-dir <path>", "data directory to create or reuse")
-    .option("--company-name <name>", "company name", "Test Company")
+    .option("--company-name <name>", "organization name", DEFAULT_ORGANIZATION_NAME)
     .option("--harness <kind>", "claude_local | codex_local (default: the one that is signed in)")
     .option("--no-browser", "do not open the browser")
     .action(async (opts: { dataDir?: string; companyName: string; harness?: string; browser: boolean }) => {

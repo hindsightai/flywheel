@@ -1,7 +1,7 @@
 name: release
 
 # `node scripts/release.mjs` makes the commit and the tag. A pushed tag `v<version>` starts this workflow. It runs every
-# check, installs the package the way a person does, pushes the browser images, and then publishes the CLI package.
+# check, installs the package the way a person does, pushes the application and browser images, and then publishes the CLI package.
 #
 # `next.yml` also calls this workflow on every push to develop. It gives a `-next.N` version and the release notes. This
 # workflow writes them into packages/cli/package.json in the runner only, and publishes to the `next` channel.
@@ -216,7 +216,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ghcr.io/vectorize-io/flywheel-browser:${{ env.VERSION }}
-          labels: org.opencontainers.image.source=https://github.com/vectorize-io/flywheel
+          labels: org.opencontainers.image.source=https://github.com/hindsightai/flywheel
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - uses: docker/build-push-action@v6
@@ -226,12 +226,91 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ghcr.io/vectorize-io/flywheel-browser:${{ env.VERSION }}-full
-          labels: org.opencontainers.image.source=https://github.com/vectorize-io/flywheel
+          labels: org.opencontainers.image.source=https://github.com/hindsightai/flywheel
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+  app-image:
+    needs: [version, install]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: amd64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      IMAGE: ghcr.io/hindsightai/flywheel
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: package
+          path: ${{ runner.temp }}/package
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # The full build temporarily holds both the Python dependency stage and the exported image.
+      - name: Reclaim unused SDK space on the hosted runner
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/local/.ghcup
+      - name: Build and check the release images on their native architecture
+        run: |
+          export FLYWHEEL_APP_TARBALL="$RUNNER_TEMP/package/hindsightai-flywheel-$VERSION.tgz"
+          for target in runtime all; do
+            ref="$IMAGE:$VERSION-$target-$ARCH"
+            scripts/build-app-image.sh --target "$target" --tag "$ref" \
+              --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --label "org.opencontainers.image.version=$VERSION"
+            test "$(docker run --rm --entrypoint flywheel "$ref" --version)" = "$VERSION"
+            if [[ "$target" == all ]]; then
+              docker run --rm --entrypoint sh "$ref" -ec '
+                test -x "$FLYWHEEL_BUNDLED_MEMORY"
+                test -x "$FLYWHEEL_CHROMIUM_PATH"
+                test -r /opt/flywheel/node_modules/@hindsightai/flywheel/dist/seccomp.json
+                caddy version
+              '
+            fi
+            docker push "$ref"
+          done
+
+  app-manifests:
+    needs: [version, app-image, image, check, server-tests]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      IMAGE: ghcr.io/hindsightai/flywheel
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish version tags for both architectures
+        run: |
+          for target in runtime all; do
+            suffix=""
+            if [[ "$target" == runtime ]]; then suffix="-runtime"; fi
+            docker buildx imagetools create \
+              --tag "$IMAGE:$VERSION$suffix" \
+              "$IMAGE:$VERSION-$target-amd64" "$IMAGE:$VERSION-$target-arm64"
+            docker buildx imagetools inspect --raw "$IMAGE:$VERSION$suffix" | \
+              jq -e '[.manifests[].platform | select(.os == "linux") | .architecture] | sort == ["amd64","arm64"]'
+          done
+
   publish:
-    needs: [version, check, server-tests, install, image]
+    needs: [version, check, server-tests, install, image, app-manifests]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -262,3 +341,42 @@ jobs:
             exit 1
           fi
           node scripts/publish-package.mjs "$1" "$VERSION"
+
+  image-channels:
+    needs: [version, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      IMAGE: ghcr.io/hindsightai/flywheel
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Follow the published npm channel
+        run: |
+          channel=latest
+          if [[ "$VERSION" == *-next.* ]]; then channel=next; fi
+          # Re-running an older release must not roll a channel back.
+          published=$(npm view "@hindsightai/flywheel@$channel" version --prefer-online)
+          if [[ "$published" != "$VERSION" ]]; then
+            echo "$channel points to $published. Keeping the channel images."
+            exit 0
+          fi
+          for suffix in "" "-runtime"; do
+            docker buildx imagetools create --tag "$IMAGE:$channel$suffix" "$IMAGE:$VERSION$suffix"
+          done
+          browser=ghcr.io/vectorize-io/flywheel-browser
+          docker buildx imagetools create --tag "$browser:$channel-full" "$browser:$VERSION-full"
+      - name: Verify Docker users can pull without signing in
+        run: |
+          config=$(mktemp -d)
+          for suffix in "" "-runtime"; do
+            if ! docker --config "$config" manifest inspect "$IMAGE:$VERSION$suffix" > /dev/null; then
+              echo "::error::Anonymous registry access failed. Check that the flywheel container package has public visibility."
+              exit 1
+            fi
+          done

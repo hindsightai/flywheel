@@ -2,24 +2,31 @@ import { ACCESS_COOKIE, ACCESS_COOKIE_MAX_AGE, ACCESS_PARAM, accessCookieValue, 
 import messages from "@/messages/en.json";
 import { THEME_INIT_SCRIPT } from "./theme-init-script";
 
+/** The configured public origin survives an inner HTTP gateway overwriting the TLS proxy's headers. */
+export function externalOrigin(request: Request, publicUrl?: string): URL {
+  if (publicUrl) return new URL(publicUrl);
+  const url = new URL(request.url);
+  const scheme = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() === "https" ? "https:" : url.protocol;
+  const host = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() || request.headers.get("host") || url.host;
+  return new URL(`${scheme}//${host}`);
+}
+
 /**
  * The web app's half of the access token (`packages/shared/src/access-token.ts`). The API checks the same cookie.
  *
  * Answers null to let the page load, or the response to send instead: a redirect that sets the cookie and removes
  * the token from the address, or the page that asks for the token.
  */
-export async function accessGateResponse(request: Request, token: string | undefined): Promise<Response | null> {
+export async function accessGateResponse(request: Request, token: string | undefined, publicUrl?: string): Promise<Response | null> {
   if (!token) return null;
   const url = new URL(request.url);
   const given = url.searchParams.get(ACCESS_PARAM);
   if (given !== null) {
     url.searchParams.delete(ACCESS_PARAM);
     if (!sameString(given.trim(), token)) return askForToken(url, true);
-    const secure = request.headers.get("x-forwarded-proto") === "https" || url.protocol === "https:";
-    const cookie = [`${ACCESS_COOKIE}=${await accessCookieValue(token)}`, "Path=/", `Max-Age=${ACCESS_COOKIE_MAX_AGE}`, "HttpOnly", "SameSite=Lax", ...(secure ? ["Secure"] : [])].join("; ");
-    // Next accepts only an absolute address here. Behind a proxy, the browser's host and scheme are in the forwarded headers.
-    const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? url.host;
-    const location = `${secure ? "https" : url.protocol.replace(/:$/, "")}://${host}${url.pathname}${url.search}`;
+    const origin = externalOrigin(request, publicUrl);
+    const cookie = [`${ACCESS_COOKIE}=${await accessCookieValue(token)}`, "Path=/", `Max-Age=${ACCESS_COOKIE_MAX_AGE}`, "HttpOnly", "SameSite=Lax", ...(origin.protocol === "https:" ? ["Secure"] : [])].join("; ");
+    const location = origin.origin + url.pathname + url.search;
     return new Response(null, { status: 303, headers: { location, "set-cookie": cookie, "cache-control": "no-store" } });
   }
   if (await carriesAccess(token, { cookie: request.headers.get("cookie"), header: null })) return null;
