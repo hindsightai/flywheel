@@ -1,3 +1,4 @@
+import { rejectProjectScope } from "./retired-project-input";
 import { SharedMessageDocument } from "./request-message";
 import { ReviewOffer } from "./request-message";
 import { z } from "zod";
@@ -166,7 +167,7 @@ export const TaskChild = TaskSummary.extend({ waitsFor: z.array(Id) }).meta({ id
 export type TaskChild = z.infer<typeof TaskChild>;
 
 /** `created_by` is the resolved current user, never part of the body. The identifier is allocated by the server. */
-export const TaskCreate = z
+const TaskCreateShape = z
   .object({
     delegateResearch: z.boolean().optional(),
     requiredSource: RequiredResearchSource.optional(),
@@ -188,9 +189,8 @@ export const TaskCreate = z
     workProductId: Id.nullable().default(null),
     /** The documents that the prompt of this task marks in its list of documents. */
     documentIds: AttachedDocumentIds.default([]),
-  })
-  .strict()
-  .meta({ id: "TaskCreate" });
+  });
+export const TaskCreate = rejectProjectScope(TaskCreateShape, "projectId").meta({ id: "TaskCreate" });
 export type TaskCreate = z.infer<typeof TaskCreate>;
 export type TaskCreateInput = z.input<typeof TaskCreate>;
 /** What a server-side create takes. The work fields are optional, so a caller that files no work names none. */

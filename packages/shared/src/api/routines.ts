@@ -1,3 +1,4 @@
+import { rejectProjectScope } from "./retired-project-input";
 import { z } from "zod";
 import { Actor } from "./actors";
 import { AttachedDocumentIds, TaskStatus } from "./tasks";
@@ -165,7 +166,7 @@ export type Routine = z.infer<typeof Routine>;
 export const RoutineList = z.object({ items: z.array(Routine) }).meta({ id: "RoutineList" });
 export type RoutineList = z.infer<typeof RoutineList>;
 
-export const RoutineCreate = z
+const RoutineCreateShape = z
   .object({
     name: z.string().min(1).max(120),
     description: z.string().max(5000).default(""),
@@ -195,12 +196,11 @@ export const RoutineCreate = z
     trigger: RoutineTriggerCreate.nullable().default(null),
     /** Part 6, Task 6.2: why the team needs the routine. An agent must give one. The progress route lists it. */
     reason: z.string().trim().min(1).max(1000).optional(),
-  })
-  .strict()
-  .meta({ id: "RoutineCreate" });
+  });
+export const RoutineCreate = rejectProjectScope(RoutineCreateShape, "projectId").meta({ id: "RoutineCreate" });
 export type RoutineCreate = z.infer<typeof RoutineCreate>;
 
-export const RoutinePatch = z
+const RoutinePatchShape = z
   .object({
     name: z.string().min(1).max(120).optional(),
     description: z.string().max(5000).optional(),
@@ -224,9 +224,8 @@ export const RoutinePatch = z
     summary: z.string().max(500).optional(),
     /** PRD 4.11: the hypothesis, goal or test the change names as its reason. */
     ...ReasonLinkFields,
-  })
-  .strict()
-  .meta({ id: "RoutinePatch" });
+  });
+export const RoutinePatch = rejectProjectScope(RoutinePatchShape, "projectId").meta({ id: "RoutinePatch" });
 export type RoutinePatch = z.infer<typeof RoutinePatch>;
 
 /**

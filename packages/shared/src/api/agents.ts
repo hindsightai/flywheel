@@ -1,3 +1,4 @@
+import { rejectProjectScope } from "./retired-project-input";
 import { z } from "zod";
 import { AgentRole } from "../domain/roles";
 import { Id, Slug } from "../domain/slug";
@@ -83,16 +84,6 @@ export const AgentHired = Agent.extend({ apiKey: AgentApiKeyIssued }).meta({ id:
 export type AgentHired = z.infer<typeof AgentHired>;
 
 /** Roadmap P0: a hire is a role. Everything else is optional and the server fills it from the role (see `domain/roles.ts`). */
-function withoutRetiredHireScope<T extends z.ZodObject>(schema: T) {
-  return z.preprocess((input: z.input<T>, ctx) => {
-    if (input && typeof input === "object" && "hiredForProjectId" in input && input.hiredForProjectId != null) {
-      ctx.addIssue({code: "custom", path: ["hiredForProjectId"], message: "Project-scoped hires have been retired"});
-      return z.NEVER;
-    }
-    return input;
-  }, schema);
-}
-
 const AgentHireShape = z
   .object({
     role: AgentRole.default("general"),
@@ -116,7 +107,7 @@ const AgentHireShape = z
      */
     environmentId: Id.nullable().optional(),
   });
-export const AgentHire = withoutRetiredHireScope(AgentHireShape).meta({ id: "AgentHire" });
+export const AgentHire = rejectProjectScope(AgentHireShape, "hiredForProjectId").meta({ id: "AgentHire" });
 export type AgentHire = z.infer<typeof AgentHire>;
 export type AgentHireInput = z.input<typeof AgentHire>;
 
@@ -180,7 +171,7 @@ const AgentHireByAgentShape = z
     /** PRD 4.11: the hypothesis, goal or test the hire names as its reason. */
     ...ReasonLinkFields,
   });
-export const AgentHireByAgent = withoutRetiredHireScope(AgentHireByAgentShape).meta({ id: "AgentHireByAgent" });
+export const AgentHireByAgent = rejectProjectScope(AgentHireByAgentShape, "hiredForProjectId").meta({ id: "AgentHireByAgent" });
 export type AgentHireByAgent = z.infer<typeof AgentHireByAgent>;
 export type AgentHireByAgentInput = z.input<typeof AgentHireByAgent>;
 
