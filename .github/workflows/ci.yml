@@ -47,6 +47,7 @@ jobs:
       - run: pnpm lint:dead
       - run: pnpm -r --if-present --filter '!@hindsightai/server' test
       - run: pnpm test:scripts
+      - run: node --test deploy/kubernetes/tests/*.test.mjs
       - run: pnpm parity:test
       - run: pnpm build
 

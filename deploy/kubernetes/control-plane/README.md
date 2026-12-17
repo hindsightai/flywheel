@@ -2,6 +2,20 @@
 
 This Helm chart runs the web app, API replicas, one elected scheduler, workers, a migration Job, and an internal HTTP/WebSocket gateway. Connect existing PostgreSQL and Hindsight services, or install either service with the companion Helm chart below. All server roles mount one instance volume at the same path. A one-node disposable proof can use ReadWriteOnce. Multiple nodes need ReadWriteMany or an equivalent shared storage backend. The web pods receive only the web access token. Never give an untrusted agent access to this volume or the control-plane Secret.
 
+### Schedule on a tainted node pool
+
+Both charts accept `nodeSelector` and `tolerations`. For a GKE Arm pool with the standard architecture taint, pass this values file to both Helm installs with `-f arm.yaml`. The selector targets Arm nodes and the toleration allows scheduling on them, including the pre-install migration Job.
+
+```yaml
+nodeSelector:
+  kubernetes.io/arch: arm64
+tolerations:
+  - key: kubernetes.io/arch
+    operator: Equal
+    value: arm64
+    effect: NoSchedule
+```
+
 ### Install dependencies before the control plane
 
 The application release runs its migration Job as a Helm pre-install and pre-upgrade hook. Its database, instance PVC and runtime Secret must already exist. Use two releases in the same namespace and wait for the dependency release to become Ready before installing the application. Skip the companion release when using existing services.
@@ -55,11 +69,11 @@ node scripts/verify-kubernetes.mjs "$NAMESPACE" flywheel
 
 This writes a synthetic organization, uploads a range fixture via API A, reads it through API B, starts two long tasks, scales the worker pool from one to two, verifies both tasks run concurrently, deletes one API pod, cancels the surviving run through B, and verifies a subsequent task finishes. The smoke does not exercise a real model or prove external publication idempotency.
 
-For a multi-node test, supply a ReadWriteMany PVC for `instanceClaim` and set `spreadWorkersAcrossNodes=true`. Start with one worker and two eligible nodes, then run the smoke with `FLYWHEEL_VERIFY_MULTINODE=1`. It checks that the scaled workers land on different hosts. On GKE, a Filestore CSI `standard-rwx` claim provides the shared filesystem. The relay keeps its separate ReadWriteOnce volume.
+For a multi-node test, supply a ReadWriteMany PVC for `instanceClaim` and set `spreadWorkersAcrossNodes=true`. Start with one worker and two eligible nodes, then run the smoke with `FLYWHEEL_VERIFY_MULTINODE=1`. It checks that workers land on different hosts after scaling and again after a rolling restart. Spread is evaluated independently for each Deployment revision on nodes whose taints the workers tolerate. This option requires Kubernetes 1.27 or later with support for topology spread matchLabelKeys enabled. On GKE, a Filestore CSI `standard-rwx` claim provides the shared filesystem. The relay keeps its separate ReadWriteOnce volume.
 
 ### Browser profiles and resumed work
 
-To enable the optional relay, provision its own ReadWriteOnce PVC (default `flywheel-browser-profiles`), add a random `FLYWHEEL_BROWSER_RELAY_TOKEN` to the runtime Secret and install with `--set browser.enabled=true`. The default relay follows the development channel. When pinning the application version, set `browser.image` to `ghcr.io/hindsightai/flywheel-browser:<version>-full` from the same release. The relay receives only its own credential. The StatefulSet provides a stable hostname and one writer for its profile volume. A network policy limits relay access to the server roles. Confirm network policy enforcement, cluster DNS and support for the Chromium sandbox on the chosen node runtime. The live viewer connects through the authenticated API.
+To enable the optional relay, provision its own ReadWriteOnce PVC (default `flywheel-browser-profiles`), add a random `FLYWHEEL_BROWSER_RELAY_TOKEN` to the runtime Secret and install with `--set browser.enabled=true`. The default relay follows the development channel. When pinning the application version, set `browser.image` to `ghcr.io/hindsightai/flywheel-browser:<version>-full` from the same release. Once the relay is Ready, open **Browsers → Set up the browser** in each Flywheel organization that will use it. This connects **Flywheel Browser** for that organization. Then choose **Open a browser**. You can also connect Flywheel Browser from the organization’s Connectors page. The relay receives only its own credential. The StatefulSet provides a stable hostname and one writer for its profile volume. A network policy limits relay access to the server roles. Confirm network policy enforcement, cluster DNS and support for the Chromium sandbox on the chosen node runtime. The live viewer connects through the authenticated API.
 
 An API rollout drops that replica's control sockets. Refreshing the viewer reconnects to the running browser through another API. Replacing the relay ends its live sessions. Opening a new session for the same team reuses the profile on disk. The relay stages approved review media for upload on its own filesystem. A workflow that passes arbitrary workspace paths to a remote Chromium still needs matching mounts.
 

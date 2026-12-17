@@ -32,6 +32,10 @@ spec:
         {{- include "flywheel.labels" . | nindent 8 }}
         app.kubernetes.io/component: browser
     spec:
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       automountServiceAccountToken: false
       enableServiceLinks: false
       terminationGracePeriodSeconds: 45

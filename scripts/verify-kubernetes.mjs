@@ -71,6 +71,14 @@ try {
   const endpoints = await Promise.all([forward("pod/" + a.metadata.name), forward("pod/" + b.metadata.name)]);
   const browserEnabled = a.spec.containers.find(c => c.name === "api").env.some(e => e.name === "FLYWHEEL_BROWSER_RELAY_URL");
   const checkBrowser = browserEnabled ? await prepareBrowserRollout(...endpoints) : undefined;
+  const multiNode = process.env.FLYWHEEL_VERIFY_MULTINODE === "1";
+  const verifyPlacement = () => {
+    const workerPods = JSON.parse(kubectl("get", "pods", "-l",
+      "app.kubernetes.io/instance=" + release + ",app.kubernetes.io/component=worker", "-o", "json")).items;
+    const active = workerPods.filter(p => !p.metadata.deletionTimestamp);
+    assert.equal(active.length, 2, "Expected both replacement workers");
+    assert.equal(new Set(active.map(p => p.spec.nodeName)).size, 2, "Workers must run on separate nodes");
+  };
   await verifyTwoApis(...endpoints, async () => {
     kubectl("delete", "pod", a.metadata.name, "--wait=false");
     const replacement = await until("a replacement API pod", () => pods().find(p => p.metadata.uid !== a.metadata.uid && p.metadata.uid !== b.metadata.uid));
@@ -80,14 +88,14 @@ try {
   }, async () => {
     kubectl("scale", workers, "--replicas=2");
     await waitForRollout(workers);
-    if (process.env.FLYWHEEL_VERIFY_MULTINODE === "1") {
-      const workerPods = JSON.parse(kubectl("get", "pods", "-l",
-        "app.kubernetes.io/instance=" + release + ",app.kubernetes.io/component=worker", "-o", "json")).items;
-      const nodes = new Set(workerPods.filter(p => !p.metadata.deletionTimestamp).map(p => p.spec.nodeName));
-      assert.ok(nodes.size >= 2, "Workers must run on separate nodes");
-      console.log("Workers are running on separate Kubernetes nodes.");
-    }
+    if (multiNode) verifyPlacement();
   });
+  if (multiNode) {
+    kubectl("rollout", "restart", workers);
+    await waitForRollout(workers);
+    verifyPlacement();
+    console.log("Workers are on separate Kubernetes nodes after scaling and rolling restart.");
+  }
 } finally {
   for (const child of forwards) child.kill("SIGTERM");
 }

@@ -1,3 +1,5 @@
+nodeSelector: {}
+tolerations: []
 # Release allowed to reach the services within this namespace.
 controlPlaneRelease: flywheel
 postgres:

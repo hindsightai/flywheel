@@ -22,6 +22,7 @@ resources:
 gatewayImage: caddy:2.10.2-alpine
 # Select the node architecture when deploying a single-architecture image.
 nodeSelector: {}
+tolerations: []
 # Optional team-profile relay. Keep this a singleton with its own durable profile volume.
 browser:
   enabled: false

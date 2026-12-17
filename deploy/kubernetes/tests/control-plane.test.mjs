@@ -17,6 +17,25 @@ test("control plane defaults to external dependencies and a private gateway", ()
   assert.equal(hook.metadata.annotations["helm.sh/hook"], "pre-install,pre-upgrade");
 });
 
+test("placement values reach all pods, including migration, relay and bundled dependencies", () => {
+  const tolerations = [{ key: "kubernetes.io/arch", operator: "Equal", value: "arm64", effect: "NoSchedule" }];
+  const options = ["--set-json", `tolerations=${JSON.stringify(tolerations)}`, "--set-json", 'nodeSelector={"kubernetes.io/arch":"arm64"}'];
+  const resources = [...render("control-plane", ...options, "--set", "browser.enabled=true,spreadWorkersAcrossNodes=true"), ...render("dependencies", ...options)];
+  const pods = resources.filter(r => ["Job", "Deployment", "StatefulSet"].includes(r.kind));
+  assert.equal(pods.length, 9);
+  for (const resource of pods) {
+    const spec = resource.spec.template.spec;
+    assert.deepEqual(spec.tolerations, tolerations, resource.metadata.name);
+    assert.deepEqual(spec.nodeSelector, { "kubernetes.io/arch": "arm64" }, resource.metadata.name);
+    if (resource.metadata.name === "sample-worker") {
+      assert.deepEqual(spec.topologySpreadConstraints[0].matchLabelKeys, ["pod-template-hash"]);
+      assert.equal(spec.topologySpreadConstraints[0].nodeTaintsPolicy, "Honor");
+    } else {
+      assert.equal(spec.topologySpreadConstraints, undefined);
+    }
+  }
+});
+
 test("TLS ingress routes the configured public host and all paths to the gateway", () => {
   const host = "flywheel.example.org";
   const resources = render("control-plane", "--set", `publicUrl=https://${host},ingress.enabled=true,ingress.className=nginx,ingress.tlsSecret=flywheel-tls`);

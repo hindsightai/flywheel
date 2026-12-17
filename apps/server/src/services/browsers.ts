@@ -1159,7 +1159,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
   async function companyBrowserConnection(companyId: string): Promise<ToolConnectionRow> {
     const rows = await db.select().from(toolConnections).where(eq(toolConnections.companyId, companyId));
     const row = rows.find((candidate) => providerOf(candidate) === "self_hosted");
-    if (!row) throw new NotFoundError("This organization has no browser yet", { companyId });
+    if (!row) throw new NotFoundError("Connect Flywheel Browser for this organization first. Open Browsers and choose Set up the browser.", { companyId });
     return row;
   }
 
