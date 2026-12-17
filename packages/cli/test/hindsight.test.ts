@@ -71,6 +71,102 @@ test("hindsightChildEnv forwards HINDSIGHT_API_* overrides from the instance env
   assert.equal(env.HINDSIGHT_API_LOG_LEVEL, "debug");
 });
 
+/**
+ * The environment a Windows 11 machine hands to a child. The search path is spelled `Path`. Windows has no HOME and
+ * no TMPDIR. It names those places USERPROFILE and TEMP.
+ */
+const windowsEnv: NodeJS.ProcessEnv = {
+  Path: "C:\\Windows\\system32;C:\\Windows",
+  PATHEXT: ".COM;.EXE;.BAT;.CMD",
+  SystemRoot: "C:\\Windows",
+  USERPROFILE: "C:\\Users\\t",
+  TEMP: "C:\\Users\\t\\AppData\\Local\\Temp",
+  HINDSIGHT_API_LLM_MODEL: "gpt-4.1-mini",
+};
+
+test("the memory service keeps the search path on Windows, where the variable is spelled Path", () => {
+  const env = hindsightChildEnv(defaultConfig("default"), windowsEnv, "win32");
+  assert.equal(env.Path, "C:\\Windows\\system32;C:\\Windows", "a child with no search path cannot find uvx, and `start` reports spawn uvx ENOENT");
+});
+
+test("the memory service receives the Windows variables a child needs to run a program", () => {
+  const env = hindsightChildEnv(defaultConfig("default"), windowsEnv, "win32");
+  assert.equal(env.PATHEXT, ".COM;.EXE;.BAT;.CMD");
+  assert.equal(env.SystemRoot, "C:\\Windows");
+  assert.equal(env.USERPROFILE, "C:\\Users\\t");
+  assert.equal(env.TEMP, "C:\\Users\\t\\AppData\\Local\\Temp");
+});
+
+test("the memory service runs Python in UTF-8 mode on Windows, so its startup banner reaches the log", () => {
+  const env = hindsightChildEnv(defaultConfig("default"), windowsEnv, "win32");
+  assert.equal(env.PYTHONUTF8, "1");
+});
+
+test("an operator's own PYTHONUTF8 wins over the default on Windows", () => {
+  const env = hindsightChildEnv(defaultConfig("default"), { ...windowsEnv, PYTHONUTF8: "0" }, "win32");
+  assert.equal(env.PYTHONUTF8, "0");
+});
+
+test("two environment names that differ only in case reach the memory service once", () => {
+  // Windows stores variable names case-insensitively, so a machine cannot really hold both. An environment built by
+  // hand can, and the child must not see two search paths.
+  const env = hindsightChildEnv(defaultConfig("default"), { ...windowsEnv, PATH: "C:\\other", path: "C:\\third" }, "win32");
+  assert.deepEqual(Object.keys(env).filter((key) => key.toLowerCase() === "path"), ["Path"]);
+  assert.equal(env.Path, "C:\\Windows\\system32;C:\\Windows", "the name Windows itself uses wins");
+});
+
+test("a provider credential the shell spelled in lower case still reaches the memory service by its documented name", () => {
+  const base = defaultConfig("default");
+  const config = { ...base, hindsight: { ...base.hindsight, llmProvider: "openai" as const } };
+  const env = hindsightChildEnv(config, { openai_api_key: "sk-openai" }, "win32");
+  assert.equal(env.OPENAI_API_KEY, "sk-openai");
+  assert.deepEqual(Object.keys(env).filter((key) => key.toLowerCase() === "openai_api_key"), ["OPENAI_API_KEY"]);
+});
+
+/** Both POSIX platforms, named so these tests read the same on a Windows machine as they do here. */
+const posixPlatforms = ["darwin", "linux"] as const;
+
+test("macOS and Linux keep the environment they had: the search path by its exact name and nothing added", () => {
+  for (const platform of posixPlatforms) {
+    const env = hindsightChildEnv(defaultConfig("default"), { PATH: "/usr/bin", HOME: "/Users/t", TMPDIR: "/tmp", LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8" }, platform);
+    assert.equal(env.PATH, "/usr/bin", platform);
+    assert.equal(env.HOME, "/Users/t", platform);
+    assert.equal(env.TMPDIR, "/tmp", platform);
+    assert.equal(env.LANG, "en_US.UTF-8", platform);
+    assert.equal(env.LC_ALL, "en_US.UTF-8", platform);
+    for (const name of ["Path", "PATHEXT", "SystemRoot", "USERPROFILE", "TEMP", "PYTHONUTF8"]) assert.equal(env[name], undefined, `${name} is a Windows variable, on ${platform}`);
+  }
+});
+
+test("on macOS and Linux a name spelled differently is a different variable and stays out", () => {
+  // POSIX environment names are case-sensitive. Copying `Path` into a Linux child would hand it a search path the
+  // operator never set.
+  for (const platform of posixPlatforms) {
+    const env = hindsightChildEnv(defaultConfig("default"), { Path: "/windows-only", PATH: "/usr/bin", HOME: "/Users/t", userprofile: "/nope" }, platform);
+    assert.equal(env.PATH, "/usr/bin", platform);
+    assert.equal(env.Path, undefined, platform);
+    assert.equal(env.USERPROFILE, undefined, platform);
+  }
+});
+
+test("the docker fallback hands its child the Windows search path", async () => {
+  const base = defaultConfig("default");
+  const result = await ensureHindsight(
+    { paths, config: base, env: windowsEnv, platform: "win32", ...quiet },
+    {
+      healthy: async () => false,
+      exec: fakeExec({ "docker --version": { stdout: "Docker version 28.5.1\n" } }),
+      ensureUv: async () => {
+        throw new Error("no network");
+      },
+    },
+  );
+  assert.equal(result.source, "docker");
+  assert.equal(result.child!.env!.Path, "C:\\Windows\\system32;C:\\Windows");
+  // The supervisor rebuilds the environment when it restarts the child, so the restart must keep the search path too.
+  assert.equal(result.envFor?.(base, windowsEnv)?.Path, "C:\\Windows\\system32;C:\\Windows");
+});
+
 test("docker is the fallback when uv cannot be made available and docker exists", async () => {
   const config = defaultConfig("default");
   const result = await ensureHindsight(
