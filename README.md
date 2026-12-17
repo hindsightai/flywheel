@@ -36,13 +36,15 @@ The catalog is a shortcut for a team someone has already designed. Inspect its r
 
 ## Quick start
 
-You’ll need Node.js 22.19 or newer. Flywheel can use Claude Code or Codex with your existing sign-in. It detects the corresponding CLI on your path.
+You’ll need Node.js 22.19 or newer. Onboarding detects Claude Code and Codex on your path and lets you choose a subscription or API key for each harness.
 
 ```bash
 npx @hindsightai/flywheel onboard
 ```
 
 Onboarding starts local Postgres and the Hindsight memory service, installs a background service, and opens the [web app](http://localhost:3200). The first local Hindsight startup downloads a few gigabytes. If you already run Hindsight or use Hindsight Cloud, you can select it during onboarding.
+
+For Claude Code, the API key option saves the key in the instance’s private `.env` as `FLYWHEEL_CLAUDE_API_KEY`. To switch back, select the Claude subscription option during onboarding. A successful sign-in clears the saved harness key.
 
 In the web app, create a team from scratch or install one from the catalog. For a catalog team, the install preview lists the accounts, downloads, and optional paid services it uses.
 
@@ -51,6 +53,12 @@ In the web app, create a team from scratch or install one from the catalog. For 
 Flywheel coordinates the team. It keeps plans, tasks, work products, and approval history in Postgres. Agents wake for assignments, replies, and scheduled routines. Between runs, you can inspect what they produced, what they’re waiting on, and what each run cost.
 
 The default installation runs on your own computer. Model providers and connected tools receive the data needed for the work you assign. [Docker setup](docker/app/README.md) · [Kubernetes deployment](deploy/kubernetes/control-plane/README.md)
+
+### Backups on a native installation
+
+With the default embedded database, `flywheel update` backs up the stopped instance in `<instance>/upgrade-backups/`. Each new backup includes Postgres, managed memory data, `config.json`, the instance’s `secrets.key` and `.env`, and local attachment bytes under `assets/` when present. If you run Flywheel in a terminal, stop it before updating to get a backup. A normal `flywheel rollback` restores the previous version and its snapshot together. Keep these backups private because they contain the key that decrypts stored credentials.
+
+Back up external databases, external memory services, shared attachment storage, and any key or data directory you supply outside the instance separately. The database backup in Settings produces a PostgreSQL dump. An organization export carries portable definitions and lists required secrets by name. To use an export on another installation, supply the secret values and transfer any files you need separately.
 
 ## Run from source
 

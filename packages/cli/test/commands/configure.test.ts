@@ -226,3 +226,14 @@ test("configure --memory-llm-provider ollama with no model writes nothing and na
   assert.equal(result.exitCode, 1);
   assert.ok(i.said.some((l) => l.includes("--memory-llm-model")), i.said.join("\n"));
 });
+
+test("fresh embedded OpenAI configuration checks and saves Hindsight's default model", async () => {
+  const i = instance("openai-default", { mode: "external", url: HINDSIGHT_CLOUD_URL });
+  const result = await runConfigure({ memory: "embedded", memoryLlmProvider: "openai", memoryApiKey: "sk-test", env: {} }, i.deps());
+  assert.deepEqual(result, { changed: true });
+  const hindsight = i.config().hindsight;
+  assert.ok(hindsight.mode === "managed");
+  assert.equal(hindsight.llmModel, "gpt-6-luna");
+  assert.equal(i.checked.length, 1);
+  assert.match(i.checked[0]!, /^openai gpt-6-luna /);
+});
