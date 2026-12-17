@@ -84,7 +84,7 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
       .from(tasks)
       .leftJoin(businessFunctions, eq(businessFunctions.id, tasks.businessFunctionId))
       .leftJoin(agents, eq(agents.id, tasks.assigneeId))
-      .where(and(eq(tasks.companyId, companyId), inArray(tasks.id, taskIds), outsideAgentCapacityWait, sql`coalesce(${businessFunctions.teamId}, ${agents.teamId}) = ${teamId}`));
+      .where(and(eq(tasks.companyId, companyId), inArray(tasks.id, taskIds), outsideAgentCapacityWait, sql`coalesce(${businessFunctions.teamId}, ${tasks.teamId}, ${agents.teamId}) = ${teamId}`));
     return new Set(rows.map((row) => row.id));
   }
 

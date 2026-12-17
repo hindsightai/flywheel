@@ -1123,7 +1123,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       // Part E: an agent wrote this task for the next stage of its work product. It waits for that stage.
       ...(extra.waitsForStage ? { waitsForStage: true } : {}),
     });
-    if (input.requiredSource) await validateResearchSource(tx, companyId, ownerTeam, id, input.requiredSource, deps.researchPermissions?.current);
+    if (input.requiredSource) await validateResearchSource(tx, companyId, id, input.requiredSource, deps.researchPermissions?.current);
     // A routine attaches the documents of its own list, so no agent and no person attached them.
     if (input.documentIds && input.documentIds.length > 0) await attachDocumentsWithin(tx, companyId, id, input.documentIds, extra.routineRunId ? null : toActor(actor?.kind ?? null, actor?.id ?? null));
     await record(tx, companyId, id, actor, {
@@ -1170,8 +1170,8 @@ export function createTaskService(deps: TaskServiceDeps) {
     },
 
     createWithin,
-    researchInstructions(companyId: string, teamId: string | null, agentId: string, taskId: string, source: NonNullable<Task["requiredSource"]>) {
-      return researchSourceInstructions(deps.db, companyId, teamId, agentId, taskId, source, deps.researchPermissions?.current);
+    researchInstructions(companyId: string, agentId: string, taskId: string, source: NonNullable<Task["requiredSource"]>) {
+      return researchSourceInstructions(deps.db, companyId, agentId, taskId, source, deps.researchPermissions?.current);
     },
     /** Opens a task that the server starts. Its description holds facts, and the slug of the skill with the method. */
     openTriggered: (tx: Executor, input: TriggeredTask): Promise<Task> => openTriggeredTask(tx, { tasks: { createWithin }, wakes: deps.wakes }, input),
@@ -1224,16 +1224,11 @@ export function createTaskService(deps: TaskServiceDeps) {
         if (patch.parentTaskId !== undefined && !(await lockCompany(tx, companyId))) throw new NotFoundError("Organization not found", { companyId });
         const asked = options.transaction || patch.status === "done" || patch.requiredSource !== undefined ? await repo.lockTask(tx, companyId, id) : await load(tx, companyId, id);
         if (!asked) throw new NotFoundError("Task not found", { companyId, taskId: id });
-        if (patch.requiredSource !== undefined || (patch.assignee !== undefined && asked.requiredSource)) {
+        const sourceChanged = patch.requiredSource !== undefined || (asked.requiredSource && (patch.assignee !== undefined || patch.businessFunctionId !== undefined));
+        if (sourceChanged) {
           if (patch.requiredSource !== undefined && actor.kind !== "user" && (!patch.requiredSource || (asked.requiredSource && !isDeepStrictEqual(asked.requiredSource, patch.requiredSource))))
             throw new ForbiddenError("Only the owner can replace or waive a required research source.");
           if (isClosed(asked.status)) throw new ConflictError("Reopen the task before changing its research source.");
-          const source = patch.requiredSource === undefined ? asked.requiredSource : patch.requiredSource;
-          if (source) {
-            const [namespace] = asked.issuingNamespaceId ? await tx.select({ teamId: taskNamespaces.teamId }).from(taskNamespaces)
-              .where(and(eq(taskNamespaces.companyId, companyId), eq(taskNamespaces.id, asked.issuingNamespaceId))) : [];
-            await validateResearchSource(tx, companyId, namespace?.teamId ?? null, id, source, deps.researchPermissions?.current, patch.assignee === undefined ? undefined : patch.assignee?.kind === "agent" ? patch.assignee.id : null);
-          }
         }
         if (actor.kind === "agent" && patch.fields !== undefined) patch = { ...patch, fields: await agentFieldsOf(tx, companyId, asked, patch.fields, actor.id) };
         // The agent's resolution is part of what goes out, so the hold reads the task with it.
@@ -1396,6 +1391,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         if (Object.keys(changes).length === 0) return current;
         const updated = await repo.updateTask(tx, companyId, id, changes);
         if (!updated) throw new NotFoundError("Task not found", { companyId, taskId: id });
+        if (sourceChanged && updated.requiredSource) await validateResearchSource(tx, companyId, id, updated.requiredSource, deps.researchPermissions?.current);
         if (changes.status !== undefined || changes.assigneeKind !== undefined) await clearInapplicableCapacityWait(tx, updated, changes.assigneeKind !== undefined);
         let statusActivityId: string | null = null;
         for (const event of events) {

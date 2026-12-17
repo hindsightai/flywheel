@@ -699,7 +699,7 @@ export function createExecutor(deps: ExecutorDeps) {
             identifier: task.identifier,
             title: task.title,
             description: task.requiredSource
-              ? task.description + "\n" + await deps.tasks.researchInstructions(run.companyId, agent.teamId, agent.id, task.id, task.requiredSource)
+              ? task.description + "\n" + await deps.tasks.researchInstructions(run.companyId, agent.id, task.id, task.requiredSource)
               : task.description,
             status: task.status,
             priority: task.priority,

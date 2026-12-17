@@ -25,7 +25,7 @@ export async function mailHistory(db: Database, companyId: string, userId: strin
       .from(tasks)
       .leftJoin(businessFunctions, eq(tasks.businessFunctionId, businessFunctions.id))
       .leftJoin(agents, eq(agents.id, tasks.conversationAgentId))
-      .leftJoin(teams, sql`${teams.id}=coalesce(${businessFunctions.teamId},${agents.teamId})`)
+      .leftJoin(teams, sql`${teams.id}=coalesce(${businessFunctions.teamId}, ${tasks.teamId}, ${agents.teamId})`)
       .where(eq(tasks.companyId, companyId)),
     db
       .select({

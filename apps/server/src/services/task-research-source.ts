@@ -1,4 +1,4 @@
-import { accessRequests, runs, tasks, taskNamespaces, agents, toolApplications, toolConnections, toolCallEvents, toolCatalogEntries, toolInvocations, type Executor } from "@hindsightai/db";
+import { accessRequests, runs, tasks, businessFunctions, agents, toolApplications, toolConnections, toolCallEvents, toolCatalogEntries, toolInvocations, type Executor } from "@hindsightai/db";
 import type { RequiredResearchSource } from "@hindsightai/shared";
 import { and, eq, gt, inArray, ne, sql } from "drizzle-orm";
 import { mailRecipient } from "../repos/mail-recipient";
@@ -9,20 +9,22 @@ import type { ToolInvocationsService } from "./tool-invocations";
 
 export type ResearchPermissions = Pick<ToolInvocationsService, "canUseObservation" | "listForAgent">;
 
-async function scopedRequest(db: Executor, companyId: string, teamId: string | null, taskId: string, requestId: string, assignee?: string | null) {
+async function scopedRequest(db: Executor, companyId: string, taskId: string, requestId: string, assignee?: string | null) {
   const [request] = await db.select().from(accessRequests).where(and(eq(accessRequests.companyId, companyId), eq(accessRequests.id, requestId)));
-  if (!teamId || request?.teamId !== teamId) throw new ValidationError("Choose a source available to this task's team.");
+  if (!request?.teamId) throw new ValidationError("Choose a source available to this task's team.");
   const thread = await findRequestThreadBySource(db, companyId, { kind: "access_request", id: requestId });
   const [origin] = request.sourceRunId ? await db.select({ id: runs.taskId }).from(runs)
     .where(and(eq(runs.companyId, companyId), eq(runs.id, request.sourceRunId))) : [];
   const origins = [thread?.sourceTaskId, origin?.id, request.taskId].filter((id): id is string => !!id);
   const audience = await db.select({ recipient: mailRecipient, agent: tasks.conversationAgentId }).from(tasks)
     .where(and(eq(tasks.companyId, companyId), inArray(tasks.id, origins)));
-  const [target] = await db.select({ recipient: mailRecipient, agent: tasks.conversationAgentId, assignee: tasks.assigneeId, kind: tasks.assigneeKind })
-    .from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId)));
+  const [target] = await db.select({ recipient: mailRecipient, agent: tasks.conversationAgentId, assignee: tasks.assigneeId, kind: tasks.assigneeKind, teamId: tasks.teamId, functionTeamId: businessFunctions.teamId })
+    .from(tasks).leftJoin(businessFunctions, eq(businessFunctions.id, tasks.businessFunctionId)).where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId)));
   const agentId = assignee === undefined ? target?.kind === "agent" ? target.assignee : null : assignee;
   const [agent] = agentId ? await db.select({ teamId: agents.teamId }).from(agents)
     .where(and(eq(agents.companyId, companyId), eq(agents.id, agentId))) : [];
+  const teamId = target?.functionTeamId ?? target?.teamId ?? agent?.teamId;
+  if (teamId !== request.teamId) throw new ValidationError("Choose a source available to this task's team.");
   if (!target || (agentId && agent?.teamId !== teamId) || (thread?.recipientUserId && (target.recipient !== thread.recipientUserId || target.agent !== agentId || target.agent !== thread.ownerAgentId)) ||
     audience.some(row => (row.recipient && row.recipient !== target.recipient) || (row.agent && (row.agent !== target.agent || row.agent !== agentId))))
     throw new ValidationError("Choose a source shared with this task's audience and assignee.");
@@ -47,8 +49,8 @@ export function acceptsResearchQuestion(schema: Record<string, unknown>) {
 }
 
 const queryToolNeeded = "Choose an enabled read tool that accepts a query, verify access with that tool, then attach its access request to this task.";
-export async function validateResearchSource(db: Executor, companyId: string, teamId: string | null, taskId: string, source: RequiredResearchSource, permissions?: ResearchPermissions, assignee?: string | null) {
-  const { request, agentId } = await scopedRequest(db, companyId, teamId, taskId, source.requestId, assignee);
+export async function validateResearchSource(db: Executor, companyId: string, taskId: string, source: RequiredResearchSource, permissions?: ResearchPermissions, assignee?: string | null) {
+  const { request, agentId } = await scopedRequest(db, companyId, taskId, source.requestId, assignee);
   if (request.status !== "pending") {
     const tool = request.status === "connected" && await queryTool(db, request);
     if (!tool) throw new ValidationError(queryToolNeeded);
@@ -57,8 +59,8 @@ export async function validateResearchSource(db: Executor, companyId: string, te
   }
 }
 
-export async function researchSourceInstructions(db: Executor, companyId: string, teamId: string | null, agentId: string, taskId: string, source: RequiredResearchSource, permissions?: ResearchPermissions) {
-  const { request } = await scopedRequest(db, companyId, teamId, taskId, source.requestId, agentId);
+export async function researchSourceInstructions(db: Executor, companyId: string, agentId: string, taskId: string, source: RequiredResearchSource, permissions?: ResearchPermissions) {
+  const { request } = await scopedRequest(db, companyId, taskId, source.requestId, agentId);
   if (request.status === "pending") return "Access to the required research source is pending verification.";
   const entry = await queryTool(db, request);
   if (entry && !(await permissions?.listForAgent(companyId, agentId))?.some(tool => tool.name === entry.name))
@@ -69,9 +71,7 @@ export async function researchSourceInstructions(db: Executor, companyId: string
 export async function requireResearchRead(db: Executor, task: typeof tasks.$inferSelect, permissions?: ResearchPermissions) {
   const source = task.requiredSource;
   if (!source) return;
-  const [namespace] = task.issuingNamespaceId ? await db.select({ teamId: taskNamespaces.teamId }).from(taskNamespaces)
-    .where(and(eq(taskNamespaces.companyId, task.companyId), eq(taskNamespaces.id, task.issuingNamespaceId))) : [];
-  const { request } = await scopedRequest(db, task.companyId, namespace?.teamId ?? null, task.id, source.requestId);
+  const { request } = await scopedRequest(db, task.companyId, task.id, source.requestId);
   if (request.status === "pending") throw new ConflictError("The required research source is awaiting verified access.", { code: "required_source_pending", requestId: source.requestId });
   const entry = await queryTool(db, request);
   const check = request.lastCheck;

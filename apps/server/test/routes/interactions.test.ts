@@ -336,11 +336,13 @@ describe("agent-authored request conversations", () => {
     const fn = await createBusinessFunctionWithNoGuardrails(ctx, company.id, { teamId: second.id, name: "Editorial", slug: "editorial" });
     const agent = await hireAgent(ctx, company.id, { role: "engineer", name: "Writer", teamId: first.id });
     await ctx.db.update(agents).set({ teamId: first.id }).where(eq(agents.id, agent.id));
-    const task = await createTask(ctx, company.id, { title: "A task on the second team", businessFunctionId: fn.id });
-    const sent = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/interactions`,
-      { kind: "confirmation", title: "Confirm", payload: { prompt: "Confirm?" }, draft: { subject: "Confirm", body: "Please confirm.", deliveryKey: newId() } },
-      asAgent(agent.apiKey.token));
-    expect(sent.status).toBe(404);
+    for (const ownership of [{ businessFunctionId: fn.id }, { teamId: second.id }]) {
+      const task = await createTask(ctx, company.id, { title: "A task on the second team", ...ownership });
+      const sent = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/interactions`,
+        { kind: "confirmation", title: "Confirm", payload: { prompt: "Confirm?" }, draft: { subject: "Confirm", body: "Please confirm.", deliveryKey: newId() } },
+        asAgent(agent.apiKey.token));
+      expect(sent.status).toBe(404);
+    }
   });
 });
 

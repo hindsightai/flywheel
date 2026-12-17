@@ -1,6 +1,6 @@
 import { accessRequests, agents, tasks, toolCatalogEntries, newId } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
-import { aGrantedCatalog, createTask, createTeam, hireAgent, startRun } from "../support/fixtures";
+import { aGrantedCatalog, createBusinessFunction, createTask, createTeam, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -66,6 +66,8 @@ it("refuses to copy a private conversation's source into a shared task or attach
   await ctx.db.update(accessRequests).set({ taskId: null }).where(eq(accessRequests.id, requestId));
   expect((await patch({ requiredSource: source })).status).toBe(200);
   const otherTeam = await createTeam(ctx, company.id, { name: "Dispatch", slug: "dispatch" });
+  const otherFunction = await createBusinessFunction(ctx, company.id, { name: "Delivery", slug: "delivery", teamId: otherTeam.id });
+  expect((await patch({ businessFunctionId: otherFunction.id })).status).toBe(400);
   const other = await hireAgent(ctx, company.id, { role: "general", name: "Dispatcher" });
   await ctx.db.update(agents).set({ teamId: otherTeam.id }).where(eq(agents.id, other.id));
   expect((await patch({ assignee: { kind: "agent", id: other.id } })).status).toBe(400);

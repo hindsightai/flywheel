@@ -114,7 +114,7 @@ export async function publishSystemRequest(tx: Tx, companyId: string, row: Mailb
   const [task] = taskId ? await tx.select({
     recipient: mailRecipient,
     privateAgentId: tasks.conversationAgentId,
-    teamId: sql<string | null>`coalesce(${businessFunctions.teamId}, ${agents.teamId})`,
+    teamId: sql<string | null>`coalesce(${businessFunctions.teamId}, ${tasks.teamId}, ${agents.teamId})`,
   }).from(tasks)
     .leftJoin(businessFunctions, eq(businessFunctions.id, tasks.businessFunctionId))
     .leftJoin(agents, and(eq(tasks.assigneeKind, "agent"), eq(agents.id, tasks.assigneeId)))

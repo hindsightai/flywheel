@@ -127,7 +127,7 @@ export function createOverviewService(deps: OverviewServiceDeps) {
    */
   async function spendByTeam(companyId: string, now: Date) {
     const month = utcWindow("month", now);
-    const teamId = sql<string | null>`coalesce(${businessFunctions.teamId}, ${agents.teamId})`;
+    const teamId = sql<string | null>`coalesce(${businessFunctions.teamId}, ${tasks.teamId}, ${agents.teamId})`;
     const rows = await db
       .select({
         teamId,

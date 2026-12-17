@@ -750,7 +750,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
   /** One visible task per team, so the owner opens the same team profile that reaches the saved login. */
   async function identityTasks(companyId: string, userId: string | null, teamIds: string[]) {
     if (!teamIds.length) return new Map<string, string>();
-    const owner = sql<string>`coalesce(${businessFunctions.teamId}, ${agents.teamId})`;
+    const owner = sql<string>`coalesce(${businessFunctions.teamId}, ${tasks.teamId}, ${agents.teamId})`;
     const rows = await db.selectDistinctOn([owner], { teamId: owner, taskId: tasks.id }).from(tasks)
       .leftJoin(routineRuns, eq(routineRuns.id, tasks.routineRunId))
       .leftJoin(routines, eq(routines.id, routineRuns.routineId))

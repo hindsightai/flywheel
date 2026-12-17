@@ -89,7 +89,7 @@ export async function createRequestThreadWithin(tx: Tx, input: NewRequestThread)
     const [sourceTask] = await tx.select({
       private: tasks.conversationAgentId,
       recipient: mailRecipient,
-      teamId: sql<string | null>`coalesce(${businessFunctions.teamId}, ${agents.teamId})`,
+      teamId: sql<string | null>`coalesce(${businessFunctions.teamId}, ${tasks.teamId}, ${agents.teamId})`,
     }).from(tasks)
       .leftJoin(businessFunctions, and(eq(businessFunctions.id, tasks.businessFunctionId), eq(businessFunctions.companyId, companyId)))
       .leftJoin(agents, and(eq(tasks.assigneeKind, "agent"), eq(agents.id, tasks.assigneeId), eq(agents.companyId, companyId)))

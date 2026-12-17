@@ -41,7 +41,7 @@ export function createMailFeedback(db: Database, service: TaskService) {
       .innerJoin(tasks, eq(tasks.id, taskInteractions.taskId))
       .leftJoin(agents, eq(agents.id, taskInteractions.requestedByAgentId))
       .leftJoin(businessFunctions, eq(businessFunctions.id, tasks.businessFunctionId))
-      .leftJoin(teams, sql`${teams.id} = coalesce(${businessFunctions.teamId},${agents.teamId})`)
+      .leftJoin(teams, sql`${teams.id} = coalesce(${businessFunctions.teamId}, ${tasks.teamId}, ${agents.teamId})`)
       .leftJoin(inboxFeedbackReceipts, and(eq(inboxFeedbackReceipts.requestId, taskInteractions.id), eq(inboxFeedbackReceipts.userId, userId)))
       .where(
         and(

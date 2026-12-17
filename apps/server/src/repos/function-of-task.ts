@@ -706,7 +706,7 @@ export async function teamOpenWork(db: Executor, companyId: string, agentId: str
     .from(tasks)
     .leftJoin(businessFunctions, eq(businessFunctions.id, tasks.businessFunctionId))
     .leftJoin(agents, and(eq(tasks.assigneeKind, "agent"), eq(agents.id, tasks.assigneeId)))
-    .where(and(eq(tasks.companyId, companyId), sql`${tasks.status} not in ('done', 'cancelled')`, sql`coalesce(${businessFunctions.teamId}, ${agents.teamId}) = ${me.teamId}`))
+    .where(and(eq(tasks.companyId, companyId), sql`${tasks.status} not in ('done', 'cancelled')`, sql`coalesce(${businessFunctions.teamId}, ${tasks.teamId}, ${agents.teamId}) = ${me.teamId}`))
     .orderBy(asc(tasks.updatedAt))
     .limit(limit);
   return { leads: team?.leadAgentId === agentId, tasks: rows.map((row) => ({ ...row, blockedReasonParams: (row.blockedReasonParams as Record<string, unknown> | null) ?? null })) };
