@@ -24,9 +24,9 @@ export const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
 
 /** The default model of each provider in Hindsight. The check below confirms that the provider still lists it. */
 export const DEFAULT_MEMORY_MODEL: Readonly<Record<Exclude<MemoryModelProvider, "ollama">, string>> = {
-  anthropic: "claude-haiku-4-5-20251001",
-  openai: "gpt-4o-mini",
-  gemini: "gemini-2.5-flash",
+  anthropic: "claude-haiku-5-5",
+  openai: "gpt-5-nano",
+  gemini: "gemini-3.8-flash",
 };
 
 export const PROVIDER_LABEL: Readonly<Record<MemoryModelProvider, string>> = {

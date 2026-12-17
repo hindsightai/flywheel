@@ -99,11 +99,11 @@ test("configure --memory embedded from Hindsight Cloud writes a managed block wi
   assert.equal(hindsight.mode === "managed" && hindsight.port, 8889);
   assert.equal(hindsight.mode === "managed" && hindsight.pg0Port, 54332, "the first free port above the control plane's database");
   assert.equal(hindsight.mode === "managed" && hindsight.llmProvider, "anthropic");
-  assert.equal(hindsight.mode === "managed" && hindsight.llmModel, "claude-haiku-4-5-20251001", "the default model of the provider");
+  assert.equal(hindsight.mode === "managed" && hindsight.llmModel, "claude-haiku-5-5", "the default model of the provider");
   assert.equal(hindsight.mode === "managed" && hindsight.package, defaultConfig("from-cloud").hindsight.package);
   assert.deepEqual(i.env(), { FLYWHEEL_LOG_LEVEL: "debug", HINDSIGHT_API_LLM_API_KEY: "sk-ant-test" });
   assert.deepEqual(i.probed, [], "a memory service on this computer is not probed before it exists");
-  assert.deepEqual(i.checked, ["anthropic claude-haiku-4-5-20251001 - sk-ant-test"], "the key and the model are checked with the provider");
+  assert.deepEqual(i.checked, ["anthropic claude-haiku-5-5 - sk-ant-test"], "the key and the model are checked with the provider");
   assert.ok(i.said.some((l) => l.startsWith("Removed FLYWHEEL_HINDSIGHT_API_KEY")));
 });
 

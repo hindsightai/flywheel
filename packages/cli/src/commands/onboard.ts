@@ -106,10 +106,10 @@ export async function askMemory(
   const now = (kind: MemoryChoice["kind"]) => (saved?.kind === kind ? " (what it uses now)" : "");
   const kind = await p.select<MemoryChoice["kind"]>({
     message: "Where should Flywheel keep memory?",
-    initialValue: saved?.kind ?? "embedded",
+    initialValue: saved?.kind ?? "cloud",
     options: [
+      { value: "cloud", label: `Hindsight Cloud ($5 free credits for new users)${now("cloud")}`, hint: "needs an API key from ui.hindsight.vectorize.io" },
       { value: "embedded", label: `Embedded Hindsight${now("embedded")}`, hint: "runs on this computer" },
-      { value: "cloud", label: `Hindsight Cloud${now("cloud")}`, hint: "needs an API key from ui.hindsight.vectorize.io" },
       { value: "external", label: `External self-hosted Hindsight${now("external")}`, hint: "a Hindsight you run on another server" },
     ],
   });
