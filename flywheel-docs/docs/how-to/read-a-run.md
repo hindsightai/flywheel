@@ -19,6 +19,8 @@ From a task:
 2. Select the line. The run opens in the thread, with its summary and transcript.
 3. Select Open the full run.
 
+![The page of one run. It shows the task the run touched, the token counts and cost, the agent's summary and the steps of the run.](/img/screenshots/agent-run.png)
+
 From an agent:
 
 1. In the sidebar, open the team. Select the agent under Agents.
