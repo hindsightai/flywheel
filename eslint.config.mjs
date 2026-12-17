@@ -51,6 +51,6 @@ export default [
   },
   {
     // The media toolkit is Python tools and the scripts its Chromium pages run. Its own tests cover it (test.sh).
-    ignores: ["packages/media-toolkit/", "**/node_modules/", "**/dist/", "**/.next*/", "**/coverage/", ".superpowers/", ".worktrees/", ".claude/"],
+    ignores: ["packages/media-toolkit/", "**/node_modules/", "**/dist/", "**/.next*/", "**/coverage/", ".superpowers/", ".worktrees/", ".claude/", "flywheel-docs/"],
   },
 ];

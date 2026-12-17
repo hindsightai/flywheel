@@ -1,7 +1,8 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignore": [
-    "packages/media-toolkit/**"
+    "packages/media-toolkit/**",
+    "flywheel-docs/**"
   ],
   "ignoreBinaries": [
     "helm",
