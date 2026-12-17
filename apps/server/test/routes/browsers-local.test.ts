@@ -1162,7 +1162,9 @@ describe("the company's browsers", () => {
     const bare = (await createCompany(ctx, { name: "No Browser Yet", slug: "no-browser-yet" })).id;
     const res = await ctx.request("POST", `/api/v1/companies/${bare}/browsers`, {});
     expect(res.status).toBe(404);
-    expect((await res.json()).error.message).toContain("no browser yet");
+    const message = (await res.json()).error.message;
+    expect(message).toContain("Connect Flywheel Browser");
+    expect(message).toContain("Set up the browser");
   });
 });
 
