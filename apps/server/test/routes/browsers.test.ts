@@ -3,7 +3,7 @@ import type { TaskBrowser, ToolConnection } from "@hindsightai/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { BrowserUseRequest } from "../../src/services/browser-use-cloud";
-import { aProfile, boundAgent, createBusinessFunction, createProject, createTask, createTeam, hireAgent, startRun } from "../support/fixtures";
+import { aProfile, boundAgent, createBusinessFunction, createTask, createTeam, hireAgent, startRun } from "../support/fixtures";
 import { createCompany } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -100,8 +100,7 @@ beforeEach(async () => {
   await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agent.id}/trust`, { extraClaims: ["tools:read", "tools:use"] });
   await aProfile(ctx, companyId, { key: "browsing", name: "Browsing", defaultAction: "allow" }, { bindTo: agent.id });
   await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/grants`, { kind: "organization" });
-  const project = (await createProject(ctx, companyId, { key: "WEB", name: "Web" })) as { id: string };
-  task = (await createTask(ctx, companyId, { title: "Renew the domain", projectId: project.id, assignee: { kind: "agent", id: agent.id } })) as { id: string };
+  task = (await createTask(ctx, companyId, { title: "Renew the domain", assignee: { kind: "agent", id: agent.id } })) as { id: string };
   const run = await startRun(ctx, companyId, agent.id, task.id);
   key = boundAgent(agent.apiKey.token, run.id);
 });

@@ -310,7 +310,6 @@ export function createChatEmailService(deps: ChatEmailServiceDeps) {
         status: "todo",
         priority: 0,
         assignee: { kind: "agent", id: endpoint.agentId },
-        projectId: null,
         parentTaskId: null,
         dueDate: null,
       },

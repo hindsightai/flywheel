@@ -172,7 +172,7 @@ describe("entering a stage starts its task", () => {
     await ctx.db.update(tasksTable).set({ status: "done", completedAt: new Date() }).where(eq(tasksTable.id, reviewTask.id));
     // The Writer reviews the work in Review, from its own task there. The Editor wrote the task of Published.
     const own = await ctx.db.transaction((tx) =>
-      ctx.services.tasks.createWithin(tx, companyId, { title: "Read the build", description: "", status: "todo", priority: 0, assignee: { kind: "agent", id: writer.id }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, by(), { workProduct: { id: workProduct.id, stageId: stages.get("review")! } }),
+      ctx.services.tasks.createWithin(tx, companyId, { title: "Read the build", description: "", status: "todo", priority: 0, assignee: { kind: "agent", id: writer.id }, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, by(), { workProduct: { id: workProduct.id, stageId: stages.get("review")! } }),
     );
     const written = await aWrittenTask(workProduct.id, stages.get("published")!, writer.id);
     const back = await ctx.db.transaction((tx) => ctx.services.stageMoves.moveWithin(tx, { companyId, workProductId: workProduct.id, toStageKey: "review", by: { kind: "agent", id: writer.id }, note: "Fix the title.", taskId: own.id, task: { title: "Fix the title", description: "The title has the wrong year." } }));
@@ -253,7 +253,7 @@ describe("a done task can move the work product", () => {
     const stages = await articleStages();
     const { workProduct, openedTask } = await anArticle();
     await ctx.db.transaction((tx) =>
-      ctx.services.tasks.createWithin(tx, companyId, { title: "Find a source", description: "", status: "todo", priority: 0, assignee: null, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, by(), { workProduct: { id: workProduct.id, stageId: null } }),
+      ctx.services.tasks.createWithin(tx, companyId, { title: "Find a source", description: "", status: "todo", priority: 0, assignee: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, by(), { workProduct: { id: workProduct.id, stageId: null } }),
     );
     expect(await done(openedTask!.id)).toBeNull();
     const [row] = await ctx.db.select({ stageId: workProducts.stageId }).from(workProducts).where(eq(workProducts.id, workProduct.id));
@@ -265,7 +265,7 @@ describe("a done task can move the work product", () => {
     const stages = await articleStages();
     const { workProduct, openedTask } = await anArticle();
     const written = await ctx.db.transaction((tx) =>
-      ctx.services.tasks.createWithin(tx, companyId, { title: "Review the draft", description: "1. Read it.", status: "backlog", priority: 0, assignee: { kind: "agent", id: editor.id }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, by(), { workProduct: { id: workProduct.id, stageId: stages.get("review")! }, silentAssign: true, waitsForStage: true }),
+      ctx.services.tasks.createWithin(tx, companyId, { title: "Review the draft", description: "1. Read it.", status: "backlog", priority: 0, assignee: { kind: "agent", id: editor.id }, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, by(), { workProduct: { id: workProduct.id, stageId: stages.get("review")! }, silentAssign: true, waitsForStage: true }),
     );
     const moved = await done(openedTask!.id);
     expect(moved!.workProduct.stageId).toBe(stages.get("review"));
@@ -629,7 +629,7 @@ describe("the result check", () => {
     await ctx.db.insert(hypotheses).values({ id: hypothesisId, companyId, teamId: team.teamId!, businessFunctionId: functionId, slug: "long-pages", title: "Long pages", statement: "Long pages keep readers.", measureKey: "readers", expected: {}, scope: "piece", status: "testing" });
     const goalId = newId();
     await ctx.db.insert(goals).values({ id: goalId, companyId, businessFunctionId: functionId, hypothesisId, measureKey: "readers", startValue: 0, target: 100, startOn: "2026-11-01", endOn: "2027-01-31", approach: "Long pages.", status: "active" });
-    const task = await ctx.services.tasks.create(companyId, { title: "Write the page", description: "", status: "todo", priority: 0, assignee: { kind: "agent", id: writer.id }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, by());
+    const task = await ctx.services.tasks.create(companyId, { title: "Write the page", description: "", status: "todo", priority: 0, assignee: { kind: "agent", id: writer.id }, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, by());
     await ctx.db.update(tasksTable).set({ goalId }).where(eq(tasksTable.id, task.id));
     return { goalId, taskId: task.id };
   }
@@ -659,7 +659,7 @@ describe("the result check", () => {
       await ctx.db.update(workProducts).set({ sentOutAt: handoff }).where(eq(workProducts.id, workProduct.id));
       if (hoursAgo === 2) {
         const legacy = await ctx.services.tasks.create(companyId, { title: "Historical result check", description: "", status: "backlog", priority: 0,
-          assignee: { kind: "agent", id: editor.id }, parentTaskId: null, projectId: null, dueDate: null, businessFunctionId: functionId }, by());
+          assignee: { kind: "agent", id: editor.id }, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, by());
         await ctx.db.update(tasksTable).set({ status: "scheduled", startsAt: new Date(handoff.getTime() + 72 * HOUR_MS),
           resultOffsetHours: 72, resultOfWorkProductId: workProduct.id }).where(eq(tasksTable.id, legacy.id));
         expect(await ctx.services.schedule.startDue(new Date())).toBe(0);
@@ -834,7 +834,7 @@ describe("the task of the next stage after a send-back and a move", () => {
       ctx.services.tasks.createWithin(
         tx,
         companyId,
-        { title: "Review the draft", description: "Read the draft.", status: "todo", priority: 0, assignee: { kind: "agent", id: producer.id }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId },
+        { title: "Review the draft", description: "Read the draft.", status: "todo", priority: 0, assignee: { kind: "agent", id: producer.id }, parentTaskId: null, dueDate: null, businessFunctionId: functionId },
         asProducer(),
         { workProduct: { id: workProductId, stageId } },
       ),
@@ -944,7 +944,7 @@ describe("the task of the next stage after a send-back and a move", () => {
     const stages = await articleStages();
     const { workProduct, openedTask } = await anArticle();
     const own = await ctx.db.transaction((tx) =>
-      ctx.services.tasks.createWithin(tx, companyId, { title: "Read the draft", description: "", status: "todo", priority: 0, assignee: { kind: "agent", id: producer.id }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, asProducer(), { workProduct: { id: workProduct.id, stageId: stages.get("draft")! } }),
+      ctx.services.tasks.createWithin(tx, companyId, { title: "Read the draft", description: "", status: "todo", priority: 0, assignee: { kind: "agent", id: producer.id }, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, asProducer(), { workProduct: { id: workProduct.id, stageId: stages.get("draft")! } }),
     );
     await ctx.db.update(tasksTable).set({ status: "done", completedAt: new Date() }).where(eq(tasksTable.id, openedTask!.id));
     return { stages, workProduct, own };

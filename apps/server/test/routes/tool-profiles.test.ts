@@ -93,7 +93,7 @@ describe("tool profiles", () => {
     await ctx.request("POST", `/api/v1/companies/${company.id}/tool-profiles/${profile.id}/entries`, { effect: "include", selector: { connectionId: connection.id } });
     await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, {
       preset: "low_trust_review",
-      boundary: { allowedToolClasses: [], projectIds: [], taskIds: [], allowedSecretBindings: [] },
+      boundary: { allowedToolClasses: [], taskIds: [], allowedSecretBindings: [] },
     });
     const res = await ctx.request("POST", `/api/v1/companies/${company.id}/tool-profiles/${profile.id}/bindings`, { targetType: "agent", targetId: agent.id });
     expect(res.status).toBe(403);
@@ -105,7 +105,7 @@ describe("tool profiles", () => {
     const profile = await aProfile(ctx, company.id, { key: "writers", name: "Writers" }, { bindTo: agent.id });
     await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, {
       preset: "low_trust_review",
-      boundary: { allowedToolClasses: [], projectIds: [], taskIds: [], allowedSecretBindings: [] },
+      boundary: { allowedToolClasses: [], taskIds: [], allowedSecretBindings: [] },
     });
     const res = await ctx.request("POST", `/api/v1/companies/${company.id}/tool-profiles/${profile.id}/entries`, { effect: "include", selector: { connectionId: connection.id } });
     expect(res.status).toBe(403);

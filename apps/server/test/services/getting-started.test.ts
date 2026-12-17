@@ -534,7 +534,7 @@ describe("the getting-started steps of a function", () => {
       const graph = (await graphOf(ctx.db, type))!;
       const review = graph.stages.find((stage) => stage.key === "review")!;
       const lead = await leadOf(made);
-      const task = await ctx.db.transaction((tx) => ctx.services.tasks.createWithin(tx, companyId, { title: "Publish the card", description: "Send it to the sellers.", status: "in_progress", priority: 0, assignee: { kind: "agent", id: lead }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: made.businessFunctionId }, null, { silentAssign: true, workProduct: { id: workProductId, stageId: review.id } }));
+      const task = await ctx.db.transaction((tx) => ctx.services.tasks.createWithin(tx, companyId, { title: "Publish the card", description: "Send it to the sellers.", status: "in_progress", priority: 0, assignee: { kind: "agent", id: lead }, parentTaskId: null, dueDate: null, businessFunctionId: made.businessFunctionId }, null, { silentAssign: true, workProduct: { id: workProductId, stageId: review.id } }));
       await ctx.db.update(workProducts).set({ stageId: review.id }).where(eq(workProducts.id, workProductId));
       return task.id;
     }
@@ -646,7 +646,7 @@ describe("the getting-started steps of a function", () => {
         const graph = (await graphOf(ctx.db, type))!;
         const first = graph.stages.find((stage) => !isTerminal(graph, stage) && stage.key !== "review")!;
         const lead = await leadOf(made);
-        const task = await ctx.db.transaction((tx) => ctx.services.tasks.createWithin(tx, companyId, { title: "Draft the card", description: "Write it.", status: "in_review", priority: 0, assignee: { kind: "agent", id: lead }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: made.businessFunctionId }, null, { silentAssign: true, workProduct: { id: pilot.id, stageId: first.id } }));
+        const task = await ctx.db.transaction((tx) => ctx.services.tasks.createWithin(tx, companyId, { title: "Draft the card", description: "Write it.", status: "in_review", priority: 0, assignee: { kind: "agent", id: lead }, parentTaskId: null, dueDate: null, businessFunctionId: made.businessFunctionId }, null, { silentAssign: true, workProduct: { id: pilot.id, stageId: first.id } }));
         const request = await insertInteraction(ctx.db, { id: newId(), companyId, taskId: task.id, kind: "approve", status: "pending", title: "Draft the card", payload: { effect: { kind: "complete_task", taskId: task.id } }, requestedByAgentId: lead, sourceRunId: null, idempotencyKey: null, delivery: "not_applicable" });
         await ctx.services.interactions.accept(companyId, request.id, {}, boss());
         expect((await stepRows(made)).pilot!.status).toBe("open");
@@ -688,7 +688,7 @@ describe("the getting-started steps of a function", () => {
         await atThePilot(made);
         const lead = await leadOf(made);
         const items = [{ title: "Watch Zep", description: "Read the pages of Zep.", assignee: { kind: "agent", id: lead }, startsAt: new Date(Date.now() + 86_400_000).toISOString() }];
-        const task = await ctx.db.transaction((tx) => ctx.services.tasks.createWithin(tx, companyId, { title: "Schedule the cards", description: "Every week.", status: "in_progress", priority: 0, assignee: { kind: "agent", id: lead }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: made.businessFunctionId }, null, { silentAssign: true }));
+        const task = await ctx.db.transaction((tx) => ctx.services.tasks.createWithin(tx, companyId, { title: "Schedule the cards", description: "Every week.", status: "in_progress", priority: 0, assignee: { kind: "agent", id: lead }, parentTaskId: null, dueDate: null, businessFunctionId: made.businessFunctionId }, null, { silentAssign: true }));
         const request = await insertInteraction(ctx.db, { id: newId(), companyId, taskId: task.id, kind: "approve", status: "pending", title: "Schedule the cards", payload: { effect: { kind: "schedule_work", businessFunctionId: made.businessFunctionId, asks: [{ items }] } }, requestedByAgentId: lead, sourceRunId: null, idempotencyKey: null, delivery: "not_applicable" });
         const answered = await ctx.services.interactions.accept(companyId, request.id, {}, boss());
         expect(answered.result).toMatchObject({ effectState: "failed", effectError: SCHEDULE_NOT_YET });

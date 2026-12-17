@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { BrowserLauncher } from "../../src/services/browser-launcher";
 import { createLocalBrowserHost } from "../../src/services/browser-local";
 import type { CdpConnect, CdpEvent } from "../../src/services/cdp";
-import { aProfile, boundAgent, createBusinessFunction, createCompany, createProject, createTask, createTeam, hireAgent, startRun } from "../support/fixtures";
+import { aProfile, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { createLogger } from "../../src/log";
 
@@ -110,8 +110,7 @@ beforeEach(async () => {
   await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agent.id}/trust`, { extraClaims: ["tools:read", "tools:use"] });
   await aProfile(ctx, companyId, { key: "browsing", name: "Browsing", defaultAction: "allow" }, { bindTo: agent.id });
   await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/grants`, { kind: "organization" });
-  const project = (await createProject(ctx, companyId, { key: "EX", name: "Channel" })) as { id: string };
-  const task = (await createTask(ctx, companyId, { title: "Read the three numbers", projectId: project.id, assignee: { kind: "agent", id: agent.id } })) as { id: string };
+  const task = (await createTask(ctx, companyId, { title: "Read the three numbers", assignee: { kind: "agent", id: agent.id } })) as { id: string };
   const run = await startRun(ctx, companyId, agent.id, task.id);
   key = boundAgent(agent.apiKey.token, run.id);
 });

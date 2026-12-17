@@ -50,11 +50,11 @@ describe("what agents did", () => {
   });
 
   it("records a write the agent surface refuses", async () => {
-    const refused = await ctx.request("POST", `${base()}/projects`, { name: "Not mine to make" }, inRun);
+    const refused = await ctx.request("POST", `${base()}/teams`, { name: "Not mine to make" }, inRun);
     expect(refused.status).toBe(403);
     const rows = await ctx.db.select().from(agentActionAudit);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ action: "POST /companies/{id}/projects", status: 403, result: "operator_only" });
+    expect(rows[0]).toMatchObject({ action: "POST /companies/{id}/teams", status: 403, result: "operator_only" });
   });
 
   it("records no row for a person's write to the same route", async () => {

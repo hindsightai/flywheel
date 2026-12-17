@@ -46,7 +46,6 @@ export function createCostService(deps: CostServiceDeps) {
       companyId: string;
       agentId: string | null;
       taskId: string | null;
-      projectId: string | null;
       runId: string | null;
       responsibleUserId: string | null;
       idempotencyKey: string;
@@ -60,7 +59,6 @@ export function createCostService(deps: CostServiceDeps) {
       companyId: input.companyId,
       agentId: input.agentId,
       taskId: input.taskId,
-      projectId: input.projectId,
       runId: input.runId,
       responsibleUserId: input.responsibleUserId,
       idempotencyKey: input.idempotencyKey,
@@ -93,7 +91,6 @@ export function createCostService(deps: CostServiceDeps) {
         companyId: run.companyId,
         agentId: run.agentId,
         taskId: run.taskId,
-        projectId: run.taskId ? ((await findTask(tx, run.companyId, run.taskId))?.projectId ?? null) : null,
         runId: run.id,
         responsibleUserId: await responsibleUserFor(tx, run),
         idempotencyKey: `run:${run.id}`,
@@ -135,7 +132,6 @@ export function createCostService(deps: CostServiceDeps) {
         companyId,
         agentId: input.agentId,
         taskId: input.taskId,
-        projectId: input.taskId ? ((await findTask(db, companyId, input.taskId))?.projectId ?? null) : null,
         runId: null,
         responsibleUserId: by?.kind === "user" ? by.id : null,
         idempotencyKey: input.idempotencyKey ?? `manual:${newId()}`,

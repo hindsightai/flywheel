@@ -44,7 +44,7 @@ const aReading = (measureId: string, value: number, readAt: string, taskId: stri
 async function aQuestion(agentId: string, functionId: string | null, since: string) {
   const task = await ctx.services.tasks.create(
     companyId,
-    { title: "Pick one", description: "", status: "in_progress", priority: 0, assignee: { kind: "agent", id: agentId }, parentTaskId: null, projectId: null, dueDate: null, businessFunctionId: functionId },
+    { title: "Pick one", description: "", status: "in_progress", priority: 0, assignee: { kind: "agent", id: agentId }, parentTaskId: null, dueDate: null, businessFunctionId: functionId },
     person(),
   );
   // A task assigned to an agent takes the agent's function (issue #7). A request under no function needs a task with none.
@@ -174,7 +174,7 @@ describe("GET .../overview", () => {
     const video = await aTeam("Video", "video");
     const seoTask = await ctx.services.tasks.create(
       companyId,
-      { title: "Article", description: "", status: "todo", priority: 0, assignee: null, parentTaskId: null, projectId: null, dueDate: null, businessFunctionId: seo.fn.id },
+      { title: "Article", description: "", status: "todo", priority: 0, assignee: null, parentTaskId: null, dueDate: null, businessFunctionId: seo.fn.id },
       person(),
     );
     const looseTask = (await createTask(ctx, companyId, { title: "Loose" })) as { id: string };

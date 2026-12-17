@@ -88,7 +88,6 @@ const CreateTaskBody = z.object({
   assigneeAgentId: unset(Id),
   parentTaskId: Id.nullable().optional(),
   priority: unsetOr(TaskPriority, 0),
-  projectId: unset(Id),
   blockedByTaskIds: unsetOr(z.array(Id).max(200), []),
   businessFunctionId: unset(Id),
   /** Spec 2026-11-03: the work product this task is one step of. */
@@ -138,7 +137,7 @@ const DependenciesBody = z.object({ blockedByTaskIds: z.array(Id).max(200) });
 const ScheduleWakeBody = z.object({ waitForTaskIds: z.array(Id).max(200).optional(), delaySec: z.number().int().min(1).max(7 * 24 * 3600), note: z.string().max(500).nullable().default(null) });
 const ReassignBody = z.object({ assigneeAgentId: Id, reason: z.string().trim().min(1).max(20000) });
 
-const createTaskRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks", tags, summary: "Delegate: create a task (a subtask of the bound task by default) and wake its assignee", request: { body: { required: true, content: { "application/json": { schema: CreateTaskBody } } } }, responses: { 201: { description: "Created", content: { "application/json": { schema: TaskWritten } } }, 400: errorResponse("Validation failed, a deliverable type or a stage, or a root task that names no number it moves"), 401: errorResponse("No agent key or no run"), 403: errorResponse("Missing claim, or the task is outside the agent's boundary"), 404: errorResponse("Assignee, parent, project, function or work product not found"), 422: errorResponse("A document that the task cannot take as attached") } });
+const createTaskRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks", tags, summary: "Delegate: create a task (a subtask of the bound task by default) and wake its assignee", request: { body: { required: true, content: { "application/json": { schema: CreateTaskBody } } } }, responses: { 201: { description: "Created", content: { "application/json": { schema: TaskWritten } } }, 400: errorResponse("Validation failed, a deliverable type or a stage, or a root task that names no number it moves"), 401: errorResponse("No agent key or no run"), 403: errorResponse("Missing claim, or the task is outside the agent's boundary"), 404: errorResponse("Assignee, parent, function or work product not found"), 422: errorResponse("A document that the task cannot take as attached") } });
 const wpTags = ["Agent (work products)"];
 const workProductJson = { "application/json": { schema: WorkProductDetail } };
 const createWorkProductRoute = createRoute({ method: "post", path: "/api/v1/agents/me/work-products", tags: wpTags, summary: "create_work_product: a work product of a type of the agent's team. It starts in the type's first stage, and the owner of that stage gets the given task", request: { body: { required: true, content: { "application/json": { schema: CreateWorkProductBody } } } }, responses: { 200: { description: "An open work product has this identity, or the approval already commissioned this work product", content: workProductJson }, 201: { description: "Created", content: workProductJson }, 400: errorResponse("A field the type does not declare, or no type named"), 401: errorResponse("No agent key or no run"), 403: errorResponse("The function belongs to another team"), 404: errorResponse("Type not found"), 409: errorResponse("The function has reached its work product cap") } });
@@ -221,6 +220,7 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
   });
 
   app.openapi(createTaskRoute, async (c) => {
+    if ("projectId" in await c.req.json()) throw new ValidationError("Task creation no longer accepts projectId.", { field: "projectId" });
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
     const { deliverableTypeId, forStage, ...body } = c.req.valid("json");
     // Spec 2026-11-03: a task has no type. The work product carries it. Part E: a task names its stage only with stageKey.
@@ -231,10 +231,8 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
     const step = body.workProductId !== undefined && (await deps.agentApi.stepOfItsTeam(p, body.workProductId, body.assigneeAgentId));
     if (!step) await deps.trust.requireClaims(p, ["delegation:tasks:create"]);
     await deps.trust.assertInsideBoundary(p, { taskId: p.taskId });
-    // The body says where the new task hangs, so every place it names is checked too: a subtask of a task the operator
-    // never listed, or in another project, is outside the boundary however it was reached.
+    // Check every task named by the delegation against the boundary.
     if (body.parentTaskId) await deps.trust.assertInsideBoundary(p, { taskId: body.parentTaskId });
-    if (body.projectId) await deps.trust.assertInsideBoundary(p, { projectId: body.projectId });
     for (const blockerId of body.blockedByTaskIds) await deps.trust.assertInsideBoundary(p, { taskId: blockerId });
     const task = await deps.agentApi.createTask(p, body);
     return c.json({ ...task, attached: await attachedCountOf(deps.db, p.companyId, task.id) }, 201);

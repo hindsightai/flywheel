@@ -184,7 +184,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
   }
 
   /**
-   * Lock order is company → project → document everywhere on this branch (see the task service), so
+   * Lock order is company → document everywhere on this branch (see the task service), so
    * a write that will hold the document row takes the company row first; otherwise the revision's
    * company_id FK would take KEY SHARE on the company row after the document lock, opposite to
    * every other per-company write.

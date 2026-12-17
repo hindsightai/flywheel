@@ -92,7 +92,7 @@ describe("a done waits for the task of the next stage", () => {
     const stages = await articleStages();
     const { workProduct, openedTask } = await anArticle();
     const step = await ctx.db.transaction((tx) =>
-      ctx.services.tasks.createWithin(tx, companyId, { title: "Check the numbers", description: "", status: "todo", priority: 0, assignee: { kind: "agent", id: editor.id }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, by(), { workProduct: { id: workProduct.id, stageId: null } }),
+      ctx.services.tasks.createWithin(tx, companyId, { title: "Check the numbers", description: "", status: "todo", priority: 0, assignee: { kind: "agent", id: editor.id }, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, by(), { workProduct: { id: workProduct.id, stageId: null } }),
     );
     await patchDone(openedTask!.id);
     const rows = await tasksOf(workProduct.id);

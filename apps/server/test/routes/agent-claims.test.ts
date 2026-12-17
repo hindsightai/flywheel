@@ -1,4 +1,4 @@
-import { asAgent, boundAgent, createCompany, createProject, createTask, hireAgent, startRun } from "../support/fixtures";
+import { asAgent, boundAgent, createCompany, createTask, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -17,7 +17,7 @@ async function reviewed(extraClaims: string[] = []) {
   const intern = (await hireAgent(ctx, company.id, { role: "engineer", name: "Intern" })) as { id: string; apiKey: { token: string } };
   const mine = (await createTask(ctx, company.id, { title: "Mine", assignee: { kind: "agent", id: intern.id } })) as { id: string };
   const theirs = (await createTask(ctx, company.id, { title: "Theirs" })) as { id: string };
-  await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${intern.id}/trust`, { preset: "low_trust_review", extraClaims, boundary: { allowedToolClasses: [], projectIds: [], taskIds: [mine.id] } });
+  await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${intern.id}/trust`, { preset: "low_trust_review", extraClaims, boundary: { allowedToolClasses: [], taskIds: [mine.id] } });
   return { company, intern, mine, theirs };
 }
 
@@ -54,7 +54,7 @@ describe("claims at the route", () => {
     await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${intern.id}/trust`, {
       preset: "low_trust_review",
       extraClaims: ["dependencies:write"],
-      boundary: { allowedToolClasses: [], projectIds: [], taskIds: [mine.id] },
+      boundary: { allowedToolClasses: [], taskIds: [mine.id] },
     });
     const run = await startRun(ctx, company.id, intern.id, mine.id);
     expect((await ctx.request("PUT", `/api/v1/agents/me/tasks/${mine.id}/dependencies`, { blockedByTaskIds: [] }, boundAgent(intern.apiKey.token, run.id))).status).toBe(200);
@@ -77,7 +77,7 @@ describe("claims at the route", () => {
     const theirs = (await createTask(ctx, company.id, { title: "Theirs" })) as { id: string };
     await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${intern.id}/trust`, {
       preset: "low_trust_review",
-      boundary: { allowedToolClasses: [], projectIds: [], taskIds: [mine.id] },
+      boundary: { allowedToolClasses: [], taskIds: [mine.id] },
     });
     const run = await startRun(ctx, company.id, intern.id, mine.id);
     // The body may name any owner and the default is filled in by the service, so the boundary is checked where the
@@ -118,16 +118,15 @@ describe("claims at the route", () => {
   it("refuses a reviewed agent a subtask hung outside its boundary and takes one inside it", async () => {
     const { company, intern, mine, theirs } = await reviewed(["delegation:tasks:create"]);
     const run = await startRun(ctx, company.id, intern.id, mine.id);
-    const project = (await createProject(ctx, company.id, { key: "THR", name: "Theirs" })) as { id: string };
     const create = (body: Record<string, unknown>) => ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Child", ...body }, boundAgent(intern.apiKey.token, run.id));
-    // Every field that says where the new task hangs: a parent, a project, and a task it waits on.
+    // Every field that says where the new task hangs: a parent and a task it waits on.
     const refused = async (body: Record<string, unknown>) => {
       const res = await create(body);
       expect(res.status).toBe(403);
       return (await res.json()).error.code as string;
     };
+    expect((await create({ projectId: mine.id })).status).toBe(400);
     expect(await refused({ parentTaskId: theirs.id })).toBe("outside_boundary");
-    expect(await refused({ projectId: project.id })).toBe("outside_boundary");
     expect(await refused({ blockedByTaskIds: [theirs.id] })).toBe("outside_boundary");
     const inside = await create({ parentTaskId: mine.id });
     expect(inside.status).toBe(201);

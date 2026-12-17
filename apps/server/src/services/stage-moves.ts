@@ -108,7 +108,7 @@ export function createStageMoves(deps: StageMoveDeps) {
     return deps.tasks.createWithin(
       tx,
       workProduct.companyId,
-      { title: given.title, description: given.description, status: scheduled ? "scheduled" : "todo", priority: 0, assignee: scheduled?.assignee ?? { kind: "agent", id: stage!.ownerAgentId! }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: workProduct.businessFunctionId, ...(given.documentIds ? { documentIds: given.documentIds } : {}) },
+      { title: given.title, description: given.description, status: scheduled ? "scheduled" : "todo", priority: 0, assignee: scheduled?.assignee ?? { kind: "agent", id: stage!.ownerAgentId! }, parentTaskId: null, dueDate: null, businessFunctionId: workProduct.businessFunctionId, ...(given.documentIds ? { documentIds: given.documentIds } : {}) },
       by,
       { workProduct: { id: workProduct.id, stageId: stage?.id ?? null }, ...(scheduled ? { silentAssign: true, startsAt: scheduled.startsAt, goalId: scheduled.goalId } : {}) },
     );

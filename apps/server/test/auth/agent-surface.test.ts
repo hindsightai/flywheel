@@ -64,8 +64,6 @@ describe("the boss surface is denied to an agent key by default", () => {
     expect(isAgentAllowed("POST", "/api/v1/agents/me/tasks")).toBe(true);
     expect(isAgentAllowed("GET", "/api/v1/agents/me")).toBe(true);
     expect(isAgentAllowed("PUT", `/api/v1/agents/me/tasks/${ID}/dependencies`)).toBe(true);
-    // P10b: a project an agent opens rides the same door.
-    expect(isAgentAllowed("POST", "/api/v1/agents/me/projects")).toBe(true);
   });
 
   it("matches a slot only where a real id would stand, so a static segment behind one is still the boss's", () => {

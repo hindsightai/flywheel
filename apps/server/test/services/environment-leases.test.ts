@@ -6,7 +6,7 @@ import { planRetry } from "../../src/runtime/retries";
 import { createLocalBrowserHost } from "../../src/services/browser-local";
 import { BROWSER_LEASE_MAX_MS } from "../../src/services/environments";
 import type { CdpConnect } from "../../src/services/cdp";
-import { aSandboxEnvironment, anAgentInEnvironment, createCompany, createProject, createTask, finishRun, startRun } from "../support/fixtures";
+import { aSandboxEnvironment, anAgentInEnvironment, createCompany, createTask, finishRun, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 /**
@@ -194,8 +194,7 @@ describe("a browser session is a lease", () => {
     if (res.status !== 200) throw new Error(`connect: ${res.status} ${await res.text()}`);
     const listed = ((await (await ctx.request("GET", `/api/v1/companies/${company.id}/tool-connections`)).json()).items as ToolConnection[]).find((row) => row.applicationKey === "flywheel_browser")!;
     const [connection] = await ctx.db.select().from(toolConnections).where(eq(toolConnections.id, listed.id));
-    const project = (await createProject(ctx, company.id, { key: "WEB", name: "Web" })) as { id: string };
-    const task = (await createTask(ctx, company.id, { title: "Read the example page", projectId: project.id, assignee: { kind: "agent", id: agent.id } })) as { id: string };
+    const task = (await createTask(ctx, company.id, { title: "Read the example page", assignee: { kind: "agent", id: agent.id } })) as { id: string };
     const run = await startRun(ctx, company.id, agent.id, task.id);
     const caller = { agentId: agent.id, runId: run.id, taskId: task.id };
     const tool = async (name: string, args: Record<string, unknown> = {}) => (await ctx.services.browsers.executeLocal(caller, connection!, name, args)) as { sessionId: string };

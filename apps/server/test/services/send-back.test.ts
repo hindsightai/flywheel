@@ -184,7 +184,7 @@ describe("the boss sends a held card back", () => {
       ctx.services.tasks.createWithin(
         tx,
         companyId,
-        { title: "Publish the Mem0 card", description: "1. Publish the card.", status: "backlog", priority: 0, assignee: { kind: "agent", id: writer.id }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId },
+        { title: "Publish the Mem0 card", description: "1. Publish the card.", status: "backlog", priority: 0, assignee: { kind: "agent", id: writer.id }, parentTaskId: null, dueDate: null, businessFunctionId: functionId },
         { kind: "agent", id: analyst.id },
         { workProduct: { id: workProductId, stageId: stages.get("published")! }, silentAssign: true, waitsForStage: true },
       ),

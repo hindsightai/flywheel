@@ -286,8 +286,6 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "routines/{id}/triggers/{triggerId}/rotate-secret", "company:configure"],
   /** A test fire writes no task; it proves an address and a secret, which is a read of the configuration. */
   ["POST", "routines/{id}/triggers/{triggerId}/test", "company:read"],
-["POST", "projects", "projects:write"],
-  ["PATCH", "projects/{id}", "projects:write"],
   ["POST", "teams", "agents:hire"],
   ["PATCH", "teams/{id}", "agents:hire"],
   ["DELETE", "teams/{id}", "agents:hire"],

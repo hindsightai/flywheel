@@ -1,6 +1,6 @@
 import { asc, eq } from "drizzle-orm";
 import { agents, businessFunctions, toolAuditEvents, webToolPermissions } from "@hindsightai/db";
-import { createBusinessFunction, createCompany, createProject, createTask, createTeam, hireAgent } from "../support/fixtures";
+import { createBusinessFunction, createCompany, createTask, createTeam, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -34,7 +34,6 @@ async function anOrganization() {
     return { functionId: fn.id, lead, hire: member };
   };
   const [video, search, loose] = [await aTeam("video"), await aTeam("search"), await hire("Loose")];
-  const project = (await createProject(ctx, company.id, { key: "PLAT", name: "Platform" })) as { id: string };
   const base = `/api/v1/companies/${company.id}`;
   const put = (toolName: string, permission: string, businessFunctionId: string | null = null) => ctx.request("PUT", `${base}/web-tool-permissions`, { businessFunctionId, toolName, permission });
   const clear = (toolName: string, businessFunctionId: string | null = null) => ctx.request("DELETE", `${base}/web-tool-permissions?toolName=${toolName}${businessFunctionId ? `&businessFunctionId=${businessFunctionId}` : ""}`);
@@ -45,7 +44,7 @@ async function anOrganization() {
   };
   /** What the adapter of one run of the agent is given. */
   const runOf = async (agentId: string) => {
-    const task = (await createTask(ctx, company.id, { title: `Work of ${agentId}`, projectId: project.id, assignee: { kind: "agent", id: agentId } })) as { id: string };
+    const task = (await createTask(ctx, company.id, { title: `Work of ${agentId}`, assignee: { kind: "agent", id: agentId } })) as { id: string };
     await ctx.runtime.wakes.enqueue(null, { companyId: company.id, agentId, taskId: task.id, reason: "assigned", detail: "web tools", requestedBy: null });
     await ctx.runtime.tick();
     await ctx.runtime.drain();

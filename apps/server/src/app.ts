@@ -72,13 +72,11 @@ import type { Logger } from "./log";
 import { defaultConnector, type McpConnector } from "./mcp/client";
 import { stubConnector } from "./mcp/stub-connector";
 import { listCompanies, setCompanyPauseReason } from "./repos/companies";
-import { setProjectPauseReason } from "./repos/projects";
 import { accessRequestRoutes } from "./routes/access-requests";
 import { createBrowserLive } from "./routes/browser-live";
 import { activityRoutes } from "./routes/activity";
 import { agentGovernanceRoutes } from "./routes/agent-governance";
 import { agentMeRoutes } from "./routes/agent-me";
-import { agentProjectRoutes } from "./routes/agent-projects";
 import { agentRoutes } from "./routes/agents";
 import { agentToolRoutes } from "./routes/agent-tools";
 import { budgetRoutes } from "./routes/budgets";
@@ -126,7 +124,6 @@ import { searchRoutes } from "./routes/search";
 import { instanceRoutes } from "./routes/instance";
 import { meRoutes } from "./routes/me";
 import { overviewRoutes } from "./routes/overview";
-import { projectRoutes } from "./routes/projects";
 import { retryTeamPlanLimit } from "./services/retry-team-plan-limit";
 import { teamRoutes, type TeamRouteDeps } from "./routes/teams";
 import { runRoutes } from "./routes/runs";
@@ -236,7 +233,6 @@ import { createSetupService } from "./services/setup";
 import { createGettingStartedService, stepDoneRefusalWithin, type GettingStartedService } from "./services/getting-started";
 import { createFunctionRemovalService } from "./services/function-removal";
 import { createOverviewService } from "./services/overview";
-import { createProjectService } from "./services/projects";
 import { createCredentialSignal } from "./services/credential-signal";
 import { createSecretProposalService } from "./services/secret-proposals";
 import { createAggregatorsService } from "./services/aggregators";
@@ -513,9 +509,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
    */
   const routines = createRoutineService({ db: deps.db, log: deps.log, tasks, publicBaseUrl: config.publicUrl });
   routinesRef.current = routines;
-  // P10c R21, R22: closing a project hands its temps' open work to somebody who stays and then retires them, so the
-  // project service is built after the agents and the tasks rather than before them. Neither depends on it.
-  const projects = createProjectService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, agents, tasks });
   // One question or confirmation at a time on a task, with its answer carried back to the agent that asked.
   // The setup service is built after the documents. Until then the seam is empty, and answers start nothing.
   const setupSeam: SetupAnswerSeam = { lockDeclineWithin: async () => null, answeredWithin: async () => undefined };
@@ -537,8 +530,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   taskSetupRef.startFunctionIfNothingOwed = setup.startFunctionIfNothingOwed;
   taskSetupRef.stepTaskClosedWithin = gettingStarted.stepTaskClosedWithin;
   taskSetupRef.stepDoneRefusalWithin = stepDoneRefusalWithin;
-  // A budget is the only thing that pauses a project or a company, so those two writes live here rather than in the
-  // project and company services, where an operator patch could reach them.
   const budgets = createBudgetService({
     db: deps.db,
     log: deps.log,
@@ -546,7 +537,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     agents,
     runs,
     governance,
-    setProjectPause: async (companyId, projectId, reason) => void (await setProjectPauseReason(deps.db, companyId, projectId, reason)),
     setCompanyPause: async (companyId, reason) => void (await setCompanyPauseReason(deps.db, companyId, reason)),
   });
   // Budgets answer last, after the requests, so the recompute's oldest-cause order is the only thing
@@ -902,7 +892,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   });
   pluginRef.current = pluginsService;
   /** P6b W14: a company as a bundle. Reads through the services that own each entity, so it carries exactly what they say. */
-  const portability = createPortabilityService({ db: deps.db, log: deps.log, registry, companies, agents, skills: skillsService, projects, tasks, routines, pipelines, documents, attachments, secrets: { keys: (companyId) => secrets.keys(companyId), bindings: (companyId) => secrets.bindings(companyId) } });
+  const portability = createPortabilityService({ db: deps.db, log: deps.log, registry, companies, agents, skills: skillsService, tasks, routines, pipelines, documents, attachments, secrets: { keys: (companyId) => secrets.keys(companyId), bindings: (companyId) => secrets.bindings(companyId) } });
   const overview = createOverviewService({ db: deps.db, runs, waiting });
   const activity = createActivityService({ db: deps.db, costs });
   const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { attachments, blockers, governance, wakes, keys, agents, tasks, agentApi, secrets, trust, budgets, costs, environments, skills: skillsService, connections: connectionReach, interactions }, bus, runs, autoKick: deps.runtime?.autoKick, claimLockTimeoutMs: deps.runtime?.claimLockTimeoutMs, instanceDraining: async () => (await instance.drain()).draining, usage: slots.USAGE });
@@ -1026,7 +1016,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     await retryTeamPlanLimit(deps.db, wakes, companyId, teamId, actor);
     kicker.kick();
   };
-  return { slackInboxWorker, retryPlanLimit, similarWork, workMemoryDelivery, workMemorySettings, feedbackDecisions, lookbackReports, slots, provides, principal, currentActor, instance, mailbox, mail, requestThreadReads, requestThreadMutations, mailboxConversations, attention, attachments, audit, artifacts, conversations, statusCards, routines, keptRoutines, routineFireLimit, annotations, pipelines, teamSetup, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, facts, kpis, rules, personNotes, decide, feedbackRouter, setupChanges, teamChanges, taskSkill, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, customMcp, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, stageMoves, documents, environments, inbox, overview, activity, teamBanks, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { slackInboxWorker, retryPlanLimit, similarWork, workMemoryDelivery, workMemorySettings, feedbackDecisions, lookbackReports, slots, provides, principal, currentActor, instance, mailbox, mail, requestThreadReads, requestThreadMutations, mailboxConversations, attention, attachments, audit, artifacts, conversations, statusCards, routines, keptRoutines, routineFireLimit, annotations, pipelines, teamSetup, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, facts, kpis, rules, personNotes, decide, feedbackRouter, setupChanges, teamChanges, taskSkill, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, customMcp, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, tasks, workProducts, stageMoves, documents, environments, inbox, overview, activity, teamBanks, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
@@ -1056,7 +1046,7 @@ function selfHostedBrowserHost(config: Config, log: Logger, dataDir: string): Lo
 }
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { slots, provides, principal, currentActor, instance, mailbox, mail, requestThreadReads, requestThreadMutations, mailboxConversations, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, waiting, teams, businessFunctions, functionRemoval, progress, decisions, experiments, teamTests, northStars, hypotheses, goals, outcomeLoop, facts, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, customMcp, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, trust, interactions, bus, organizationEvents, runs, costs, budgets, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissionSettings, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, runtime } = services;
+  const { slots, provides, principal, currentActor, instance, mailbox, mail, requestThreadReads, requestThreadMutations, mailboxConversations, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, waiting, teams, businessFunctions, functionRemoval, progress, decisions, experiments, teamTests, northStars, hypotheses, goals, outcomeLoop, facts, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, customMcp, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, trust, interactions, bus, organizationEvents, runs, costs, budgets, agents, agentApi, tasks, workProducts, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissionSettings, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -1114,10 +1104,8 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", agentMeRoutes({ principal, agentApi, trust, plans, db: deps.db }));
   app.route("/", learningsRoutes({ learnings }));
   app.route("/", agentGovernanceRoutes({ db: deps.db, principal, interactions, agents, trust, secretProposals, secrets }));
-  app.route("/", agentProjectRoutes({ principal, trust, projects }));
   app.route("/", interactionRoutes({ interactions, currentActor, capabilities: { db: deps.db, principal, tenancy: slots.TENANCY } }));
   app.route("/", trustRoutes({ trust, principal, currentActor }));
-  app.route("/", projectRoutes({ projects }));
   app.route("/", teamRoutes({ teams, functionRemoval, currentActor, retryPlanLimit: services.retryPlanLimit }));
   app.route("/", businessFunctionRoutes({ capabilities: { db: deps.db, principal, tenancy: slots.TENANCY }, businessFunctions, progress, decisions, functionRemoval, currentActor, principal }));
   app.route("/", factRoutes({ facts, currentActor, principal }));

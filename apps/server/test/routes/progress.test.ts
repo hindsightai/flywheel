@@ -360,7 +360,7 @@ describe("GET .../progress, the outcome of the function", () => {
     expect(held.held).toBe(true);
     await ctx.db.insert(goals).values({ id: newId(), companyId, businessFunctionId: functionId, hypothesisId: hypothesis.id, measureKey: views.key, startValue: 100, target: 400, startOn: dayAt(-10), endOn: dayAt(20), approach: "One video each day.", status: "active" });
     const startsAt = new Date(Date.now() + 2 * DAY_MS);
-    await ctx.db.transaction((tx) => ctx.services.tasks.createWithin(tx, companyId, { title: "Make a video", description: "", status: "scheduled", priority: 0, assignee: { kind: "agent", id: lead }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, null, { silentAssign: true, startsAt }));
+    await ctx.db.transaction((tx) => ctx.services.tasks.createWithin(tx, companyId, { title: "Make a video", description: "", status: "scheduled", priority: 0, assignee: { kind: "agent", id: lead }, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, null, { silentAssign: true, startsAt }));
 
     const { body } = await progress();
     expect(body.northStar).toMatchObject({ statement: "The channel earns a living.", measureKeys: [views.key] });
@@ -378,7 +378,7 @@ describe("GET .../progress, the outcome of the function", () => {
     const [fn] = await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, functionId));
     const lead = fn!.leadAgentId!;
     const make = (status: "scheduled" | "in_progress") =>
-      ctx.db.transaction((tx) => ctx.services.tasks.createWithin(tx, companyId, { title: "Make a video", description: "", status, priority: 0, assignee: { kind: "agent", id: lead }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, null, { silentAssign: true, ...(status === "scheduled" ? { startsAt: new Date(Date.now() + DAY_MS) } : {}) }));
+      ctx.db.transaction((tx) => ctx.services.tasks.createWithin(tx, companyId, { title: "Make a video", description: "", status, priority: 0, assignee: { kind: "agent", id: lead }, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, null, { silentAssign: true, ...(status === "scheduled" ? { startsAt: new Date(Date.now() + DAY_MS) } : {}) }));
     await make("scheduled");
     await make("in_progress");
     expect((await progress()).body.nextStartsAt).toBeNull();

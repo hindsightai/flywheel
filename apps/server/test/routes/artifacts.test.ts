@@ -382,7 +382,7 @@ describe("the artifact gallery", () => {
 
   /**
    * The gallery card shows a document's opening lines, because a title and a grey mark look the same on every card.
-   * One deliverable fetched by id must say the same thing, because the project page shows exactly one.
+   * One deliverable fetched by id must say the same thing, because the deliverable page shows exactly one.
    */
   /** The team dashboard shows a document of a work product once. It needs to know the work product, whatever task handed it over. */
   it("names the work product an artifact belongs to, and null for one that belongs to none", async () => {

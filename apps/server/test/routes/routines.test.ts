@@ -5,7 +5,7 @@ import { MeasureDefine, type Routine, type RoutineCreate, type RoutineRun, type 
 import { RUN_ID_HEADER } from "../../src/auth/current-actor";
 import { ValidationError } from "../../src/errors";
 import { nextDueAt } from "../../src/services/routine-schedule";
-import { asAgent, createBusinessFunction, createCompany, createTask, createProject, createTeam, hireAgent, startRun } from "../support/fixtures";
+import { asAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../support/fixtures";
 import { settleSetup } from "../support/setup-requests";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -50,12 +50,6 @@ describe("a routine", () => {
     expect(routine).toMatchObject({ name: "Morning standup", taskTitle: "Standup for {date}", agentId: agent.id, agentName: "Writer", enabled: true, skipWhenOpen: true });
     // Revision 1 is written with it, so a routine is never a definition with no history.
     expect(routine.revisionCount).toBe(1);
-  });
-
-  it("names the project it belongs to, so the list can be scanned", async () => {
-    const project = (await createProject(ctx, companyId, { key: "LNCH", name: "Launch" })) as { id: string };
-    const routine = await make({ projectId: project.id });
-    expect(routine).toMatchObject({ projectId: project.id, projectName: "Launch" });
   });
 
   /** Off is a state, not a deletion: the common act is "stop this for now". */
@@ -732,7 +726,6 @@ describe("routines.createWithin", () => {
     instructions: "Read each card and fix what has changed.",
     taskTitle: "Check the cards: {date}",
     agentId: null,
-    projectId: null,
     businessFunctionId: null,
     priority: 0,
     enabled: true,
@@ -746,19 +739,18 @@ describe("routines.createWithin", () => {
 
   it("writes the routine, its first revision and its trigger inside the caller's transaction", async () => {
     const agent = (await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" })) as { id: string };
-    const project = (await createProject(ctx, companyId, { key: "OPS", name: "Operations" })) as { id: string };
 
     const { id } = await ctx.db.transaction((tx) =>
       ctx.services.routines.createWithin(
         tx,
         companyId,
-        definition({ agentId: agent.id, projectId: project.id, trigger: { kind: "schedule", schedule: { kind: "cron", expression: "0 9 * * 1", timeZone: "UTC" }, enabled: true } }),
+        definition({ agentId: agent.id, trigger: { kind: "schedule", schedule: { kind: "cron", expression: "0 9 * * 1", timeZone: "UTC" }, enabled: true } }),
         { kind: "agent", id: agent.id },
       ),
     );
 
     const routine = await ctx.services.routines.get(companyId, id);
-    expect(routine).toMatchObject({ name: "Check the cards", agentId: agent.id, projectId: project.id, enabled: true, revisionCount: 1 });
+    expect(routine).toMatchObject({ name: "Check the cards", agentId: agent.id, enabled: true, revisionCount: 1 });
     expect(routine.triggers).toHaveLength(1);
     // Task 2 is why this is a sentence rather than the expression.
     expect(routine.triggers[0]?.describes).toBe("Every Monday at 09:00");

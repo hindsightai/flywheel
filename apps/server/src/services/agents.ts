@@ -36,7 +36,6 @@ import { revokeAllAgentApiKeys } from "../repos/agent-api-keys";
 import * as repo from "../repos/agents";
 import { findCompanyById, lockCompany as lockCompanyRow, type CompanyRow } from "../repos/companies";
 import { findEnvironment } from "../repos/environments";
-import { findProject } from "../repos/projects";
 import { listCheckoutsForAgents } from "../repos/checkouts";
 import { countRunningForAgent } from "../repos/runs";
 import { findTask, listOpenTasksForAgent } from "../repos/tasks";
@@ -279,15 +278,6 @@ export function createAgentService(deps: AgentServiceDeps) {
     // An agent that hires somebody is the one who will read their work, so by default they report to it.
     const managerId = input.reportsToAgentId === undefined ? pickDefaultManager(input.role, existing, actor.kind === "agent" ? actor.id : null) : input.reportsToAgentId;
     if (managerId) await validateManager(tx, companyId, null, managerId);
-    /**
-     * P10c R20: a temp is an agent hired for one project, and the project has to be this company's own — another
-     * company's id is not a project here and is not a hint that the id exists.
-     */
-    if (input.hiredForProjectId) {
-      if (!(await findProject(tx, companyId, input.hiredForProjectId))) {
-        throw new NotFoundError("Project not found in this organization", { field: "hiredForProjectId", projectId: input.hiredForProjectId });
-      }
-    }
     /*
      * Audit row 5: a caller that does not say whether the hire waits gets the answer of the hire_agent rule. No fixed
      * default holds it. A hire this rule holds opens its own request below, so a pending agent always has one.
@@ -317,7 +307,6 @@ export function createAgentService(deps: AgentServiceDeps) {
         heartbeat: { ...parseHeartbeatPolicy(null), ...DEFAULT_HIRE_HEARTBEAT },
         // Conditional, because `exactOptionalPropertyTypes` is on and an absent key is not the same as a null one.
         ...(input.environmentId !== undefined ? { environmentId: input.environmentId } : {}),
-        ...(input.hiredForProjectId !== undefined ? { hiredForProjectId: input.hiredForProjectId } : {}),
         // Only a pick writes it. The public hire route has no such field, so a hand hire stays null.
         ...(input.solutionRoleKey !== undefined ? { solutionRoleKey: input.solutionRoleKey } : {}),
         // Only an agent's hire writes it: the hire joins the hiring agent's team.
@@ -633,9 +622,7 @@ export function createAgentService(deps: AgentServiceDeps) {
     },
 
     /**
-     * P10c R22: the in-transaction retirement, for a caller that already holds the company and is closing something
-     * this agent was hired for. Call it **after** the agent's open tasks have been handed on: `decideAdmission`
-     * drops wakes for a retired agent, so a temp retired while it still holds work abandons that work silently.
+     * Call after handing on the agent's open tasks. Admission drops wakes for retired agents.
      */
     retireWithin,
 
@@ -685,7 +672,6 @@ export function createAgentService(deps: AgentServiceDeps) {
         const businessFunctionId = fromPlan?.businessFunctionId ?? (hirer ? await functionOfAgent(tx, companyId, hirer) : null);
         // Part 9 pass test, M1: a hire runs where the hiring agent runs, on its model and effort.
         const inherited = !fromPlan && hirer?.harness ? inheritedHarness(hirer.harness) : null;
-        // P10c R20: an agent that needs a pair of hands for one project says which project, and the hire is a temp.
         const hired = await hireWithin(
           tx,
           companyId,
@@ -697,7 +683,6 @@ export function createAgentService(deps: AgentServiceDeps) {
             // The lead writes the charter for this job. The plan's suggestion, then the role's fixed charter, is the fallback.
             ...(input.charter ? { charter: input.charter } : fromPlan ? { charter: fromPlan.charter } : {}),
             status: "active",
-            ...(input.hiredForProjectId ? { hiredForProjectId: input.hiredForProjectId } : {}),
             ...(hirer?.teamId ? { teamId: hirer.teamId } : {}),
             ...(businessFunctionId ? { businessFunctionId } : {}),
           },

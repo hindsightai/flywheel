@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { agentWakeupRequests, budgetIncidents, costEvents } from "@hindsightai/db";
 import type { RunUsage } from "@hindsightai/shared";
-import { createCompany, createProject, createTask, finishRun, hireAgent, startRun } from "../support/fixtures";
+import { createCompany, createTask, finishRun, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -119,7 +119,7 @@ describe("budgets", () => {
     // The month cap goes up. The day cap still stops this agent, so the pause stays.
     await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, windowKind: "month", amountCents: 250_000 });
     expect(await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}`)).json()).toMatchObject({ status: "paused", pauseReason: "budget" });
-    expect(await ctx.services.budgets.checkAdmission(ctx.db, { companyId: company.id, agentId: agent.id, projectId: null })).toMatchObject({ code: "budget_hard_stop" });
+    expect(await ctx.services.budgets.checkAdmission(ctx.db, { companyId: company.id, agentId: agent.id })).toMatchObject({ code: "budget_hard_stop" });
   });
 
   /**
@@ -140,7 +140,7 @@ describe("budgets", () => {
     // The operator answers the month question. The day cap still stops this agent.
     expect((await ctx.request("POST", `/api/v1/companies/${company.id}/budget-incidents/${month.id}/resolve`, { action: "raise_budget_and_resume", amountCents: 250_000 })).status).toBe(200);
     expect(await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}`)).json()).toMatchObject({ status: "paused", pauseReason: "budget" });
-    expect(await ctx.services.budgets.checkAdmission(ctx.db, { companyId: company.id, agentId: agent.id, projectId: null })).toMatchObject({ code: "budget_hard_stop" });
+    expect(await ctx.services.budgets.checkAdmission(ctx.db, { companyId: company.id, agentId: agent.id })).toMatchObject({ code: "budget_hard_stop" });
   });
 
   /**
@@ -208,7 +208,7 @@ describe("budgets", () => {
 
     // A queued run holds its reservation: 500 spent plus 600 held reaches the limit, so admission reads hard stop.
     const queued = await ctx.runtime.runs.create(null, { companyId: company.id, agentId: agent.id, taskId: null, wakeId: null, invocationSource: "manual", harness: "fake" });
-    await ctx.runtime.budgets.hold(ctx.db, queued.id, { companyId: company.id, agentId: agent.id, projectId: null });
+    await ctx.runtime.budgets.hold(ctx.db, queued.id, { companyId: company.id, agentId: agent.id });
     await ctx.request("POST", `/api/v1/companies/${company.id}/agents/${agent.id}/wakeup`, { reason: "manual", taskId: task.id });
     await ctx.runtime.tick();
 
@@ -224,7 +224,7 @@ describe("budgets", () => {
     await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 250_000, reservationCents: 600 });
     for (const wake of await parked()) expect(wake.notBefore).toBeNull();
     expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks/${task.id}`)).json()).blockedReason).toBeNull();
-    expect(await ctx.services.budgets.checkAdmission(ctx.db, { companyId: company.id, agentId: agent.id, projectId: null })).toBeNull();
+    expect(await ctx.services.budgets.checkAdmission(ctx.db, { companyId: company.id, agentId: agent.id })).toBeNull();
   });
 
   /**
@@ -376,7 +376,7 @@ describe("budgets", () => {
     // A Codex-shaped finish: a provider with no rate card, no model, and no cost of its own.
     const codex = { provider: "openai", model: null, inputTokens: 12_000, outputTokens: 800, cachedInputTokens: 0, cacheWriteTokens: 0 };
     await finishRun(ctx, (await startRun(ctx, company.id, agent.id, null)).id, { usage: codex, costCents: null });
-    const admit = () => ctx.services.budgets.checkAdmission(ctx.db, { companyId: company.id, agentId: agent.id, projectId: null });
+    const admit = () => ctx.services.budgets.checkAdmission(ctx.db, { companyId: company.id, agentId: agent.id });
     expect(await admit()).toBeNull();
 
     // The operator asks for it: then, and only then, the unpriced run holds the next one.
@@ -391,7 +391,7 @@ describe("budgets", () => {
     await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 100, hardStopEnabled: false, unpricedUsagePolicy: "block" });
     const codex = { provider: "openai", model: null, inputTokens: 12_000, outputTokens: 800, cachedInputTokens: 0, cacheWriteTokens: 0 };
     await finishRun(ctx, (await startRun(ctx, company.id, agent.id, null)).id, { usage: codex, costCents: null });
-    expect(await ctx.services.budgets.checkAdmission(ctx.db, { companyId: company.id, agentId: agent.id, projectId: null })).toBeNull();
+    expect(await ctx.services.budgets.checkAdmission(ctx.db, { companyId: company.id, agentId: agent.id })).toBeNull();
   });
 
   it("keeps the agent paused, or raises the budget and resumes it", async () => {
@@ -496,7 +496,7 @@ describe("budgets", () => {
     await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 450, reservationCents: 100 });
     // A second run of this agent, queued with its reservation held, is what the pause will cancel.
     const queued = await ctx.runtime.runs.create(null, { companyId: company.id, agentId: agent.id, taskId: null, wakeId: null, invocationSource: "manual", harness: "fake" });
-    await ctx.runtime.budgets.hold(ctx.db, queued.id, { companyId: company.id, agentId: agent.id, projectId: null });
+    await ctx.runtime.budgets.hold(ctx.db, queued.id, { companyId: company.id, agentId: agent.id });
     expect(policyOf(await (await ctx.request("GET", `/api/v1/companies/${company.id}/budgets`)).json(), agent.id).heldCents).toBe(100);
 
     // The first run's 500 cents crosses the limit: the agent is paused, which cancels the queued run — and a cancel is
@@ -508,20 +508,10 @@ describe("budgets", () => {
     expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/runs/${queued.id}`)).json()).status).toBe("cancelled");
   });
 
-  it("pauses the project and the company when their own budget is spent", async () => {
+  it("pauses the company when its budget is spent", async () => {
     const company = (await createCompany(ctx)) as { id: string };
     const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
-    const project = (await createProject(ctx, company.id, { key: "SITE", name: "Site" })) as { id: string };
-    const task = (await createTask(ctx, company.id, { title: "Work", projectId: project.id, assignee: { kind: "agent", id: agent.id } })) as { id: string };
     const elsewhere = (await createTask(ctx, company.id, { title: "Other work", assignee: { kind: "agent", id: agent.id } })) as { id: string };
-    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "project", scopeId: project.id, amountCents: 100 });
-    await finishRun(ctx, (await startRun(ctx, company.id, agent.id, task.id)).id);
-    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/projects/${project.id}`)).json()).pauseReason).toBe("budget");
-    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/budgets`)).json()).pausedProjectCount).toBe(1);
-    // A project's incident covers that project's tasks and nothing else: the task in no project is untouched.
-    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks/${elsewhere.id}`)).json()).blockedReason).toBeNull();
-
-    // The company's own budget pauses the company, and a project's incident never answers for a task outside it.
     await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "company", scopeId: company.id, amountCents: 100 });
     await finishRun(ctx, (await startRun(ctx, company.id, agent.id, elsewhere.id)).id);
     expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}`)).json()).pauseReason).toBe("budget");

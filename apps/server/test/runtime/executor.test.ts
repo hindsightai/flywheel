@@ -1090,7 +1090,7 @@ describe("the north star and the goals in the run prompt", () => {
     goalId = newId();
     await ctx.db.insert(goals).values({ id: goalId, companyId, businessFunctionId: functionId, hypothesisId, measureKey: "readers", startValue: 100, target: 200, startOn: inDays(-7).toISOString().slice(0, 10), endOn: inDays(60).toISOString().slice(0, 10), approach: "Two long pages each week.", status: "active" });
     await ctx.db.transaction((tx) =>
-      ctx.services.tasks.createWithin(tx, companyId, { title: "Write a long page", description: "", status: "scheduled", priority: 0, assignee: { kind: "agent", id: agentId }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, null, { silentAssign: true, startsAt: inDays(3), goalId }),
+      ctx.services.tasks.createWithin(tx, companyId, { title: "Write a long page", description: "", status: "scheduled", priority: 0, assignee: { kind: "agent", id: agentId }, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, null, { silentAssign: true, startsAt: inDays(3), goalId }),
     );
   });
   const promptOf = async (agent: string, taskId: string | null) => {

@@ -29,7 +29,7 @@ describe("the decisions inbox", () => {
     await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/interactions`, { kind: "confirmation", title: "Go?", payload: { prompt: "Go?" } }, asAgent(agent.apiKey.token));
     // Under review, so its next comment is quarantined and asks its own one question. The boundary has to name the task
     // it may still speak on: an empty boundary is a fence, and the comment would be refused before it could be stamped.
-    await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, { preset: "low_trust_review", boundary: { allowedToolClasses: [], projectIds: [], taskIds: [task.id] } });
+    await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, { preset: "low_trust_review", boundary: { allowedToolClasses: [], taskIds: [task.id] } });
     await ctx.request("POST", `/api/v1/companies/${company.id}/tasks/${task.id}/comments`, { body: "Findings" }, asAgent(agent.apiKey.token));
     await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 100 });
     await finishRun(ctx, (await startRun(ctx, company.id, agent.id, null)).id);

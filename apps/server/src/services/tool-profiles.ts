@@ -20,7 +20,6 @@ import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import { findCompanyById } from "../repos/companies";
-import { findProject, projectIdsForAgent } from "../repos/projects";
 import { listEnabledPolicyInputs } from "../repos/tool-policies";
 import * as profiles from "../repos/tool-profiles";
 import { composioToolkits, connectorReach, refusalOf, snapshotToolkitsOf, type ComposioToolkit } from "./connection-reach";
@@ -61,8 +60,7 @@ const asInput = (row: profiles.ToolProfileRow, entries: readonly profiles.ToolPr
 });
 
 export async function effectiveProfilesFor(db: Executor, companyId: string, agentId: string): Promise<ToolProfileInput[]> {
-  const projectIds = await projectIdsForAgent(db, companyId, agentId);
-  const bindings = await profiles.listBindingsForAgent(db, companyId, agentId, projectIds);
+  const bindings = await profiles.listBindingsForAgent(db, companyId, agentId);
   if (bindings.length === 0) return [];
   const ordered: string[] = [];
   for (const binding of bindings) if (!ordered.includes(binding.profileId)) ordered.push(binding.profileId);
@@ -291,7 +289,7 @@ export function createToolProfilesService(deps: ToolProfilesDeps) {
 
     // ---- Bindings: who the profile applies to ----
 
-    async bind(companyId: string, profileId: string, input: { targetType: "company" | "agent" | "project"; targetId: string | null; priority: number }): Promise<ToolProfileBinding> {
+    async bind(companyId: string, profileId: string, input: { targetType: "company" | "agent"; targetId: string | null; priority: number }): Promise<ToolProfileBinding> {
       const profile = await requireProfile(companyId, profileId);
       if (input.targetType === "agent") {
         if (!input.targetId || !(await findAgent(db, companyId, input.targetId))) throw new NotFoundError("Agent not found", { agentId: input.targetId });
@@ -305,9 +303,6 @@ export function createToolProfilesService(deps: ToolProfilesDeps) {
           input.targetId,
         );
         for (const connection of reached) await deps.trust.assertCanBindConnection(companyId, input.targetId, connection);
-      }
-      if (input.targetType === "project") {
-        if (!input.targetId || !(await findProject(db, companyId, input.targetId))) throw new NotFoundError("Project not found", { projectId: input.targetId });
       }
       const targetId = input.targetType === "company" ? null : input.targetId;
       if (await profiles.findBindingFor(db, companyId, profileId, input.targetType, targetId)) {
@@ -326,13 +321,9 @@ export function createToolProfilesService(deps: ToolProfilesDeps) {
     // ---- The two questions everything else leans on ----
 
     /**
-     * Every active profile bound to this agent, the company, or one of the agent's projects, in binding priority
+     * Every active profile bound to this agent or the company, in binding priority
      * then creation order. This is what `decideToolAccess` is handed and what the agent's tool list is built from,
      * so there is exactly one answer to "which profiles apply" and both callers get it from here.
-     *
-     * It costs four queries and asks the connector nothing: the projects the agent holds work in, the bindings
-     * that reach it, the profiles those name, and their entries. Everything the decision needs about a tool is
-     * already on the catalog row Task 6 stored.
      */
     effectiveProfiles(companyId: string, agentId: string) {
       return effectiveProfilesFor(db, companyId, agentId);

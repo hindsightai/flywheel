@@ -75,7 +75,7 @@ describe("secret bindings", () => {
     await bind(ctx, company.id, { key: "NOTION_TOKEN", targetType: "tool_connection", targetId: connection.id, configPath: "headers.Authorization" });
     await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, {
       preset: "low_trust_review",
-      boundary: { allowedToolClasses: [], projectIds: [], taskIds: [], allowedSecretBindings: [] },
+      boundary: { allowedToolClasses: [], taskIds: [], allowedSecretBindings: [] },
     });
     const refused = await ctx.services.secrets.resolveForTool({ companyId: company.id, connectionId: connection.id, agentId: agent.id, runId: null, taskId: null });
     expect(refused).toMatchObject({ ok: false, refused: ["NOTION_TOKEN"] });
@@ -83,7 +83,7 @@ describe("secret bindings", () => {
     expect((await ctx.services.secrets.accessEvents(company.id)).map((e) => e.outcome)).toContain("refused");
     await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, {
       preset: "low_trust_review",
-      boundary: { allowedToolClasses: [], projectIds: [], taskIds: [], allowedSecretBindings: ["NOTION_TOKEN"] },
+      boundary: { allowedToolClasses: [], taskIds: [], allowedSecretBindings: ["NOTION_TOKEN"] },
     });
     expect((await ctx.services.secrets.resolveForTool({ companyId: company.id, connectionId: connection.id, agentId: agent.id, runId: null, taskId: null })).ok).toBe(true);
   });
@@ -93,7 +93,7 @@ describe("secret bindings", () => {
     await ctx.services.secrets.put(company.id, "NOTION_TOKEN", "n");
     await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, {
       preset: "low_trust_review",
-      boundary: { allowedToolClasses: [], projectIds: [], taskIds: [], allowedSecretBindings: [] },
+      boundary: { allowedToolClasses: [], taskIds: [], allowedSecretBindings: [] },
     });
     const res = await ctx.request("POST", `/api/v1/companies/${company.id}/secret-bindings`, {
       key: "NOTION_TOKEN",

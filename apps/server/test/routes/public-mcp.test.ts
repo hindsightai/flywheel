@@ -450,7 +450,7 @@ describe("a scope can only subtract", () => {
     const everything = await connect(company.id, ALL);
     expect(toolNames(await resultOf(await rpc(everything.accessToken, "tools/list")))).toEqual([
       "comment_on_task", "create_download_ticket", "create_task", "create_upload_ticket", "get_agent", "get_document", "get_task", "get_task_thread",
-      "list_agents", "list_document_revisions", "list_documents", "list_projects", "list_subscriptions", "list_tasks",
+      "list_agents", "list_document_revisions", "list_documents", "list_subscriptions", "list_tasks",
       "subscribe_events", "unsubscribe_events", "update_task", "write_document",
     ]);
   });
@@ -585,10 +585,12 @@ describe("the audit trail", () => {
 
     await resultOf(await rpc(connection.accessToken, "tools/call", { name: "list_agents", arguments: {} }));
     await resultOf(await rpc(connection.accessToken, "tools/call", { name: "create_task", arguments: { title: "Audited", assigneeAgentId: agent.id } }));
+    const refused = await resultOf(await rpc(connection.accessToken, "tools/call", { name: "create_task", arguments: { title: "Legacy", projectId: agent.id } }));
+    expect(refused.isError).toBe(true);
     await resultOf(await rpc(connection.accessToken, "tools/call", { name: "no_such_tool", arguments: {} }));
 
     const calls = (await auditTrail(company.id)).filter((e) => e.type === "public_mcp_tool_called");
-    expect(calls.map((e) => `${String(e.toolName)}:${String(e.outcome)}`).sort()).toEqual(["create_task:success", "list_agents:success", "no_such_tool:denied"]);
+    expect(calls.map((e) => `${String(e.toolName)}:${String(e.outcome)}`).sort()).toEqual(["create_task:denied", "create_task:success", "list_agents:success", "no_such_tool:denied"]);
     for (const call of calls) {
       // The same two columns an agent's call fills with its own identity, filled with the person's.
       expect(call).toMatchObject({ companyId: company.id, actor: `user:${ctx.operator.id}` });

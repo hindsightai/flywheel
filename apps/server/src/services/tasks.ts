@@ -51,7 +51,6 @@ import { findCheckout, toTaskCheckout } from "../repos/checkouts";
 import { findCompanyById, lockCompany, setCompanyNextTaskNumber } from "../repos/companies";
 import { countRevisionsForRun, deleteDocumentsByOwner } from "../repos/documents";
 import { approvePendingOnTask, listInteractionsForTask, personOwesOnTask, toTaskInteraction, withdrawPendingForTask, type InteractionRow } from "../repos/interactions";
-import { findProject, lockProject, setProjectNextTaskNumber } from "../repos/projects";
 import { countNoProgressContinuations } from "../repos/runs";
 import { insertActivity, listActivityForRun, listActivityForTask, toTaskActivity, type ActivityRow } from "../repos/task-activity";
 import * as comments from "../repos/task-comments";
@@ -251,24 +250,10 @@ export function createTaskService(deps: TaskServiceDeps) {
     return row;
   }
 
-  /**
-   * Lock the organization before incrementing the project, team, or organization counter. Prefixes
-   * are reserved per organization and the number is allocated in the same transaction as the task.
-   *
-   * Lock order is always company → project → document. Every per-company write takes the company
-   * row first, so a create (project row FOR UPDATE, then KEY SHARE on the company row through the
-   * task's company_id FK) and a patch (company row FOR UPDATE, then KEY SHARE on the project row
-   * through project_id) can never wait on each other in opposite order.
-   */
-  async function allocateIdentifier(tx: Executor, companyId: string, projectId: string | null, teamId: string | null) {
+  /** Lock the organization before allocating a team or organization number in the task transaction. */
+  async function allocateIdentifier(tx: Executor, companyId: string, teamId: string | null) {
     const company = await lockCompany(tx, companyId);
     if (!company) throw new NotFoundError("Organization not found", { companyId });
-    if (projectId) {
-      const project = await lockProject(tx, companyId, projectId);
-      if (!project) throw new NotFoundError("Project not found in this organization", { field: "projectId", projectId });
-      await setProjectNextTaskNumber(tx, project.id, project.nextTaskNumber + 1);
-      return { identifier: `${project.key}-${project.nextTaskNumber}`, issuingNamespaceId: null };
-    }
     if (teamId) {
       const [issued] = await tx.update(taskNamespaces)
         .set({ nextTaskNumber: sql`${taskNamespaces.nextTaskNumber} + 1` })
@@ -279,10 +264,6 @@ export function createTaskService(deps: TaskServiceDeps) {
     }
     await setCompanyNextTaskNumber(tx, company.id, company.nextTaskNumber + 1);
     return { identifier: `${company.taskKey}-${company.nextTaskNumber}`, issuingNamespaceId: null };
-  }
-
-  async function requireProject(tx: Executor, companyId: string, projectId: string): Promise<void> {
-    if (!(await findProject(tx, companyId, projectId))) throw new NotFoundError("Project not found in this organization", { field: "projectId", projectId });
   }
 
   /** Spec §5: parent and child share a company; a task cannot be its own parent or descendant. Call under the company lock when `taskId` is set. */
@@ -599,14 +580,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     await deps.blockers.clear(tx, { companyId: task.companyId, taskId: task.id, resolvedBy: "superseded" });
   }
 
-  /**
-   * P10c R21: hand one open task to somebody else, on the caller's transaction.
-   *
-   * The project-close cascade calls it for every open task a temp still holds, before the temp is retired. Not a
-   * patch: there is no actor to record because nobody asked for it — the project closing is what asked — and the
-   * new assignee is woken, because an inherited task nobody is told about is an abandoned task with a new name.
-   */
-  async function reassignWithin(tx: Executor, companyId: string, taskId: string, assignee: Actor, mutation: "project_closed" | "lookback_lead_changed" = "project_closed"): Promise<void> {
+  async function reassignWithin(tx: Executor, companyId: string, taskId: string, assignee: Actor, mutation: "lookback_lead_changed"): Promise<void> {
     const current = await load(tx, companyId, taskId);
     const before = toActor(current.assigneeKind, current.assigneeId);
     if (sameActor(before, assignee)) return;
@@ -1091,7 +1065,8 @@ export function createTaskService(deps: TaskServiceDeps) {
     const work = await workOf(tx, companyId, { businessFunctionId: declaredFunctionId ?? assigneeFunctionId, fields: input.fields ?? {} });
     const parentTaskId = input.parentTaskId ?? null;
     const assigneeActor: Actor | null = input.assignee;
-    let ownerTeam = work.teamId;
+    const explicitTeamId = input.teamId ?? parent?.teamId ?? null;
+    let ownerTeam = work.teamId ?? parent?.teamId ?? null;
     if (!ownerTeam && parent?.issuingNamespaceId) {
       const [origin] = await tx.select({ teamId: taskNamespaces.teamId }).from(taskNamespaces)
         .where(and(eq(taskNamespaces.companyId, companyId), eq(taskNamespaces.id, parent.issuingNamespaceId)));
@@ -1103,7 +1078,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       ownerTeam = input.teamId;
     }
     if (!ownerTeam && assigneeAgentId && !extra.mailSubject) ownerTeam = (await findAgent(tx, companyId, assigneeAgentId))?.teamId ?? null;
-    const { identifier, issuingNamespaceId } = await allocateIdentifier(tx, companyId, input.projectId, ownerTeam ?? null);
+    const { identifier, issuingNamespaceId } = await allocateIdentifier(tx, companyId, ownerTeam ?? null);
     const id = newId();
     const assignee = actorPair(assigneeActor);
     if (input.requiredSource && input.status === "done") throw new ValidationError("Start the research task before completing it.");
@@ -1111,9 +1086,9 @@ export function createTaskService(deps: TaskServiceDeps) {
       requiredSource: input.requiredSource ?? null,
       id,
       companyId,
-      projectId: input.projectId,
       identifier,
       issuingNamespaceId,
+      teamId: explicitTeamId,
       // An agent's title names a tool in words: the person reads it on every list.
       title: actor?.kind === "agent" ? toolNamesInWords(input.title) : input.title,
       description: input.description,
@@ -1153,7 +1128,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     if (input.documentIds && input.documentIds.length > 0) await attachDocumentsWithin(tx, companyId, id, input.documentIds, extra.routineRunId ? null : toActor(actor?.kind ?? null, actor?.id ?? null));
     await record(tx, companyId, id, actor, {
       kind: "created",
-      data: { identifier, status: input.status, priority: input.priority, assignee: assigneeActor, projectId: input.projectId,
+      data: { identifier, status: input.status, priority: input.priority, assignee: assigneeActor,
         ...(extra.mailSubject && actor?.kind === "user" ? { mailSubjectHash: createHash("sha256").update(input.title).digest("hex") } : {}),
         ...(extra.plannedRoutineId ? { plannedRoutineId: extra.plannedRoutineId } : {}), ...(linked ? { workProductId: linked.id, workProductStageId: linked.stageId } : {}) },
     });
@@ -1176,7 +1151,6 @@ export function createTaskService(deps: TaskServiceDeps) {
       const filter: repo.TaskFilter = {};
       if (query.status) filter.status = query.status;
       if (query.assignee) filter.assignee = query.assignee;
-      if (query.projectId) filter.projectId = query.projectId;
       if (query.parentTaskId) filter.parentTaskId = query.parentTaskId;
       if (query.q) filter.q = query.q;
       if (query.blocked) filter.blocked = true;
@@ -1186,6 +1160,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       if (query.deliverableTypeId) filter.deliverableTypeId = query.deliverableTypeId;
       if (query.inFunction) filter.inFunction = true;
       if (query.teamWork) filter.teamWork = true;
+      if (query.teamId) filter.teamId = query.teamId;
       // One extra row says whether a next page exists, without a count query.
       const rows = await repo.listTasks(db, companyId, filter, query.limit + 1, beforeId);
       const page = rows.slice(0, query.limit);
@@ -1368,11 +1343,6 @@ export function createTaskService(deps: TaskServiceDeps) {
             changes.assigneeId = assignee.id;
             events.push({ kind: "assigned", data: { before, after: patch.assignee } });
           }
-        }
-        if (patch.projectId !== undefined && patch.projectId !== current.projectId) {
-          if (patch.projectId !== null) await requireProject(tx, companyId, patch.projectId);
-          changes.projectId = patch.projectId; // the identifier stays with the task (spec §5)
-          events.push({ kind: "project_changed", data: { before: current.projectId, after: patch.projectId } });
         }
         if (patch.deliverableTypeId !== undefined && patch.deliverableTypeId !== null) {
           throw new ValidationError("A task has no deliverable type. The work product carries the type.", { field: "deliverableTypeId" });

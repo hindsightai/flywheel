@@ -32,8 +32,7 @@ import type { ToolInvocationsService } from "./tool-invocations";
  * That is forced, not chosen. Read what `decideToolAccess` (`packages/shared/src/domain/tool-policy.ts`) is handed:
  * an entry, an **agent**, the policies, the profiles, and the counters. Every one of those but the entry is reached
  * from an agent id and from nothing else —
- *   - `toolProfiles.effectiveProfiles(companyId, agentId)` resolves the bindings (agent, company, the agent's
- *     projects) that decide which profiles apply at all;
+ *   - `toolProfiles.effectiveProfiles(companyId, agentId)` resolves this agent's company and agent bindings;
  *   - `trust.get(companyId, agentId)` gives the preset and the low-trust boundary, which is the fence that comes
  *     before every allow;
  *   - `matchesSelector` reads `selector.agentId`, so "this rule is about that caller" is spelled with an agent;

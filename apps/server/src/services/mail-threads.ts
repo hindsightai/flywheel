@@ -162,7 +162,6 @@ export function createMailThreads(db: Database, service: TaskService, wakes?: Pi
               status: "in_review",
               priority: 0,
               assignee: { kind: "agent", id: agent.id },
-              projectId: null,
               parentTaskId: null,
               dueDate: null,
             },

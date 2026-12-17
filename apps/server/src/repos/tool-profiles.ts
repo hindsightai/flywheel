@@ -131,15 +131,14 @@ export async function deleteBinding(tx: Executor, companyId: string, profileId: 
 }
 
 /**
- * Every binding that reaches this agent: the company's, the agent's own, and one per project it is working in.
+ * Every binding that reaches this agent: the company's and the agent's own.
  * In binding priority then creation order, which is the order `effectiveProfiles` hands to the decision.
  */
-export async function listBindingsForAgent(db: Executor, companyId: string, agentId: string, projectIds: readonly string[]): Promise<ToolProfileBindingRow[]> {
+export async function listBindingsForAgent(db: Executor, companyId: string, agentId: string): Promise<ToolProfileBindingRow[]> {
   const reaches: SQL[] = [
     and(eq(toolProfileBindings.targetType, "company"), isNull(toolProfileBindings.targetId))!,
     and(eq(toolProfileBindings.targetType, "agent"), eq(toolProfileBindings.targetId, agentId))!,
   ];
-  if (projectIds.length > 0) reaches.push(and(eq(toolProfileBindings.targetType, "project"), inArray(toolProfileBindings.targetId, [...projectIds]))!);
   return db
     .select()
     .from(toolProfileBindings)

@@ -81,7 +81,7 @@ describe("the agent action auditor", () => {
   it("records nothing for a call with no bearer, without resolving who is asking", async () => {
     const insert = vi.fn();
     const principal = vi.fn();
-    const noBearer = { req: { method: "POST", path: "/api/v1/companies/c/projects", header: () => undefined }, res: new Response(null, { status: 201 }), set: () => {}, get: () => undefined } as never;
+    const noBearer = { req: { method: "POST", path: "/api/v1/companies/c/teams", header: () => undefined }, res: new Response(null, { status: 201 }), set: () => {}, get: () => undefined } as never;
     await agentActionAuditor({ insert } as unknown as Database, principal as never, silentLog)(noBearer, async () => {});
     expect(insert).not.toHaveBeenCalled();
     expect(principal).not.toHaveBeenCalled();

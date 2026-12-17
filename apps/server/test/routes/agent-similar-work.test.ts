@@ -37,7 +37,7 @@ it("keeps a custom team's search off until the Boss configures its installed wor
     (
       await t.ctx.request("PATCH", `/api/v1/companies/${t.companyId}/agents/${t.writer.id}/trust`, {
         preset: "low_trust_review",
-        boundary: { allowedToolClasses: [], projectIds: [], taskIds: [openedTask!.id] },
+        boundary: { allowedToolClasses: [], taskIds: [openedTask!.id] },
       })
     ).status,
   ).toBe(200);
@@ -58,7 +58,6 @@ it("finds a resolved synthetic ticket through the assigned lead's MCP tools and 
       priority: 0,
       assignee: { kind: "agent", id: t.writer.id },
       parentTaskId: null,
-      projectId: null,
       dueDate: null,
       businessFunctionId: t.functionId,
     },

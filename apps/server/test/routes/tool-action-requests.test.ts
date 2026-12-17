@@ -378,7 +378,7 @@ describe("a rule holds an outside act", () => {
   });
 
   it("after one approval, another agent of the same team calls the tool with no approval", async () => {
-    const { company, key, otherAgent, project, teamId } = await aTeamWithGuardrails();
+    const { company, key, otherAgent, teamId } = await aTeamWithGuardrails();
     await ctx.db.update(agents).set({ teamId }).where(eq(agents.id, otherAgent.id));
     ctx.fakeMcp.answer("create_page", { ok: true });
     await tool(key, "create_page");
@@ -387,7 +387,7 @@ describe("a rule holds an outside act", () => {
     const trust = await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${otherAgent.id}/trust`, { extraClaims: ["tools:read", "tools:use"] });
     expect(trust.status).toBe(200);
     await aProfile(ctx, company.id, { key: "writer", name: "Writer", defaultAction: "allow" }, { bindTo: otherAgent.id });
-    const task = (await createTask(ctx, company.id, { title: "Write the page", projectId: project!.id, assignee: { kind: "agent", id: otherAgent.id } })) as { id: string };
+    const task = (await createTask(ctx, company.id, { title: "Write the page", assignee: { kind: "agent", id: otherAgent.id } })) as { id: string };
     const run = await startRun(ctx, company.id, otherAgent.id, task.id);
     expect(await (await tool(boundAgent(otherAgent.apiKey.token, run.id), "create_page")).json()).toMatchObject({ status: "ok" });
   });

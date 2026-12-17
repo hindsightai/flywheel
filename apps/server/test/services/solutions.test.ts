@@ -361,7 +361,7 @@ describe("picking a solution", () => {
     );
     for (const [key, slug] of [["script", "writing-and-reviewing-a-video-script"], ["build", "designing-and-animating-a-video"]] as const) {
       await ctx.db.update(workProducts).set({ stageId: stage(key).id }).where(eq(workProducts.id, workProduct.id));
-      const review = await ctx.services.tasks.create(companyId, { title: `Review the ${key}`, description: "", status: "todo", priority: 0, assignee: { kind: "agent", id: reviewer!.id }, projectId: null, parentTaskId: null, dueDate: null, workProductId: workProduct.id }, { kind: "user", id: operatorId });
+      const review = await ctx.services.tasks.create(companyId, { title: `Review the ${key}`, description: "", status: "todo", priority: 0, assignee: { kind: "agent", id: reviewer!.id }, parentTaskId: null, dueDate: null, workProductId: workProduct.id }, { kind: "user", id: operatorId });
       const ofTask = await skillOfTask(ctx.db, companyId, review.id);
       expect(ofTask, key).toEqual({ id: stage(key).skillId, ofStage: true });
       const held = await ctx.services.skills.forAgent(companyId, reviewer!.id, { stageSkillId: ofTask!.id });
@@ -1382,7 +1382,7 @@ describe("work that reads the answers", () => {
     expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).status).toBe("setting_up");
     const [agent] = await ctx.db.select({ id: agents.id }).from(agents).where(eq(agents.companyId, companyId)).limit(1);
     const written = await ctx.db.transaction((tx) =>
-      ctx.services.tasks.createWithin(tx, companyId, { title: "Draft the card", description: "1. Read the fact sheet.", status: "backlog", priority: 0, assignee: { kind: "agent", id: agent!.id }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: made.businessFunctionId }, actor(), { silentAssign: true, waitsForStage: true }),
+      ctx.services.tasks.createWithin(tx, companyId, { title: "Draft the card", description: "1. Read the fact sheet.", status: "backlog", priority: 0, assignee: { kind: "agent", id: agent!.id }, parentTaskId: null, dueDate: null, businessFunctionId: made.businessFunctionId }, actor(), { silentAssign: true, waitsForStage: true }),
     );
     await settle();
     expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).status).toBe("running");

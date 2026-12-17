@@ -7,7 +7,6 @@ import * as incidents from "../repos/budget-incidents";
 import * as policies from "../repos/budget-policies";
 import * as reservations from "../repos/budget-reservations";
 import { findCompanyById } from "../repos/companies";
-import { findProject } from "../repos/projects";
 import type { RunRow } from "../repos/runs";
 import { hasBudgetParkedWakes, releaseBudgetParkedWakes } from "../repos/wakes";
 import { findTask, listTasksBlockedByCodes } from "../repos/tasks";
@@ -25,8 +24,6 @@ export interface BudgetServiceDeps {
   runs: Pick<RunService, "onFinished" | "afterFinished">;
   /** A resume clears the budget sentence it put on the covering tasks, through the one writer of those columns. */
   governance: Pick<GovernanceBlockers, "release">;
-  /** Project and company pausing lives here rather than in their services: a budget is the only thing that pauses them. */
-  setProjectPause(companyId: string, projectId: string, reason: "budget" | null): Promise<void>;
   setCompanyPause(companyId: string, reason: "budget" | null): Promise<void>;
 }
 
@@ -45,9 +42,8 @@ const BUDGET_BLOCKED_CODES: readonly BlockedReasonCode[] = ["budget_hard_stop", 
  * They have to agree. `provider` decides which task a scope's open incident speaks for. A resume decides which
  * task's sentence that scope may clear. A task either side missed keeps a sentence nobody lifts.
  */
-function coversTask(scope: { scopeKind: string; scopeId: string }, task: { projectId: string | null; assigneeKind: string | null; assigneeId: string | null }): boolean {
+function coversTask(scope: { scopeKind: string; scopeId: string }, task: { assigneeKind: string | null; assigneeId: string | null }): boolean {
   if (scope.scopeKind === "company") return true;
-  if (scope.scopeKind === "project") return task.projectId !== null && task.projectId === scope.scopeId;
   return task.assigneeKind === "agent" && task.assigneeId === scope.scopeId;
 }
 
@@ -81,7 +77,6 @@ export function createBudgetService(deps: BudgetServiceDeps) {
 
   async function scopeName(tx: Executor, companyId: string, scopeKind: BudgetScopeKind, scopeId: string): Promise<string> {
     if (scopeKind === "agent") return (await findAgent(tx, companyId, scopeId))?.name ?? "An agent";
-    if (scopeKind === "project") return (await findProject(tx, companyId, scopeId))?.name ?? "A project";
     return (await findCompanyById(tx, companyId))?.name ?? "The organization";
   }
 
@@ -95,14 +90,12 @@ export function createBudgetService(deps: BudgetServiceDeps) {
   /** Whether the scope is already paused for a budget. One query, shared by `evaluate` and `present`. */
   async function pausedForBudget(row: policies.PolicyRow): Promise<boolean> {
     if (row.scopeKind === "agent") return (await findAgent(db, row.companyId, row.scopeId))?.pauseReason === "budget";
-    if (row.scopeKind === "project") return (await findProject(db, row.companyId, row.scopeId))?.pauseReason === "budget";
     return (await findCompanyById(db, row.companyId))?.pauseReason === "budget";
   }
 
   /** Pausing the scope: the agent through its own service (so its runs are cancelled and its wakes refused), the others in place. */
   async function pauseScope(row: policies.PolicyRow): Promise<void> {
     if (row.scopeKind === "agent") await deps.agents.pause(row.companyId, row.scopeId, "budget");
-    else if (row.scopeKind === "project") await deps.setProjectPause(row.companyId, row.scopeId, "budget");
     else await deps.setCompanyPause(row.companyId, "budget");
   }
 
@@ -116,7 +109,6 @@ export function createBudgetService(deps: BudgetServiceDeps) {
    */
   async function resumeScope(row: policies.PolicyRow): Promise<void> {
     if (row.scopeKind === "agent") await deps.agents.resume(row.companyId, row.scopeId, { onlyPauseReason: "budget" });
-    else if (row.scopeKind === "project") await deps.setProjectPause(row.companyId, row.scopeId, null);
     else await deps.setCompanyPause(row.companyId, null);
     // A budget refusal parks its wake until the window rolls, so the queue is not starved by work that cannot
     // run. A raise is the other way out of it, and it has to take effect now rather than at the window's end.
@@ -308,10 +300,10 @@ export function createBudgetService(deps: BudgetServiceDeps) {
      */
     async checkAdmission(
       tx: Executor,
-      input: { companyId: string; agentId: string; projectId: string | null },
+      input: { companyId: string; agentId: string },
     ): Promise<{ code: Extract<BlockedReasonCode, "budget_hard_stop" | "budget_would_exceed" | "budget_unpriced">; params: BlockedReasonParams; retryAt: Date } | null> {
       const now = new Date();
-      for (const row of await policies.listCovering(tx, input.companyId, { agentId: input.agentId, projectId: input.projectId })) {
+      for (const row of await policies.listCovering(tx, input.companyId, { agentId: input.agentId })) {
         if (!stops(row)) continue;
         const { observedCents, heldCents, unpricedEventCount } = await observe(tx, row, now);
         const params = { scope: await scopeName(tx, input.companyId, row.scopeKind, row.scopeId), window: row.windowKind };
@@ -333,11 +325,11 @@ export function createBudgetService(deps: BudgetServiceDeps) {
     },
 
     /** Right after `runs.create`, inside the claim transaction: one held row per covering policy with a reservation. */
-    async hold(tx: Executor, runId: string, input: { companyId: string; agentId: string; projectId: string | null }): Promise<number> {
+    async hold(tx: Executor, runId: string, input: { companyId: string; agentId: string }): Promise<number> {
       let held = 0;
-      for (const row of await policies.listCovering(tx, input.companyId, { agentId: input.agentId, projectId: input.projectId })) {
+      for (const row of await policies.listCovering(tx, input.companyId, { agentId: input.agentId })) {
         if (!row.isActive || row.reservationCents <= 0) continue;
-        await reservations.insertReservation(tx, { id: newId(), companyId: row.companyId, policyId: row.id, runId, agentId: input.agentId, projectId: input.projectId, amountCents: row.reservationCents, state: "held" });
+        await reservations.insertReservation(tx, { id: newId(), companyId: row.companyId, policyId: row.id, runId, agentId: input.agentId, amountCents: row.reservationCents, state: "held" });
         held += 1;
       }
       return held;
@@ -359,10 +351,7 @@ export function createBudgetService(deps: BudgetServiceDeps) {
      * was still holding, including its own.
      */
     async evaluateAfterFinish(run: RunRow): Promise<void> {
-      // A run row carries no project, so a run's project is its task's — the same lookup the cost service does for
-      // the ledger row. A run with no task (a heartbeat, a manual wake) is covered by the company policy only.
-      const projectId = run.taskId ? ((await findTask(db, run.companyId, run.taskId))?.projectId ?? null) : null;
-      for (const row of await policies.listCovering(db, run.companyId, { agentId: run.agentId, projectId })) await evaluate(row, new Date());
+      for (const row of await policies.listCovering(db, run.companyId, { agentId: run.agentId })) await evaluate(row, new Date());
     },
 
     /**
@@ -430,7 +419,6 @@ export function createBudgetService(deps: BudgetServiceDeps) {
         policies: presented,
         incidents: incidentViews,
         pausedAgentCount: presented.filter((p) => p.scopeKind === "agent" && p.pausedForBudget).length,
-        pausedProjectCount: presented.filter((p) => p.scopeKind === "project" && p.pausedForBudget).length,
       };
     },
 
@@ -483,7 +471,7 @@ export function createBudgetService(deps: BudgetServiceDeps) {
 
     /**
      * The governance provider: a task carries a budget stall only when an open hard incident actually covers *it* —
-     * the whole company, the task's own project, or the agent the task is assigned to. Matching on nothing but
+     * the whole company or the agent the task is assigned to. Matching on nothing but
      * `thresholdKind` would stamp `budget_hard_stop` on every task the recompute touched the moment one agent went
      * over its own budget, which is the opposite of one sentence that says why *this* task stopped.
      * `listOpenIncidents` is oldest first, so `find` returns the oldest covering incident, which is the one the

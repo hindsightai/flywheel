@@ -100,25 +100,15 @@ export const PUBLIC_MCP_CATALOG: readonly PublicMcpToolDescriptor[] = Object.fre
     readOnly: true,
     call: (a, companyId) => ({ method: "GET", path: company(companyId, `/agents/${a.agentId}`) }),
   }),
-  define({
-    name: "list_projects",
-    title: "List projects",
-    description: "The organization's projects.",
-    input: {},
-    scopes: ["directory:read"],
-    readOnly: true,
-    call: (_a, companyId) => ({ method: "GET", path: company(companyId, "/projects") }),
-  }),
 
   // ---- Tasks ----
   define({
     name: "list_tasks",
     title: "List tasks",
-    description: "Tasks, filtered by status, assignee (agent:<id> or user:<id>), project, parent, or free text.",
+    description: "Tasks, filtered by status, assignee (agent:<id> or user:<id>), parent, or free text.",
     input: {
       status: z.array(z.string()).max(10).optional(),
       assignee: z.string().max(80).optional(),
-      projectId: Id.optional(),
       parentTaskId: Id.optional(),
       q: z.string().max(200).optional(),
       blocked: z.boolean().optional(),
@@ -154,12 +144,14 @@ export const PUBLIC_MCP_CATALOG: readonly PublicMcpToolDescriptor[] = Object.fre
       description: z.string().max(50_000).default(""),
       assigneeAgentId: Id.optional(),
       parentTaskId: Id.optional(),
-      projectId: Id.optional(),
       priority: z.number().int().min(0).max(4).optional(),
     },
     scopes: ["tasks:write"],
     readOnly: false,
-    call: (a, companyId) => ({ method: "POST", path: company(companyId, "/tasks"), body: withoutRequestId(a) }),
+    call: (a, companyId) => {
+      const { assigneeAgentId, ...task } = withoutRequestId(a);
+      return { method: "POST", path: company(companyId, "/tasks"), body: { ...task, ...(assigneeAgentId ? { assignee: { kind: "agent", id: assigneeAgentId } } : {}) } };
+    },
   }),
   define({
     name: "update_task",

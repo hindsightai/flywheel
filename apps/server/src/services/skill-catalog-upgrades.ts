@@ -200,7 +200,7 @@ export async function upgradeCatalogCopy(tx: Executor, deps: SkillServiceDeps, c
     `Requires review: ${merge.conflicts.join("; ")}.`,
     where,
   ].join("\n\n");
-  const task = await deps.tasks.createWithin(tx, companyId, { title: `Review catalog update to ${row.slug}`, description, status: "todo", assignee, priority: 0, parentTaskId: null, projectId: null, dueDate: null }, null);
+  const task = await deps.tasks.createWithin(tx, companyId, { title: `Review catalog update to ${row.slug}`, description, status: "todo", assignee, priority: 0, parentTaskId: null, dueDate: null }, null);
   await tx.insert(skillCatalogReviews).values({ skillId, taskId: task.id, incoming: next });
   return false;
 }

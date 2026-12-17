@@ -33,6 +33,12 @@ function digestOf(task: { status: string; title: string; assigneeId: string | nu
   return createHash("sha256").update(parts.join(String.fromCharCode(31))).digest("hex").slice(0, 16);
 }
 
+/** Older cards stored an explicit null for an unused filter. */
+function storedQuery(value: Record<string, unknown>): StatusCardQuery {
+  const { projectId, ...query } = value;
+  return StatusCardQuery.parse(projectId === null ? query : value);
+}
+
 export function createStatusCardService(deps: StatusCardServiceDeps) {
   const { db } = deps;
   const now = deps.now ?? (() => new Date());
@@ -46,7 +52,6 @@ export function createStatusCardService(deps: StatusCardServiceDeps) {
     const conditions = [eq(tasks.companyId, companyId)];
     if (query.statuses.length > 0) conditions.push(inArray(tasks.status, query.statuses));
     if (query.assigneeId) conditions.push(eq(tasks.assigneeId, query.assigneeId));
-    if (query.projectId) conditions.push(eq(tasks.projectId, query.projectId));
     if (query.blockedOnly) conditions.push(isNotNull(tasks.blockedReasonCode));
     const rows = await db
       .select({ id: tasks.id, identifier: tasks.identifier, status: tasks.status, title: tasks.title, assigneeId: tasks.assigneeId, blockedReasonCode: tasks.blockedReasonCode })
@@ -61,7 +66,7 @@ export function createStatusCardService(deps: StatusCardServiceDeps) {
   }
 
   async function toCard(row: typeof statusCards.$inferSelect): Promise<StatusCard> {
-    const query = StatusCardQuery.parse(row.query);
+    const query = storedQuery(row.query);
     const watched = await matches(row.companyId, query);
     const updates = await db.select().from(statusCardUpdates).where(eq(statusCardUpdates.cardId, row.id)).orderBy(desc(statusCardUpdates.createdAt)).limit(50);
     return {
@@ -163,7 +168,7 @@ export function createStatusCardService(deps: StatusCardServiceDeps) {
       const record = options.record ?? true;
       const [row] = await db.select().from(statusCards).where(and(eq(statusCards.companyId, companyId), eq(statusCards.id, cardId))).limit(1);
       if (!row) throw new NotFoundError("Status card not found", { cardId });
-      const query = StatusCardQuery.parse(row.query);
+      const query = storedQuery(row.query);
       const watched = await matches(companyId, query);
       const next: Record<string, string> = {};
       for (const task of watched) next[task.id] = digestOf(task);

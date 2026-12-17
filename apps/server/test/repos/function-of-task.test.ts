@@ -71,14 +71,14 @@ describe("the function a task works for", () => {
     const [writer] = await ctx.db.select().from(agents).where(eq(agents.teamId, made.teamId)).limit(1);
     const task = await ctx.services.tasks.create(
       companyId,
-      { title: "Write the first cards", description: "", status: "todo", priority: 0, assignee: { kind: "agent", id: writer!.id }, parentTaskId: null, projectId: null, dueDate: null },
+      { title: "Write the first cards", description: "", status: "todo", priority: 0, assignee: { kind: "agent", id: writer!.id }, parentTaskId: null, dueDate: null },
       { kind: "user", id: ctx.operator.id },
     );
     expect(await functionOfTask(ctx.db, companyId, task.id)).toMatchObject({ functionId: made.businessFunctionId, pipelineId: made.pipelineId });
   });
 
   it("answers null for a task under no function", async () => {
-    const task = await ctx.services.tasks.create(companyId, { title: "Loose", description: "", status: "todo", priority: 0, assignee: null, parentTaskId: null, projectId: null, dueDate: null }, { kind: "user", id: ctx.operator.id });
+    const task = await ctx.services.tasks.create(companyId, { title: "Loose", description: "", status: "todo", priority: 0, assignee: null, parentTaskId: null, dueDate: null }, { kind: "user", id: ctx.operator.id });
     expect(await functionOfTask(ctx.db, companyId, task.id)).toBeNull();
   });
 
@@ -159,7 +159,7 @@ describe("the work product a task is a step of", () => {
     await ctx.db.update(tasks).set({ waitsForStage: false }).where(eq(tasks.id, written.id));
     expect((await workProductOfTask(ctx.db, companyId, card.id))!.done).toEqual({ kind: "waits", open: 1 });
 
-    const plain = await ctx.services.tasks.create(companyId, { title: "Loose", description: "", status: "todo", priority: 0, assignee: null, parentTaskId: null, projectId: null, dueDate: null }, operator);
+    const plain = await ctx.services.tasks.create(companyId, { title: "Loose", description: "", status: "todo", priority: 0, assignee: null, parentTaskId: null, dueDate: null }, operator);
     expect(await workProductOfTask(ctx.db, companyId, plain.id)).toBeNull();
   });
 
@@ -232,7 +232,7 @@ describe("the work product a task is a step of", () => {
     await stageSkill(null);
     expect(await skillOfTask(ctx.db, companyId, onStage.id)).toEqual({ id: own, ofStage: false });
 
-    const plain = await ctx.services.tasks.create(companyId, { title: "Loose", description: "", status: "todo", priority: 0, assignee: null, parentTaskId: null, projectId: null, dueDate: null }, operator);
+    const plain = await ctx.services.tasks.create(companyId, { title: "Loose", description: "", status: "todo", priority: 0, assignee: null, parentTaskId: null, dueDate: null }, operator);
     expect(await skillOfTask(ctx.db, companyId, plain.id)).toBeNull();
     await ctx.db.update(tasks).set({ skillId: own }).where(eq(tasks.id, plain.id));
     expect(await skillOfTask(ctx.db, companyId, plain.id)).toEqual({ id: own, ofStage: false });

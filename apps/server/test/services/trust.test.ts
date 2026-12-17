@@ -1,7 +1,7 @@
 import { DEFAULT_AGENT_PERMISSIONS } from "@hindsightai/shared";
 import { createTrustService } from "../../src/services/trust";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
-import { aConnection, aSandboxEnvironment, createCompany, createProject, createTask, hireAgent } from "../support/fixtures";
+import { aConnection, aSandboxEnvironment, createCompany, createTask, hireAgent } from "../support/fixtures";
 
 let ctx: TestContext;
 let trust: ReturnType<typeof createTrustService>;
@@ -38,17 +38,16 @@ describe("trust", () => {
       message: "Writer is not allowed to create tasks.",
     });
     // Low trust grants nothing, so the key's ["*"] caps nothing and the claim is still missing.
-    await trust.patch(company.id, agent.id, { preset: "low_trust_review", boundary: { allowedToolClasses: ["git.read"], projectIds: [], taskIds: [], allowedSecretBindings: [] } });
+    await trust.patch(company.id, agent.id, { preset: "low_trust_review", boundary: { allowedToolClasses: ["git.read"], taskIds: [], allowedSecretBindings: [] } });
     await expect(trust.requireClaims(agentPrincipal(company.id, agent.id, ["*"]), ["delegation:tasks:create"])).rejects.toMatchObject({ status: 403, code: "missing_claim" });
   });
 
   it("keeps a low-trust agent inside its boundary", async () => {
     const company = (await createCompany(ctx)) as { id: string };
     const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Intern" })) as { id: string };
-    const project = (await createProject(ctx, company.id, { key: "SITE", name: "Site" })) as { id: string };
-    const inside = (await createTask(ctx, company.id, { title: "Inside", projectId: project.id })) as { id: string };
+    const inside = (await createTask(ctx, company.id, { title: "Inside" })) as { id: string };
     const outside = (await createTask(ctx, company.id, { title: "Outside" })) as { id: string };
-    await trust.patch(company.id, agent.id, { preset: "low_trust_review", boundary: { allowedToolClasses: [], projectIds: [project.id], taskIds: [], allowedSecretBindings: [] } });
+    await trust.patch(company.id, agent.id, { preset: "low_trust_review", boundary: { allowedToolClasses: [], taskIds: [inside.id], allowedSecretBindings: [] } });
     const p = agentPrincipal(company.id, agent.id, ["*"]);
     await expect(trust.assertInsideBoundary(p, { taskId: inside.id })).resolves.toBeUndefined();
     await expect(trust.assertInsideBoundary(p, { taskId: outside.id })).rejects.toMatchObject({ status: 403, code: "outside_boundary", message: "Intern is only allowed to work on the tasks you listed for it." });
@@ -60,7 +59,7 @@ describe("trust", () => {
   it("quarantines a low-trust agent's output, hides it from agents, and promotes it once", async () => {
     const company = (await createCompany(ctx)) as { id: string };
     const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Intern" })) as { id: string };
-    await trust.patch(company.id, agent.id, { preset: "low_trust_review", boundary: { allowedToolClasses: [], projectIds: [], taskIds: [], allowedSecretBindings: [] } });
+    await trust.patch(company.id, agent.id, { preset: "low_trust_review", boundary: { allowedToolClasses: [], taskIds: [], allowedSecretBindings: [] } });
     const stamp = await trust.sourceTrustFor(ctx.db, company.id, agent.id, null);
     expect(stamp).toMatchObject({ state: "quarantined", sourceAgentId: agent.id, sourceRunId: null });
     // An agent reading it sees one fixed sentence instead of the body; the operator sees the body.
@@ -117,7 +116,7 @@ describe("trust", () => {
 
     await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, {
       preset: "low_trust_review",
-      boundary: { projectIds: [], taskIds: [], allowedToolClasses: [], allowedSecretBindings: [] },
+      boundary: { taskIds: [], allowedToolClasses: [], allowedSecretBindings: [] },
     });
 
     // `{ kind: "agent", agentId }` is the grant body the route takes; `{ agentId }` alone is a 400, not a 403.

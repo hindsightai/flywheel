@@ -2,7 +2,7 @@ import { withEntry } from "../support/held-start";
 import { eq } from "drizzle-orm";
 import { agents, goals, hypotheses, newId, rules, taskInteractions, tasks } from "@hindsightai/db";
 import { findSolution } from "@hindsightai/shared";
-import { asAgent, boundAgent, createBusinessFunction, createCompany, createProject, createTask, createTeam, finishRun, hireAgent, startRun, UNKNOWN_ID, wakesFor } from "../support/fixtures";
+import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, finishRun, hireAgent, startRun, UNKNOWN_ID, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { leadOfInstall, openThePlan } from "../support/open-the-plan";
 
@@ -256,22 +256,11 @@ describe("an agent hiring an agent", () => {
     expect(agent.harness.config.codeAccess).toBeUndefined();
   });
 
-  /**
-   * P10c R20. A temp is a pair of hands for one project, and the agent that asks for one says which project. The
-   * field has to survive the governance door, because the project is what makes the hire finite — without it the
-   * walk's four-project pile grows a staff list to match.
-   */
-  it("records the project a temp was hired for, and refuses a project that is not this company's", async () => {
+  it("rejects a hire scoped to a retired project", async () => {
     const c = (await createCompany(ctx)) as { id: string };
     const ceo = (await hireAgent(ctx, c.id, { role: "ceo" })) as { id: string; apiKey: { token: string } };
-    const project = (await createProject(ctx, c.id, { key: "PTB", name: "Pitch the ten brands" })) as { id: string };
-
-    const res = await ctx.request("POST", "/api/v1/agents/me/hires", { role: "general", name: "Pitch Hand", hiredForProjectId: project.id }, asAgent(ceo.apiKey.token));
-    expect(res.status, await res.clone().text()).toBe(201);
-    expect(((await res.json()) as { agent: { hiredForProjectId: string } }).agent.hiredForProjectId).toBe(project.id);
-
     const stray = await ctx.request("POST", "/api/v1/agents/me/hires", { role: "general", name: "Stray", hiredForProjectId: UNKNOWN_ID }, asAgent(ceo.apiKey.token));
-    expect(stray.status).toBe(404);
+    expect(stray.status).toBe(400);
   });
 
   it("declining on the agent's page retires the waiting agent and refuses the request", async () => {
@@ -309,7 +298,7 @@ describe("what a hire starts with", () => {
   it("moving an agent to the standard preset clears a low-trust boundary", async () => {
     const c = (await createCompany(ctx)) as { id: string };
     const eng = (await hireAgent(ctx, c.id, { role: "engineer" })) as { id: string };
-    const fenced = await ctx.request("PATCH", `/api/v1/companies/${c.id}/agents/${eng.id}/trust`, { preset: "low_trust_review", boundary: { allowedToolClasses: [], projectIds: [], taskIds: [] } });
+    const fenced = await ctx.request("PATCH", `/api/v1/companies/${c.id}/agents/${eng.id}/trust`, { preset: "low_trust_review", boundary: { allowedToolClasses: [], taskIds: [] } });
     expect(fenced.status).toBe(200);
     const moved = await (await ctx.request("PATCH", `/api/v1/companies/${c.id}/agents/${eng.id}/trust`, { preset: "standard" })).json();
     expect(moved).toMatchObject({ preset: "standard", boundary: null });

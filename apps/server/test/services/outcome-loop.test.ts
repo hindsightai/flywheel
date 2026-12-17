@@ -122,7 +122,7 @@ describe("the outcome loop on the database", () => {
   const newDay = () => ctx.db.update(businessFunctions).set({ outcomeDailyOn: null }).where(eq(businessFunctions.id, functionId));
   const scheduled = async (goalId: string | null, startsInDays: number, over: Partial<typeof tasks.$inferInsert> = {}) => {
     const made = await ctx.db.transaction((tx) =>
-      ctx.services.tasks.createWithin(tx, companyId, { title: "Write a long page", description: "", status: "scheduled", priority: 0, assignee: { kind: "agent", id: writer.id }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, null, { silentAssign: true, startsAt: new Date(Date.now() + startsInDays * DAY_MS), goalId }),
+      ctx.services.tasks.createWithin(tx, companyId, { title: "Write a long page", description: "", status: "scheduled", priority: 0, assignee: { kind: "agent", id: writer.id }, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, null, { silentAssign: true, startsAt: new Date(Date.now() + startsInDays * DAY_MS), goalId }),
     );
     if (Object.keys(over).length > 0) await ctx.db.update(tasks).set(over).where(eq(tasks.id, made.id));
     return made.id;
@@ -131,7 +131,7 @@ describe("the outcome loop on the database", () => {
   const aPlanAheadTask = async () =>
     (
       await ctx.db.transaction((tx) =>
-        ctx.services.tasks.createWithin(tx, companyId, { title: PLAN_TITLE, description: "", status: "todo", priority: 0, assignee: { kind: "agent", id: lead.id }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, null, { silentAssign: true, openedWith: "plan_ahead" }),
+        ctx.services.tasks.createWithin(tx, companyId, { title: PLAN_TITLE, description: "", status: "todo", priority: 0, assignee: { kind: "agent", id: lead.id }, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, null, { silentAssign: true, openedWith: "plan_ahead" }),
       )
     ).id;
   /** A result check of the goal, on a new work product, that its reader finished at `finishedAt`. */
@@ -591,7 +591,7 @@ describe("the outcome loop on the database", () => {
       await withNorthStar();
       await planAccepted(60 * 24);
       await ctx.db.update(businessFunctions).set({ pacing: { reviewEveryDays: 28, reviewGapDays: 14, planAheadDays: 21 } }).where(eq(businessFunctions.id, functionId));
-      const old = await ctx.db.transaction((tx) => ctx.services.tasks.createWithin(tx, companyId, { title: STRATEGY_REVIEW_TITLE, description: "", status: "done", priority: 0, assignee: { kind: "agent", id: lead.id }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, null, { silentAssign: true, openedWith: "strategy_review" }));
+      const old = await ctx.db.transaction((tx) => ctx.services.tasks.createWithin(tx, companyId, { title: STRATEGY_REVIEW_TITLE, description: "", status: "done", priority: 0, assignee: { kind: "agent", id: lead.id }, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, null, { silentAssign: true, openedWith: "strategy_review" }));
       await endedReview(old.id, 3 * 24);
       expect(await check()).toBe(0);
       await endedReview(old.id, 4 * 24);
@@ -604,7 +604,7 @@ describe("the outcome loop on the database", () => {
       await readingsOf([100, 100, 100]);
       const goalId = await aGoal();
       await planAccepted(10 * 24);
-      const last = await ctx.db.transaction((tx) => ctx.services.tasks.createWithin(tx, companyId, { title: STRATEGY_REVIEW_TITLE, description: "", status: "done", priority: 0, assignee: { kind: "agent", id: lead.id }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, null, { silentAssign: true, openedWith: "strategy_review" }));
+      const last = await ctx.db.transaction((tx) => ctx.services.tasks.createWithin(tx, companyId, { title: STRATEGY_REVIEW_TITLE, description: "", status: "done", priority: 0, assignee: { kind: "agent", id: lead.id }, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, null, { silentAssign: true, openedWith: "strategy_review" }));
       await endedReview(last.id, 24);
       expect(await check()).toBe(0);
       await ctx.db.update(goals).set({ status: "missed", updatedAt: new Date() }).where(eq(goals.id, goalId));

@@ -548,7 +548,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       const task = await deps.tasks.createWithin(
         tx,
         companyId,
-        { title, description, status: "todo", priority: 0, assignee: null, parentTaskId: null, projectId: null, dueDate: null, businessFunctionId },
+        { title, description, status: "todo", priority: 0, assignee: null, parentTaskId: null, dueDate: null, businessFunctionId },
         actor,
         // B16: the entry wrote the title and the description. The person did not, so the system signs the task.
         { silentAssign: false, createdBy: SYSTEM_ACTOR, setupOptional: optional, ...(connection ? { setupSlotKey: connection.key, setupSlot:connection } : {}) },
@@ -810,7 +810,6 @@ export function createSolutionService(deps: SolutionServiceDeps) {
           instructions: fillVariables(routine.instruction, values),
           taskTitle: `${fillVariables(routine.name, values)}: {date}`,
           agentId: owner,
-          projectId: null,
           // What holds it back while the function still waits on the person.
           businessFunctionId,
           priority: 0,
@@ -902,7 +901,6 @@ export function createSolutionService(deps: SolutionServiceDeps) {
           status: "in_review",
           priority: 0,
           assignee: { kind: "agent", id: introductionLeadId },
-          projectId: null,
           parentTaskId: null,
           dueDate: null,
         },

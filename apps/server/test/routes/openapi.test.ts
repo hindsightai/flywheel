@@ -8,7 +8,9 @@ afterAll(() => ctx.close());
 
 describe("OpenAPI document", () => {
   it("lists every foundation route and names every phase 3 response schema as a component", async () => {
-    const doc = await (await ctx.request("GET", "/openapi.json")).json();
+    const response = await ctx.request("GET", "/openapi.json");
+    const doc = await response.json();
+    expect(response.status, JSON.stringify(doc).slice(0, 1600)).toBe(200);
     expect(Object.keys(doc.paths).sort()).toEqual([
       "/.well-known/oauth-authorization-server",
       "/.well-known/oauth-protected-resource",
@@ -57,7 +59,6 @@ describe("OpenAPI document", () => {
       "/api/v1/agents/me/plan",
       "/api/v1/agents/me/plan-needs",
       "/api/v1/agents/me/plan/approval",
-      "/api/v1/agents/me/projects",
       "/api/v1/agents/me/request-threads/{id}/messages",
       "/api/v1/agents/me/result-checks",
       "/api/v1/agents/me/rules",
@@ -280,8 +281,6 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/plugins/{pluginKey}/jobs/{jobKey}/runs",
       "/api/v1/companies/{companyId}/plugins/{pluginKey}/managed-resources",
       "/api/v1/companies/{companyId}/plugins/{pluginKey}/stream/{channel}",
-      "/api/v1/companies/{companyId}/projects",
-      "/api/v1/companies/{companyId}/projects/{id}",
       "/api/v1/companies/{companyId}/promotions",
       "/api/v1/companies/{companyId}/promotions/{id}/decide",
       "/api/v1/companies/{companyId}/public-mcp/connections",
@@ -581,7 +580,6 @@ describe("OpenAPI document", () => {
       "AgentList",
       "AgentMe",
       "AgentPatch",
-      "AgentProjectCreate",
       "AgentRuntimeState",
       "AgentSecret",
       "AgentSecretList",
@@ -647,7 +645,6 @@ describe("OpenAPI document", () => {
       "BundleEnvInput",
       "BundleInclude",
       "BundlePipeline",
-      "BundleProject",
       "BundleRoutine",
       "BundleSkill",
       "BundleTask",
@@ -941,10 +938,6 @@ describe("OpenAPI document", () => {
       "ProgressChoiceMedian",
       "ProgressMeasure",
       "ProgressPoint",
-      "Project",
-      "ProjectCreate",
-      "ProjectList",
-      "ProjectPatch",
       "Promotion",
       "PromotionList",
       "PublicMcpAuthorizationServerMetadata",

@@ -224,7 +224,7 @@ describe("the job", () => {
     const { companyId, agentId, taskId } = await scene();
     await ctx.request("PUT", `/api/v1/companies/${companyId}/budgets`, { scopeKind: "agent", scopeId: agentId, amountCents: 10_000, reservationCents: 200 });
     const run = await startRun(ctx, companyId, agentId, taskId);
-    await ctx.runtime.budgets.hold(ctx.db, run.id, { companyId, agentId, projectId: null });
+    await ctx.runtime.budgets.hold(ctx.db, run.id, { companyId, agentId });
     await ctx.runtime.runs.finish(run.id, { status: "cancelled", exitCode: null, signal: null, usage: null, costCents: null, summary: null, outcome: null, effects: null, failureCode: "cancelled", failureMessage: null, result: {} });
     await ctx.db.execute(`update flywheel.budget_reservations set state = 'held' where run_id = '${run.id}'`);
     await ctx.runtime.supervisor.sweep(new Date());

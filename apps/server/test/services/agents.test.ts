@@ -27,7 +27,6 @@ function row(id: string, reportsToAgentId: string | null): AgentRow {
     blockedSince: null,
     lastRunAt: null,
     lastCheckInAt: null,
-    hiredForProjectId: null,
     teamId: null,
     businessFunctionId: null,
     solutionRoleKey: null,

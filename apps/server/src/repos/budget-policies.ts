@@ -65,7 +65,7 @@ export async function findPolicy(db: Executor, companyId: string, id: string): P
   return row ?? null;
 }
 
-/** `asc(scopeKind)` is the enum's own order — company, project, agent — so a list reads outermost first. */
+/** `asc(scopeKind)` is the enum's own order — company, agent — so a list reads outermost first. */
 export async function listPolicies(db: Executor, companyId: string, scope: { scopeKind?: BudgetScopeKind | undefined; scopeId?: string | undefined }): Promise<PolicyRow[]> {
   const conditions = [eq(budgetPolicies.companyId, companyId)];
   if (scope.scopeKind) conditions.push(eq(budgetPolicies.scopeKind, scope.scopeKind));
@@ -78,15 +78,13 @@ export async function listPolicies(db: Executor, companyId: string, scope: { sco
 }
 
 /**
- * The active policies whose scope covers one run: the company, the run's project when it has one, and its agent.
+ * The active policies whose scope covers one run: the company and its agent.
  * `checkAdmission` and `hold` both read exactly this, so a reservation is never held against a policy admission
  * ignored. The company row needs no `scopeId` match — `companyId` has already narrowed it to one company.
  */
-export async function listCovering(db: Executor, companyId: string, scope: { agentId: string; projectId: string | null }): Promise<PolicyRow[]> {
+export async function listCovering(db: Executor, companyId: string, scope: { agentId: string }): Promise<PolicyRow[]> {
   const agentScope = and(eq(budgetPolicies.scopeKind, "agent"), eq(budgetPolicies.scopeId, scope.agentId));
-  const covers = scope.projectId
-    ? or(eq(budgetPolicies.scopeKind, "company"), and(eq(budgetPolicies.scopeKind, "project"), eq(budgetPolicies.scopeId, scope.projectId)), agentScope)
-    : or(eq(budgetPolicies.scopeKind, "company"), agentScope);
+  const covers = or(eq(budgetPolicies.scopeKind, "company"), agentScope);
   return db
     .select()
     .from(budgetPolicies)

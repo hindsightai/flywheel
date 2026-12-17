@@ -133,12 +133,12 @@ const bindRoute = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/tool-profiles/{id}/bindings",
   tags,
-  summary: "Apply this profile to the organization, one agent, or one project",
+  summary: "Apply this profile to the organization or one agent",
   request: { params: CompanyScopedIdParam, body: { required: true, content: { "application/json": { schema: ToolProfileBindingCreate } } } },
   responses: {
     201: { description: "Bound", content: { "application/json": { schema: ToolProfileBinding } } },
     403: errorResponse("An agent under review cannot be given a tool that writes"),
-    404: errorResponse("No such profile, agent or project"),
+    404: errorResponse("No such profile or agent"),
     409: errorResponse("This profile is already bound to that"),
   },
 });

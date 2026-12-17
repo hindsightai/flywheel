@@ -12,7 +12,6 @@ export const sentences = {
   notAllowed: (agent: string, verb: string) => `${agent} is not allowed to ${verb}.`,
   outsideBoundary: (agent: string) => `${agent} is only allowed to work on the tasks you listed for it.`,
   /** The reader is an agent, so the sentence gives it the rule. The lead attaches; a teammate reports. */
-  notProjectLead: () => "Only the agent that leads this project can attach its deliverable.",
   /** The operator surface: an agent key reached a route that is not on its allowlist. The reader is a machine, so the sentence names exactly what was refused. */
   operatorOnly: (method: string, path: string) => `${method} ${path} is the boss's: an agent key cannot call it.`,
   /** 400 from the agent surface guard: the route is on the allowlist, but one slot holds a value it cannot take. */
@@ -31,7 +30,7 @@ export const sentences = {
   /** One plain sentence, no sandbox mentioned: the operator is told what is refused, not what does not exist yet. */
   lowTrustWriteTool: (connection: string) => `An agent under review cannot be given a tool that writes: ${connection} can change things outside this organization.`,
   /** The one 400: a reviewed agent with no boundary would be a free agent, so the patch is refused rather than guessed at. */
-  boundaryRequired: () => "An agent under review needs a boundary: the projects or tasks it may work on.",
+  boundaryRequired: () => "An agent under review needs a boundary: the tasks it may work on.",
   /** The agent is the reader: it needs to know it was refused and that asking the operator is the next move. */
   toolDenied: (tool: string) => `${tool} is not allowed for you. Ask the boss if you need it.`,
   /** The tool's permission is Off for the agent's team. The agent is the reader. */
@@ -64,7 +63,6 @@ export const CLAIM_VERBS: Readonly<Record<string, string>> = Object.freeze({
   "dependencies:write": "change what blocks a task",
   "discovery:agents:read": "see the other agents",
   "discovery:goals:read": "see the goals",
-  "discovery:projects:read": "see the projects",
   "discovery:tasks:read": "see the tasks",
   "evidence:write": "record what the organization has found out",
   "governance:approvals:decide": "decide approvals",

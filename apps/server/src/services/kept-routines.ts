@@ -141,7 +141,6 @@ export function createKeptRoutines(deps: KeptRoutineDeps) {
           instructions: entry.instructions,
           taskTitle: `${entry.name}: {date}`,
           agentId: leadId,
-          projectId: null,
           businessFunctionId,
           priority: 0,
           enabled: true,

@@ -107,7 +107,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
           status: "in_review",
           priority: 0,
           assignee: { kind: "agent", id: agent.id },
-          projectId: null,
           parentTaskId: null,
           dueDate: null,
         },

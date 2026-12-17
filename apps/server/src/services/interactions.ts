@@ -338,7 +338,6 @@ export function createInteractionService(deps: InteractionServiceDeps) {
           status: "todo",
           priority: suggestion.priority,
           assignee: suggestion.assignee,
-          projectId: suggestion.projectId,
           parentTaskId: row.taskId,
           dueDate: null,
         },
@@ -637,7 +636,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
   }
 
   async function requestOnNewTaskWithin(tx: Executor, companyId: string, task: { title: string; description: string; businessFunctionId: string | null }, input: ApproveRequestInput, requestedBy: Actor, runId: string | null): Promise<TaskInteraction> {
-    const args: TaskCreateArgs = { title: task.title, description: task.description, status: "todo", priority: 0, assignee: null, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: task.businessFunctionId };
+    const args: TaskCreateArgs = { title: task.title, description: task.description, status: "todo", priority: 0, assignee: null, parentTaskId: null, dueDate: null, businessFunctionId: task.businessFunctionId };
     const made = await deps.tasks.createWithin(tx, companyId, args, requestedBy);
     return requestApprovalWithin(tx, companyId, made.id, { ...input, closesTask: true }, requestedBy, runId);
   }

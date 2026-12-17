@@ -45,7 +45,7 @@ const breakdownRoute = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/costs/breakdown",
   tags,
-  summary: "The window's cost grouped by agent, model, provider, project, or person, biggest first",
+  summary: "The window's cost grouped by agent, model, provider, or person, biggest first",
   request: { params: CompanyIdParam, query: CostRangeQuery.extend({ by: CostBreakdownBy }) },
   responses: { 200: { description: "Breakdown", content: { "application/json": { schema: CostBreakdown } } }, 400: errorResponse("Validation failed") },
 });

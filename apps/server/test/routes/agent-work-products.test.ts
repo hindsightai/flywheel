@@ -399,7 +399,7 @@ describe("a task as one step of a work product", () => {
     const res = await ctx.request(
       "POST",
       "/api/v1/agents/me/tasks",
-      { title: "Check the pricing page", description: null, priority: null, blockedByTaskIds: null, workProductId: null, assigneeAgentId: null, projectId: null, businessFunctionId: null, moves: null, parentTaskId: card.id, forStage: null, deliverableTypeId: null },
+      { title: "Check the pricing page", description: null, priority: null, blockedByTaskIds: null, workProductId: null, assigneeAgentId: null, businessFunctionId: null, moves: null, parentTaskId: card.id, forStage: null, deliverableTypeId: null },
       onCard,
     );
     expect(res.status, await res.clone().text()).toBe(201);

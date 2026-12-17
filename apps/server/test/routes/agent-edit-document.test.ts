@@ -33,7 +33,7 @@ const upsert = (body: Record<string, unknown>, headers = auth) => ctx.request("P
 const current = async (documentId: string) => (await ctx.services.documents.get(companyId, documentId)).currentRevision;
 const revisionCount = async (documentId: string) => (await ctx.db.select().from(documentRevisions).where(eq(documentRevisions.documentId, documentId))).length;
 const messageOf = async (res: Response) => ((await res.json()) as { error: { message: string } }).error.message;
-const lowTrust = (agentId: string, taskIds: string[]) => ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agentId}/trust`, { preset: "low_trust_review", boundary: { allowedToolClasses: [], projectIds: [], taskIds } });
+const lowTrust = (agentId: string, taskIds: string[]) => ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agentId}/trust`, { preset: "low_trust_review", boundary: { allowedToolClasses: [], taskIds } });
 const stampOf = async (documentId: string) => (await ctx.db.select({ sourceTrust: documents.sourceTrust }).from(documents).where(eq(documents.id, documentId)))[0]!.sourceTrust;
 
 describe("edit_document changes 1 part of a document", () => {

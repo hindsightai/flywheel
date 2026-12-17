@@ -1159,7 +1159,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     const [existing] = await db.select({ id: tasks.id, identifier: tasks.identifier }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, SIGN_IN_TASK_TITLE), sql`${tasks.description} like ${SIGN_IN_TASK_MARKER + "%"}`)).limit(1);
     if (existing) return existing;
     if (!deps.tasks) throw new ConflictError("This instance cannot make the sign-in task");
-    const created = await deps.tasks.create(companyId, { title: SIGN_IN_TASK_TITLE, description: `${SIGN_IN_TASK_MARKER} Browsers opened here are for signing saved logins in. Open the Browser tab, sign in, and press I have signed in.`, status: "todo", priority: 0, assignee: null, projectId: null, parentTaskId: null } as Parameters<TaskService["create"]>[1], { kind: "user", id: user.id });
+    const created = await deps.tasks.create(companyId, { title: SIGN_IN_TASK_TITLE, description: `${SIGN_IN_TASK_MARKER} Browsers opened here are for signing saved logins in. Open the Browser tab, sign in, and press I have signed in.`, status: "todo", priority: 0, assignee: null, parentTaskId: null } as Parameters<TaskService["create"]>[1], { kind: "user", id: user.id });
     return { id: created.id, identifier: created.identifier };
   }
 
@@ -1167,7 +1167,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
 
   async function start(caller: SlotCaller, connection: ToolConnectionRow, apiKey: string, args: z.infer<typeof StartArgs>, existing: SessionRow | null): Promise<unknown> {
     if (!caller.agentId || !caller.runId || !caller.taskId) throw new ConflictError("A browser is driven from a run on a task; this call has none");
-    const [task] = await db.select({ id: tasks.id, projectId: tasks.projectId }).from(tasks).where(and(eq(tasks.companyId, connection.companyId), eq(tasks.id, caller.taskId))).limit(1);
+    const [task] = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, connection.companyId), eq(tasks.id, caller.taskId))).limit(1);
     if (!task) throw new NotFoundError("Task not found", { taskId: caller.taskId });
     const settings = await settingsFor(connection.companyId, connection.id);
     if (args.profileId && !settings.allowedProfileIds.includes(args.profileId)) throw new ForbiddenError("That browser profile is not one this connection allows", { code: "browser_profile_not_allowed" });

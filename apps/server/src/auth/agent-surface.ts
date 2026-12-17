@@ -36,8 +36,6 @@ export const AGENT_ALLOWLIST: readonly string[] = Object.freeze([
   "GET /api/v1/companies/:companyId/documents/:id/outline", // get_document with outline
   "GET /api/v1/companies/:companyId/documents/:id/sections", // get_document with section
   "GET /api/v1/companies/:companyId/documents/:id/revisions", // list_document_revisions
-  "GET /api/v1/companies/:companyId/projects", // list_projects
-  "GET /api/v1/companies/:companyId/projects/:id", // get_project
   "GET /api/v1/companies/:companyId/business-functions/:id/progress", // read_progress (Task 4.4, 4.6)
 
   // ---- The writes the catalog makes against the company. Each one checks the boundary for an agent ----

@@ -323,7 +323,7 @@ describe("no standing task", () => {
   /** An organization from before the change: its standing task loads, the function names it, and new work skips it. */
   it("keeps an old standing task loading and named on the function, and files no new work under it", async () => {
     const { body: made } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
-    const old = await ctx.services.tasks.create(companyId, { title: "Battlecards", description: "The team's standing work.", status: "backlog", priority: 0, assignee: null, parentTaskId: null, projectId: null, dueDate: null, businessFunctionId: made.businessFunctionId }, { kind: "user", id: ctx.operator.id });
+    const old = await ctx.services.tasks.create(companyId, { title: "Battlecards", description: "The team's standing work.", status: "backlog", priority: 0, assignee: null, parentTaskId: null, dueDate: null, businessFunctionId: made.businessFunctionId }, { kind: "user", id: ctx.operator.id });
     await ctx.services.documents.create(companyId, { ownerKind: "task", ownerId: old.id, key: "standing-instructions", title: "Standing instructions", body: "# Standing instructions\n" }, { kind: "user", id: ctx.operator.id });
     expect((await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${old.id}`)).status).toBe(200);
     expect((await functionOf(made.businessFunctionId)).standingTaskId).toBe(old.id);

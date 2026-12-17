@@ -86,7 +86,7 @@ export async function deleteCompany(db: Executor, id: string): Promise<boolean> 
 
 /**
  * Locks the company row. Serializes per-company writes that must see committed
- * state (org-chart edits, task re-parenting) and guards `next_task_number` for project-less tasks.
+ * state (org-chart edits, task re-parenting) and guards `next_task_number` for organization-numbered tasks.
  * Null when there is no such company, so callers double it as the existence check.
  */
 export async function lockCompany(tx: Executor, id: string, strength: "update" | "no key update" = "update"): Promise<CompanyRow | null> {

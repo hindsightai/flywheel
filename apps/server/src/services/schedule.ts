@@ -288,7 +288,7 @@ export async function scheduleWithin(tx: Executor, services: { tasks: Pick<TaskS
       made.push(created.openedTask!);
       continue;
     }
-    const args = { title: item.title, description: item.description, status: "scheduled" as const, priority: 0, assignee: item.assignee, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: fn.id };
+    const args = { title: item.title, description: item.description, status: "scheduled" as const, priority: 0, assignee: item.assignee, parentTaskId: null, dueDate: null, businessFunctionId: fn.id };
     made.push(await services.tasks.createWithin(tx, companyId, args, by, { silentAssign: true, createdBy: agent, startsAt, goalId: item.goalId }));
   }
   return made;

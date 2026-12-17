@@ -1,4 +1,4 @@
-import { createCompany, createProject, createTask, finishRun, hireAgent, startRun } from "../support/fixtures";
+import { createCompany, createTask, finishRun, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -79,12 +79,11 @@ describe("costs", () => {
     expect(receipts.map((r) => r.sequence)).toEqual([1, 2]);
   });
 
-  it("summarises and breaks down by agent, model, provider, project, and user", async () => {
+  it("summarises and breaks down by agent, model, provider, and user", async () => {
     const company = (await createCompany(ctx)) as { id: string };
     const one = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
     const two = (await hireAgent(ctx, company.id, { role: "designer", name: "Intern" })) as { id: string };
-    const project = (await createProject(ctx, company.id, { key: "SITE", name: "Site" })) as { id: string };
-    const task = (await createTask(ctx, company.id, { title: "Work", projectId: project.id, assignee: { kind: "agent", id: one.id } })) as { id: string };
+    const task = (await createTask(ctx, company.id, { title: "Work", assignee: { kind: "agent", id: one.id } })) as { id: string };
     await finishRun(ctx, (await startRun(ctx, company.id, one.id, task.id)).id);
     await finishRun(ctx, (await startRun(ctx, company.id, two.id, null)).id, { usage: { provider: "anthropic", model: "claude-haiku-4-5", inputTokens: 1_000_000, cachedInputTokens: 0, cacheWriteTokens: 0, outputTokens: 0 } });
 
@@ -95,9 +94,6 @@ describe("costs", () => {
     expect(byAgent).toEqual([{ label: "Writer", key: one.id, costCents: 500, eventCount: 1, unpricedEventCount: 0, includedEventCount: 0, inputTokens: 1_000_000, cachedInputTokens: 0, outputTokens: 0, runCount: 1 }, expect.objectContaining({ label: "Intern", costCents: 100 })]);
     expect(((await (await ctx.request("GET", `/api/v1/companies/${company.id}/costs/breakdown?by=model`)).json()).rows as { label: string }[]).map((r) => r.label)).toEqual(["claude-opus-5", "claude-haiku-4-5"]);
     expect(((await (await ctx.request("GET", `/api/v1/companies/${company.id}/costs/breakdown?by=provider`)).json()).rows as { label: string }[]).map((r) => r.label)).toEqual(["anthropic"]);
-    expect(((await (await ctx.request("GET", `/api/v1/companies/${company.id}/costs/breakdown?by=project`)).json()).rows as { label: string; costCents: number }[])).toEqual(
-      expect.arrayContaining([expect.objectContaining({ label: "Site", costCents: 500 })]),
-    );
     // Both runs are on agent-assigned tasks woken by nobody, so the by-person breakdown is one unattributed row:
     // the server sends `key: null` and an empty label, and the web names it from `en.json`.
     expect(((await (await ctx.request("GET", `/api/v1/companies/${company.id}/costs/breakdown?by=user`)).json()).rows as { key: string | null; label: string }[])).toEqual([

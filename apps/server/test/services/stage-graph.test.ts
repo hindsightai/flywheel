@@ -35,7 +35,7 @@ describe("wouldSendOut", () => {
     expect(await wouldSendOut(review.id)).toBe(true);
     // A second open task means this done does not move the work product.
     const extra = await ctx.db.transaction((tx) =>
-      ctx.services.tasks.createWithin(tx, companyId, { title: "Check the links", description: "", status: "todo", priority: 0, assignee: null, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, by(), { workProduct: { id: workProduct.id, stageId: null } }),
+      ctx.services.tasks.createWithin(tx, companyId, { title: "Check the links", description: "", status: "todo", priority: 0, assignee: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, by(), { workProduct: { id: workProduct.id, stageId: null } }),
     );
     expect(await wouldSendOut(review.id)).toBe(false);
     expect(await wouldSendOut(extra.id)).toBe(false);
@@ -49,7 +49,7 @@ describe("wouldSendOut", () => {
 
   it("is false for a one-off task", async () => {
     const task = await ctx.db.transaction((tx) =>
-      ctx.services.tasks.createWithin(tx, companyId, { title: "One-off", description: "", status: "todo", priority: 0, assignee: null, projectId: null, parentTaskId: null, dueDate: null }, by()),
+      ctx.services.tasks.createWithin(tx, companyId, { title: "One-off", description: "", status: "todo", priority: 0, assignee: null, parentTaskId: null, dueDate: null }, by()),
     );
     expect(await wouldSendOut(task.id)).toBe(false);
   });

@@ -1,5 +1,5 @@
 import { and, asc, count, desc, eq, gte, inArray, lt, sql, type SQL } from "drizzle-orm";
-import { agents, costEvents, projects, tasks, users, type Executor } from "@hindsightai/db";
+import { agents, costEvents, tasks, users, type Executor } from "@hindsightai/db";
 import type { BudgetScopeKind, CostBreakdownBy, CostBreakdownRow, CostEvent, CostSummary, TaskCost } from "@hindsightai/shared";
 
 export type CostEventRow = typeof costEvents.$inferSelect;
@@ -14,7 +14,6 @@ export function toCostEvent(row: CostEventRow): CostEvent {
     companyId: row.companyId,
     agentId: row.agentId,
     taskId: row.taskId,
-    projectId: row.projectId,
     runId: row.runId,
     provider: row.provider,
     model: row.model,
@@ -96,15 +95,13 @@ export async function sumCostEvents(db: Executor, companyId: string, from: Date,
 
 /**
  * The grouping key and the name shown beside it. `model` and `provider` are their own label; the other three join the
- * row that holds the name. A null key is the remainder (no agent, no project, nobody responsible): `label` comes back
+ * row that holds the name. A null key is the remainder (no agent or nobody responsible): `label` comes back
  * empty and the web names it from `en.json`, because the server writes no product copy.
  */
 function dimension(by: CostBreakdownBy): { key: SQL<string | null>; label: SQL<string> } {
   switch (by) {
     case "agent":
       return { key: sql<string | null>`${costEvents.agentId}`, label: sql<string>`coalesce(${agents.name}, '')` };
-    case "project":
-      return { key: sql<string | null>`${costEvents.projectId}`, label: sql<string>`coalesce(${projects.name}, '')` };
     case "user":
       return { key: sql<string | null>`${costEvents.responsibleUserId}`, label: sql<string>`coalesce(${users.displayName}, '')` };
     case "model":
@@ -124,7 +121,6 @@ export async function breakdownCostEvents(db: Executor, companyId: string, by: C
     .select({ key, label, ...aggregate })
     .from(costEvents)
     .leftJoin(agents, eq(agents.id, costEvents.agentId))
-    .leftJoin(projects, eq(projects.id, costEvents.projectId))
     .leftJoin(users, eq(users.id, costEvents.responsibleUserId))
     .where(and(eq(costEvents.companyId, companyId), gte(costEvents.occurredAt, from), lt(costEvents.occurredAt, to)))
     .groupBy(key, label)
@@ -192,7 +188,7 @@ export async function sumForAgentInWindow(db: Executor, agentId: string, from: D
   return cents(row?.total);
 }
 
-/** One budget policy's window: the whole company, one project's tasks, or one agent. `scopeId` is unused for the company scope. */
+/** One budget policy's window: the whole company or one agent. `scopeId` is unused for the company scope. */
 export async function sumInWindowForScope(
   db: Executor,
   companyId: string,
@@ -202,7 +198,6 @@ export async function sumInWindowForScope(
 ): Promise<{ costCents: number; unpricedEventCount: number }> {
   const conditions: SQL[] = [eq(costEvents.companyId, companyId), gte(costEvents.occurredAt, from), lt(costEvents.occurredAt, to)];
   if (scope.scopeKind === "agent") conditions.push(eq(costEvents.agentId, scope.scopeId));
-  if (scope.scopeKind === "project") conditions.push(eq(costEvents.projectId, scope.scopeId));
   const [row] = await db
     .select({ total: sql<string>`coalesce(sum(${costEvents.costCents}), 0)`, unpriced: sql<number>`(count(*) filter (where ${costEvents.status} = 'unpriced'))::int` })
     .from(costEvents)

@@ -116,7 +116,7 @@ export function setUpArticleStages() {
       ctx.services.tasks.createWithin(
         tx,
         companyId,
-        { title: "Review the draft", description: "1. Read the draft.", status: "backlog", priority: 0, assignee: { kind: "agent", id: assigneeId }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId },
+        { title: "Review the draft", description: "1. Read the draft.", status: "backlog", priority: 0, assignee: { kind: "agent", id: assigneeId }, parentTaskId: null, dueDate: null, businessFunctionId: functionId },
         { kind: "agent", id: writer.id },
         { workProduct: { id: workProductId, stageId }, silentAssign: true, waitsForStage: true },
       ),

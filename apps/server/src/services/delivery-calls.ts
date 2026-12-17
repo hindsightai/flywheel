@@ -125,7 +125,7 @@ export async function resolveDeliveryExecutionTask(tx: Executor, companyId: stri
       work.deliveryAuthorization.revisionId === await currentDeliverableRevisionId(tx, companyId, work.id)) {
       const execution = await create.tasks.createWithin(tx, companyId, {
         title: `Deliver ${work.title}`.slice(0, 200), description: `Deliver the approved revision to ${scope.destination} (${scope.account}).`,
-        status: "todo", priority: 0, assignee: { kind: "agent", id: agentId }, projectId: null, parentTaskId: null, dueDate: null,
+        status: "todo", priority: 0, assignee: { kind: "agent", id: agentId }, parentTaskId: null, dueDate: null,
         businessFunctionId: work.businessFunctionId,
       }, { kind: "agent", id: agentId }, { workProduct: { id: work.id, stageId: work.stageId }, silentAssign: true });
       return execution.id;

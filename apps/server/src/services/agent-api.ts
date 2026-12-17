@@ -156,7 +156,6 @@ export interface CreateTaskInput {
   /** Omitted: a subtask of the bound task; null: a top-level task. */
   parentTaskId?: string | null | undefined;
   priority: number;
-  projectId?: string | undefined;
   blockedByTaskIds: string[];
   businessFunctionId?: string | undefined;
   /** Spec 2026-11-03: the work product this task is one step of. */
@@ -740,7 +739,6 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
               status: "backlog",
               priority: input.priority,
               assignee: { kind: "agent", id: assigneeAgentId ?? next.ownerAgentId },
-              projectId: input.projectId ?? null,
               parentTaskId: null,
               dueDate: null,
               businessFunctionId: next.workProduct.businessFunctionId,
@@ -759,7 +757,6 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         status: "todo",
         priority: input.priority,
         assignee: assigneeAgentId ? { kind: "agent", id: assigneeAgentId } : null,
-        projectId: input.projectId ?? null,
         parentTaskId,
         dueDate: null,
         businessFunctionId: input.businessFunctionId ?? moves?.businessFunctionId ?? null,

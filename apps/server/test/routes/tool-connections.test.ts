@@ -65,7 +65,7 @@ describe("applications and connections", () => {
     await ctx.request("POST", `/api/v1/companies/${company.id}/tool-connections/${connection.id}/catalog/refresh`, {});
     await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, {
       preset: "low_trust_review",
-      boundary: { allowedToolClasses: [], projectIds: [], taskIds: [], allowedSecretBindings: [] },
+      boundary: { allowedToolClasses: [], taskIds: [], allowedSecretBindings: [] },
     });
     const res = await ctx.request("POST", `/api/v1/companies/${company.id}/tool-connections/${connection.id}/grants`, { kind: "agent", agentId: agent.id });
     expect(res.status).toBe(403);
@@ -80,7 +80,7 @@ describe("applications and connections", () => {
     await ctx.request("POST", `/api/v1/companies/${company.id}/tool-connections/${connection.id}/catalog/refresh`, {});
     await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, {
       preset: "low_trust_review",
-      boundary: { allowedToolClasses: [], projectIds: [], taskIds: [], allowedSecretBindings: [] },
+      boundary: { allowedToolClasses: [], taskIds: [], allowedSecretBindings: [] },
     });
     expect((await ctx.request("POST", `/api/v1/companies/${company.id}/tool-connections/${connection.id}/grants`, { kind: "agent", agentId: agent.id })).status).toBe(201);
   });

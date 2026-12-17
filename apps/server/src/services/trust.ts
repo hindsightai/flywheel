@@ -97,7 +97,11 @@ export function createTrustService(deps: TrustServiceDeps) {
     extraClaims: permissions.extraClaims.filter((c): c is Claim => isClaim(c)),
     revokedClaims: permissions.revokedClaims.filter((c): c is Claim => isClaim(c)),
     preset: permissions.preset,
-    boundary: permissions.boundary,
+    boundary: permissions.boundary && {
+      taskIds: permissions.boundary.taskIds,
+      allowedToolClasses: permissions.boundary.allowedToolClasses,
+      allowedSecretBindings: permissions.boundary.allowedSecretBindings ?? [],
+    },
     assignment: permissions.assignment,
     effectiveClaims: effectiveClaims(permissions),
     canAssignTasks: canAssignTasks(effectiveClaims(permissions)),
@@ -148,22 +152,11 @@ export function createTrustService(deps: TrustServiceDeps) {
       if (missing) throw new ForbiddenError(sentences.notAllowed(agent.name, CLAIM_VERBS[missing] ?? missing), { code: "missing_claim", claim: missing });
     },
 
-    /** Low trust only: the task must be in the boundary's `taskIds`, or in one of its `projectIds`. */
-    async assertInsideBoundary(p: Extract<Principal, { kind: "agent" }>, where: { taskId?: string | null | undefined; projectId?: string | null | undefined }): Promise<void> {
+    async assertInsideBoundary(p: Extract<Principal, { kind: "agent" }>, where: { taskId?: string | null | undefined }): Promise<void> {
       const agent = await load(db, p.companyId, p.agentId);
       const boundary = stored(agent.permissions).boundary;
       if (!boundary) return;
-      let projectId = where.projectId ?? null;
-      if (where.taskId) {
-        if (boundary.taskIds.includes(where.taskId)) return;
-        const [row] = await db
-          .select({ projectId: tasks.projectId })
-          .from(tasks)
-          .where(and(eq(tasks.companyId, p.companyId), eq(tasks.id, where.taskId)))
-          .limit(1);
-        projectId = row?.projectId ?? null;
-      }
-      if (projectId && boundary.projectIds.includes(projectId)) return;
+      if (where.taskId && boundary.taskIds.includes(where.taskId)) return;
       throw new ForbiddenError(sentences.outsideBoundary(agent.name), { code: "outside_boundary", ...(where.taskId ? { taskId: where.taskId } : {}) });
     },
 

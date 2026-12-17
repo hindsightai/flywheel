@@ -778,6 +778,10 @@ export function createPublicMcpService(deps: PublicMcpDeps) {
         return { ok: false, value: null, message: `${name} needs ${missing.join(" and ")}, which this connection was not granted. Reconnect and approve it.` };
       }
 
+      if ("projectId" in args) {
+        await trail("denied", "public_mcp_arguments_invalid");
+        return { ok: false, value: null, message: "This tool no longer accepts projectId." };
+      }
       const parsed = z.object(tool.input).safeParse(args);
       if (!parsed.success) {
         await trail("denied", "public_mcp_arguments_invalid");

@@ -146,7 +146,6 @@ export function createScheduler(deps: SchedulerDeps) {
       taskSnapshot = {
         id: task.id,
         identifier: task.identifier,
-        projectId: task.projectId,
         functionId: task.businessFunctionId, stageId: task.workProductStageId,
         status: task.status,
         assigneeAgentId: task.assigneeKind === "agent" ? task.assigneeId : null,
@@ -173,7 +172,7 @@ export function createScheduler(deps: SchedulerDeps) {
       runningRuns: await countActiveForAgent(tx, agent.id),
       runsToday: await countRunsStartedInWindow(tx, agent.id, window.start, window.end),
       costTodayCents: await deps.costs.spentCentsForAgentToday(agent.id, now),
-      budget: await deps.budgets.checkAdmission(tx, { companyId: wake.companyId, agentId: agent.id, projectId: taskSnapshot?.projectId ?? null }),
+      budget: await deps.budgets.checkAdmission(tx, { companyId: wake.companyId, agentId: agent.id }),
       task: taskSnapshot,
       actionableTasks: wake.reason === "timer" ? await countActionableTasksForAgent(tx, wake.companyId, agent.id) : undefined,
       noProgressStreak,
@@ -205,8 +204,6 @@ export function createScheduler(deps: SchedulerDeps) {
       await refuseWake(tx, wake.id, "agent_gone", now);
       return { counter: "dropped", runId: null };
     }
-    // Kept, rather than inlined into `decideAdmission`: the reservation below needs the task's project, which a run
-    // row does not carry.
     const snap = await snapshot(tx, wake, agent, now);
     // Asked once per wake rather than once per tick: a drain started mid-tick stops the next wake, not the
     // one after. One indexed row, and only while there are wakes to admit at all.
@@ -308,7 +305,7 @@ export function createScheduler(deps: SchedulerDeps) {
       await tx.insert(packageRunRevisions).values({ runId:run.id, revisionId:pin.revisionId, stageKey:pin.stageKey, input });
     }
     // The reservation exists before the process does, so two wakes admitted in the same tick cannot both fit in the last of the budget.
-    await deps.budgets.hold(tx, run.id, { companyId: wake.companyId, agentId: agent.id, projectId: snap.task?.projectId ?? null });
+    await deps.budgets.hold(tx, run.id, { companyId: wake.companyId, agentId: agent.id });
     await updateWake(tx, wake.id, { status: "claimed", claimedAt: now, runId: run.id });
     // The task is moving again, so the runtime's own sentence goes; a governance cause the operator has not answered stays,
     // because a run starting is not an answer, and the recompute restates the oldest one still open.

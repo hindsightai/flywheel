@@ -16,7 +16,7 @@ import { ProfileInUseError, type BrowserLauncher, type BrowserLaunchOptions } fr
 import { PERSON_HOLDS_PROFILE, PROFILE_HELD, cookieJarKey, judge } from "../../src/services/browsers";
 import { assertPublicHttpUrl, createLocalBrowserHost, renderAxTree } from "../../src/services/browser-local";
 import type { CdpConnect, CdpEvent } from "../../src/services/cdp";
-import { aProfile, aWorkProduct, stagesForType, boundAgent, createBusinessFunction, createCompany, createProject, createTask, createTeam, finishRun, hireAgent, startRun } from "../support/fixtures";
+import { aProfile, aWorkProduct, stagesForType, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, finishRun, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { createLogger } from "../../src/log";
 import { sectionNamed } from "../runtime/prompt/base";
@@ -210,8 +210,7 @@ beforeEach(async () => {
   await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agent.id}/trust`, { extraClaims: ["tools:read", "tools:use"] });
   await aProfile(ctx, companyId, { key: "browsing", name: "Browsing", defaultAction: "allow" }, { bindTo: agent.id });
   await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/grants`, { kind: "organization" });
-  const project = (await createProject(ctx, companyId, { key: "WEB", name: "Web" })) as { id: string };
-  task = (await createTask(ctx, companyId, { title: "Read the example page", projectId: project.id, assignee: { kind: "agent", id: agent.id } })) as { id: string };
+  task = (await createTask(ctx, companyId, { title: "Read the example page", assignee: { kind: "agent", id: agent.id } })) as { id: string };
   const run = await startRun(ctx, companyId, agent.id, task.id);
   runId = run.id;
   key = boundAgent(agent.apiKey.token, run.id);

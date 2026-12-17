@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, type SQL } from "drizzle-orm";
-import { agents, businessFunctions, newId, projects, routineRevisions, routineRuns, routineSkills, routineTriggers, routines, runs, skills, taskComments, tasks, type Database, type Executor } from "@hindsightai/db";
+import { agents, businessFunctions, newId, routineRevisions, routineRuns, routineSkills, routineTriggers, routines, runs, skills, taskComments, tasks, type Database, type Executor } from "@hindsightai/db";
 import type {
   Actor,
   Routine,
@@ -95,7 +95,6 @@ const definitionOf = (row: RoutineRow, skillSlugs: string[]): Record<string, unk
   instructions: row.instructions,
   taskTitle: row.taskTitle,
   agentId: row.agentId,
-  projectId: row.projectId,
   priority: row.priority,
   enabled: row.enabled,
   skipWhenOpen: row.skipWhenOpen,
@@ -282,9 +281,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
     const revisions = await db.select({ routineId: routineRevisions.routineId, revisionNumber: routineRevisions.revisionNumber }).from(routineRevisions).where(inArray(routineRevisions.routineId, ids));
     const skillsByRoutine = await skillsOf(db, ids);
     const agentRows = await db.select({ id: agents.id, name: agents.name }).from(agents).where(eq(agents.companyId, companyId));
-    const projectRows = await db.select({ id: projects.id, name: projects.name }).from(projects).where(eq(projects.companyId, companyId));
     const agentName = new Map(agentRows.map((row) => [row.id, row.name]));
-    const projectName = new Map(projectRows.map((row) => [row.id, row.name]));
 
     const at = now().getTime();
     return rows.map((row) => {
@@ -303,8 +300,6 @@ export function createRoutineService(deps: RoutineServiceDeps) {
         taskTitle: row.taskTitle,
         agentId: row.agentId,
         agentName: row.agentId ? (agentName.get(row.agentId) ?? null) : null,
-        projectId: row.projectId,
-        projectName: row.projectId ? (projectName.get(row.projectId) ?? null) : null,
         businessFunctionId: row.businessFunctionId,
         priority: row.priority,
         enabled: row.enabled,
@@ -454,7 +449,6 @@ export function createRoutineService(deps: RoutineServiceDeps) {
         instructions: input.instructions,
         taskTitle: input.taskTitle.trim(),
         agentId: input.agentId,
-        projectId: input.projectId,
         businessFunctionId: input.businessFunctionId,
         documentIds,
         priority: input.priority,
@@ -614,7 +608,6 @@ export function createRoutineService(deps: RoutineServiceDeps) {
             priority: row.priority,
             assignee: row.agentId ? { kind: "agent", id: row.agentId } : null,
             parentTaskId: null,
-            projectId: row.projectId,
             dueDate: null,
             // The task works for the routine's function, so its function is known without the routine.
             businessFunctionId: row.businessFunctionId,
@@ -790,7 +783,6 @@ export function createRoutineService(deps: RoutineServiceDeps) {
         if (input.instructions !== undefined) changes.instructions = input.instructions;
         if (input.taskTitle !== undefined) changes.taskTitle = input.taskTitle.trim();
         if (input.agentId !== undefined) changes.agentId = input.agentId;
-        if (input.projectId !== undefined) changes.projectId = input.projectId;
         if (input.priority !== undefined) changes.priority = input.priority;
         if (input.enabled !== undefined) changes.enabled = input.enabled;
         const onOverlap = overlapOf(input);
@@ -877,7 +869,6 @@ export function createRoutineService(deps: RoutineServiceDeps) {
             instructions: String(definition.instructions ?? ""),
             taskTitle: String(definition.taskTitle ?? ""),
             agentId: (definition.agentId as string | null) ?? null,
-            projectId: (definition.projectId as string | null) ?? null,
             priority: Number(definition.priority ?? 0),
             enabled: Boolean(definition.enabled),
             documentIds,

@@ -56,7 +56,7 @@ export async function openTriggeredTask(tx: Executor, deps: { tasks: Pick<TaskSe
   const task = await deps.tasks.createWithin(
     tx,
     input.companyId,
-    { title: input.title, description: factsDescription(input.facts, input.skill), status: reason ? "todo" : "scheduled", priority: 0, assignee: { kind: "agent", id: input.agentId }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: input.businessFunctionId },
+    { title: input.title, description: factsDescription(input.facts, input.skill), status: reason ? "todo" : "scheduled", priority: 0, assignee: { kind: "agent", id: input.agentId }, parentTaskId: null, dueDate: null, businessFunctionId: input.businessFunctionId },
     null,
     { silentAssign: true, createdBy: SYSTEM_ACTOR, ...("at" in input.start ? { startsAt: input.start.at } : {}), ...(reason && reason !== "assigned" ? { openedWith: reason } : {}), ...input.links },
   );

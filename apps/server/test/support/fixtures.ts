@@ -27,7 +27,6 @@ export const createCompany = (ctx: TestContext, body: Record<string, unknown> = 
   created(ctx, "/api/v1/companies", body) as Promise<{ id: string; slug: string }>;
 
 export const hireAgent = (ctx: TestContext, companyId: string, body: Record<string, unknown>) => created(ctx, `/api/v1/companies/${companyId}/agents`, body);
-export const createProject = (ctx: TestContext, companyId: string, body: Record<string, unknown>) => created(ctx, `/api/v1/companies/${companyId}/projects`, body);
 export const createTask = (ctx: TestContext, companyId: string, body: Record<string, unknown>) => created(ctx, `/api/v1/companies/${companyId}/tasks`, body);
 
 /** P2: a team, and the business function one team owns. A function needs a team, so the team comes first. */
@@ -130,7 +129,7 @@ export async function aWrittenTask(ctx: TestContext, companyId: string, workProd
     ctx.services.tasks.createWithin(
       tx,
       companyId,
-      { ...text, status: "backlog", priority: 0, assignee: { kind: "agent", id: found.ownerAgentId! }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: found.functionId },
+      { ...text, status: "backlog", priority: 0, assignee: { kind: "agent", id: found.ownerAgentId! }, parentTaskId: null, dueDate: null, businessFunctionId: found.functionId },
       { kind: "user", id: ctx.operator.id },
       { workProduct: { id: workProductId, stageId: found.stageId }, silentAssign: true, waitsForStage: true },
     ),
@@ -213,7 +212,7 @@ export interface AConnectionOptions {
   stdioTemplateKey?: string | null;
   /** Write a grant as well, so a later task's agent-door test can call through it. */
   grantTo?: "organization" | "agent" | null;
-  /** Also create a project and a task assigned to the agent (Task 9's executor-env test needs a run to start). */
+  /** Also create a task assigned to the agent (Task 9's executor-env test needs a run to start). */
   withTask?: boolean;
   /**
    * Use this company instead of making one. The only way a fixture that needs rows in place *before* the
@@ -274,13 +273,11 @@ export async function aConnection(ctx: TestContext, over: AConnectionOptions = {
       status: "active",
     });
   }
-  let project: { id: string } | undefined;
   let task: { id: string } | undefined;
   if (over.withTask) {
-    project = (await createProject(ctx, company.id, { key: "PLAT", name: "Platform" })) as { id: string };
-    task = (await createTask(ctx, company.id, { title: "Research the workspace", projectId: project.id, assignee: { kind: "agent", id: agent.id } })) as { id: string };
+    task = (await createTask(ctx, company.id, { title: "Research the workspace", assignee: { kind: "agent", id: agent.id } })) as { id: string };
   }
-  return { company, application, connection, agent, otherAgent, project, task };
+  return { company, application, connection, agent, otherAgent, task };
 }
 
 /** One secret binding, through the route Task 4 adds, so the fixture exercises the validation too. */
@@ -454,7 +451,7 @@ export interface AnAgentOnATaskOptions {
 }
 
 /**
- * A company, an agent that may ask for a credential, a project, a task assigned to it, and a started run bound to
+ * A company, an agent that may ask for a credential, a task assigned to it, and a started run bound to
  * the key. `tools:request` is granted per agent (Task 1 keeps it out of every preset), so it is an explicit extra
  * claim here and `opts.claims.revoked` takes it away again.
  */
@@ -469,10 +466,9 @@ export async function anAgentOnATask(ctx: TestContext, opts: AnAgentOnATaskOptio
     ...(opts.claims?.revoked ? { revokedClaims: opts.claims.revoked } : {}),
   });
   if (patch.status !== 200) throw new Error(`anAgentOnATask: trust patch failed with ${patch.status}: ${await patch.text()}`);
-  const project = (await createProject(ctx, company.id, { key: "BRAND", name: "Brand" })) as { id: string };
-  const task = (await createTask(ctx, company.id, { title: "Draw the mock-up", projectId: project.id, assignee: { kind: "agent", id: agent.id } })) as { id: string };
+  const task = (await createTask(ctx, company.id, { title: "Draw the mock-up", assignee: { kind: "agent", id: agent.id } })) as { id: string };
   const run = await startRun(ctx, company.id, agent.id, task.id);
-  return { company, agent, project, task, run, key: boundAgent(agent.apiKey.token, run.id) };
+  return { company, agent, task, run, key: boundAgent(agent.apiKey.token, run.id) };
 }
 
 /** `aConnection` with a task, plus the same started run and bound key, for a `binding` proposal that names a connection. */

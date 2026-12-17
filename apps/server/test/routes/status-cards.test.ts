@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
-import { tasks } from "@hindsightai/db";
+import { statusCards, tasks } from "@hindsightai/db";
 import { createCompany, createTask } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -15,12 +15,23 @@ beforeEach(async () => {
 });
 
 const base = () => `/api/v1/companies/${companyId}`;
-const EMPTY_QUERY = { statuses: [], assigneeId: null, projectId: null, labelIds: [], blockedOnly: false };
+const EMPTY_QUERY = { statuses: [], assigneeId: null, labelIds: [], blockedOnly: false };
 
 const makeCard = async (query: Record<string, unknown> = EMPTY_QUERY, title = "Everything") =>
   (await (await ctx.request("POST", `${base()}/status-cards`, { title, interestPrompt: "", query })).json()) as { id: string; matchCount: number; updates: unknown[] };
 
 describe("a status card", () => {
+  it("reads an older card with an unused filter and rejects a retired selector on new cards", async () => {
+    await createTask(ctx, companyId, { title: "Existing work" });
+    const card = await makeCard();
+    await ctx.db.update(statusCards).set({ query: { ...EMPTY_QUERY, projectId: null } }).where(eq(statusCards.id, card.id));
+    const read = await (await ctx.request("GET", `${base()}/status-cards/${card.id}`)).json();
+    expect(read.matchCount).toBe(1);
+    expect(read.query).not.toHaveProperty("projectId");
+    const refused = await ctx.request("POST", `${base()}/status-cards`, { title: "Old filter", query: { projectId: card.id } });
+    expect(refused.status).toBe(400);
+  });
+
   it("watches a structured query and counts what it matches, with no model anywhere", async () => {
     await createTask(ctx, companyId, { title: "One", status: "todo" });
     await createTask(ctx, companyId, { title: "Two", status: "done" });
@@ -92,7 +103,7 @@ describe("a status card", () => {
     expect((await (await ctx.request("GET", `${base()}/status-cards?archived=true`)).json()).items).toHaveLength(1);
   });
 
-  it("filters by label, by project and by stopped", async () => {
+  it("filters by label and by stopped", async () => {
     const label = (await (await ctx.request("POST", `${base()}/labels`, { name: "Urgent" })).json()) as { id: string };
     const tagged = (await createTask(ctx, companyId, { title: "Tagged" })) as { id: string };
     await createTask(ctx, companyId, { title: "Untagged" });

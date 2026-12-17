@@ -79,7 +79,7 @@ describe("a gateway goes through the same decision the agent path uses", () => {
     const patched = await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, {
       preset: "low_trust_review",
       extraClaims: ["tools:read", "tools:use"],
-      boundary: { allowedToolClasses: ["git.read"], projectIds: [], taskIds: [], allowedSecretBindings: [] },
+      boundary: { allowedToolClasses: ["git.read"], taskIds: [], allowedSecretBindings: [] },
     });
     expect(patched.status).toBe(200);
     const gw = await aGateway(ctx, company.id, agent.id);

@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, lt, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { agents, requestThreadSources, requestThreads, documents, routineRuns, routines, runs, taskRelations, tasks, workProducts, type Executor } from "@hindsightai/db";
+import { agents, businessFunctions, requestThreadSources, requestThreads, documents, routineRuns, routines, runs, taskRelations, tasks, workProducts, type Executor } from "@hindsightai/db";
 import type { Actor, ActorKind, BlockedReasonParams, Task, TaskStatus, TaskSummary } from "@hindsightai/shared";
 import { mailRecipient } from "./mail-recipient";
 import { toActor } from "../db/actors";
@@ -22,7 +22,7 @@ export function toTask(row: TaskRow): Task {
     defaultDecisionSlotId: row.id,
     ...(row.requiredSource && { requiredSource: row.requiredSource }),
     companyId: row.companyId,
-    projectId: row.projectId,
+    teamId: row.teamId,
     identifier: row.identifier,
     title: row.title,
     description: row.description,
@@ -74,7 +74,6 @@ export interface TaskChanges {
   priority?: number;
   assigneeKind?: ActorKind | null;
   assigneeId?: string | null;
-  projectId?: string | null;
   parentTaskId?: string | null;
   dueDate?: string | null;
   completedAt?: Date | null;
@@ -116,7 +115,6 @@ export async function standingTasksOf(db: Executor, companyId: string, businessF
 export interface TaskFilter {
   status?: readonly TaskStatus[];
   assignee?: Actor;
-  projectId?: string;
   parentTaskId?: string;
   q?: string;
   /** Only tasks that carry a blocked reason. */
@@ -131,6 +129,7 @@ export interface TaskFilter {
   inFunction?: boolean;
   /** The tasks of a function, and the tasks with no function that an agent on a team holds. */
   teamWork?: boolean;
+  teamId?: string;
 }
 
 /** Always scoped by company (spec §5): an id from another company is simply not found. */
@@ -239,14 +238,23 @@ export async function listTasks(db: Executor, companyId: string, filter: TaskFil
   conditions.push(isNull(tasks.conversationAgentId));
   if (filter.status && filter.status.length > 0) conditions.push(inArray(tasks.status, [...filter.status]));
   if (filter.assignee) conditions.push(eq(tasks.assigneeKind, filter.assignee.kind), eq(tasks.assigneeId, filter.assignee.id));
-  if (filter.projectId) conditions.push(eq(tasks.projectId, filter.projectId));
   if (filter.businessFunctionId) conditions.push(eq(tasks.businessFunctionId, filter.businessFunctionId));
   // A type names the work products of that type. Their tasks are the tasks of the type.
   if (filter.deliverableTypeId) conditions.push(inArray(tasks.workProductId, db.select({ id: workProducts.id }).from(workProducts).where(and(eq(workProducts.companyId, companyId), eq(workProducts.typeId, filter.deliverableTypeId)))));
   if (filter.inFunction) conditions.push(isNotNull(tasks.businessFunctionId));
-  if (filter.teamWork) {
+  if (filter.teamId) {
+    const functions = db.select({ id: businessFunctions.id }).from(businessFunctions)
+      .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, filter.teamId)));
+    const members = db.select({ id: agents.id }).from(agents)
+      .where(and(eq(agents.companyId, companyId), eq(agents.teamId, filter.teamId)));
+    conditions.push(or(
+      inArray(tasks.businessFunctionId, functions),
+      and(isNull(tasks.businessFunctionId), eq(tasks.teamId, filter.teamId)),
+      and(isNull(tasks.businessFunctionId), isNull(tasks.teamId), eq(tasks.assigneeKind, "agent"), inArray(tasks.assigneeId, members)),
+    )!);
+  } else if (filter.teamWork) {
     const onTeams = db.select({ id: agents.id }).from(agents).where(and(eq(agents.companyId, companyId), isNotNull(agents.teamId)));
-    const teamWork = or(isNotNull(tasks.businessFunctionId), and(eq(tasks.assigneeKind, "agent"), inArray(tasks.assigneeId, onTeams)));
+    const teamWork = or(isNotNull(tasks.teamId), isNotNull(tasks.businessFunctionId), and(eq(tasks.assigneeKind, "agent"), inArray(tasks.assigneeId, onTeams)));
     if (teamWork) conditions.push(teamWork);
   }
   if (filter.parentTaskId) conditions.push(eq(tasks.parentTaskId, filter.parentTaskId));

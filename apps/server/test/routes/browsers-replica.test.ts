@@ -5,7 +5,7 @@ import { LOCAL_BROWSER_IDENTITY, type TaskBrowser, type ToolConnection } from "@
 import type { BrowserLauncher, RelayFetch } from "../../src/services/browser-launcher";
 import { createLocalBrowserHost } from "../../src/services/browser-local";
 import type { CdpConnect, CdpEvent } from "../../src/services/cdp";
-import { aProfile, boundAgent, createCompany, createProject, createTask, hireAgent, startRun } from "../support/fixtures";
+import { aProfile, boundAgent, createCompany, createTask, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { createLogger } from "../../src/log";
 
@@ -193,8 +193,7 @@ beforeEach(async () => {
   await one.request("PATCH", `/api/v1/companies/${companyId}/agents/${agent.id}/trust`, { extraClaims: ["tools:read", "tools:use"] });
   await aProfile(one, companyId, { key: "browsing", name: "Browsing", defaultAction: "allow" }, { bindTo: agent.id });
   await one.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/grants`, { kind: "organization" });
-  const project = (await createProject(one, companyId, { key: "WEB", name: "Web" })) as { id: string };
-  task = (await createTask(one, companyId, { title: "Read the example page", projectId: project.id, assignee: { kind: "agent", id: agent.id } })) as { id: string };
+  task = (await createTask(one, companyId, { title: "Read the example page", assignee: { kind: "agent", id: agent.id } })) as { id: string };
   const run = await startRun(one, companyId, agent.id, task.id);
   key = boundAgent(agent.apiKey.token, run.id);
 });

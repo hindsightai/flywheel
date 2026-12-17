@@ -1,7 +1,7 @@
 import { asc, eq } from "drizzle-orm";
 import { agents as agentsTable, northStars as northStarsTable, taskActivity, tasks as tasksTable, workProducts } from "@hindsightai/db";
 import { MeasureDefine } from "@hindsightai/shared";
-import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createProject, createTask, createTeam, hireAgent, stagesForType, startRun, UNKNOWN_ID, wakesFor } from "../support/fixtures";
+import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun, UNKNOWN_ID, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -35,9 +35,9 @@ async function activity(taskId: string) {
 
 it("allocates identifiers by owning team, inherits a parent's team and preserves the organization sequence", async () => {
   const purchasing = await createTeam(ctx, companyId, { name: "Purchasing", slug: "purchasing", taskKey: "BUY" });
-  const media = await createTeam(ctx, companyId, { name: "Video Team", slug: "video" });
+  const collaborator = await hireAgent(ctx, companyId, { role: "engineer", name: "Reviewer" });
+  const media = await createTeam(ctx, companyId, { name: "Video Team", slug: "video", agentIds: [collaborator.id] });
   const fn = await createBusinessFunction(ctx, companyId, { name: "Procurement", slug: "procurement", teamId: purchasing.id, traits: {}, deliverableTypes: [] });
-  const collaborator = await hireAgent(ctx, companyId, { role: "engineer", name: "Reviewer", teamId: media.id });
   const first = await createTask(ctx, companyId, { title: "Review quote", businessFunctionId: fn.id, assignee: { kind: "agent", id: collaborator.id } });
   expect(first.identifier).toBe("BUY-1");
   const explicit = await createTask(ctx, companyId, { title: "Plan the next cut", teamId: media.id });
@@ -47,6 +47,14 @@ it("allocates identifiers by owning team, inherits a parent's team and preserves
   expect((await post({ title: "Contradictory ownership", businessFunctionId: fn.id, teamId: media.id })).res.status).toBe(400);
   const orgTask = await createTask(ctx, companyId, { title: "Organization work" });
   expect(orgTask.identifier).toBe("ACME-1");
+  const board = await (await ctx.request("GET", `${base()}?teamWork=true`)).json();
+  expect(board.items.map((task: { id: string }) => task.id).sort()).toEqual([first.id, explicit.id, ...children.map(child => child.id)].sort());
+  expect(board.items.filter((task: { teamId: string | null }) => task.teamId === media.id)).toHaveLength(3);
+  const procurementBoard = await (await ctx.request("GET", `${base()}?teamId=${purchasing.id}&limit=1`)).json();
+  expect(procurementBoard.items.map((task: { id: string }) => task.id)).toEqual([first.id]);
+  expect(procurementBoard.nextCursor).toBeNull();
+  const mediaBoard = await (await ctx.request("GET", `${base()}?teamId=${media.id}`)).json();
+  expect(mediaBoard.items.map((task: { id: string }) => task.id).sort()).toEqual([explicit.id, ...children.map(child => child.id)].sort());
 });
 
 const identifiers = (body: { items: { identifier: string }[] }) => body.items.map((t) => t.identifier);
@@ -57,7 +65,6 @@ describe("POST .../tasks", () => {
     expect(res.status).toBe(201);
     expect(body).toMatchObject({
       companyId,
-      projectId: null,
       identifier: "ACME-1",
       title: "Write the script",
       description: "",
@@ -71,27 +78,17 @@ describe("POST .../tasks", () => {
     });
     expect((await post({ title: "Second" })).body.identifier).toBe("ACME-2");
     expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}`)).json()).nextTaskNumber).toBe(3);
-    expect(await activity(body.id)).toEqual([["created", { identifier: "ACME-1", status: "todo", priority: 0, assignee: null, projectId: null }]]);
-  });
-
-  it("allocates from the project counter, independent of the company counter", async () => {
-    const ops = await createProject(ctx, companyId, { key: "OPS", name: "Operations" });
-    expect((await post({ title: "a", projectId: ops.id })).body.identifier).toBe("OPS-1");
-    expect((await post({ title: "b", projectId: ops.id })).body.identifier).toBe("OPS-2");
-    expect((await post({ title: "c" })).body.identifier).toBe("ACME-1");
-    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/projects/${ops.id}`)).json()).nextTaskNumber).toBe(3);
-    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}`)).json()).nextTaskNumber).toBe(2);
+    expect(await activity(body.id)).toEqual([["created", { identifier: "ACME-1", status: "todo", priority: 0, assignee: null }]]);
   });
 
   it("allocates unique sequential identifiers under concurrent creates", async () => {
-    const ops = await createProject(ctx, companyId, { key: "OPS", name: "Operations" });
     // Warm the connection pool so the writes start together instead of the later ones paying a connect.
     await Promise.all(Array.from({ length: 4 }, () => ctx.request("GET", base())));
-    const results = await Promise.all(Array.from({ length: 8 }, (_, i) => post({ title: `t${i}`, projectId: ops.id })));
+    const results = await Promise.all(Array.from({ length: 8 }, (_, i) => post({ title: `t${i}` })));
     expect(results.map((r) => r.res.status)).toEqual(Array(8).fill(201));
-    const numbers = results.map((r) => Number(r.body.identifier.replace("OPS-", ""))).sort((a, b) => a - b);
+    const numbers = results.map((r) => Number(r.body.identifier.replace("ACME-", ""))).sort((a, b) => a - b);
     expect(numbers).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
-    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/projects/${ops.id}`)).json()).nextTaskNumber).toBe(9);
+    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}`)).json()).nextTaskNumber).toBe(9);
   });
 
   it("accepts status, priority, assignee, parent, and due date, and sets completed_at when created done", async () => {
@@ -110,11 +107,10 @@ describe("POST .../tasks", () => {
     expect(typeof body.completedAt).toBe("string");
   });
 
-  it("404s for an unknown company, project, parent, or assignee, 400s on bad input, and burns no identifier", async () => {
+  it("404s for an unknown company, parent, or assignee, 400s on bad input, and burns no identifier", async () => {
     expect((await post({ title: "x" }, UNKNOWN_ID)).res.status).toBe(404);
     const project = await post({ title: "x", projectId: UNKNOWN_ID });
-    expect(project.res.status).toBe(404);
-    expect(project.body.error.details.field).toBe("projectId");
+    expect(project.res.status).toBe(400);
     expect((await post({ title: "x", parentTaskId: UNKNOWN_ID })).body.error.details.field).toBe("parentTaskId");
     const other = await createCompany(ctx, { name: "Other", slug: "other" });
     const foreign = await hireAgent(ctx, other.id, { name: "Foreign", title: "T" });
@@ -123,8 +119,6 @@ describe("POST .../tasks", () => {
     expect(assignee.body.error.details.field).toBe("assignee");
     const foreignParent = await createTask(ctx, other.id, { title: "Foreign parent" });
     expect((await post({ title: "x", parentTaskId: foreignParent.id })).res.status).toBe(404);
-    const foreignProject = await createProject(ctx, other.id, { key: "OPS", name: "Foreign ops" });
-    expect((await post({ title: "x", projectId: foreignProject.id })).res.status).toBe(404);
     expect((await post({ title: "", priority: 9 })).res.status).toBe(400);
     expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}`)).json()).nextTaskNumber).toBe(1);
   });
@@ -172,21 +166,20 @@ describe("GET .../tasks/{id} and .../tasks/by-identifier/{identifier}", () => {
 });
 
 describe("GET .../tasks", () => {
-  it("filters by repeated status, assignee, project, parent, and q", async () => {
+  it("filters by repeated status, assignee, parent, and q", async () => {
     const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
-    const ops = await createProject(ctx, companyId, { key: "OPS", name: "Operations" });
-    await createTask(ctx, companyId, { title: "Thumbnail", status: "todo", assignee: { kind: "agent", id: agent.id }, projectId: ops.id }); // OPS-1
-    const script = await createTask(ctx, companyId, { title: "Script", status: "in_progress", assignee: { kind: "user", id: ctx.operator.id } }); // ACME-1
-    await createTask(ctx, companyId, { title: "Review", status: "done", parentTaskId: script.id }); // ACME-2
+    await createTask(ctx, companyId, { title: "Thumbnail", status: "todo", assignee: { kind: "agent", id: agent.id } }); // ACME-1
+    const script = await createTask(ctx, companyId, { title: "Script", status: "in_progress", assignee: { kind: "user", id: ctx.operator.id } }); // ACME-2
+    await createTask(ctx, companyId, { title: "Review", status: "done", parentTaskId: script.id }); // ACME-3
     const ids = async (qs: string) => identifiers(await (await ctx.request("GET", `${base()}${qs}`)).json());
-    expect(await ids("")).toEqual(["ACME-2", "ACME-1", "OPS-1"]);
-    expect(await ids("?status=todo&status=in_progress")).toEqual(["ACME-1", "OPS-1"]);
-    expect(await ids(`?assignee=agent:${agent.id}`)).toEqual(["OPS-1"]);
-    expect(await ids(`?assignee=user:${ctx.operator.id}`)).toEqual(["ACME-1"]);
-    expect(await ids(`?projectId=${ops.id}`)).toEqual(["OPS-1"]);
-    expect(await ids(`?parentTaskId=${script.id}`)).toEqual(["ACME-2"]);
-    expect(await ids("?q=scr")).toEqual(["ACME-1"]);
-    expect(await ids("?q=acme-")).toEqual(["ACME-2", "ACME-1"]);
+    expect(await ids("")).toEqual(["ACME-3", "ACME-2", "ACME-1"]);
+    expect(await ids("?status=todo&status=in_progress")).toEqual(["ACME-2", "ACME-1"]);
+    expect(await ids(`?assignee=agent:${agent.id}`)).toEqual(["ACME-1"]);
+    expect(await ids(`?assignee=user:${ctx.operator.id}`)).toEqual(["ACME-2"]);
+    expect((await ctx.request("GET", `${base()}?projectId=${UNKNOWN_ID}`)).status).toBe(400);
+    expect(await ids(`?parentTaskId=${script.id}`)).toEqual(["ACME-3"]);
+    expect(await ids("?q=scr")).toEqual(["ACME-2"]);
+    expect(await ids("?q=acme-")).toEqual(["ACME-3", "ACME-2", "ACME-1"]);
     expect(await ids("?q=100%25")).toEqual([]);
     expect((await ctx.request("GET", `${base()}?status=nope`)).status).toBe(400);
     expect((await ctx.request("GET", `${base()}?assignee=${agent.id}`)).status).toBe(400);
@@ -241,26 +234,6 @@ describe("PATCH .../tasks/{id}", () => {
     ]);
   });
 
-  it("moves a task between projects keeping its identifier and records project_changed", async () => {
-    const ops = await createProject(ctx, companyId, { key: "OPS", name: "Operations" });
-    const vid = await createProject(ctx, companyId, { key: "VID", name: "Videos" });
-    const task = await createTask(ctx, companyId, { title: "t", projectId: ops.id });
-    expect(task.identifier).toBe("OPS-1");
-    const moved = await patch(task.id, { projectId: vid.id });
-    expect(moved.body).toMatchObject({ identifier: "OPS-1", projectId: vid.id });
-    expect((await createTask(ctx, companyId, { title: "n", projectId: vid.id })).identifier).toBe("VID-1");
-    const unprojected = await patch(task.id, { projectId: null });
-    expect(unprojected.body).toMatchObject({ identifier: "OPS-1", projectId: null });
-    expect((await patch(task.id, { projectId: UNKNOWN_ID })).res.status).toBe(404);
-    const other = await createCompany(ctx, { name: "Other", slug: "other" });
-    const foreignProject = await createProject(ctx, other.id, { key: "FOR", name: "Foreign" });
-    expect((await patch(task.id, { projectId: foreignProject.id })).res.status).toBe(404);
-    expect((await activity(task.id)).slice(1)).toEqual([
-      ["project_changed", { before: ops.id, after: vid.id }],
-      ["project_changed", { before: vid.id, after: null }],
-    ]);
-  });
-
   it("re-parents with parent_changed and rejects self, cycles, and a parent from another company", async () => {
     const a = await createTask(ctx, companyId, { title: "a" });
     const b = await createTask(ctx, companyId, { title: "b", parentTaskId: a.id });
@@ -288,7 +261,6 @@ describe("PATCH .../tasks/{id}", () => {
       status: "todo",
       priority: 0,
       assignee: null,
-      projectId: null,
       parentTaskId: null,
     });
     expect(res.status).toBe(200);

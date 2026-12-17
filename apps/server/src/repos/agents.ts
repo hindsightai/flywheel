@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, lte, or, sql } from "drizzle-orm";
 import { agents, type Executor } from "@hindsightai/db";
 import { agentAbilities, type Agent, type AgentHarness, type AgentPermissions, type AgentStatus, type BlockedReasonParams, type HeartbeatPolicy, type WebToolAccess } from "@hindsightai/shared";
 import { toBlockedReason } from "../db/blocked";
@@ -47,7 +47,6 @@ export function toAgent(row: AgentRow, webTools: WebToolAccess): Agent {
     pauseReason: row.pauseReason,
     reportsToAgentId: row.reportsToAgentId,
     hiredByAgentId: row.hiredByAgentId,
-    hiredForProjectId: row.hiredForProjectId,
     harness: row.harness ?? null,
     abilities: agentAbilities(row.harness ?? null, webTools),
     // Filled by the service, which reads every checkout in one query rather than one per row.
@@ -88,18 +87,6 @@ export async function findAgent(db: Executor, companyId: string, id: string): Pr
 export async function lockAgent(db: Executor, companyId: string, id: string): Promise<AgentRow | null> {
   const [row] = await db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, id))).limit(1).for("update");
   return row ?? null;
-}
-
-/**
- * P10c R21, R22: the temps of one project — everyone hired for it who has not already gone. A retired agent is left
- * out so a project that is completed twice does not try to retire the same agent again.
- */
-export async function listAgentsHiredForProject(db: Executor, companyId: string, projectId: string): Promise<AgentRow[]> {
-  return db
-    .select()
-    .from(agents)
-    .where(and(eq(agents.companyId, companyId), eq(agents.hiredForProjectId, projectId), ne(agents.status, "retired")))
-    .orderBy(asc(agents.id));
 }
 
 export async function findAgentBySlug(db: Executor, companyId: string, slug: string): Promise<AgentRow | null> {
