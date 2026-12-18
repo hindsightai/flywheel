@@ -1,0 +1,16 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "npm ci",
+  "buildCommand": "DOCS_SITE_URL=https://docs.hindsight.ai DOCS_BASE_URL=/flywheel/oss/ npx docusaurus build --out-dir build/flywheel/oss",
+  "outputDirectory": "build",
+  "cleanUrls": true,
+  "trailingSlash": false,
+  "redirects": [
+    {
+      "source": "/",
+      "destination": "/flywheel/oss/",
+      "permanent": false
+    }
+  ]
+}
