@@ -3,7 +3,7 @@
  *
  * A person runs Flywheel on their own computer and asks an assistant, such as Claude Code, to set it up. The page
  * gives the assistant the order of the calls. The person still picks the entry, gives every answer and connects
- * every tool. Spec: `docs/superpowers/specs/2026-11-04-setup-from-an-assistant.md`.
+ * every tool.
  *
  * The page reads no organization data. It is public, so it must not tell a reader what this install holds.
  */

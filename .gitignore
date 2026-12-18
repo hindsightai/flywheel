@@ -9,6 +9,10 @@ coverage/
 !.env.example
 .superpowers/
 /docs/
+/parity/
+/scripts/parity/
+/scripts/operations/flywheel-vm2.md
+/scripts/operations/rename-vm2.sql
 .worktrees/
 .DS_Store
 playwright-report/
@@ -29,3 +33,11 @@ apps/server/eval/memory-parts/
 .github/skills/
 .impeccable/
 PRODUCT.md
+
+# Historical evaluation outputs can contain private source text.
+/apps/server/eval/similar-work/results.json
+/apps/server/eval/inbox-writing/baseline.json
+/apps/server/eval/inbox-writing/revised.json
+/apps/server/eval/inbox-writing/final.json
+/apps/server/eval/inbox-writing/review.json
+/apps/server/eval/inbox-writing/final-review.json

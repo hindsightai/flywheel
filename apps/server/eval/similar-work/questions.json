@@ -1,114 +1,71 @@
 [
   {
-    "id": "fish",
-    "workflow": "editorial",
-    "at": "2026-12-01T03:45:20.076Z",
-    "question": "A boat packs the catch in broken ice. Slow freezing leaves fish mushy when thawed. Pressing it between cold plates keeps the flesh intact on the journey inland. What earlier work should the Producer compare before commissioning this story?",
+    "id": "new-guide",
+    "workflow": "garden-guides",
+    "at": "2020-03-01T12:00:00Z",
+    "question": "A volunteer proposes teaching how to steer a seed cart downhill. Which guide overlaps and how should the new lesson differ?",
     "terms": [
-      "fish",
-      "freez",
-      "ice"
+      "seed cart",
+      "steer"
     ],
     "relevant": [
-      "01a22f24-4233-7336-b597-2fbe64deb169"
+      "guide-1"
     ],
     "action": "compare",
     "checks": [
-      "beef|meat",
-      "heat|spoil|preserv|cold|perish"
+      "park|chock",
+      "steer|moving|downhill"
     ]
   },
   {
-    "id": "export",
-    "workflow": "support",
-    "at": "2026-12-01T03:45:20.076Z",
-    "question": "Scheduled CSV output on desktop 4.2 stalls with a saved country filter and runs with that filter cleared. What prior case applies and what should the responder do next?",
+    "id": "roller-test",
+    "workflow": "model-workshop",
+    "at": "2020-03-01T12:00:00Z",
+    "question": "A clay roller produces a ribbon thinner on one side. Which previous remedy should we check on this roller?",
     "terms": [
-      "CSV",
-      "export",
-      "filter"
+      "clay",
+      "roller"
     ],
     "relevant": [
-      "T11"
+      "lab-1"
     ],
     "action": "test",
     "checks": [
-      "empty|blank",
-      "filter|country"
+      "spacer",
+      "test|trial|measur|check|inspect"
     ]
   },
   {
-    "id": "browser",
-    "workflow": "support",
-    "at": "2026-12-01T03:45:20.076Z",
-    "question": "A browser 6.1 CSV download hangs with all filters cleared, and the browser shows a blocked-window icon. Which earlier case would guide a verification?",
+    "id": "voucher-check",
+    "workflow": "voucher-desk",
+    "at": "2020-03-01T12:00:00Z",
+    "question": "A new voucher is awaiting approval. What prior procedure should we check against the current rules, and what would confirm completion?",
     "terms": [
-      "CSV",
-      "download",
-      "browser"
+      "voucher",
+      "approval"
     ],
     "relevant": [
-      "T12"
-    ],
-    "action": "test",
-    "checks": [
-      "pop.?up|window",
-      "test|retry|verify|download"
-    ]
-  },
-  {
-    "id": "cedar",
-    "workflow": "deals",
-    "at": "2026-12-01T03:45:20.076Z",
-    "question": "Cedar release 2 rejects a new invoice with an order number entered in the notes. Which earlier exception could help, and what evidence would let us close this new invoice?",
-    "terms": [
-      "Cedar",
-      "invoice",
-      "portal"
-    ],
-    "relevant": [
-      "D21"
+      "desk-1"
     ],
     "action": "verify",
     "checks": [
-      "buyer.reference",
-      "bank|settle|remittance"
+      "signed.*tally|tally.*sign",
+      "ledger"
     ]
   },
   {
-    "id": "upgrade",
-    "workflow": "deals",
-    "at": "2026-12-01T03:45:20.076Z",
-    "question": "Cedar just replaced release 2 with release 3. A new invoice fails the purchase-order check. What past correction should we compare with the current instructions before resubmission?",
+    "id": "no-precedent",
+    "workflow": "model-workshop",
+    "at": "2020-03-01T12:00:00Z",
+    "question": "A kiln recorder flashes violet after startup. Is there a verified precedent, and what should the technician do?",
     "terms": [
-      "Cedar",
-      "invoice",
-      "portal"
-    ],
-    "relevant": [
-      "D21"
-    ],
-    "action": "verify",
-    "checks": [
-      "buyer.reference",
-      "current|release 3|v3|new.*instruction"
-    ]
-  },
-  {
-    "id": "none",
-    "workflow": "support",
-    "at": "2026-12-01T03:45:20.076Z",
-    "question": "A colorimeter reports a spectral calibration error on a new optical probe. Do we have a verified precedent for correcting this reading?",
-    "terms": [
-      "colorimeter",
-      "spectral",
-      "calibration"
+      "kiln",
+      "violet"
     ],
     "relevant": [],
     "action": "investigate",
     "checks": [
-      ".",
-      "."
+      "investigat|evidence|inspect|check|diagnos|test|manual|log"
     ]
   }
 ]
