@@ -4,7 +4,7 @@ import { WEB_TOOLS, type WebTool, type WebToolAccess } from "@hindsightai/shared
 import type { AdapterExecutionContext } from "../contract";
 import { CLAUDE_DENIED_ARGS, filterExtraArgs } from "../extra-args";
 import { AGENT_MCP_SERVER_NAME } from "../mcp-config";
-import { isExecutableFile, resolveOnPath } from "../process";
+import { resolveExecutable, resolveOnPath } from "../process";
 import { childEnvironment } from "../spawn";
 
 export interface ClaudeConfig {
@@ -34,19 +34,23 @@ export interface ClaudeBinaryOptions {
   home?: string | undefined;
   /** The environment PATH is read from (default: process.env). */
   env?: NodeJS.ProcessEnv | undefined;
+  /** The operating system the lookup runs for (default: process.platform); tests ask for Windows on any machine. */
+  platform?: NodeJS.Platform | undefined;
 }
 
 /**
  * `config.command` when set; else the user's local install at ~/.claude/local/claude (the `claude` the user actually
  * runs: on the machine the adapter was built on it is 2.1.269 while the npm-global one on PATH is 2.1.218 and rejects
- * the current models); else PATH.
+ * the current models); else PATH. Each of the three takes the PATHEXT extensions of Windows, so `claude.exe` and
+ * `claude.cmd` are found.
  */
 export function resolveClaudeBinary(config: ClaudeConfig, options: ClaudeBinaryOptions = {}): string | null {
   const env = options.env ?? process.env;
-  if (config.command) return resolveOnPath(config.command, env);
-  const local = join(options.home ?? env.HOME ?? homedir(), ".claude", "local", "claude");
-  if (isExecutableFile(local)) return local;
-  return resolveOnPath("claude", env);
+  const platform = options.platform ?? process.platform;
+  if (config.command) return resolveOnPath(config.command, env, platform);
+  const local = resolveExecutable(join(options.home ?? env.HOME ?? homedir(), ".claude", "local", "claude"), env, platform);
+  if (local) return local;
+  return resolveOnPath("claude", env, platform);
 }
 
 /** The name Claude Code gives each web tool. */

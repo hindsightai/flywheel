@@ -1,17 +1,16 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import type { EnvironmentCheck, RunBilling } from "@hindsightai/shared";
 import type { AdapterExecutionContext, AdapterModule } from "../contract";
 import { failed, probeTimedOut, summarizeChecks } from "../contract";
 import { resolveOnPath } from "../process";
-import { childEnvironment, spawnWithStreams, type SpawnResult } from "../spawn";
+import { childEnvironment, execHarness, spawnWithStreams, type SpawnResult } from "../spawn";
 import { buildCodexArgs, shouldResumeCodex, type CodexConfig } from "./args";
 import { CODEX_DEFAULT_MODEL, CODEX_MODELS, codexModels } from "./models";
 import { createCodexStreamParser, type CodexParseResult } from "./parse";
 import { withChangedCharter } from "../charter";
 import { codexHomeOf, createRolloutReader } from "./rollout";
 
-const run = promisify(execFile);
+/** The version and the sign-in of the CLI. `execHarness` starts a `.cmd` shim on Windows, which `execFile` will not. */
+const run = execHarness;
 const DEFAULT_PROBE_TIMEOUT_MS = 15_000;
 
 /**

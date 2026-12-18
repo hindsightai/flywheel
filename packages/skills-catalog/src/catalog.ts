@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseSkillMarkdown, type SkillFrontmatter } from "./frontmatter";
 
@@ -45,7 +45,7 @@ export function readSkillDirectory(dir: string): CatalogSkill {
     .sort((a, b) => (a === "SKILL.md" ? -1 : b === "SKILL.md" ? 1 : a.localeCompare(b)))
     .map((path) => ({ path, body: readFileSync(join(dir, path), "utf8") }));
   const skill = parseSkillMarkdown(files[0]!.body);
-  const slug = dir.split("/").filter(Boolean).at(-1) ?? "";
+  const slug = basename(dir);
   if (slug !== skill.frontmatter.name) throw new Error(`${dir}: directory is "${slug}" but the frontmatter name is "${skill.frontmatter.name}"`);
   return { slug, frontmatter: skill.frontmatter, files };
 }

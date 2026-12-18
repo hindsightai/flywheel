@@ -32,7 +32,7 @@
     "test:cli": "pnpm --filter @hindsightai/flywheel test",
     "verify:install": "pnpm build && node scripts/verify-install.mjs",
     "build:web": "pnpm --filter @hindsightai/web build",
-    "build": "pnpm -r --if-present --filter '!@hindsightai/flywheel' build && pnpm --filter @hindsightai/flywheel build",
+    "build": "node scripts/build.mjs",
     "check": "pnpm typecheck && pnpm lint && pnpm lint:tokens && pnpm lint:words && pnpm lint:dead && pnpm test && pnpm test:scripts && pnpm build"
   },
   "devDependencies": {

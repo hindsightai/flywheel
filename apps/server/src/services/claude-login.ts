@@ -31,10 +31,19 @@ export function parseSetupTokenOutput(text: string): { url: string | null; promp
 }
 
 /**
+ * Windows has no `script`, and the Claude Code CLI prints nothing when it has no terminal to draw on. Claude Code
+ * 2.1.346 on macOS printed zero bytes with pipes and 1397 bytes under `script`. The command takes no options, so
+ * no argument can skip the terminal. This repo has no pseudo-terminal library either, so Windows cannot sign in.
+ */
+const WINDOWS_NO_SCRIPT =
+  "Claude Code sign-in from the web app needs a terminal. Windows has no `script` command. Run `claude auth login` in a terminal on this computer, then check again.";
+
+/**
  * The real PTY: `script` lends `claude setup-token` a terminal without a native module.
  * macOS: /usr/bin/script -q /dev/null claude setup-token · Linux (util-linux): script -qfc "claude setup-token" /dev/null
  */
 export function spawnSetupTokenPty(): PtyChild {
+  if (process.platform === "win32") throw new Error(WINDOWS_NO_SCRIPT);
   const args = process.platform === "darwin" ? ["-q", "/dev/null", "claude", "setup-token"] : ["-qfc", "claude setup-token", "/dev/null"];
   const child = spawn("script", args, { env: { ...process.env, TERM: "xterm-256color", NO_COLOR: "1" }, stdio: ["pipe", "pipe", "pipe"] });
   const emitter = new NodeEventEmitter() as PtyChild;
@@ -50,7 +59,8 @@ export function spawnSetupTokenPty(): PtyChild {
 interface Session {
   view: ClaudeLoginSession;
   companyId: string;
-  pty: PtyChild;
+  /** Null when the session ended before a child started, as it does on a platform with no way to give a terminal. */
+  pty: PtyChild | null;
   buffer: string;
   /**
    * The token has been read out of the stream and is on its way to the vault, so the terminal is being killed on
@@ -83,9 +93,18 @@ export function createClaudeLoginService(deps: ClaudeLoginDeps) {
   return {
     async start(input: { companyId: string }): Promise<ClaudeLoginSession> {
       if (active()) throw new ConflictError("A Claude Code sign-in is already in progress", { field: "session" });
-      const pty = deps.spawnPty();
-      const s: Session = { view: { id: randomUUID(), status: "starting", url: null, error: null }, companyId: input.companyId, pty, buffer: "", capturing: false };
+      const s: Session = { view: { id: randomUUID(), status: "starting", url: null, error: null }, companyId: input.companyId, pty: null, buffer: "", capturing: false };
       sessions.set(s.view.id, s);
+      let pty: PtyChild;
+      try {
+        pty = deps.spawnPty();
+        s.pty = pty;
+      } catch (err) {
+        // The factory could not start a child. Windows reaches this branch: it has no `script`. The session keeps
+        // the reason, so the settings page shows it above the Sign in button.
+        finish(s, "failed", err instanceof Error ? err.message : "unknown error");
+        return s.view;
+      }
       pty.on("data", (chunk: string) => {
         if (s.capturing || !LIVE.includes(s.view.status)) return;
         s.buffer = (s.buffer + chunk).slice(-MAX_BUFFER);
@@ -121,9 +140,9 @@ export function createClaudeLoginService(deps: ClaudeLoginDeps) {
       if (!s) throw new NotFoundError("Sign-in session not found", { sessionId: id });
       if (s.view.status !== "waiting_for_code") throw new ConflictError("This sign-in is not waiting for a code", { status: s.view.status });
       s.view = { ...s.view, status: "completing", url: null };
-      s.pty.write(code);
+      s.pty?.write(code);
       await new Promise((r) => setTimeout(r, settleMs));
-      s.pty.write("\r");
+      s.pty?.write("\r");
       return s.view;
     },
     cancel(id: string): ClaudeLoginSession {
@@ -131,7 +150,7 @@ export function createClaudeLoginService(deps: ClaudeLoginDeps) {
       if (!s) throw new NotFoundError("Sign-in session not found", { sessionId: id });
       if (!LIVE.includes(s.view.status)) return s.view;
       finish(s, "cancelled");
-      s.pty.kill();
+      s.pty?.kill();
       return s.view;
     },
   };

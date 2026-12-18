@@ -1,10 +1,37 @@
 import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
-import { createClaudeLoginService, parseSetupTokenOutput, type PtyChild } from "../../src/services/claude-login";
+import { createClaudeLoginService, parseSetupTokenOutput, spawnSetupTokenPty, type PtyChild } from "../../src/services/claude-login";
 
 const fixture = readFileSync(new URL("../support/fixtures/claude-setup-token.txt", import.meta.url), "utf8");
 const COMPANY = "11111111-1111-7111-8111-111111111111";
 const OTHER_ID = "11111111-1111-7111-8111-111111111112";
+
+/** Every `spawn` the code under test makes, so a test can say whether a child started at all. */
+const spawnCalls = vi.hoisted(() => [] as Array<{ command: string; args: string[] }>);
+
+vi.mock("node:child_process", async () => {
+  const real = await vi.importActual<Record<string, unknown>>("node:child_process");
+  // The stub stands in for `script`: the real one would start a sign-in on the machine running the tests.
+  return {
+    ...real,
+    spawn: (command: string, args: readonly string[]) => {
+      spawnCalls.push({ command, args: [...args] });
+      return { stdout: { on: () => undefined }, stderr: { on: () => undefined }, stdin: { write: () => true }, once: () => undefined, on: () => undefined, kill: () => true };
+    },
+  };
+});
+
+/** Runs `run` with `process.platform` set to `platform`, then puts the real value back. */
+async function withPlatform<T>(platform: NodeJS.Platform, run: () => T | Promise<T>): Promise<T> {
+  const real = process.platform;
+  const set = (value: NodeJS.Platform) => Object.defineProperty(process, "platform", { value, configurable: true, enumerable: true, writable: false });
+  set(platform);
+  try {
+    return await run();
+  } finally {
+    set(real);
+  }
+}
 
 describe("parseSetupTokenOutput", () => {
   it("finds the sign-in URL, the paste prompt, and the token in the characterized transcript", () => {
@@ -160,5 +187,43 @@ describe("claude login service", () => {
     await expect(svc.submitCode(OTHER_ID, "abcdefghij")).rejects.toThrow(/not found/i);
     // The cancelled one is finished, so a new sign-in may start.
     await expect(svc.start({ companyId: COMPANY })).resolves.toMatchObject({ status: "starting" });
+  });
+});
+
+describe("the terminal the sign-in needs", () => {
+  beforeEach(() => {
+    spawnCalls.length = 0;
+  });
+
+  /**
+   * Windows has no `script`. The Claude Code CLI prints nothing when it has no terminal to draw on. On macOS 27.2
+   * with Claude Code 2.1.346 it printed zero bytes on stdout and stderr after fifteen seconds with pipes, and
+   * 1397 bytes under `script`. So the sign-in cannot run on Windows. It has to stop before it starts and say how
+   * to sign in from a terminal, instead of failing later with a spawn error that names no way forward.
+   */
+  it("stops at once on Windows and names a way to sign in", async () => {
+    const stored: string[] = [];
+    const svc = createClaudeLoginService({
+      spawnPty: spawnSetupTokenPty,
+      settleMs: 0,
+      storeToken: async (companyId, token) => {
+        stored.push(`${companyId}:${token}`);
+      },
+    });
+    const session = await withPlatform("win32", () => svc.start({ companyId: COMPANY }));
+    expect(session.status).toBe("failed");
+    expect(session.error).toContain("claude auth login");
+    expect(session.error).not.toContain("ENOENT");
+    expect(spawnCalls).toEqual([]);
+    expect(stored).toEqual([]);
+  });
+
+  /** The fix is for Windows only. macOS and Linux keep the command they had. */
+  it("still runs script on macOS and on Linux", async () => {
+    await withPlatform("darwin", () => spawnSetupTokenPty());
+    expect(spawnCalls).toEqual([{ command: "script", args: ["-q", "/dev/null", "claude", "setup-token"] }]);
+    spawnCalls.length = 0;
+    await withPlatform("linux", () => spawnSetupTokenPty());
+    expect(spawnCalls).toEqual([{ command: "script", args: ["-qfc", "claude setup-token", "/dev/null"] }]);
   });
 });
