@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { appendFileSync, closeSync, existsSync, openSync, readFileSync } from "node:fs";
 import { mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { InstancePaths } from "./home";
-import { realExec } from "./exec";
 
-const release = "v0.18.1";
+export const PG0_RELEASE = "v0.18.1";
 const digests: Record<string, string> = {
   "pg0-darwin-aarch64": "c0d933ff67a53132f94a3bf9eca796111adfb6c1bb3c11251ff35469b2305003",
   "pg0-darwin-x86_64": "4ca5a99a6251a281dbb2b625d798f2ce29b5468a308de24dcac054df04f1b036",
@@ -29,9 +29,9 @@ export function pg0Asset(platform = process.platform, arch = process.arch): stri
 async function executable(paths: InstancePaths): Promise<string> {
   const asset = pg0Asset();
   if (!asset) throw new Error(`pg0 is unavailable on ${process.platform}/${process.arch}`);
-  const file = join(paths.bin, `${release}-${asset}`);
+  const file = join(paths.bin, `${PG0_RELEASE}-${asset}`);
   if (existsSync(file)) return file;
-  const response = await fetch(`https://github.com/hindsightai/pg0/releases/download/${release}/${asset}`, { signal: AbortSignal.timeout(180_000) });
+  const response = await fetch(`https://github.com/hindsightai/pg0/releases/download/${PG0_RELEASE}/${asset}`, { signal: AbortSignal.timeout(180_000) });
   if (!response.ok) throw new Error(`Could not download ${asset} (${response.status})`);
   const data = Buffer.from(await response.arrayBuffer());
   if (createHash("sha256").update(data).digest("hex") !== digests[asset]) throw new Error(`Invalid checksum for ${asset}`);
@@ -51,14 +51,40 @@ export class Pg0Cluster {
   private running = false;
   constructor(private readonly paths: InstancePaths, private readonly port: number) {}
 
+  /**
+   * Runs one pg0 command and waits for pg0 itself to exit. `pg0 start` leaves Postgres running, and on Windows Postgres
+   * inherits pg0's output handles. A wait for that output to close would last until the timeout, so pg0 writes to a
+   * file instead of a pipe, and the wait ends with pg0's exit.
+   */
   private async run(args: string[]) {
     const state = join(this.paths.root, "pg0");
     await mkdir(state, { recursive: true, mode: 0o700 });
-    const result = await realExec(await executable(this.paths), args, {
-      timeoutMs: 600_000,
-      env: { ...process.env, LC_ALL: "C", PG0_HOME: state, PG0_INSTALLATION_DIR: join(state, "installation"), PG0_PASSWORD: "flywheel" },
-    });
-    if (result.code !== 0) throw new Error(`pg0 ${args[0]} failed (${result.code}): ${result.stderr.trim()}`);
+    const file = await executable(this.paths);
+    const outputFile = join(state, `${args[0]}.log`);
+    const output = openSync(outputFile, "w", 0o600);
+    let code: number;
+    try {
+      code = await new Promise<number>((resolve) => {
+        const child = spawn(file, args, {
+          env: { ...process.env, LC_ALL: "C", PG0_HOME: state, PG0_INSTALLATION_DIR: join(state, "installation"), PG0_PASSWORD: "flywheel" },
+          stdio: ["ignore", output, output],
+          windowsHide: true,
+        });
+        const timer = setTimeout(() => child.kill(), 600_000);
+        child.on("error", (error) => {
+          clearTimeout(timer);
+          appendFileSync(outputFile, error.message);
+          resolve(127);
+        });
+        child.on("exit", (exitCode, signal) => {
+          clearTimeout(timer);
+          resolve(exitCode ?? (signal ? 124 : 1));
+        });
+      });
+    } finally {
+      closeSync(output);
+    }
+    if (code !== 0) throw new Error(`pg0 ${args[0]} failed (${code}): ${readFileSync(outputFile, "utf8").trim()}`);
   }
 
   start() {
