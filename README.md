@@ -42,6 +42,8 @@ The catalog is a shortcut for a team someone has already designed. Inspect its r
 
 You’ll need Node.js 22.19 or newer. Onboarding detects Claude Code and Codex on your path and lets you choose a subscription or API key for each harness.
 
+On Windows, Flywheel runs in your terminal instead of as a background service. Read the [Windows notes](flywheel-docs/docs/get-started/install.md#windows) before you start.
+
 ```bash
 npx @hindsightai/flywheel onboard
 ```

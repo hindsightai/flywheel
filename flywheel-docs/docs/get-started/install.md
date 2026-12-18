@@ -10,10 +10,26 @@ In this tutorial you install Flywheel with one command, answer the onboarding qu
 You need:
 
 - Node.js 22.19.0 or newer. Check with `node --version`.
-- macOS, or Linux with a systemd user session. On other systems onboarding cannot install the background service, and Flywheel runs in your terminal.
+- macOS, or Linux with a systemd user session. On other systems onboarding cannot install the background service, and Flywheel runs in your terminal. On Windows, read [Windows](#windows) first.
 - A way to pay for a coding agent. Agents run on Claude Code or Codex. You can sign in with a Claude or ChatGPT subscription, or use an Anthropic or OpenAI API key.
 - An API key from Anthropic, OpenAI or Gemini for the memory model. You can use an Ollama server instead, which needs no key.
 - Several GB of free disk space. The memory service downloads several GB on its first start.
+
+## Windows
+
+Flywheel runs natively on Windows 11. Onboarding cannot install a background service there, so Flywheel runs in the terminal you start it from.
+
+- Run onboarding from a terminal that is not running as administrator. The embedded Postgres refuses to start under an administrator account.
+- The web app cannot sign you in to Claude Code on Windows. Run `claude auth login` in a terminal, then click **Check again** in the web app.
+
+To run Flywheel in a container instead, install Docker Engine in a WSL 2 distro with the Ubuntu steps in [Docker's documentation](https://docs.docker.com/engine/install/ubuntu/), then follow [Run Flywheel with Docker](../self-hosting/docker.md). WSL shuts a distro down 15 seconds after its last terminal closes, and the container stops with it. To keep the distro running, create `.wslconfig` in `%UserProfile%` with these lines:
+
+```ini
+[general]
+instanceIdleTimeout=-1
+```
+
+WSL reads the file when it restarts. Close every WSL terminal, wait about 8 seconds, then start the distro again. Microsoft documents the setting in [Advanced settings configuration in WSL](https://learn.microsoft.com/en-us/windows/wsl/wsl-config#general-wsl-settings). Turning on systemd in the distro does not keep it running.
 
 ## 1. Run onboarding
 
