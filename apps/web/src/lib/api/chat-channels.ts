@@ -103,7 +103,7 @@ export function usePatchChatEndpoint(companyId: string) {
  * This list is the point of the section it feeds. A channel refuses an unlinked person — that is the security
  * rule and it is the right default — but until now it refused them *silently*, which from the operator's chair
  * is indistinguishable from the product being broken: a colleague posts in `#marketing`, nothing happens, and
- * nowhere in Flywheel says why. See `docs/superpowers/archive/research/2026-10-21-who-may-do-what.md`, scenario 1.
+ * nowhere in Flywheel says why.
  */
 export function useChatPrincipals(companyId: string, endpointId: string) {
   return useQuery({

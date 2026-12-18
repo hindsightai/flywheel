@@ -12,42 +12,15 @@ When verifying a shared change, include a different business function or a custo
 
 Never create a business-function-specific database table. Represent the structured data a function needs through shared models and function-scoped declarations. Use declared work-product types and fields, evidence definitions, measures, facts, and KPIs as appropriate. Extend the shared model when a new data shape requires it.
 
-## Read this first
+## Start here
 
-Flywheel is an agentic operating system. Agents run real business functions. They get better on their own as they
-work, from their own results and from what a person tells them. Memory drives that. The test: a person picks the
-YouTube channel entry and spends 15 minutes on setup. A month later the channel has 100,000 views a day, after
-steady growth. The agents chose what to try, measured it, and kept what works.
-
-Before you plan, write code, or judge whether a screen is right, read, in this order:
-
-- `docs/superpowers/README.md`: what is live. The live plans, eleven specs, three mocks.
-- `docs/superpowers/plans/`: the live plans that `docs/superpowers/README.md` lists. Work from those and nothing else.
-  `2026-11-12-media-parity.md` holds the media work. Its ledger in `parity/ledger.yaml` lists every capability of
-  the live media network.
-- `docs/superpowers/specs/2026-10-31-data-strategy.md`: what the plan builds and why. Five things hold all the data
-  a person needs: mission, rules, agents, tasks and memory.
-- `docs/superpowers/specs/2026-10-31-changing-how-work-behaves-hotsauce-vs-paperclip.md`: the gap analysis the
-  plan reads before any task.
-- `docs/superpowers/specs/2026-10-30-hotsauce-ui-walkthrough.md`: every screen, and what is wrong on it.
-- `docs/superpowers/specs/mocks/`: three HTML mocks. Open them in a browser. They are the visual
-  source of truth.
-- `docs/superpowers/specs/2026-10-28-the-ux-we-are-building.md`: the rules. Section 6 says what
-  must hold. Section 7 lists the open questions. Do not close one by guessing.
-- `docs/superpowers/specs/2026-10-28-the-solution-catalog.md`: what a catalog entry contains.
-- `docs/superpowers/specs/2026-10-31-delegation-audit-routines-hotsauce-vs-paperclip.md`: the comparison the
-  last plan acted on.
-- `docs/superpowers/specs/2026-10-30-memory-battlecards-run-three.md`: the run the last plan acted on.
+Read [the README](README.md) for setup and [the Flywheel guides](flywheel-docs/docs/) for product behavior.
+For changes to catalog teams, inspect [the catalog packages](packages/skills-catalog/) and their tests.
+Use the [CI workflow](.github/workflows/ci.yml) to find the checks for your change.
 
 Do not use the words objective, key result, assumption, org proposal, workstream, Chief of Staff or
 company in new work. They name things we removed. The organization is an organization. `pnpm
 lint:words` fails the build on any of them in `apps/web/src/messages/en.json`.
-
-### Everything else is archived
-
-`docs/superpowers/archive/` holds every earlier plan, spec and hand-off note. Read one only to learn
-why some code is the way it is. Never take work from one. Their phase numbers collide with each other
-and name things the product removed. The live plan uses parts, not phases.
 
 A tooling fact that cost a night: `pnpm -s typecheck` prints nothing on failure. Run `pnpm typecheck`
 and read the exit code. Never pipe it into `head`.

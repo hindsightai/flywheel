@@ -11,7 +11,6 @@ import { useSetupPrompt } from "@/lib/api/setup-prompt";
  *
  * The sentence points at the setup page, `/setup.md`, which gives the assistant the steps. The dialog shows the
  * sentence before it is copied, as text the person can select, so a browser that refuses the clipboard still works.
- * Spec: `docs/superpowers/specs/2026-11-04-setup-from-an-assistant.md`, section 4.
  */
 export function CopySetupPrompt({ quiet = false }: { quiet?: boolean }) {
   const t = useTranslations("catalog.setupPrompt");

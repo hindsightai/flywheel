@@ -5,10 +5,7 @@ import type { MemberRole } from "./roles";
  * What a *person* may do, as a closed list.
  *
  * `CLAIMS` in `claims.ts` is the sibling of this and answers the other question: what an *agent* may do. The two
- * namespaces are deliberately separate and deliberately shaped alike. Keeping them separate is the point —
- * `docs/superpowers/archive/research/2026-10-21-who-may-do-what.md` records that an agent's fences were built and the
- * person-side gate in front of them was not, so an attacker with any access to the product did not have to
- * defeat the trust model: they could edit it. Every capability below is one of those gates.
+ * namespaces are deliberately separate and deliberately shaped alike. These capabilities govern who may change an agent’s permissions.
  *
  * A capability names a *decision*, not a route. `agents:configure` covers the permissions select, the harness,
  * and the tool bindings, because those are one decision — "change what this agent may do" — and splitting them

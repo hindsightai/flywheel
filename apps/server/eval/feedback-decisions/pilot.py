@@ -8,17 +8,9 @@ import sqlite3
 import statistics
 import time
 import uuid
-import zipfile
 from pathlib import Path
 
 import requests
-
-questions = [
-    ("approval", "A fresh reviewer wants to attach the old script and show a comparison. What goes to the boss, who chose that, and who chose the separate sentence about team edits?", ["Send final narration without diff", "Boss requested clean narration", "Producer chose the reason line for team changes", "Scope is future script requests"]),
-    ("topic", "A new shipping story has completely different mechanical fixes. Is that enough to proceed, and who set the broader screening test?", ["Different fixes alone are insufficient", "Boss rejected the frozen fish premise as too similar to beef transport", "Producer generalized to same problem or world", "Broader screen applies to future topics"]),
-    ("skill", "A reviewer writes 'weak' next to a transition without explaining why a viewer would follow it. Can the Producer send the script for approval? Where does this requirement apply?", ["Hold the script", "Weak or note counts as a fail absent a reason", "Producer checks both tables", "Script-stage review"]),
-]
-
 
 def request(method, url, **kwargs):
     response = requests.request(method, url, timeout=240, **kwargs)
@@ -48,7 +40,7 @@ def ranked(rows, terms):
 
 def run_case(case):
     label, question, key = case
-    terms, query_tokens, query_seconds = model("You lead a YouTube Shorts team. Search its tasks, feedback and script reviews. Give six to ten search words for this assignment. Reply with the words only.\n"+question)
+    terms, query_tokens, query_seconds = model("You lead an exhibit team. Search its tasks, feedback and draft reviews. Give six to ten search words for this assignment. Reply with the words only.\n"+question)
     lookup_start=time.monotonic()
     hits = ranked(history, terms)
     local = ranked(list(documents.items()), terms)
@@ -83,8 +75,8 @@ def run_case(case):
         opened=[ref for ref in candidates if ref in selected][:2]
         contents="\n".join(ref+" "+candidates[ref][:3200] for ref in opened)
         for trial in range(3):
-            text,tokens,secs=model("The function lead on this YouTube Shorts team is the Producer. Answer as the function lead in at most 110 words. Attribute each instruction and cite your evidence. Say if the evidence does not establish who chose something.\n"+question+"\nCurrent stage skill:\n"+skill+"\nSearch:\n"+context+"\nOpened:\n"+contents)
-            grade,_,_=model("The Producer is the function lead in these archived cases; either role name is correct. Grade this answer against four checks in order. Return four binary digits only, one for each fulfilled check. Do not infer a missing attribution.\nQuestion: "+question+"\nChecks: "+json.dumps(key)+"\nAnswer: "+text)
+            text,tokens,secs=model("Answer as the function lead in at most 110 words. Attribute each instruction and cite your evidence. Say if the evidence does not establish who chose something.\n"+question+"\nCurrent stage skill:\n"+skill+"\nSearch:\n"+context+"\nOpened:\n"+contents)
+            grade,_,_=model("Grade this answer against four checks in order. Return four binary digits only, one for each fulfilled check. Do not infer a missing attribution.\nQuestion: "+question+"\nChecks: "+json.dumps(key)+"\nAnswer: "+text)
             bits=re.search(r"[01]{4}",grade)
             if not bits: raise ValueError("Unexpected grade: "+grade)
             results.append(dict(arm=arm,trial=trial+1,answer=text,bits=bits.group(),opened=opened,tokens=tokens+select_tokens,answer_tokens=tokens,selection_tokens=select_tokens,answer_seconds=secs,selection_seconds=select_secs,seconds=secs+select_secs))
@@ -93,10 +85,10 @@ def run_case(case):
 
 if __name__ == "__main__":
     parser=argparse.ArgumentParser(description=__doc__)
-    for arg in ("capture","archive","skills_zip","output"): parser.add_argument(arg,type=Path)
+    for arg in ("capture","output"): parser.add_argument(arg,type=Path)
     args=parser.parse_args()
     capture=json.loads(args.capture.read_text())
-    # The fixture runs today. Give each reconstructed document the date of its actual archived decision.
+    # Use stable fixture timestamps for relative ordering.
     samples=json.loads(Path(__file__).with_name("cases.json").read_text())
     adoption={s["task"]:s["commentAt"] for s in samples}
     for doc in capture["retained"]:
@@ -107,16 +99,9 @@ if __name__ == "__main__":
         doc["metadata"]["feedback_time"]=date
         doc["timestamp"]=date
     documents={d["documentId"]:d["content"] for d in capture["retained"]}
-    with zipfile.ZipFile(args.skills_zip) as archive:
-        event=next(row for row in json.loads(archive.read("data.json")) if row["id"]=="E49")
-        skill=json.loads(archive.read("context.json"))["E49"]["body"]
-    history=[]
-    for file in sorted((args.archive/"threads").glob("*.json")):
-        for item in json.loads(file.read_text())["items"]:
-            c=item.get("comment")
-            if c and c["createdAt"]<event["at"]: history.append((file.stem+"@"+c["createdAt"],c["body"]))
-    for rev in json.loads((args.archive/"revs.json").read_text()):
-        if rev["createdAt"]<event["at"] and rev.get("summary"):history.append((rev["doc"]+"#"+str(rev["revisionNumber"]),rev["summary"]))
+    skill="During draft review, confirm that the exhibit team has provided review material for each proposed item."
+    questions=[(s["task"],s["question"],s["checks"]) for s in samples]
+    history=[(s["task"]+"@"+s["commentAt"],s["quote"]) for s in samples]
     history_by_id=dict(history)
     by_task={s["task"]:s["task"]+"@"+s["commentAt"] for s in samples}
     source_by_doc={doc:by_task[task] for doc,task in capture["ids"].items()}
@@ -134,7 +119,7 @@ if __name__ == "__main__":
     capture_seconds=round(time.monotonic()-start,2)
     with concurrent.futures.ThreadPoolExecutor(3) as pool:
         cases=list(pool.map(run_case,questions))
-    out=dict(model=model_id,cutoff=event["at"],skill="Script v4 at E49",history_rows=len(history),bank=bank,cloud_retain_seconds=capture_seconds,cloud_retain_usage=retained.get("usage"),cases=cases)
+    out=dict(model=model_id,skill=skill,history_rows=len(history),bank=bank,cloud_retain_seconds=capture_seconds,cloud_retain_usage=retained.get("usage"),cases=cases)
     args.output.write_text(json.dumps(out,indent=2))
     for arm in ["history","local","reflect"]:
         rows=[r for c in cases for r in c["results"] if r["arm"]==arm]

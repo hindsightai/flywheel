@@ -1,8 +1,6 @@
 # The calibration of the decision model
 
-This runner sets the threshold of each decision of the decision model `hs-decide-1-flash`. It is Task A3 of
-`docs/superpowers/plans/2026-11-22-how-memory-drives-improvement.md`. Spec §10 of
-`docs/superpowers/specs/2026-11-22-how-memory-drives-improvement.md` says why a threshold needs a calibration.
+This runner sets the threshold of each decision of the decision model `hs-decide-1-flash`.
 
 The decision is D1.
 
