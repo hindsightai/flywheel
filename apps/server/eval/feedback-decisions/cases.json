@@ -1,25 +1,69 @@
 [
   {
-    "task":"MYORGA-184", "commentAt":"2026-12-01T02:27:26.410Z",
-    "quote":"never show me scripts in diff view. I only want to see the final narration that I will hear on the video.",
-    "changes":[
-      {"actor":"boss","text":"It carries no earlier version and marks no changes.","reason":"The earlier version made the approval request show a comparison."},
-      {"actor":"lead","text":"A team change the boss did not ask for gets one sentence in the reason line.","reason":"The Producer wanted the boss to know which edit came from the team."}
+    "task": "DEMO-LABEL",
+    "commentAt": "2025-01-01T12:00:00.000Z",
+    "quote": "For draft reviews, send the label at its printed size so I can judge the lettering.",
+    "changes": [
+      {
+        "actor": "boss",
+        "text": "Show the label at printed size in every draft review.",
+        "reason": "The boss wants to judge the lettering at the size visitors will read."
+      },
+      {
+        "actor": "lead",
+        "text": "Include the mounting height below the proof.",
+        "reason": "The lead added the height so reviewers can assess the viewing distance."
+      }
+    ],
+    "question": "A label proof is enlarged to fill the screen. What should a draft review contain, and who chose each detail?",
+    "checks": [
+      "Show the label at printed size",
+      "Attribute the size request to the boss",
+      "Attribute the mounting height to the lead",
+      "Apply these instructions to future draft reviews"
     ]
   },
   {
-    "task":"MYORGA-270", "commentAt":"2026-12-02T03:25:01.453Z",
-    "quote":"Uninteresting concept and too similar to the story we already did about beef transport.",
-    "changes":[
-      {"actor":"lead","text":"A topic that has the same enemy or the same world as an approved Short now counts as a repeat, even when the two share no fixes.","reason":"The conflict felt familiar even though the hardware differed."}
+    "task": "DEMO-ROUTE",
+    "commentAt": "2025-01-02T12:00:00.000Z",
+    "quote": "This courtyard walk uses the same three stops as the garden walk. Choose a route with different stops.",
+    "changes": [
+      {
+        "actor": "lead",
+        "text": "During draft review, compare the stops on each new walk with every approved walk.",
+        "reason": "The lead broadened the comparison beyond the two walks in the feedback."
+      }
+    ],
+    "question": "The courtyard route has a new title and the same stops. May it proceed and how should future walks be checked?",
+    "checks": [
+      "Revise the route to use different stops",
+      "The boss identified overlap with the garden walk",
+      "The lead generalized the check to all approved walks",
+      "Check during future draft reviews"
     ]
   },
   {
-    "task":"MYORGA-385", "commentAt":"2026-12-02T03:37:44.680Z",
-    "quote":"One concept at a time. Explain the build and format the message so I can read it.",
-    "changes":[
-      {"actor":"boss","text":"concepts go one at a time","reason":"The boss asked to review the concepts individually."},
-      {"actor":"lead","text":"Each one is laid out with headings and short parts, and has a \"How it's built\" part that says what the viewer sees for each problem and fix.","reason":"The Producer chose a presentation format for the boss's readability and build requirements."}
+    "task": "DEMO-CHIME",
+    "commentAt": "2025-01-03T12:00:00.000Z",
+    "quote": "Let me listen to each chime on its own before I choose one.",
+    "changes": [
+      {
+        "actor": "boss",
+        "text": "Provide separate playback for each candidate chime.",
+        "reason": "The boss wants to hear each candidate in isolation."
+      },
+      {
+        "actor": "lead",
+        "text": "Label every playback control with its duration.",
+        "reason": "The lead wants reviewers to distinguish clips with similar openings."
+      }
+    ],
+    "question": "The draft review offers one continuous audio track. What should change, who asked for it, and where does the added labeling rule apply?",
+    "checks": [
+      "Provide separate playback",
+      "The boss requested isolated chimes",
+      "The lead chose duration labels",
+      "Apply the labels on future draft reviews"
     ]
   }
 ]
