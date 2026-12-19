@@ -9,6 +9,12 @@ set -eu
 if [ "${FLYWHEEL_BROWSER_MODE:-page}" = "full" ]; then
   size="${FLYWHEEL_DISPLAY_SIZE:-1600x1000}"
   display="${DISPLAY:-:99}"
+  # After `docker kill`, a crash or a power cut, Xvfb's lock and socket stay in the container's /tmp, and
+  # `docker start` keeps them. Xvfb then refuses the display, and the container restarts forever. This script is
+  # the container's first process and starts the only Xvfb, so no live server can own these files.
+  number="${display#:}"
+  number="${number%%.*}"
+  rm -f "/tmp/.X${number}-lock" "/tmp/.X11-unix/X${number}"
   # No TCP listener: the display is reachable only by the processes in this container, over its socket.
   Xvfb "$display" -screen 0 "${size}x24" -nolisten tcp &
   export DISPLAY="$display"
