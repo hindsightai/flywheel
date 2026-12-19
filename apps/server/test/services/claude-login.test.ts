@@ -4,6 +4,7 @@ import { createClaudeLoginService, parseSetupTokenOutput, spawnSetupTokenPty, ty
 
 const fixture = readFileSync(new URL("../support/fixtures/claude-setup-token.txt", import.meta.url), "utf8");
 const inkFixture = readFileSync(new URL("../support/fixtures/claude-setup-token-ink.txt", import.meta.url), "utf8");
+const inkSuccessFixture = readFileSync(new URL("../support/fixtures/claude-setup-token-ink-success.txt", import.meta.url), "utf8");
 const COMPANY = "11111111-1111-7111-8111-111111111111";
 const OTHER_ID = "11111111-1111-7111-8111-111111111112";
 
@@ -54,6 +55,20 @@ describe("parseSetupTokenOutput", () => {
     expect(parsed.url).toMatch(/^https:\/\/claude\.com\/cai\/oauth\/authorize\?code=true&client_id=[^&]+&response_type=code&/);
     expect(parsed.url).toMatch(/&state=REDACTED$/);
     expect([...(parsed.url ?? "")].every((c) => c.charCodeAt(0) > 31 && c.charCodeAt(0) !== 127)).toBe(true);
+  });
+  it("reads the whole token that Claude Code 2.1.218 wraps over two lines", () => {
+    // Captured from a real sign-in, with the token replaced. The token is 108 characters: 79 on one line and 29 on
+    // the next. The export line shows `<token>`, not the token.
+    const parsed = parseSetupTokenOutput(inkSuccessFixture);
+    expect(parsed.token).toBe(`sk-ant-oat01-${"a".repeat(66)}${"b".repeat(29)}`);
+  });
+  it("waits for the end of a wrapped token", () => {
+    const head = "Your OAuth token (valid for 1 year):\r\n\r\n sk-ant-oat01-aaaa\r\u001b[1C\u001b[1Bbbbb";
+    expect(parseSetupTokenOutput(head).token).toBeNull();
+    expect(parseSetupTokenOutput(`${head}\r\n\r\nStore\u001b[8Gthis\u001b[13Gtoken`).token).toBe("sk-ant-oat01-aaaabbbb");
+  });
+  it("never takes the placeholder in the export line as a token", () => {
+    expect(parseSetupTokenOutput("Use this token by setting: export CLAUDE_CODE_OAUTH_TOKEN=<token>").token).toBeNull();
   });
   it("reads words that Ink separates with cursor moves", () => {
     expect(parseSetupTokenOutput("\u001b[2GPaste\u001b[8Gcode\u001b[13Ghere").promptSeen).toBe(true);
