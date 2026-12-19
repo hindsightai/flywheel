@@ -18,15 +18,22 @@ export interface ClaudeLoginDeps {
   settleMs?: number;
 }
 
-const URL_RE = /https:\/\/claude\.(?:ai|com)\/(?:cai\/)?oauth\/authorize\?[^\s"'<>]+/;
+// Ink prints the URL as a terminal link: the full address, BEL, then a copy cut at the terminal's width. The match
+// ends at the first control character, so it keeps only the full address. Built from character codes because a
+// control character in a regular-expression literal is what `no-control-regex` forbids.
+const CONTROL = `${String.fromCharCode(0)}-${String.fromCharCode(31)}${String.fromCharCode(127)}`;
+const URL_RE = new RegExp(`https://claude\\.(?:ai|com)/(?:cai/)?oauth/authorize\\?[^\\s"'<>${CONTROL}]+`);
 const PROMPT_RE = /paste\s+code\s+here/i;
 const TOKEN_RE = /CLAUDE_CODE_OAUTH_TOKEN=([A-Za-z0-9_\-.]+)/;
-// Ink redraws with ANSI escapes and carriage returns; strip them before matching. Built from the character code
-// because an escape character in a regular-expression literal is exactly what `no-control-regex` forbids.
-const ANSI_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[A-Za-z]`, "g");
+const ESC = String.fromCharCode(27);
+// Ink writes no space between words. It moves the cursor to the next word's column (`ESC [ n G`) or forward
+// (`ESC [ n C`). Each move becomes a space, so "Paste code here" keeps its words.
+const CURSOR_MOVE_RE = new RegExp(`${ESC}\\[[0-9]*[GC]`, "g");
+// Ink redraws with ANSI escapes and carriage returns; strip them before matching.
+const ANSI_RE = new RegExp(`${ESC}\\[[0-9;?]*[A-Za-z]`, "g");
 
 export function parseSetupTokenOutput(text: string): { url: string | null; promptSeen: boolean; token: string | null } {
-  const clean = text.replace(ANSI_RE, "").replace(/\r/g, "\n");
+  const clean = text.replace(CURSOR_MOVE_RE, " ").replace(ANSI_RE, "").replace(/\r/g, "\n");
   return { url: clean.match(URL_RE)?.[0] ?? null, promptSeen: PROMPT_RE.test(clean), token: clean.match(TOKEN_RE)?.[1] ?? null };
 }
 
