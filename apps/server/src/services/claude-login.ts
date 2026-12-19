@@ -24,7 +24,11 @@ export interface ClaudeLoginDeps {
 const CONTROL = `${String.fromCharCode(0)}-${String.fromCharCode(31)}${String.fromCharCode(127)}`;
 const URL_RE = new RegExp(`https://claude\\.(?:ai|com)/(?:cai/)?oauth/authorize\\?[^\\s"'<>${CONTROL}]+`);
 const PROMPT_RE = /paste\s+code\s+here/i;
+// Older Claude Code printed the token in the export line.
 const TOKEN_RE = /CLAUDE_CODE_OAUTH_TOKEN=([A-Za-z0-9_\-.]+)/;
+// Claude Code 2.1.218 prints the token on its own under this heading, and `<token>` in the export line. Ink wraps
+// the token at the terminal's width. The match ends at "Store this token", so it never takes half of a token.
+const WRAPPED_TOKEN_RE = /Your OAuth token[^:\n]*:\s*(sk-ant-[A-Za-z0-9_\-.\s]+?)\s*Store\s+this\s+token/i;
 const ESC = String.fromCharCode(27);
 // Ink writes no space between words. It moves the cursor to the next word's column (`ESC [ n G`) or forward
 // (`ESC [ n C`). Each move becomes a space, so "Paste code here" keeps its words.
@@ -34,7 +38,8 @@ const ANSI_RE = new RegExp(`${ESC}\\[[0-9;?]*[A-Za-z]`, "g");
 
 export function parseSetupTokenOutput(text: string): { url: string | null; promptSeen: boolean; token: string | null } {
   const clean = text.replace(CURSOR_MOVE_RE, " ").replace(ANSI_RE, "").replace(/\r/g, "\n");
-  return { url: clean.match(URL_RE)?.[0] ?? null, promptSeen: PROMPT_RE.test(clean), token: clean.match(TOKEN_RE)?.[1] ?? null };
+  const token = clean.match(WRAPPED_TOKEN_RE)?.[1]?.replace(/\s+/g, "") ?? clean.match(TOKEN_RE)?.[1] ?? null;
+  return { url: clean.match(URL_RE)?.[0] ?? null, promptSeen: PROMPT_RE.test(clean), token };
 }
 
 /**
