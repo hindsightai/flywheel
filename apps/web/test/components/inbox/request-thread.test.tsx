@@ -923,3 +923,29 @@ it.each([true, false])("shows the owner's question and change note once beside a
   await userEvent.click(screen.getByRole("button", { name: "Review version 2" }));
   expect(within(screen.getByRole("dialog")).getByText(passage)).toBeVisible();
 });
+
+it.each(["agent", "system"] as const)("shows one active North Star with the original %s message available", async kind => {
+  globalThis.__hosTestSearch = `item=${uid(1)}`;
+  const title = "Set the north star: Publishing";
+  const change = { statement: "Reach returning readers", body: "Publish weekly.", measureKeys: ["readers"] };
+  const ask = { agentId: ids.writer, change, reason: "Keep readers engaged." };
+  const approval = interaction({ kind: "approve", title, payload: {
+    title, detail: "Confirm this goal.", ruleId: uid(91),
+    effect: { kind: "change_north_star", businessFunctionId: ids.functionId, ...ask, asks: [ask] },
+    subject: { kind: "north_star", businessFunctionId: ids.functionId, current: null,
+      proposed: { statement: change.statement, body: change.body, measures: [{ key: "readers", name: "Readers" }] } },
+  } });
+  const message = (n: number, current: boolean): RequestThreadMessage => ({
+    id: uid(n + 20), createdAt, attachments: [], attempt: cut(n, current).attempt,
+    sender: kind === "agent" ? sender : { kind, id: null, role: "System", team: sender.team },
+    body: current ? "Original proposal and context." : "Earlier proposal.",
+  });
+  const thread = { ...review(), subject: title, interaction: approval, messages: [message(1, false), message(2, true)] };
+  mockFetch(routes(() => thread));
+  renderWithProviders(<MailboxPage />, { company: company() });
+  expect(await screen.findByTestId("north-star-statement")).toHaveTextContent(change.statement);
+  expect(screen.getByText("Earlier proposal.")).toBeVisible();
+  expect(screen.queryByText("Original proposal and context.")).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Original message" }));
+  expect(screen.getByText("Original proposal and context.")).toBeVisible();
+});

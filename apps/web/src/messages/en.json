@@ -114,6 +114,7 @@
     "documentChanges": "Changes from the previous version",
     "evidenceUnavailable": "The review evidence is unavailable.",
     "requestOutcome": "{outcome, select, answered {Answered} reply_received {Reply received} accepted {Accepted} refused {Declined} superseded {Replaced} cancelled {Closed} connected {Connected} replaced {Replaced} other {{fallback}}}",
+    "originalMessage": "Original message",
     "replyToRole": "Reply to {role}",
     "requestChanged": "The request changed while you were writing. Review the latest message before sending your reply.",
     "keepReply": "Keep reply for this update",
