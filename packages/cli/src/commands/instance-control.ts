@@ -1,5 +1,6 @@
 import { readFileSync, rmSync } from "node:fs";
 import pc from "picocolors";
+import { clearPostgresFailure, checkPostgresFailure } from "../postgres-start";
 import { readConfig, shownUrl } from "../config";
 import { realExec, type Exec } from "../exec";
 import type { InstancePaths } from "../home";
@@ -43,9 +44,14 @@ export async function startService(paths: InstancePaths, manager: ServiceControl
     say(`Instance ${paths.instanceId} already runs in ${manager.name} at ${shownUrl(config)}.`);
     return;
   }
+  clearPostgresFailure(paths);
   await manager.start();
   const clock = deps.clock ?? realClock;
-  const health = await waitHealthy(config, { fetch: deps.fetch ?? fetch, limitMs: READY_LIMIT_MS, gone: manager.exited, ...clock });
+  const gone = async () => {
+    checkPostgresFailure(paths);
+    return manager.exited?.() ?? null;
+  };
+  const health = await waitHealthy(config, { fetch: deps.fetch ?? fetch, limitMs: READY_LIMIT_MS, gone, ...clock });
   if (!health.ok) throw new Error(`${manager.name} started, but ${health.reason}. See ${paths.logs}`);
   say(`Started ${manager.name}. Ready at ${pc.cyan(shownUrl(config))}`);
 }
