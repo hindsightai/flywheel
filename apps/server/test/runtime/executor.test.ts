@@ -29,9 +29,9 @@ const me = () => ({ kind: "agent" as const, id: agentId });
  * Part 9, Task 9.4: an installed YouTube team, opened. The person answers setup with these words and accepts the
  * plan. The lead hires the roles. Then the Editor has one task of the function.
  */
-async function anOpenedTeam(words: string) {
+async function anOpenedTeam(words: string, additionalInstructions = "") {
   const actor = { kind: "user" as const, id: ctx.operator.id };
-  const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "Example channel", variables: {}, harness: { kind: "fake", model: null } }, actor);
+  const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "Example channel", additionalInstructions, variables: {}, harness: { kind: "fake", model: null } }, actor);
   await openThePlan(ctx, companyId, made, "run-a-youtube-channel", words);
   const [editor] = await ctx.db.select().from(agents).where(and(eq(agents.teamId, made.teamId), eq(agents.solutionRoleKey, "editor")));
   const begun = await ctx.services.tasks.create(companyId, TaskCreate.parse({ title: "Script the next video", businessFunctionId: made.businessFunctionId, assignee: { kind: "agent", id: editor!.id } }), actor);
@@ -577,13 +577,25 @@ describe("result contract", () => {
     expect(call, "a run of the Editor").toBeDefined();
     expect(call!.systemPrompt).toContain("Cut every draft by a third.");
   });
+  it("gives the custom lead the assignment limits and distinguishes them from requests for standing rules", async () => {
+    const limits = "Keep the work internal. Use public research. Do not contact anyone or publish externally.";
+    const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", {
+      name: "", team: { kind: "new", name: "Competitive intelligence" }, variables: {},
+      harness: { kind: "fake", model: null }, want: "Maintain competitive sales battlecards.", additionalInstructions: limits,
+    }, { kind: "user", id: ctx.operator.id });
+    await run();
+    const call = ctx.fakeAdapter.calls.find((c) => made.taskIds.includes(c.env.FLYWHEEL_TASK_ID!));
+    expect(call?.prompt).toContain(limits);
+    expect(call?.systemPrompt).toContain("Do not use propose_rule to repeat or distribute those instructions");
+  });
+
   /**
    * The run of a function's task reads what the person told the team.
    *
    * Before this the answer sat on the closed setup item, and the agent asked the person the question again.
    */
   it("the prompt of a function's task names the function and the boss's answer, and never a case", async () => {
-    const { made, begun } = await anOpenedTeam("One subject, one video each.");
+    const { made, begun } = await anOpenedTeam("One subject, one video each.", "Keep drafts internal.");
     await run();
     const call = ctx.fakeAdapter.calls.find((c) => c.env.FLYWHEEL_TASK_ID === begun.id);
     expect(call, "a run on the Editor's task").toBeDefined();
@@ -591,6 +603,7 @@ describe("result contract", () => {
     expect(call!.prompt).toContain(`businessFunctionId ${made.businessFunctionId}. pipelineId ${made.pipelineId}.`);
     expect(call!.prompt).toMatch(/- Document: "What the boss told the team", key "[a-z-]+", documentId [0-9a-f-]{36}, [\d,]+ characters, changed \d{4}-\d{2}-\d{2}\./);
     expect(call!.prompt).toContain("One subject, one video each.");
+    expect(call!.prompt).toContain("Keep drafts internal.");
     expect(call!.prompt).not.toMatch(/work item|read_case_context|_case\b/);
   });
   /**
