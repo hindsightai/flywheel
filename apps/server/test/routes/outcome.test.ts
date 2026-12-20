@@ -192,6 +192,20 @@ describe("POST /agents/me/north-star/changes", () => {
     expect((await requests()).map((row) => row.title)).toEqual(["Set the north star: Site"]);
   });
 
+  it("keeps the full North Star notice and reply owner without asking for a second explanation", async () => {
+    await guardrail();
+    const { request } = await (await change(lead, { body: "Focus on returning readers." })).json();
+    const base = `/api/v1/companies/${companyId}/mailbox/conversations`;
+    const list = async () => (await ctx.request("GET", base)).json();
+    const id = (await list()).aliases[`question:${request.id}`];
+    expect((await list()).aliases[`question:${request.id}`]).toBe(id);
+    const thread = await (await ctx.request("GET", base + "/" + id)).json();
+    expect(thread).toMatchObject({ ownerAgentId: lead.id, needsAction: true,
+      messages: [{ body: expect.stringContaining("Focus on returning readers.") }] });
+    const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.companyId, companyId));
+    expect(wakes.filter(wake => wake.payload?.legacyRequests)).toHaveLength(0);
+  });
+
   it("keeps one revised proposal for the Inbox correction across tasks and after approval", async () => {
     await guardrail();
     const initial = await change(lead);

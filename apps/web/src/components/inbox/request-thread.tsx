@@ -20,6 +20,7 @@ import { ErrorState } from "@/components/error-state";
 import { DocumentReviewSession, ReviewDiscoveryStatus, useDocumentReviewSession } from "@/components/review/document-review-session";
 import { Markdown } from "@/components/markdown";
 import { CardSkeleton } from "@/components/page-skeleton";
+import { Disclosure } from "@/components/disclosure";
 import { InteractionCard } from "@/components/tasks/interaction-card";
 import { RequestSubject } from "@/components/tasks/request-subject";
 import { RequestFile } from "@/components/tasks/request-files";
@@ -334,14 +335,23 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
       approve={approve} error={decision.error?.message} />;
   };
   const ownerActions = currentReview ? <DocumentReviewSession session={currentReview} slug={company.slug} renderActions={renderReviewActions} actionsOnly /> : renderReviewActions();
-  const controls = (!messageId || messageId === (workReview ? activeMessage?.id : last)) && <>
+  const showControls = !messageId || messageId === (workReview ? activeMessage?.id : last);
+  const details = discovery.status === "ineligible" && approval && !activeMessage?.review && !(hasDocument && !payload?.effect)
+    ? <InteractionCard interaction={approval} companyId={company.id} hideDocumentSubject={hasDocument && !sourceAction} threadMode={sourceAction ? "native" : "details"} />
+    : null;
+  // Keep the full notice in history and in views where the matching decision isn't shown.
+  const inlineProposal = showControls && !workReview && thread.currentAttemptId && live.length > 0 && details &&
+    approval?.status === "pending" && activeMessage?.attempt?.status === "open" && !activeMessage.receipt &&
+    (!messageId || activeMessage.id === messageId) &&
+    payload?.effect?.kind === "change_north_star" && payload.subject?.kind === "north_star";
+  const controls = showControls && <>
       {thread.waitingReason && <p role="status" className="text-sm font-medium">{t(thread.waitingReason === "feedback" ? "feedbackDelivered" : thread.waitingReason === "request_changes" ? "waitingForChanges" : "waitingForReply", { role: recipient || t("agentSender") })}</p>}
       {!workReview && thread.currentAttemptId && !currentReview && !pinnedReview && (nested || decisionLabel) && <h3 className="font-medium">{heading}</h3>}
       {thread.currentAttemptId && returnedTerms && <Markdown slug={company.slug}>{returnedTerms.body}</Markdown>}
       {!workReview && thread.currentAttemptId && !!live.length && (
         <div key={thread.currentAttemptId} className="grid gap-3">
           {sourceAction && ask && !ask.verifying && (!ask.expectedAttemptId || ask.expectedAttemptId === thread.currentAttemptId) && <BrowserRequest ask={{ ...ask, requestThreadId: thread.id, expectedAttemptId: thread.currentAttemptId }} returnTo={returnTo} />}
-          {discovery.status === "ineligible" && approval && !activeMessage?.review && !(hasDocument && !payload?.effect) && <InteractionCard interaction={approval} companyId={company.id} hideDocumentSubject={hasDocument && !sourceAction} threadMode={sourceAction ? "native" : "details"} />}
+          {!inlineProposal && details}
           {slot && task.data && canAnswer && !ask && <MailConnection taskId={task.data.id} hideSkip={canSkipConnection} />}
           {sourceAction && !ask && !thread.interaction && row && <MailDecision row={row} inThread />}
           {!hasDocument && (choiceQuestion ? questionControls : decisionControls)}
@@ -419,7 +429,12 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
           return (
             <ThreadMessage key={message.id} kind={message.sender.kind} sender={message.sender.kind === "user" && message.sender.id === boss ? t("you") : message.sender.role}
               agentId={message.sender.id} team={message.sender.team} at={message.createdAt}>
-              {message.receipt ? <p className="whitespace-pre-wrap break-words">{message.body}</p> :
+              {inlineProposal && message === activeMessage ? <>
+                {details}
+                <Disclosure label={t("originalMessage")}>
+                  <Markdown slug={company.slug} topHeading={3} className="max-w-[70ch] break-words text-[15px] leading-7">{message.body}</Markdown>
+                </Disclosure>
+              </> : message.receipt ? <p className="whitespace-pre-wrap break-words">{message.body}</p> :
                 <Markdown slug={company.slug} pinnedReviewMaterial={message.attempt && message.sender.kind === "agent" ? text : null} topHeading={3} className="max-w-[70ch] break-words text-[15px] leading-7">{message.body}</Markdown>}
               {workReview && message === activeMessage && !review && !hasDocument && payload?.subject &&
                 <RequestSubject subject={payload.subject} tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} />}
