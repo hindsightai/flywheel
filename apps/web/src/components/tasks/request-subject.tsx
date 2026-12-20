@@ -30,6 +30,23 @@ export function RequestSubject({ subject, compact = false, tests }: { subject: A
     </p>
   ) : null;
 
+  if (subject.kind === "north_star") {
+    return (
+      <div className="grid min-w-0 gap-4 border-l-2 border-border pl-4">
+        {subject.current && <NorthStarCard testId="north-star-current" heading={t("northStarCurrent")} measuresLabel={t("northStarMeasuredBy")} star={subject.current} />}
+        <section data-testid="north-star-proposed" className="grid gap-2">
+          <h3 className="text-sm font-medium text-muted-foreground">{t("proposedNorthStar")}</h3>
+          <p data-testid="north-star-statement" className="text-[15px] font-semibold leading-6">{subject.proposed.statement}</p>
+          {subject.proposed.body && <Markdown className="text-[15px] leading-6">{subject.proposed.body}</Markdown>}
+          <h4 className="mt-2 text-sm font-medium text-muted-foreground">{t("northStarMeasuredBy")}</h4>
+          <ul className="list-disc pl-5 text-sm leading-6 marker:text-muted-foreground">
+            {subject.proposed.measures.map(measure => <li key={measure.key}>{measure.name}</li>)}
+          </ul>
+        </section>
+      </div>
+    );
+  }
+
   if (subject.kind === "unrenderable") {
     return (
       <div className="flex flex-col gap-3">
