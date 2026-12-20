@@ -3,7 +3,7 @@ import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, documentR
 import { AGENT_ROLE_CHARTERS, MeasureDefine, START_FROM_NOTHING, WATCH_COMPETITORS } from "@hindsightai/shared";
 import { generateAgentKey } from "../../src/auth/agent-keys";
 import { leadOfPipeline } from "../../src/repos/function-of-task";
-import { boundAgent, createCompany, hireAgent, startRun } from "../support/fixtures";
+import { boundAgent, createTask, createCompany, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { expectFactLines } from "../support/fact-lines";
 import { sectionNamed } from "../runtime/prompt/base";
@@ -69,6 +69,90 @@ async function aTeamFromNothing(solutionKey: string = START_FROM_NOTHING.key, wa
 }
 
 const by = () => ({ kind: "user" as const, id: ctx.operator.id });
+
+describe("one plan decision across tasks", () => {
+  async function setup(key = START_FROM_NOTHING.key) {
+    const team = await aTeamFromNothing(key);
+    const businessFunctionId = team.made.businessFunctionId;
+    const other = await createTask(ctx, companyId, { title: "Track competitor activity", assignee: { kind: "agent", id: team.lead } });
+    const run = await startRun(ctx, companyId, team.lead, other.id);
+    const auth = boundAgent(team.auth.authorization!.replace("Bearer ", ""), run.id);
+    const ask = () => ctx.request("POST", "/api/v1/agents/me/plan/approval", { businessFunctionId }, auth);
+    const inbox = `/api/v1/companies/${companyId}/mailbox/conversations`;
+    const get = async (path: string) => (await ctx.request("GET", path)).json();
+    const thread = async (id: string) => inbox + "/" + (await get(inbox)).aliases["question:" + id];
+    const accept = (id: string, shownAttemptId: string) => ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${id}/accept`, { shownAttemptId });
+    await team.writePlan({ body: aPlan("First"), reason: "First version." });
+    return { ...team, other, ask, get, thread, accept };
+  }
+
+  it("serializes two initial asks from different tasks for one function", async () => {
+    const team = await setup("watch-competitors");
+    const [a, b] = await Promise.all([team.requestApproval(), team.ask()]);
+    expect([a.status, b.status]).toEqual([201, 201]);
+    expect((await a.json()).id).toBe((await b.json()).id);
+  });
+
+  it("replaces the visible attempt once, rejects the old click and delivers one decision", async () => {
+    const team = await setup();
+    const first = await (await team.requestApproval()).json();
+    const path = await team.thread(first.id);
+    const before = await team.get(path);
+    expect(before.currentAttemptId).toBeTruthy();
+    await team.writePlan({ body: aPlan("Track daily posts"), reason: "Added daily monitoring.", hires: [{ role: "researcher", name: "Competitor watcher" }] });
+    const second = await (await team.ask()).json();
+    expect(second.id).toBe(first.id);
+    const after = await team.get(path);
+    expect(after.currentAttemptId).not.toBe(before.currentAttemptId);
+    expect(after.messages.at(-1).body).toContain("Competitor watcher");
+    expect(after.messages.at(-1).document.body).toBe(aPlan("Track daily posts"));
+    expect(after.messages[0].document).toBeUndefined();
+    expect((await team.accept(first.id, before.currentAttemptId)).status).toBe(409);
+    expect((await team.plan()).acceptedAt).toBeNull();
+    expect((await team.accept(first.id, after.currentAttemptId)).status).toBe(200);
+    expect((await team.plan()).acceptedRevisionNumber).toBe(2);
+    expect((await team.get(path)).needsAction).toBe(false);
+    const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.companyId, companyId));
+    expect(wakes.filter(w => w.payload.interactionId === first.id)).toHaveLength(1);
+  });
+
+  it("rejects a plan changed outside the approval flow until the lead refreshes it", async () => {
+    const team = await setup();
+    const first = await (await team.requestApproval()).json();
+    const path = await team.thread(first.id);
+    const before = await team.get(path);
+    const { document } = await team.plan();
+    await ctx.services.documents.revise(companyId, document.id, { body: aPlan("Revised"), summary: "Added scope." }, by());
+    expect((await team.accept(first.id, before.currentAttemptId)).status).toBe(409);
+    expect((await team.plan()).acceptedAt).toBeNull();
+    expect((await (await team.ask()).json()).id).toBe(first.id);
+    const current = await team.get(path);
+    expect(current.currentAttemptId).not.toBe(before.currentAttemptId);
+    const approve = () => ctx.request("POST", path + "/act", { attemptId: current.currentAttemptId, deliveryKey: newId(),
+      action: "approve", input: { shownDocument: current.messages.at(-1).document.decisionVersion } });
+    const results = await Promise.all([approve(), approve()]);
+    expect(results.map(r => r.status).sort()).toEqual([200, 409]);
+    expect((await team.plan()).acceptedRevisionNumber).toBe(2);
+  });
+
+  it("retires a legacy sibling on acceptance without withdrawing unrelated approvals", async () => {
+    const team = await setup();
+    const first = await (await team.requestApproval()).json();
+    const open = (payload: typeof first.payload) => ctx.db.transaction(tx => ctx.services.interactions.requestApprovalWithin(tx, companyId, team.other.id, payload, { kind: "agent", id: team.lead }));
+    const duplicate = await open(first.payload);
+    const unrelated = await open({ title: "Review sources" });
+    const path = await team.thread(duplicate.id);
+    const attempt = (await team.get(path)).currentAttemptId;
+    const current = await team.get(await team.thread(first.id));
+    expect((await team.accept(first.id, current.currentAttemptId)).status).toBe(200);
+    expect((await team.get(path)).needsAction).toBe(false);
+    expect((await team.accept(duplicate.id, attempt)).status).toBe(409);
+    const rows = await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, companyId));
+    expect(rows.find(r => r.id === duplicate.id)?.status).toBe("withdrawn");
+    expect(rows.find(r => r.id === unrelated.id)?.status).toBe("pending");
+    expect((await team.plan()).request).toMatchObject({ id: first.id, status: "accepted" });
+  });
+});
 
 describe("no plan before the boss confirms the north star", () => {
   const propose = (team: Awaited<ReturnType<typeof aTeamFromNothing>>, statement = "Sellers win more deals against the three rivals.") =>

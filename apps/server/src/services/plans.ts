@@ -2,16 +2,21 @@ import { isDeepStrictEqual } from "node:util";
 import { resolvePlanDelivery } from "./delivery-scope";
 import { functionDefinition } from "../repos/function-definition";
 import { and, desc, eq, isNotNull, lt, or, sql } from "drizzle-orm";
-import { businessFunctions, newId, taskInteractions, teams, type Database, type Executor } from "@hindsightai/db";
+import { businessFunctions, newId, requestThreads, taskInteractions, teams, type Database, type Executor, type Tx } from "@hindsightai/db";
 import { ANY_WORK_CATEGORY, PLAN_DOCUMENT, AGENT_ROLES, defaultTeamName, PLAN_MAX_CHARS, type SolutionRole, type ApprovePayload, type BusinessFunctionPlan, type PlanAcceptedNow, type PlanApprovalCreate, type PlanHire, type PlanWrite, type PlanWritten, type RequestEffect, type TaskInteraction } from "@hindsightai/shared";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { reach } from "./milestones";
 import { activeNorthStarOf, northStarShown } from "./north-stars";
-import { findFunction } from "../repos/business-functions";
+import { findFunction, findFunctionForUpdate } from "../repos/business-functions";
 import { functionOfAgent, leadOfFunction } from "../repos/function-of-task";
 import * as documentRepo from "../repos/documents";
-import { findOpenApproveForEffect, toTaskInteraction } from "../repos/interactions";
+import { withOpenRequestAndFunction } from "./held-acts";
+import { retryOnLockConflict } from "../db/errors";
+import { findRun } from "../repos/runs";
+import { appendRequestAttempt, appendRequestMessage, closeRequestAttemptForSource, findRequestThreadBySource } from "../repos/request-threads";
+import { interactionRequestActions } from "./request-thread-authorship";
+import { findOpenApproveForEffect, toTaskInteraction, updateInteraction, type InteractionRow } from "../repos/interactions";
 import { insertActivity } from "../repos/task-activity";
 import { moveTeamSlug, teamSlugsTaken } from "../repos/teams";
 import { listHoldingRules, NO_RULES, type RuleRow } from "../repos/rules";
@@ -176,8 +181,8 @@ export async function assertMayHire(db: Executor, companyId: string, hirer: Hire
   }
 }
 
-/** The newest request to accept the function's plan, in any status. */
-async function newestRequest(db: Executor, companyId: string, businessFunctionId: string) {
+/** An accepted plan takes precedence over a newer duplicate withdrawn in the same transaction. */
+async function planRequest(db: Executor, companyId: string, businessFunctionId: string) {
   const [row] = await db
     .select()
     .from(taskInteractions)
@@ -189,7 +194,7 @@ async function newestRequest(db: Executor, companyId: string, businessFunctionId
         sql`${taskInteractions.payload}->'effect'->>'businessFunctionId' = ${businessFunctionId}`,
       ),
     )
-    .orderBy(desc(taskInteractions.createdAt), desc(taskInteractions.id))
+    .orderBy(desc(sql`${taskInteractions.status} = 'accepted'`), desc(taskInteractions.createdAt), desc(taskInteractions.id))
     .limit(1);
   return row ?? null;
 }
@@ -202,7 +207,7 @@ export interface PlanServiceDeps {
   log: Logger;
   documents: Pick<DocumentService, "get">;
   agentApi: Pick<AgentApiService, "upsertDocument">;
-  interactions: Pick<InteractionService, "requestFromAgent" | "refreshApprovalWithin">;
+  interactions: Pick<InteractionService, "requestApprovalWithin" | "reopenWithin">;
 }
 
 export function createPlanService(deps: PlanServiceDeps) {
@@ -229,7 +234,7 @@ export function createPlanService(deps: PlanServiceDeps) {
    * which the boss never saw.
    */
   async function decidedRevisionOf(companyId: string, businessFunctionId: string, documentId: string, currentNumber: number, ex: Executor) {
-    const request = await newestRequest(ex, companyId, businessFunctionId);
+    const request = await planRequest(ex, companyId, businessFunctionId);
     const shown = (request?.payload as { subject?: { kind?: string; revisionNumber?: number; previousRevisionNumber?: number | null } } | undefined)?.subject;
     if (!request || shown?.kind !== "plan" || shown.revisionNumber === undefined) return null;
     const decided = DECIDED.includes(request.status) && shown.revisionNumber !== currentNumber;
@@ -263,13 +268,37 @@ export function createPlanService(deps: PlanServiceDeps) {
     };
   }
 
+  // The function owns the decision. Keep its original task for delivery, even when another run revises the plan.
+  async function replacePlanDecision(tx: Tx, open: InteractionRow, payload: ApprovePayload) {
+    const { companyId, id } = open;
+    if (open.status === "pending" && isDeepStrictEqual(open.payload, payload)) return toTaskInteraction(open);
+    const request = open.status === "change_requested"
+      ? await deps.interactions.reopenWithin(tx, companyId, id, { title: payload.title, payload })
+      : toTaskInteraction((await updateInteraction(tx, id, { title: payload.title, payload }, "pending"))!);
+    const source = { kind: "interaction", id };
+    const thread = await findRequestThreadBySource(tx, companyId, source);
+    if (!thread || payload.subject?.kind !== "plan" || payload.effect?.kind !== "accept_plan") return request;
+    const revision = await documentRepo.findRevisionById(tx, companyId, payload.effect.revisionId);
+    const { revisionNumber, hires = [] } = payload.subject;
+    const names = hires.map(hire => hire.name).join(", ");
+    const body = [`Review revision ${revisionNumber} of the plan.`, revision?.summary,
+      names ? `Proposed hires (${hires.length}): ${names}.` : "No hires proposed.", payload.detail].filter(Boolean).join("\n\n");
+    await closeRequestAttemptForSource(tx, companyId, source, "superseded", "replaced");
+    await tx.update(requestThreads).set({ subject: payload.title }).where(eq(requestThreads.id, thread.id));
+    const message = await appendRequestMessage(tx, companyId, thread.id, {
+      deliveryKey: newId(), sender: { kind: "system", id: null, role: "System", team: null }, body,
+    });
+    await appendRequestAttempt(tx, { threadId: thread.id, messageId: message.id, actions: interactionRequestActions(request), source });
+    return request;
+  }
+
   /**
    * Part C4: no rule holds the plan, so the server accepts the current revision at once. It does what a person's yes
    * does. It throws a ValidationError while the plan is not written. Null when the plan was accepted.
    */
   async function acceptAtOnce(companyId: string, businessFunctionId: string): Promise<number | null> {
     return db.transaction(async (tx) => {
-      const fn = await findFunction(tx, companyId, businessFunctionId);
+      const fn = await findFunctionForUpdate(tx, companyId, businessFunctionId);
       if (!fn || fn.planAcceptedAt) return null;
       const payload = await approvalPayloadOf(companyId, fn, tx);
       if (payload.effect?.kind !== "accept_plan") return null;
@@ -286,7 +315,7 @@ export function createPlanService(deps: PlanServiceDeps) {
 
   /** The yes on a plan request, on the deciding transaction. The first acceptance stands. */
   async function acceptWithin(tx: Executor, companyId: string, effect: Extract<RequestEffect, { kind: "accept_plan" }>): Promise<void> {
-    const fn = await findFunction(tx, companyId, effect.businessFunctionId);
+    const fn = await findFunctionForUpdate(tx, companyId, effect.businessFunctionId);
     if (!fn) throw new Error("That business function no longer exists, so its plan was not accepted.");
     if (fn.planAcceptedAt) return;
     /*
@@ -325,12 +354,12 @@ export function createPlanService(deps: PlanServiceDeps) {
   }
 
   return {
-    /** The plan as the screens read it: the document, whether the person accepted it, and the newest request. */
+    /** The plan as the screens read it: the document, whether the person accepted it, and the corresponding request. */
     async get(companyId: string, businessFunctionId: string): Promise<BusinessFunctionPlan> {
       const fn = await requireFunction(companyId, businessFunctionId);
       const doc = await planDocument(companyId, fn.pipelineId);
       const accepted = fn.planAcceptedRevisionId ? await documentRepo.findRevisionById(db, companyId, fn.planAcceptedRevisionId) : null;
-      const request = await newestRequest(db, companyId, businessFunctionId);
+      const request = await planRequest(db, companyId, businessFunctionId);
       return {
         businessFunctionId,
         document: doc ? await deps.documents.get(companyId, doc.id) : null,
@@ -363,13 +392,10 @@ export function createPlanService(deps: PlanServiceDeps) {
       // Part C4: with no rule, the plan is accepted at once.
       const acceptedNow = !fn.planAcceptedAt && !rule ? await acceptAtOnce(p.companyId, fn.id) : null;
       if (rule) {
-        const named = { ...fn, planName: input.name ?? fn.planName, testsAsked: input.tests ?? fn.testsAsked, planHires: hires ?? fn.planHires };
-        // One transaction: the lock on the card holds until the update, so a yes cannot land between them.
-        await db.transaction(async (tx) => {
-          const open = await newestRequest(tx, p.companyId, fn.id);
-          if (open?.status !== "pending") return;
-          await deps.interactions.refreshApprovalWithin(tx, p.companyId, open.id, await approvalPayloadOf(p.companyId, named, tx, rule));
-        });
+        await retryOnLockConflict(() => withOpenRequestAndFunction(db, p.companyId, fn.id, "accept_plan", async (tx, current, open) => {
+          if (current.planAcceptedAt || open?.status !== "pending") return;
+          await replacePlanDecision(tx, open, await approvalPayloadOf(p.companyId, current, tx, rule));
+        }));
       }
       await reach(db, log, p.companyId, fn.id, "plan_written", { revisionNumber: written.currentRevision?.revisionNumber ?? null });
       return acceptedNow === null ? written : { ...written, accepted: true, message: PLAN_ACCEPTED_NOW };
@@ -378,7 +404,7 @@ export function createPlanService(deps: PlanServiceDeps) {
     /**
      * Task 9.3: the lead asks the person to accept the plan's current revision, on the run's task.
      *
-     * One request per task: a request the person sent back goes back to them with the new revision.
+     * One request per function. A new task can revise the same proposal.
      *
      * Part C4: the request opens only while a rule with the act `accept_plan` holds the plan. With no such rule, the
      * server accepts the plan at once and answers `PlanAcceptedNow`.
@@ -388,7 +414,7 @@ export function createPlanService(deps: PlanServiceDeps) {
       if ((await leadOfFunction(db, p.companyId, fn.id)) !== p.agentId) throw new ForbiddenError(ONLY_THE_LEAD_WRITES_THE_PLAN, { code: "forbidden" });
       await assertNorthStarConfirmed(db, p.companyId, fn.id);
       // Part C4: a plan the server accepted has no request. The lead learns that it is accepted.
-      if (fn.planAcceptedAt && !(await newestRequest(db, p.companyId, fn.id))) {
+      if (fn.planAcceptedAt && !(await planRequest(db, p.companyId, fn.id))) {
         const accepted = fn.planAcceptedRevisionId ? await documentRepo.findRevisionById(db, p.companyId, fn.planAcceptedRevisionId) : null;
         return { accepted: true, revisionNumber: accepted?.revisionNumber ?? 0, message: PLAN_ACCEPTED_NOW };
       }
@@ -400,9 +426,18 @@ export function createPlanService(deps: PlanServiceDeps) {
         return { accepted: true, revisionNumber, message: PLAN_ACCEPTED_NOW };
       }
       if (!p.taskId) throw new ValidationError("Ask from a run on the task that writes the plan.", { field: "taskId" });
-      const payload = await approvalPayloadOf(p.companyId, fn, db, rule);
-      const request = await deps.interactions.requestFromAgent(p.companyId, p.agentId, p.taskId, p.runId, payload);
-      log.info("the lead asked the person to accept the plan", { companyId: p.companyId, businessFunctionId: fn.id, revisionNumber: payload.subject?.kind === "plan" ? payload.subject.revisionNumber : null, requestId: request.id });
+      const taskId = p.taskId;
+      const request = await retryOnLockConflict(() => withOpenRequestAndFunction(db, p.companyId, fn.id, "accept_plan", async (tx, current, open) => {
+        if (current.planAcceptedAt) throw new ConflictError("The plan was already accepted.", { code: "plan_accepted" });
+        if (open?.status === "change_requested" && open.resolvedAt) {
+          const run = await findRun(tx, p.companyId, p.runId);
+          if (run?.startedAt && run.startedAt < open.resolvedAt) return toTaskInteraction(open);
+        }
+        const payload = await approvalPayloadOf(p.companyId, current, tx, rule);
+        return open ? replacePlanDecision(tx, open, payload)
+          : deps.interactions.requestApprovalWithin(tx, p.companyId, taskId, payload, { kind: "agent", id: p.agentId }, p.runId);
+      }));
+      log.info("the lead asked the person to accept the plan", { companyId: p.companyId, businessFunctionId: fn.id, requestId: request.id });
       return request;
     },
 
