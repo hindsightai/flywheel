@@ -433,10 +433,12 @@ describe("tool catalog", () => {
     expect(propose.description).toContain("The team trend uses that first measure");
     expect(propose.description).toContain("The rules decide whether the boss approves first.");
     expect(propose.description).not.toContain("Only the team lead");
-    // The description is the one from before 2026-11-30.
-    expect(propose.description).toContain("Give the statement: the north star in one line. Give the body: the fuller text in a few lines, or null.");
-    expect(propose.description).toContain("Give the reason in 3 sentences at most.");
-    for (const words of ["one short sentence", "with no labels", "opens the body to read why"]) expect(propose.description).not.toContain(words);
+    expect(propose.description).toContain("one sentence naming who benefits and what improves");
+    expect(propose.description).toContain("The body defaults to null");
+    expect(propose.description).toContain("The Inbox lists the measures separately");
+    expect(propose.description).toContain("Research, assumptions and operating details belong in the plan");
+    expect(propose.description).toContain("If the outcome cannot be measured yet");
+    expect(propose.description).not.toContain("the full picture");
     expect(describeToolCall("read_north_star").known).toBe(true);
     expect(describeToolCall("propose_north_star_change").known).toBe(true);
     const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof read.call>[2];
