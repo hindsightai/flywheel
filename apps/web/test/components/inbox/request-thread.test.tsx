@@ -953,8 +953,7 @@ it.each([["agent", false], ["system", false], ["system", true]] as const)("separ
   expect(screen.getByRole("button", { name: replacing ? "Replace goal" : "Approve goal" })).toBeEnabled();
   expect(screen.getByText("Earlier proposal.")).toBeVisible();
   expect(screen.queryByText("Original proposal and context.")).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "Message details" }));
-  expect(screen.getByText("Original proposal and context.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Message details" })).toBeNull();
 });
 
 it("keeps secondary approval actions out of the reading path and sends a revision request with the current attempt", async () => {
