@@ -2,7 +2,7 @@
 
 import { CustomRequestSetup } from "../connectors/access-requests-list";
 import { createPortal } from "react-dom";
-import { CornerUpLeft, Link2 } from "lucide-react";
+import { CornerUpLeft, Ellipsis, Link2 } from "lucide-react";
 import { ReviewActions, useReviewFeedback } from "./review-feedback";
 import type { ReviewEditorActions } from "@/components/review/inline-document-review";
 import { ThreadMessage } from "./thread-message";
@@ -14,7 +14,7 @@ import {
   RequestThreadMutationResult, ReviewPreviewUrl,
   type AccessRequest, type FeedbackItem, type MailboxRow, type RequestThreadAction, type RequestThreadAttachment, type RequestThreadDetail, type RequestThreadMessage, type RequestReplyIntent,
 } from "@hindsightai/shared";
-import { Button, Textarea } from "@hindsightai/ui";
+import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Textarea } from "@hindsightai/ui";
 import { useCompany } from "@/components/company-context";
 import { ErrorState } from "@/components/error-state";
 import { DocumentReviewSession, ReviewDiscoveryStatus, useDocumentReviewSession } from "@/components/review/document-review-session";
@@ -105,6 +105,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
   feedback?: FeedbackItem | undefined;
 }) {
   const t = useTranslations("mailbox");
+  const subjectText = useTranslations("interactions.subject");
   const company = useCompany();
   const cache = useQueryClient();
   const base = conversationPath(company.id, thread.id);
@@ -311,7 +312,12 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
     : null;
   const reviewNotice = session && !currentReview ? <p role="alert">{t("documentChanged")}</p>
     : discovery.status !== "ineligible" && !currentReview ? <ReviewDiscoveryStatus discovery={discovery} /> : null;
-  const decisionControls = reviewNotice ?? ((!optionalDocumentQuestion || choiceQuestion) && !sourceAction && live.length > 0 && <RequestChoices key={thread.currentAttemptId} thread={thread} actions={live} busy={busy || (hasDocument && readerChanged)} act={act} fileFor={fileFor} hideAccept={setup && (!task.data || !!slot)} documentReview={hasDocument} other={other} />);
+  // The same decision and reply intents share one row for ordinary approvals.
+  // Reviews with a version, source forms and document readers own their controls.
+  const simpleApproval = reviewing && !workReview && !hasDocument && !activeMessage?.review &&
+    !reviewNotice && live.every(action => action.key === "approve" || action.key === "refuse") && live.some(action => action.key === "approve");
+  const refusal = simpleApproval ? live.find(action => action.key === "refuse") : undefined;
+  const decisionControls = reviewNotice ?? ((!optionalDocumentQuestion || choiceQuestion) && !sourceAction && live.length > 0 && <RequestChoices key={thread.currentAttemptId} thread={thread} actions={refusal ? live.filter(action => action !== refusal) : live} busy={busy || (hasDocument && readerChanged)} act={act} fileFor={fileFor} hideAccept={setup && (!task.data || !!slot)} documentReview={hasDocument} other={other} />);
   const decisionError = (decision.error || dismiss.error) && <p role="alert">{(decision.error ?? dismiss.error)?.message}</p>;
   const questionControls = <><div hidden={writing} className={writing ? undefined : "grid gap-3"}>{decisionControls}</div>{writing && composer}</>;
   const documentFooter = currentReview && activeMessage ? replyControl : <div className="grid gap-2">
@@ -346,20 +352,38 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
     approval?.status === "pending" && activeMessage?.attempt?.status === "open" && !activeMessage.receipt &&
     (!messageId || activeMessage.id === messageId) &&
     goalApproval;
-  const goalDecision = inlineProposal && !hasDocument && !activeMessage.sharedDocument &&
-    !activeMessage.attachments.length && !sourceAction && live.some(action => action.key === "approve");
-  const goalFooter = goalDecision && activeMessage.id === last && !nested;
+  const approvalRow = simpleApproval && (writing ? composer : (
+    <div className="flex flex-wrap items-center gap-2">
+      {decisionControls}
+      {showReplyOptions && <Button variant="outline" disabled={busy} onClick={() => startReply("reply")}>
+        <CornerUpLeft aria-hidden className="size-4" />{ordinaryLabel}
+      </Button>}
+      {(showReplyOptions || refusal) && <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon" aria-label={t("moreActions")} disabled={busy}><Ellipsis aria-hidden className="size-4" /></Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {showReplyOptions && <>
+            <DropdownMenuItem onSelect={() => startReply("request_changes")}>{labelFor("request_changes")}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => startReply("question")}>{labelFor("question")}</DropdownMenuItem>
+          </>}
+          {showReplyOptions && refusal && <DropdownMenuSeparator />}
+          {refusal && <DropdownMenuItem onSelect={() => act(refusal.key)}>{refusal.label}</DropdownMenuItem>}
+        </DropdownMenuContent>
+      </DropdownMenu>}
+    </div>
+  ));
   const controls = showControls && <>
       {thread.waitingReason && <p role="status" className="text-sm font-medium">{t(thread.waitingReason === "feedback" ? "feedbackDelivered" : thread.waitingReason === "request_changes" ? "waitingForChanges" : "waitingForReply", { role: recipient || t("agentSender") })}</p>}
       {!workReview && thread.currentAttemptId && !currentReview && !pinnedReview && (nested || decisionLabel) && <h3 className="font-medium">{heading}</h3>}
       {thread.currentAttemptId && returnedTerms && <Markdown slug={company.slug}>{returnedTerms.body}</Markdown>}
-      {!goalFooter && !workReview && thread.currentAttemptId && !!live.length && (
+      {!workReview && thread.currentAttemptId && !!live.length && (
         <div key={thread.currentAttemptId} className="grid gap-3">
           {sourceAction && ask && !ask.verifying && (!ask.expectedAttemptId || ask.expectedAttemptId === thread.currentAttemptId) && <BrowserRequest ask={{ ...ask, requestThreadId: thread.id, expectedAttemptId: thread.currentAttemptId }} returnTo={returnTo} />}
           {!inlineProposal && details}
           {slot && task.data && canAnswer && !ask && <MailConnection taskId={task.data.id} hideSkip={canSkipConnection} />}
           {sourceAction && !ask && !thread.interaction && row && <MailDecision row={row} inThread />}
-          {!hasDocument && (choiceQuestion ? questionControls : decisionControls)}
+          {!hasDocument && (choiceQuestion ? questionControls : simpleApproval ? approvalRow : decisionControls)}
         </div>
       )}
       {!workReview && feedback && !feedback.outcome && !feedback.personalOutcome && !choiceQuestion && !canSkipConnection && (
@@ -376,7 +400,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
       </div>}
       {workReview && (!reader || readerChanged) && <>{reviewNotice}{ownerActions}
         {!canAnswer && !viewer.isPending && <p className="text-sm text-muted-foreground">{t("replyPermissionRequired")}</p>}</>}
-      {!workReview && !(goalFooter && showReplyOptions) && (!reader || readerChanged) && (hasDocument && !pinnedReview ? documentFooter : !choiceQuestion && replyControl)}
+      {!workReview && !simpleApproval && (!reader || readerChanged) && (hasDocument && !pinnedReview ? documentFooter : !choiceQuestion && replyControl)}
   </>;
   return (
     <>
@@ -388,32 +412,8 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
       {thread.expiredFeedback && (!messageId || messageId === last) && (
         <p role="status" className="text-sm text-muted-foreground">{t("expiredQuestion", { reason: feedback?.outcome ?? t("feedbackEnded") })}</p>
       )}
-      <ol className="min-w-0 rounded-md border border-border">
+      <ol className="min-w-0 border-y border-border">
         {thread.messages.filter(m => !messageId || m.id === messageId).map((message) => {
-          if (goalDecision && message === activeMessage) {
-            const replacing = payload.subject?.kind === "north_star" && !!payload.subject.current;
-            const titleId = `goal-decision-${message.id}`;
-            return (
-              <li key={message.id} className="min-w-0 border-t border-border first:border-t-0">
-                <section aria-labelledby={titleId}>
-                  <header className="grid gap-1 border-b border-border bg-muted/40 px-3 py-4 sm:px-5">
-                    <h3 id={titleId} className="text-lg font-semibold tracking-tight">{t(replacing ? "replaceGoal" : "adoptGoal")}</h3>
-                    <p className="text-sm leading-5 text-muted-foreground">{t(replacing ? "goalChangeNextStep" : "goalNextStep")}</p>
-                  </header>
-                  <div className="grid min-w-0 gap-3 px-3 py-4 sm:p-5">
-                    {!replacing && <h4 className="text-sm font-medium text-muted-foreground">{t("proposedGoal")}</h4>}
-                    {details}
-                    <Disclosure label={t("originalMessage")}>
-                      <ol><ThreadMessage kind={message.sender.kind} sender={message.sender.role} agentId={message.sender.id} team={message.sender.team} at={message.createdAt}>
-                        <Markdown slug={company.slug} topHeading={3} className="max-w-[70ch] break-words text-[15px] leading-7">{message.body}</Markdown>
-                      </ThreadMessage></ol>
-                    </Disclosure>
-                  </div>
-                  {goalFooter && <footer className="flex flex-wrap items-center gap-2 border-t border-border px-3 py-4 sm:px-5">{decisionControls}{showReplyOptions && replyControl}</footer>}
-                </section>
-              </li>
-            );
-          }
           const key = readerKey(message);
           const editable = activeMessage?.id === message.id ? currentReview : null;
           const snapshot = reader === key && openedReview?.key === key && canAnswer && openedReview.session.userId === boss ? openedReview.session : null;
@@ -455,12 +455,22 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
                 </> : (activeMessage?.id === message.id && payload?.subject?.kind === "plan" &&
                   <RequestSubject subject={payload.subject} tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} />)}
               </DocumentReader>;
+          const requester = message === activeMessage && message.sender.kind === "system" && approval?.requestedByAgentId &&
+            approval.requestedByAgentId === thread.ownerAgentId && thread.ownerRole;
+          const byline = requester ? t("viaFlywheel", { role: requester }) :
+            message.sender.kind === "user" && message.sender.id === boss ? t("you") : message.sender.role;
           return (
-            <ThreadMessage key={message.id} kind={message.sender.kind} sender={message.sender.kind === "user" && message.sender.id === boss ? t("you") : message.sender.role}
-              agentId={message.sender.id} team={message.sender.team} at={message.createdAt}>
-              {inlineProposal && message === activeMessage ? <>
-                {details}
-                <Disclosure label={t("originalMessage")}>
+            <ThreadMessage key={message.id} kind={requester ? "agent" : message.sender.kind} sender={byline}
+              agentId={requester ? thread.ownerAgentId : message.sender.id} team={message.sender.team} at={message.createdAt}>
+              {inlineProposal && message === activeMessage && payload?.subject?.kind === "north_star" ? <>
+                <p className="text-[15px] leading-6">{t(payload.subject.current ? "replaceGoal" : "adoptGoal")}</p>
+                {payload.effect?.kind === "change_north_star" && payload.effect.agentId === thread.ownerAgentId && recipient &&
+                  (payload.effect.asks.length > 1 || approval.changesRequested > 0) &&
+                  <p className="text-sm text-muted-foreground">{subjectText(approval.changesRequested > 0 ? "northStarChangedAfterNote" : "northStarChanged", { agent: recipient })}</p>}
+                <RequestSubject subject={payload.subject} />
+                <Disclosure label={t("messageDetails")}>
+                  {payload.effect?.kind === "change_north_star" && <Markdown slug={company.slug}>{payload.effect.reason}</Markdown>}
+                  <h4 className="text-sm font-medium">{t("originalMessage")}</h4>
                   <Markdown slug={company.slug} topHeading={3} className="max-w-[70ch] break-words text-[15px] leading-7">{message.body}</Markdown>
                 </Disclosure>
               </> : message.receipt ? <p className="whitespace-pre-wrap break-words">{message.body}</p> :

@@ -929,7 +929,7 @@ it.each([["agent", false], ["system", false], ["system", true]] as const)("separ
   const title = "Set the north star: Publishing";
   const change = { statement: "Reach returning readers", body: "Publish weekly.", measureKeys: ["readers"] };
   const ask = { agentId: ids.writer, change, reason: "Keep readers engaged." };
-  const approval = interaction({ kind: "approve", title, payload: {
+  const approval = interaction({ kind: "approve", requestedByAgentId: ids.writer, title, payload: {
     title, detail: "Confirm this goal.", ruleId: uid(91),
     effect: { kind: "change_north_star", businessFunctionId: ids.functionId, ...ask, asks: [ask] },
     subject: { kind: "north_star", businessFunctionId: ids.functionId, current: replacing ? { statement: "Reach new readers", body: null, measures: [{ key: "readers", name: "Readers" }] } : null,
@@ -940,16 +940,42 @@ it.each([["agent", false], ["system", false], ["system", true]] as const)("separ
     sender: kind === "agent" ? sender : { kind, id: null, role: "System", team: sender.team },
     body: current ? "Original proposal and context." : "Earlier proposal.",
   });
-  const thread = { ...review(), subject: title, interaction: approval, messages: [message(1, false), message(2, true)] };
+  const thread = { ...review(), subject: title, interaction: approval, messages: [message(1, false), message(2, true)],
+    actions: [{ key: "approve", label: "Approve", capability: "decisions:answer" }, { key: "refuse", label: "Decline", capability: "decisions:answer" }] } satisfies RequestThreadDetail;
   mockFetch(routes(() => thread));
   renderWithProviders(<MailboxPage />, { company: company() });
-  expect(await screen.findByTestId("north-star-statement")).toHaveTextContent(change.statement);
-  const decision = screen.getByRole("region", { name: replacing ? "Should the team replace its current goal?" : "Should the team adopt this goal?" });
-  expect(within(decision).getByText(replacing ? /replace the current ones/i : /team will use this goal to write its plan/i)).toBeVisible();
-  expect(within(decision).getByRole("heading", { name: replacing ? "The team proposes" : "Proposed goal" })).toBeVisible();
-  expect(within(decision).getByRole("button", { name: replacing ? "Replace goal" : "Approve goal" })).toBeEnabled();
+  const subject = await screen.findByTestId("north-star-proposed");
+  if (kind === "system") expect(screen.getByText("Publisher via Flywheel")).toBeVisible();
+  expect(subject).toHaveTextContent(change.statement);
+  expect(subject).toHaveTextContent(change.body);
+  expect(subject).toHaveTextContent("Readers");
+  expect(screen.getByText(replacing ? /replace the current North Star/ : /before the team writes its plan/)).toBeVisible();
+  expect(screen.getByRole("button", { name: replacing ? "Replace goal" : "Approve goal" })).toBeEnabled();
   expect(screen.getByText("Earlier proposal.")).toBeVisible();
   expect(screen.queryByText("Original proposal and context.")).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "Original message" }));
+  await userEvent.click(screen.getByRole("button", { name: "Message details" }));
   expect(screen.getByText("Original proposal and context.")).toBeVisible();
+});
+
+it("keeps secondary approval actions out of the reading path and sends a revision request with the current attempt", async () => {
+  globalThis.__hosTestSearch = `item=${uid(1)}`;
+  const thread: RequestThreadDetail = { ...review(), subject: "Purchasing policy",
+    interaction: interaction({ kind: "approve", payload: { title: "Approve purchasing policy" } }),
+    actions: [{ key: "approve", label: "Approve policy", capability: "decisions:answer" }, { key: "refuse", label: "Decline", capability: "decisions:answer" }],
+    messages: [{ id: uid(22), sender, createdAt, body: "Please confirm the new limit.", attachments: [], attempt: cut(2, true).attempt }] };
+  const calls = mockFetch(routes(() => thread, [{ path: path(thread.id) + "/reply", method: "POST", body: { messageId: uid(44), attemptId: uid(32), status: "superseded" } }]));
+  renderWithProviders(<MailboxPage />, { company: company() });
+  const user = userEvent.setup();
+  expect(await screen.findByRole("button", { name: "Record agreement" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Reply to Publisher" })).toBeVisible();
+  expect(screen.queryByText("Decline")).toBeNull();
+  expect(screen.queryByText("Request changes")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "More actions" }));
+  expect(screen.getByRole("menuitem", { name: "Decline" })).toBeVisible();
+  expect(screen.getByRole("menuitem", { name: "Ask a question" })).toBeVisible();
+  await user.click(screen.getByRole("menuitem", { name: "Request changes" }));
+  expect(screen.queryByRole("button", { name: "Record agreement" })).toBeNull();
+  await user.type(screen.getByRole("textbox", { name: "Request changes" }), "Keep the existing limit.");
+  await user.click(screen.getByRole("button", { name: "Send reply" }));
+  await waitFor(() => expect(calls.find(c => c.url.endsWith("/reply"))?.body).toMatchObject({ expectedAttemptId: uid(32), intent: "request_changes" }));
 });
