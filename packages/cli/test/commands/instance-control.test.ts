@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -138,4 +139,21 @@ test("start kills a leftover child that ignores SIGTERM", async () => {
 
 test("start finds no leftovers when there is no state file", async () => {
   assert.deepEqual(await stopLeftoverChildren(instancePaths(home, "clean")), []);
+});
+
+test("service start ignores a previous failure and surfaces the new Postgres error immediately", async () => {
+  const paths = instancePaths(home, "db-failure");
+  writeConfig(paths, defaultConfig(paths.instanceId));
+  mkdirSync(paths.run, { recursive: true });
+  const file = join(paths.run, "postgres-start-error");
+  writeFileSync(file, "stale error");
+  const service = fakeService({ installed: true, active: false });
+  service.start = async () => {
+    assert.equal(existsSync(file), false);
+    writeFileSync(file, "Postgres failed to start: lock file already exists");
+  };
+  await assert.rejects(startService(paths, service, {
+    fetch: async () => new Response("", { status: 503 }),
+    clock: { ...clock, sleep: async () => assert.fail("should report the failure before another poll") },
+  }), /lock file already exists/);
 });

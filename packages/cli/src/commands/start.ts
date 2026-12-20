@@ -12,6 +12,7 @@ import { migrateAndSeed } from "../migrate";
 import { readPid } from "../pid";
 import { realExec } from "../exec";
 import { checkForRelease, scheduleReleaseChecks } from "../release-check";
+import { postgresFailure } from "../postgres-start";
 import { Pg0Cluster } from "../pg0";
 import { EmbeddedCluster, takeShutdownSignals } from "../postgres";
 import { Supervisor, type ChildSpec } from "../supervisor";
@@ -130,8 +131,19 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
 
   try {
     if (config.database.mode === "embedded") {
-      cluster = config.database.engine === "pg0" ? new Pg0Cluster(paths, config.database.port) : new EmbeddedCluster({ dataDir: paths.postgres, port: config.database.port, log: (l) => logs.write("postgres", l) });
-      const { initialised } = await cluster.start();
+      // embedded-postgres sends stderr to its callback, then rejects without a reason on early exit.
+      let startupOutput: string | null = "";
+      const log = (line: string) => {
+        if (startupOutput !== null) startupOutput = (startupOutput + line + "\n").slice(-4096);
+        logs.write("postgres", line);
+      };
+      cluster = config.database.engine === "pg0"
+        ? new Pg0Cluster(paths, config.database.port)
+        : new EmbeddedCluster({ dataDir: paths.postgres, port: config.database.port, log });
+      const { initialised } = await cluster.start().catch((cause: unknown) => {
+        throw postgresFailure(paths, cause, startupOutput ?? "");
+      });
+      startupOutput = null;
       say(initialised ? `postgres initialised at ${paths.postgres}` : `postgres started on :${config.database.port}`);
     }
     const migrated = await migrateAndSeed(databaseUrl(config));
