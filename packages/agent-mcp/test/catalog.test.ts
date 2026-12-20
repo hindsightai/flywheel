@@ -429,6 +429,8 @@ describe("tool catalog", () => {
     }) as Parameters<typeof read.call>[1];
     expect(read.sideEffect).toBe("read");
     expect(propose.sideEffect).toBe("write");
+    expect(propose.description).toContain("The first key represents the closest available measure of the requested outcome");
+    expect(propose.description).toContain("The team trend uses that first measure");
     expect(propose.description).toContain("The rules decide whether the boss approves first.");
     expect(propose.description).not.toContain("Only the team lead");
     // The description is the one from before 2026-11-30.
