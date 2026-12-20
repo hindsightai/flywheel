@@ -20,7 +20,6 @@ import { ErrorState } from "@/components/error-state";
 import { DocumentReviewSession, ReviewDiscoveryStatus, useDocumentReviewSession } from "@/components/review/document-review-session";
 import { Markdown } from "@/components/markdown";
 import { CardSkeleton } from "@/components/page-skeleton";
-import { Disclosure } from "@/components/disclosure";
 import { InteractionCard } from "@/components/tasks/interaction-card";
 import { RequestSubject } from "@/components/tasks/request-subject";
 import { RequestFile } from "@/components/tasks/request-files";
@@ -468,11 +467,6 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
                   (payload.effect.asks.length > 1 || approval.changesRequested > 0) &&
                   <p className="text-sm text-muted-foreground">{subjectText(approval.changesRequested > 0 ? "northStarChangedAfterNote" : "northStarChanged", { agent: recipient })}</p>}
                 <RequestSubject subject={payload.subject} />
-                <Disclosure label={t("messageDetails")}>
-                  {payload.effect?.kind === "change_north_star" && <Markdown slug={company.slug}>{payload.effect.reason}</Markdown>}
-                  <h4 className="text-sm font-medium">{t("originalMessage")}</h4>
-                  <Markdown slug={company.slug} topHeading={3} className="max-w-[70ch] break-words text-[15px] leading-7">{message.body}</Markdown>
-                </Disclosure>
               </> : message.receipt ? <p className="whitespace-pre-wrap break-words">{message.body}</p> :
                 <Markdown slug={company.slug} pinnedReviewMaterial={message.attempt && message.sender.kind === "agent" ? text : null} topHeading={3} className="max-w-[70ch] break-words text-[15px] leading-7">{message.body}</Markdown>}
               {workReview && message === activeMessage && !review && !hasDocument && payload?.subject &&
