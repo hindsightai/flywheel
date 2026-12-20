@@ -3,6 +3,7 @@ import { join } from "node:path";
 import * as p from "@clack/prompts";
 import type { Command } from "commander";
 import pc from "picocolors";
+import { clearPostgresFailure, checkPostgresFailure } from "../postgres-start";
 import { printBanner } from "../banner";
 import { accessLink, generateAccessToken, readAccessToken, writeAccessToken } from "./access-token";
 import { openUrl } from "../browser";
@@ -384,9 +385,13 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
   const url = webUrl(config.web.port);
   const shown = accessToken ? accessLink(config, accessToken) : shownUrl(config);
   if (manager && installService) {
+    clearPostgresFailure(paths);
     await (deps.installService ?? (async (m: ServiceManager) => void (await m.install({ startNow: true, startOnLogin: true }))))(manager);
     say(`Running in the background from now on, and after every login (${manager.name}).`);
-    const ready = await (deps.waitForUrl ?? webReachable)(url, READY_TIMEOUT_MS);
+    const ready = await (deps.waitForUrl?.(url, READY_TIMEOUT_MS) ?? waitFor(() => {
+      checkPostgresFailure(paths);
+      return httpAnswers(url);
+    }, READY_TIMEOUT_MS));
     if (!ready) throw new Error(`It did not finish starting within 20 minutes. ${paths.logs}/supervisor.log says what it was doing; \`flywheel doctor\` checks the rest.`);
     if (options.browser) await (deps.openBrowser ?? openUrl)(shown);
     say(`Open ${pc.cyan(shown)} to name your organization.`);
