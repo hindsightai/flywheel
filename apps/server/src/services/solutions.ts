@@ -167,6 +167,17 @@ function answerLine(ask: SolutionAsk, answer: string | undefined): string {
 /** What the answers document says under a question the form showed and the boss skipped. */
 const LEFT_EMPTY = "The boss left this empty.";
 
+/** The introduction is sent before the first run. Quote the user's assignment, never setup answers or private instructions. */
+function welcomeWork(want: string | undefined, functionName: string): string {
+  const assignment = want?.trim().replace(/\s+/gu, " ");
+  if (!assignment) return `I’ll put together a plan for your ${functionName}.`;
+  const chars = Array.from(assignment);
+  const excerpt = chars.length <= 240 ? assignment : chars.slice(0, 239).join("").replace(/\s+\S*$/u, "") + "…";
+  // This appears in a Markdown message attributed to the lead. Keep user-supplied links and formatting literal.
+  const quote = excerpt.replace(/[\\`*_{}[\]()<>~|]/gu, "\\$&");
+  return `I’ll start by researching your request and putting together a plan.\n\n> ${quote}`;
+}
+
 /** The heading of the entry the boss picked, in "What the boss told the team". */
 const CHOSEN_HEADING = "What the boss chose";
 
@@ -895,12 +906,13 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     let introductionTaskId: string | null = null;
     const introductionLeadId = team.leadAgentId ?? leadAgentId;
     if (actor.kind === "user" && introductionLeadId) {
-      const teamName = team.name;
+      const unnamed = team.made && !input.team && solution.identity.category === ANY_WORK_CATEGORY;
+      const teamName = unnamed ? null : team.name;
       const subject = await deps.tasks.createWithin(
         tx,
         companyId,
         {
-          title: "Getting started with " + teamName,
+          title: teamName ? "Getting started with " + teamName : "Getting started",
           description: "",
           status: "in_review",
           priority: 0,
@@ -914,7 +926,6 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       introductionTaskId = subject.id;
       await tx.insert(inboxSubjects).values({ taskId: subject.id, companyId, userId: actor.id, origin: businessFunctionId });
       await tx.update(taskRows).set({ conversationAgentId: introductionLeadId, conversationState: "answered" }).where(eq(taskRows.id, subject.id));
-      const intendedWork = solution.key === "run-a-youtube-channel" ? "a plan for your YouTube channel" : "a plan for " + name;
       await insertComment(tx, {
         id: newId(),
         companyId,
@@ -922,8 +933,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         authorKind: "agent",
         authorId: introductionLeadId,
         body: [
-          `Hi boss, I’m your team lead for ${teamName}.`,
-          `I’m going to start working on ${intendedWork}.`,
+          teamName ? `Hi boss, I’m your team lead for ${teamName}.` : "Hi boss, I’m your team lead.",
+          welcomeWork(input.want, solution.identity.functionName),
           "I’ll send you a message when I need your feedback.",
           `If you want to see what I’m working on, you can visit my [agent profile](/c/${organization.slug}/agents/${introductionLeadId}).`,
           "If you have any questions, you can always send me a message or reply to this one.",

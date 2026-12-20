@@ -1883,6 +1883,52 @@ describe("code access a catalog role declares", () => {
   });
 });
 
+it("welcomes a custom team with the actual assignment before the lead starts", async () => {
+  const want = "Create and maintain competitive sales battlecards for Hindsight, the agent memory product from Vectorize, against Mem0, Zep and Letta. Help our sales team answer buyer questions with current, verifiable evidence.";
+  const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", {
+    name: "", team: { kind: "new", name: "Competitive intelligence" }, variables: {}, want,
+    additionalInstructions: "Keep the work internal. Use public research. Do not contact anyone or publish externally.",
+  }, { kind: "user", id: operatorId });
+  const messages = await listCommentsForTask(ctx.db, companyId, made.introductionTaskId!);
+  expect(messages).toHaveLength(1);
+  const intro = messages[0]!.body;
+  expect(intro).toContain("Competitive intelligence");
+  expect(intro).toContain("competitive sales battlecards for Hindsight");
+  expect(intro).toContain("Mem0, Zep and Letta");
+  expect(intro).not.toContain("New team");
+  expect(intro).not.toContain("Keep the work internal");
+  expect(intro).toContain("plan");
+});
+
+it("keeps a long multi-line assignment brief and treats its Markdown as text", async () => {
+  const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", {
+    name: "", variables: {}, team: { kind: "new", name: "Operations" },
+    want: "  Review the purchase orders\n![image](https://example.org/img) " + "pending review ".repeat(90),
+  }, { kind: "user", id: operatorId });
+  const [message] = await listCommentsForTask(ctx.db, companyId, made.introductionTaskId!);
+  expect(message!.body).toContain("Review the purchase orders");
+  expect(message!.body).not.toContain("![image](");
+  expect(message!.body.length).toBeLessThan(700);
+  expect(message!.body).toContain("[agent profile]");
+});
+
+it("omits the temporary team name from the introduction when no name was chosen", async () => {
+  const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", {
+    name: "", variables: {}, want: "Review customer feedback every Friday.",
+  }, { kind: "user", id: operatorId });
+  const [subject] = await ctx.db.select().from(tasks).where(eq(tasks.id, made.introductionTaskId!));
+  const [message] = await listCommentsForTask(ctx.db, companyId, made.introductionTaskId!);
+  expect(subject!.title).toBe("Getting started");
+  expect(message!.body).not.toContain("New team");
+  expect(message!.body).toContain("Review customer feedback every Friday.");
+});
+
+it("uses the catalog function when the user did not provide an assignment", async () => {
+  const made = await pick();
+  const [message] = await listCommentsForTask(ctx.db, companyId, made.introductionTaskId!);
+  expect(message!.body).toContain("your YouTube channel");
+});
+
 it("introduces the lead in a replyable inbox subject before any run", async () => {
   const made = await pick();
   expect(made.introductionTaskId).toBeTruthy();
