@@ -117,6 +117,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
   const decisionThread = !!(thread.currentAttemptId || thread.waitingReason);
   const canReply = !thread.expiredFeedback && canWrite && (!nested || decisionThread) && (!decisionThread || canAnswer);
   const task = useTask(company.id, thread.sourceTaskId ?? "", { enabled: !!thread.sourceTaskId });
+  const sourceIdentifier = thread.originTaskIdentifier ?? task.data?.identifier;
   const draftKey = boss ? `request-draft:${company.id}:${boss}:${thread.id}` : null;
   const [readerSession, setReaderSession] = useState<{ key: string } | null>(() => initialReader ? { key: initialReader } : null);
   const reader = readerSession?.key ?? null;
@@ -265,6 +266,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
       reply.mutate();
     }}>
       <label className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground" htmlFor={`request-reply-${thread.id}`}><CornerUpLeft aria-hidden className="size-3.5" />{replyLabel}</label>
+      {reviewing && intent === "reply" && !stale && <p className="text-sm text-muted-foreground">{t("replyWithoutApproval", { role: recipient || t("agentSender") })}</p>}
       <Textarea autoFocus={composing} id={`request-reply-${thread.id}`} value={body} maxLength={4000} rows={2} className="min-h-12 border-0 bg-transparent px-1 shadow-none focus-visible:ring-0" disabled={reply.isPending} onChange={(event) => store(
         event.target.value, body.trim() ? draftAttempt : thread.currentAttemptId,
         reply.isError ? crypto.randomUUID() : deliveryKey,
@@ -403,9 +405,9 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
   </>;
   return (
     <>
-      {task.data && (!messageId || thread.messages[0]?.id === messageId) && (
-        <Link className="inline-flex items-center gap-1.5 justify-self-start text-xs text-muted-foreground hover:text-primary hover:underline" href={`/c/${company.slug}/tasks/${task.data.identifier}`}>
-          <Link2 aria-hidden className="size-3.5" />{t("sourceTask")} · {task.data.identifier}
+      {sourceIdentifier && (!messageId || thread.messages[0]?.id === messageId) && (
+        <Link className="inline-flex items-center gap-1.5 justify-self-start text-xs text-muted-foreground hover:text-primary hover:underline" href={`/c/${company.slug}/tasks/${sourceIdentifier}`}>
+          <Link2 aria-hidden className="size-3.5" />{t("sourceTask")} · {sourceIdentifier}
         </Link>
       )}
       {thread.expiredFeedback && (!messageId || messageId === last) && (

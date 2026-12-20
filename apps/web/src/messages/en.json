@@ -104,6 +104,7 @@
     "reviewReplaced": "You started this feedback on an earlier review. Check the current material before sending.",
     "useCurrentReview": "Use feedback for this version",
     "waitingForChanges": "Changes requested · Waiting on {role}",
+    "replyWithoutApproval": "A reply sends this back to {role} without approval.",
     "waitingForReply": "Waiting on {role}",
     "askAboutDocument": "Ask a question",
     "reviewVersion": "Review version {version}",
@@ -4457,6 +4458,7 @@
     "dashboardFunctions": "Team functions",
     "kickoff": {
       "label": "Getting started",
+      "needsInput": "{lead} needs your input",
       "preparing": "{lead} is preparing your {name} plan.",
       "gettingStarted": "Getting started with {name}",
       "team": "The team",

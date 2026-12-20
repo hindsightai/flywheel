@@ -17,8 +17,8 @@ export function ThreadMessage({ kind, sender, agentId, team, at, children }: {
   const date = new Date(at);
   const timestamp = date.toLocaleString(locale, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" });
   return (
-    <li className="min-w-0 border-t border-border py-5 first:border-t-0">
-      <article aria-label={sender} className="grid min-w-0 gap-3 px-3 sm:px-4">
+    <li className="min-w-0 border-t border-border py-3 first:border-t-0 sm:py-5">
+      <article aria-label={sender} className="grid min-w-0 gap-3 sm:px-4">
         <header className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground">
             {kind === "agent" && agentId ? <AgentAvatar id={agentId} name={sender} size="sm" /> :

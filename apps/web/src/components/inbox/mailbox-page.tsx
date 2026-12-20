@@ -268,8 +268,8 @@ export function MailboxPage() {
     }
   }, [fetching, selected]);
   return (
-    <PageContainer className="inbox-layout min-h-0 flex-1">
-      <PageHeader title={t("inbox")} actions={
+    <PageContainer className="inbox-layout min-h-0 flex-1 max-sm:px-2 max-sm:py-2">
+      <PageHeader className="max-sm:-mx-2 max-sm:-mt-2 max-sm:px-2" title={t("inbox")} actions={
         <Button size="sm" onClick={() => go(view, "compose")}><SquarePen aria-hidden className="size-4" />{t("newMessage")}</Button>
       } />
       <div className={cn("flex shrink-0 items-center justify-between gap-x-3 border-b border-border", selected && "hidden md:flex")}>
@@ -349,7 +349,7 @@ export function MailboxPage() {
           </aside>
           <article
             aria-label={t("readingPane")}
-            className={cn("relative mx-auto grid w-full min-w-0 max-w-[50rem] content-start overflow-y-auto overscroll-contain gap-5 p-3 sm:p-5 lg:px-10 lg:py-8", !selected && "hidden md:grid")}
+            className={cn("relative mx-auto grid w-full min-w-0 max-w-[50rem] content-start overflow-y-auto overscroll-contain gap-3 p-3 sm:gap-5 sm:p-5 lg:px-10 lg:py-8", !selected && "hidden md:grid")}
             key={selected ?? active?.id}
           >
             <div ref={heading} tabIndex={-1} className="sr-only">{active?.subject ?? t(compose ? "newMessage" : "readingPane")}</div>
@@ -366,7 +366,7 @@ export function MailboxPage() {
             ) : active ? (
               <>
                 {selectedThread?.kind !== "private" && (
-                  <h2 className="text-balance text-2xl font-semibold leading-tight tracking-tight">{active.subject}</h2>
+                  <h2 className="text-balance text-xl font-semibold leading-tight tracking-tight sm:text-2xl">{active.subject}</h2>
                 )}
                 {active.detail}
               </>

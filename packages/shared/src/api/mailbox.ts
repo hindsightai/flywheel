@@ -187,6 +187,7 @@ export const ConversationList = z.object({
 export type ConversationList = z.infer<typeof ConversationList>;
 
 export const RequestThreadDetail = RequestThreadSummary.extend({
+  originTaskIdentifier: z.string().optional(),
   supportsReviewFeedback: z.boolean().optional(),
   messages: z.array(RequestThreadMessage),
   currentAttemptId: z.uuid().nullable(),

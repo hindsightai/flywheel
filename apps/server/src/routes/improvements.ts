@@ -66,7 +66,7 @@ export function improvementRoutes(deps: ImprovementRouteDeps) {
   app.openapi(r.suggest, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);
     if (p.taskId) await deps.trust.assertInsideBoundary(p, { taskId: p.taskId });
-    return c.json(await deps.improvements.suggestConnection(p.companyId, p.agentId, c.req.valid("json")), 201);
+    return c.json(await deps.improvements.suggestConnection(p.companyId, p.agentId, c.req.valid("json"), p.taskId), 201);
   });
   return app;
 }

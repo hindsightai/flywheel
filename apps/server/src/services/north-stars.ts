@@ -2,7 +2,8 @@ import { and, asc, eq } from "drizzle-orm";
 import { newId, northStarMeasures, northStars, type Database, type Executor } from "@hindsightai/db";
 import { pacingOf, type Actor, type NorthStar, type NorthStarRead, type NorthStarSet, type NorthStarValues } from "@hindsightai/shared";
 import { retryOnLockConflict } from "../db/errors";
-import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
+import { findOpenApproveForEffect } from "../repos/interactions";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction, findFunctionForUpdate, type BusinessFunctionRow, type FunctionLock } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
@@ -41,6 +42,17 @@ export function toNorthStar(row: NorthStarRow): NorthStar {
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
+}
+
+/** A proposer should not open parallel optional decisions during initial goal review.
+ * Blocking requests, explicit discovery checkpoints and changes to a running team are independent. */
+export async function checkOptionalAsk(db: Executor, companyId: string, functionId: string, agentId: string): Promise<void> {
+  const open = await findOpenApproveForEffect(db, companyId, "change_north_star", "businessFunctionId", functionId);
+  if (open?.status !== "pending" || open.requestedByAgentId !== agentId) return;
+  const { subject } = open.payload as { subject?: { kind: string; current?: unknown } };
+  if (subject?.kind === "north_star" && subject.current === null) {
+    throw new ConflictError("The initial goal is awaiting review. Continue independent work. Revisit optional requests when needed after the decision.", { code: "initial_goal_pending" });
+  }
 }
 
 export async function activeNorthStarOf(db: Executor, companyId: string, businessFunctionId: string): Promise<NorthStarRow | null> {

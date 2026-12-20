@@ -211,7 +211,7 @@ describe("the shipped skills", () => {
     const part = (heading: string) => body().slice(body().indexOf(heading)).split(/\n##+ /)[0]!;
 
     it("puts the confirmed north star first, then the strategy, then how the team operates", () => {
-      expect(String(skill().frontmatter.version)).toBe("20");
+      expect(String(skill().frontmatter.version)).toBe("21");
       // The first task of the lead no longer starts with the id of the function. The prompt gives it.
       expect(body()).toContain("Give the `businessFunctionId` of your function, and the reason. Your prompt gives it where it says that you lead the function.");
       expect(String(skill().frontmatter.description)).toMatch(/^Open this when /);
@@ -281,7 +281,7 @@ describe("the shipped skills", () => {
     const part = (heading: string) => body().slice(body().indexOf(heading)).split(/\n##+ /)[0]!;
 
     it("teaches what the north star says: the full picture of what the boss wants, with no finish line", () => {
-      expect(String(skill().frontmatter.version)).toBe("7");
+      expect(String(skill().frontmatter.version)).toBe("8");
       expect(String(skill().frontmatter.description)).toMatch(/^Open this when /);
       const says = part("## What it says");
       for (const line of [

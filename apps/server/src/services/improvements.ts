@@ -1,3 +1,5 @@
+import { planTaskIdWithin } from "./getting-started";
+import { checkOptionalAsk } from "./north-stars";
 import { functionDefinition } from "../repos/function-definition";
 import { and, desc, eq, gte, isNotNull, notInArray, sql } from "drizzle-orm";
 import { browserScopeOfFunction } from "../repos/browser-scope";
@@ -171,7 +173,7 @@ export function createImprovementService(deps: ImprovementServiceDeps) {
      * It makes an optional connect task with no assignee, like the connect task of an install. The request carries
      * the lead's reason and the cost. It holds nothing, so the work goes on without it.
      */
-    async suggestConnection(companyId: string, agentId: string, input: ConnectionSuggestion): Promise<Improvement> {
+    async suggestConnection(companyId: string, agentId: string, input: ConnectionSuggestion, sourceTaskId?: string | null): Promise<Improvement> {
       const fn = await findFunction(db, companyId, input.businessFunctionId);
       if (!fn) throw new NotFoundError("Business function not found", { businessFunctionId: input.businessFunctionId });
       const definition = await functionDefinition(db, fn.id, fn.solutionKey);
@@ -183,6 +185,10 @@ export function createImprovementService(deps: ImprovementServiceDeps) {
       const improvement = await db.transaction(async (tx) => {
         // Two suggestions at the same moment: the second reads the first's task.
         await lockCompany(tx, companyId);
+        await checkOptionalAsk(tx, companyId, fn.id, agentId);
+        if (sourceTaskId && !fn.planAcceptedAt && sourceTaskId === await planTaskIdWithin(tx, companyId, fn)) {
+          throw new ConflictError("Record optional tools in the first plan. Suggest a connection when doing the work it would improve.", { code: "planning_optional_connection" });
+        }
         await guardWithin(tx, companyId, fn.id, slot);
         const title = connectionWorkTitle(slot);
         const description = [connectionDescription(slot), `Why the team asks: ${input.why}`, `Without it: ${input.cost}`, "It holds nothing. The team goes on without it."].join("\n\n");

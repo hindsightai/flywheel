@@ -429,6 +429,16 @@ export function createRequestThreadReads(db: Database) {
           .where(and(eq(artifacts.companyId, actor.companyId), inArray(artifacts.id, ids))) : [];
         const artifactsById = new Map(files.map((file) => [file.id, file]));
         const interaction = messages.find((message) => message.attempt?.id === result.currentAttemptId)?.interaction;
+        // Held decisions have their own task for routing. Link to the work that raised
+        // the decision only when it belongs to the same function and is visible to this reader.
+        const wrapper = alias(tasks, "decision_task");
+        const [origin] = interaction?.sourceRunId && interaction.payload.closesTask === true
+          ? await tx.select({ identifier: tasks.identifier }).from(runs)
+            .innerJoin(tasks, and(eq(tasks.id, runs.taskId), eq(tasks.companyId, actor.companyId)))
+            .innerJoin(wrapper, and(eq(wrapper.id, interaction.taskId), eq(wrapper.companyId, actor.companyId),
+              eq(wrapper.businessFunctionId, tasks.businessFunctionId)))
+            .where(and(eq(runs.id, interaction.sourceRunId), eq(runs.companyId, actor.companyId), mailVisibleTo(actor.userId)))
+          : [];
         const activeReview = messages.find(m => m.attempt?.id === result.currentAttemptId)?.review;
         const activeEffect = (interaction?.payload as ApprovePayload | undefined)?.effect;
         const reviewTask = activeReview && /^Approve revision \d+$/.test(activeReview.authorizationLabel ?? "") &&
@@ -437,6 +447,7 @@ export function createRequestThreadReads(db: Database) {
         const activeDestination = reviewTask && activeReview && reviewTask.workProductId === activeReview.workProductId
           ? await nextStageOf(tx, reviewTask, false) : null;
         return {
+          ...(origin && { originTaskIdentifier: origin.identifier }),
           ...result.summary, supportsReviewFeedback: true, source: result.source, interaction: interaction ? toTaskInteraction(interaction) : null, currentAttemptId: result.currentAttemptId, actions: result.actions,
           messages: messages.map(({ sharedDocument, reviewedDocument, review, markdown, documentTitle, interaction: source, ...message }, index) => {
             const attachments = byMessage.get(message.id) ?? [];

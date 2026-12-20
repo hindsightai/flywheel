@@ -73,6 +73,15 @@ const renderPanel = (over: Partial<ConnectTaskView> = {}, extra: MockRoute[] = [
 describe("ConnectPanel", () => {
   beforeEach(() => jest.mocked(useRouter().push).mockClear());
 
+  it("does not choose an arbitrary provider for a category", async () => {
+    renderPanel({ suggested: null });
+    const first = await screen.findByRole("radio", { name: "Google Analytics" });
+    expect(first).not.toBeChecked();
+    expect(screen.queryByText("Through Composio")).toBeNull();
+    await userEvent.click(first);
+    expect(await screen.findByText("Through Composio")).toBeVisible();
+  });
+
   it("lists the tools of the kind, the suggested one first and open", async () => {
     renderPanel();
     expect(await screen.findByRole("radio", { name: "Google Analytics" })).toBeChecked();

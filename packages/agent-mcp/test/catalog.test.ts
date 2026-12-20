@@ -437,7 +437,7 @@ describe("tool catalog", () => {
     expect(propose.description).toContain("The body defaults to null");
     expect(propose.description).toContain("The Inbox lists the measures separately");
     expect(propose.description).toContain("Research, assumptions and operating details belong in the plan");
-    expect(propose.description).toContain("If the outcome cannot be measured yet");
+    expect(propose.description).toContain("If the outcome cannot be measured yet, state that limit in the body");
     expect(propose.description).not.toContain("the full picture");
     expect(describeToolCall("read_north_star").known).toBe(true);
     expect(describeToolCall("propose_north_star_change").known).toBe(true);
@@ -651,7 +651,8 @@ describe("tool catalog", () => {
     const tool = CATALOG.find((t) => t.name === "suggest_connection")!;
     expect(tool.sideEffect).toBe("write");
     expect(tool.claims).toEqual([]);
-    expect(tool.description).toBe("Tell the boss that a tool would make this work better. The suggestion blocks no task.");
+    expect(tool.description).toContain("a step the team has tried");
+    expect(tool.description).toContain("The suggestion blocks no task.");
     const fn = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
     expect(z.object(tool.input).safeParse({ businessFunctionId: fn, slotKey: "keyword-data", why: "", cost: "x" }).success).toBe(false);
     const calls: { method: string; path: string; body: unknown }[] = [];

@@ -1,7 +1,7 @@
 ---
 name: writing-the-first-plan
 description: "Open this when you lead a business function, the boss has confirmed the north star, and you work on the \"Write the plan\" task. Read here what the first plan holds, how to write the strategy that opens it, how short to keep it, and what to set up once it is accepted."
-version: 20
+version: 21
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task]
 ---
@@ -78,9 +78,9 @@ Say in the plan which agents the team doesn't have yet, and why it needs each on
 
 ### Where the work goes
 
-Give each delivery on your task one home. Look for a connected tool of its kind with `list_connections`. When the organization has connected none, don't ask the boss which tool they use. Give that home the value "handed over", which means the team hands each finished piece to the boss with `hand_over`. Suggest the tool with `suggest_connection` and carry on.
+Give each delivery on your task one home. Look for a connected tool of its kind with `list_connections`. When the organization has connected none, don't ask the boss which tool they use. Give that home the value "handed over", which means the team hands each finished piece to the boss with `hand_over`. Wait until a delivery is ready before suggesting a connection. If handing it over meets the brief, use that route.
 
-If the team can't read one of its numbers with a tool, first try to read it on its own page, in the browser with a saved login. The skill `researching-before-the-plan` says how. If the browser doesn't show the number either, ask for the tool with `request_access` and say what goes unmeasured without it. Plan from what you can reach now. Do not wait for a tool.
+If the team can't read one of its numbers with a tool, first try to read it on its own page, in the browser with a saved login. The skill `researching-before-the-plan` says how. If the browser cannot show the number, record the gap in the plan. Use `request_access` when a current measurement requires that account and no available source can supply it. Plan from what you can reach now. Do not wait for a tool.
 
 ## Keep it short
 

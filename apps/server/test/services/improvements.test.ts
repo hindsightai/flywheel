@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
-import { agentApiKeys, businessFunctions, newId, taskInteractions, tasks, toolApplications, toolConnections } from "@hindsightai/db";
+import { agentWakeupRequests, agentApiKeys, businessFunctions, newId, taskInteractions, tasks, toolApplications, toolConnections } from "@hindsightai/db";
 import type { Actor, SolutionInstantiated } from "@hindsightai/shared";
+import { planTaskIdWithin } from "../../src/services/getting-started";
 import { generateAgentKey } from "../../src/auth/agent-keys";
 import { boundAgent, createCompany, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -108,6 +109,14 @@ describe("suggest_connection", () => {
     const view = await ctx.services.connectTasks.view(companyId, raised.taskId);
     expect(view).toMatchObject({ taskId: raised.taskId, optional: true });
     expect(view.tools.kind).toBe("crm");
+    const box = `/api/v1/companies/${companyId}/mailbox/conversations`;
+    const list = await (await ctx.request("GET", box)).json();
+    const item = list.items.find((entry: { sourceTaskId: string }) => entry.sourceTaskId === raised.taskId);
+    const detail = await (await ctx.request("GET", box + "/" + item.id)).json();
+    expect(detail.messages[0].body).toBe([raised.why, raised.cost].join("\n\n"));
+    expect(item.needsAction).toBe(false);
+    const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.companyId, companyId));
+    expect(wakes.some(w => JSON.stringify(w.payload?.legacyRequests ?? []).includes(raised.taskId))).toBe(false);
   });
 
   it("picks the tool the lead names first, and refuses a tool the kind does not list", async () => {
@@ -181,12 +190,27 @@ describe("suggest_connection", () => {
 });
 
 describe("the routes", () => {
-  async function leadAuth() {
+  async function leadAuth(taskId: string | null = null) {
     const generated = generateAgentKey();
     await ctx.db.insert(agentApiKeys).values({ id: newId(), companyId, agentId: leadId, name: "run", purpose: "run", keyPrefix: generated.prefix, keyHash: generated.hash, claims: ["*"] });
-    const run = await startRun(ctx, companyId, leadId, null);
+    const run = await startRun(ctx, companyId, leadId, taskId);
     return boundAgent(generated.token, run.id);
   }
+
+  it("keeps future tool suggestions in the first plan without preventing a later suggestion", async () => {
+    const [fn] = await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
+    const taskId = await planTaskIdWithin(ctx.db, companyId, fn!);
+    expect(taskId).toBeTruthy();
+    const auth = await leadAuth(taskId);
+    const send = () => ctx.request("POST", "/api/v1/agents/me/connection-suggestions", {
+      businessFunctionId: made.businessFunctionId, slotKey: "keyword-data", why: "Missing data.", cost: "No volume figures.",
+    }, auth);
+    const deferred = await send();
+    expect(deferred.status).toBe(409);
+    expect((await deferred.json()).error.code).toBe("planning_optional_connection");
+    await ctx.db.update(businessFunctions).set({ planAcceptedAt: new Date() }).where(eq(businessFunctions.id, made.businessFunctionId));
+    expect((await send()).status).toBe(201);
+  });
 
   it("suggest_connection makes the task on the agent route, and the 409 names the code", async () => {
     const auth = await leadAuth();

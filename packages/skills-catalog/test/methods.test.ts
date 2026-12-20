@@ -108,6 +108,8 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["writing-the-first-plan", "## Before you write the plan"],
   ["writing-the-first-plan", "`request_access`"],
   ["writing-the-first-plan", "Do not wait for a tool."],
+  ["writing-the-first-plan", "Wait until a delivery is ready"],
+  ["asking-the-person-to-connect-a-tool", "a step you are doing now"],
   ["writing-the-first-plan", "`list_connections`"],
   ["writing-the-first-plan", "\"handed over\""],
   ["writing-the-first-plan", "nobody is hired before the plan is accepted"],

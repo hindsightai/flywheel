@@ -65,6 +65,7 @@ describe("TeamDashboard", () => {
     ]);
     renderWithProviders(<TeamDashboard teamSlug="video-production" />, {company: company()});
     await screen.findByText("Reliability plan", {exact:false});
+    expect(screen.getByRole("heading", { name: "Wren needs your input" })).toBeVisible();
     expect(screen.getByRole("link", {name: "Answer"})).toHaveAttribute("href", expect.stringContaining(encodeURIComponent(`question:${req.id}`)));
     expect(screen.getByRole("tab", {name: fn.name})).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByTestId("next-action")).toBeNull();

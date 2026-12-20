@@ -12,6 +12,12 @@ const article: TaskWorkProduct = { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a01", t
 const item = (overrides: Partial<TaskListItem> = {}): TaskListItem => ({ ...task(), workProduct: null, waitsOnPerson: false, goal: null, ...overrides });
 
 describe("the column of a task", () => {
+  it("counts an open decision task once and ignores stale queue entries after completion", () => {
+    const task = item({ status: "todo", assignee: null });
+    const context = { waiting: new Set([task.id]) };
+    expect(cardOf(task, today, context, now).column).toBe("waiting");
+    expect(cardOf({ ...task, status: "done", completedAt: new Date(now).toISOString() }, today, context, now).column).toBe("done_today");
+  });
   it.each<[string, Partial<TaskListItem>, string | null]>([
     ["scheduled is Scheduled", { status: "scheduled", startsAt: "2026-11-10T09:00:00.000Z" }, "scheduled"],
     ["triage, backlog and todo are To do", { status: "backlog" }, "todo"],
