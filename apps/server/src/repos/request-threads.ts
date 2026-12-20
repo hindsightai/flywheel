@@ -452,7 +452,7 @@ export function createRequestThreadReads(db: Database) {
             const subject = source?.kind === "approve" && !review ? ApprovalSubject.safeParse(source.payload.subject).data : null;
             const document = message.receipt?.reviewSubmissionId ? receipts.get(message.receipt.reviewSubmissionId) : reviewedDocument && markdown !== null
               ? { ...reviewedDocument, body: markdown, previousBody: null, decisionVersion: reviewedDocument.revisionId }
-              : source && (subject?.kind === "document" || subject?.kind === "plan")
+              : source && (subject?.kind === "document" || (subject?.kind === "plan" && message.attempt?.status !== "superseded"))
               ? { title: subject.title, body: subject.body, previousBody: subject.previousBody, documentType: subject.kind === "document" ? subject.documentType : undefined, decisionVersion: documentDecisionVersion(source.payload) }
               : !review && documentTitle && markdown !== null ? { title: documentTitle, body: markdown, previousBody: null } : undefined;
             return {

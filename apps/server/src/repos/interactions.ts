@@ -489,6 +489,16 @@ export async function authoredApprovals(db: Executor, companyId: string, taskId:
     .orderBy(desc(taskInteractions.createdAt), desc(taskInteractions.id));
 }
 
+/** Order matches findOpenApproveForEffect, which locks the oldest open request first. */
+export function lockOpenPlanRequests(tx: Executor, companyId: string, functionId: string) {
+  return tx.select({ id: taskInteractions.id, taskId: taskInteractions.taskId }).from(taskInteractions)
+    .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.kind, "approve"),
+      inArray(taskInteractions.status, [...OPEN_APPROVE_STATUSES]),
+      sql`${taskInteractions.payload}->'effect'->>'kind' = 'accept_plan'`,
+      sql`${taskInteractions.payload}->'effect'->>'businessFunctionId' = ${functionId}`))
+    .orderBy(asc(taskInteractions.createdAt), asc(taskInteractions.id)).for("update");
+}
+
 /** The open `approve` request an agent made on a task with no effect of the server's. Its next request reuses it. */
 export async function findOpenOwnApprove(db: Executor, companyId: string, taskId: string, agentId: string, effectKind: string | null, gate?: string | null): Promise<InteractionRow | null> {
   const [row] = await db

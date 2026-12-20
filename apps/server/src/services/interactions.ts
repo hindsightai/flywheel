@@ -1,6 +1,7 @@
 import { amendedBaseline, assertAmendmentSource } from "../repos/owner-decision-baselines";
 import { nextStageOf } from "./stage-graph";
-import { findRevisionById } from "../repos/documents";
+import { findFunctionForUpdate } from "../repos/business-functions";
+import { findRevisionById, lockDocument } from "../repos/documents";
 import { bodyDigest, ownerReviewView, assertShownFields, selectedSections } from "./owner-review-view";
 import { mailRecipient } from "../repos/mail-recipient";
 import { requireIndependentReviewTask } from "./product-review-scope";
@@ -731,6 +732,10 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     // Part C5b: work the act left for after the commit. A new team gets its bank, and so does the team of an install.
     let afterAct: (() => Promise<void>) | null = null;
     const decideWithin = async (tx: Tx) => {
+      // Older installs can have one approval per originating task. Lock all of them in
+      // the same order before taking the function lock, even when two owners click at once.
+      const planRequests = held?.kind === "accept_plan" && next === "approved"
+        ? await repo.lockOpenPlanRequests(tx, companyId, held.businessFunctionId) : [];
       const row = await repo.lockInteraction(tx, companyId, id);
       if (!row) throw new NotFoundError("Interaction not found", { interactionId: id });
       if (options.onlyIfPending && row.status !== "pending") return null;
@@ -738,6 +743,15 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       if (row.status === "change_requested" && row.result?.documentReview) throw new ConflictError("This review was already submitted. Wait for the next review request.");
       const payload = row.payload as unknown as ApprovePayload;
       const attempt = scope?.feedbackHandoff ? undefined : await assertRequestAttemptOpenForSource(tx, companyId, { kind: "interaction", id }, by.kind === "user" ? options.shownAttemptId ?? null : undefined);
+      if (payload.effect?.kind === "accept_plan" && next === "approved") {
+        const effect = payload.effect;
+        const fn = await findFunctionForUpdate(tx, companyId, effect.businessFunctionId);
+        const doc = await lockDocument(tx, companyId, effect.documentId);
+        if (!fn || fn.planAcceptedAt || row.status !== "pending" || doc?.currentRevisionId !== effect.revisionId ||
+            (options.shownRevision && options.shownRevision !== effect.revisionId)) {
+          throw new ConflictError("The plan changed or was already accepted. Review the current plan.", { code: "plan_changed" });
+        }
+      }
       /*
        * MYORGA-818: a person approves the version of the deliverable they saw. A newer version can arrive while the
        * card is open. The document row stays locked to the commit, so no version lands between this check and the yes.
@@ -792,6 +806,15 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         resolvedByKind: by.kind, resolvedById: by.id, resolvedAt: new Date(), result: { effectState: "done" },
       } : {}) });
       const settled = await deps.effects.settleRequestWithin(tx, companyId, { id, effect: payload.effect ?? null, ruleId: payload.ruleId ?? null, action: actionOf(payload), note: note || null, prepared: JSON.stringify(payload.effect) === JSON.stringify(held) ? prepared : null }, next, by);
+      if (settled.effectState === "done") {
+        for (const sibling of planRequests) {
+          if (sibling.id === id) continue;
+          await repo.updateInteraction(tx, sibling.id, { status: "withdrawn", resolvedAt: new Date(), resolvedByKind: null,
+            resolvedById: null, delivery: "not_applicable", result: { withdrawalMessage: "This plan was already accepted." } });
+          await closeRequestAttemptForSource(tx, companyId, { kind: "interaction", id: sibling.id }, "superseded", "replaced");
+          await deps.governance.recompute(tx, companyId, sibling.taskId);
+        }
+      }
       if (scope?.documentReview && next === "approved" && settled.effectState === "failed") throw new ConflictError(settled.effectError ?? "The approval could not be applied.");
       if (review) {
         await settleReview(tx, companyId, id, next === "revision_requested" ? "revising"
