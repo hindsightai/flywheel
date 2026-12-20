@@ -940,12 +940,13 @@ it.each([["agent", false], ["system", false], ["system", true]] as const)("separ
     sender: kind === "agent" ? sender : { kind, id: null, role: "System", team: sender.team },
     body: current ? "Original proposal and context." : "Earlier proposal.",
   });
-  const thread = { ...review(), subject: title, interaction: approval, messages: [message(1, false), message(2, true)],
+  const thread = { ...review(), originTaskIdentifier: "PUB-15", subject: title, interaction: approval, messages: [message(1, false), message(2, true)],
     actions: [{ key: "approve", label: "Approve", capability: "decisions:answer" }, { key: "refuse", label: "Decline", capability: "decisions:answer" }] } satisfies RequestThreadDetail;
   mockFetch(routes(() => thread));
   renderWithProviders(<MailboxPage />, { company: company() });
   const subject = await screen.findByTestId("north-star-proposed");
   if (kind === "system") expect(screen.getByText("Publisher via Flywheel")).toBeVisible();
+  expect(screen.getByRole("link", { name: /PUB-15/ })).toHaveAttribute("href", expect.stringContaining("/tasks/PUB-15"));
   expect(subject).toHaveTextContent(change.statement);
   expect(subject).toHaveTextContent(change.body);
   expect(subject).toHaveTextContent("Readers");
@@ -954,6 +955,8 @@ it.each([["agent", false], ["system", false], ["system", true]] as const)("separ
   expect(screen.getByText("Earlier proposal.")).toBeVisible();
   expect(screen.queryByText("Original proposal and context.")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Message details" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Reply to Publisher" }));
+  expect(screen.getByText("A reply sends this back to Publisher without approval.")).toBeVisible();
 });
 
 it("keeps secondary approval actions out of the reading path and sends a revision request with the current attempt", async () => {

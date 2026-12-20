@@ -1,7 +1,7 @@
 ---
 name: writing-the-north-star
 description: "Open this when you lead a business function and have done enough research to say what the boss wants. Read here how to write the north star, send it to the boss and get it confirmed before you write the plan."
-version: 7
+version: 8
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task, researching-before-the-plan]
 ---
@@ -59,7 +59,7 @@ Don't invent a trade. Write that the boss gives something up only when the boss 
 
 ## Check each sentence
 
-Before you send it, read each sentence and ask: did the boss say this, did my research show it, or did I assume it? Take out what you assumed, or mark it as your guess.
+Before you send it, read each sentence and ask: did the boss say this, did my research show it, or did I assume it? Leave guesses in your research. Keep the scope the boss gave. If a missing fact would change the goal, ask before proposing it.
 
 Write it in the boss's own words where you can. Keep it to a few lines. The boss should be able to read it in a minute and say yes or no.
 
@@ -67,7 +67,7 @@ Write it in the boss's own words where you can. Keep it to a few lines. The boss
 
 Pick the numbers that show whether the team is getting closer: at least 1 and at most 5. Put the one that says the most first. The trend of the team reads that one.
 
-The function has to declare each number before you can use it. Declare a missing one with `declare_measure`, and say in it what counts and where the team reads it. Choose only numbers that the team can read.
+The function has to declare each number before you can use it. Declare a missing one with `declare_measure`, and say in it what counts and where the team reads it. Choose only numbers that the team can read. If they measure progress indirectly, say in the body what you cannot measure yet and what you will track instead.
 
 ## Send it and wait
 

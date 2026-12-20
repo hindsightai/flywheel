@@ -11,6 +11,7 @@ export function FunctionKickoff({ fn, dashboard }: { fn: BusinessFunction; dashb
   const t = useTranslations("teams.kickoff");
   const { lead, plan, firstDelivery, currentTask, steps, findings, requests } = dashboard;
   const status =
+    plan.status === "preparing" && requests.length > 0 ? "needsInput" :
     plan.status === "preparing" && !currentTask && !steps.some((step) => step.status === "open") ? "gettingStarted" : plan.status;
   const documentLink = (task: string, id: string) => companyHref(slug, `tasks/${task}?document=${id}`);
   const linkStyle = "text-sm font-medium text-info-text hover:underline";

@@ -19,6 +19,13 @@ type Notice = {
 
 const native = (key: string, label: string, capability: Capability): RequestThreadAction => ({ key, label, capability, mode: "source" });
 
+/** Optional tool suggestions already contain the agent's own explanation. */
+export function connectionExplanation(payload: Record<string, unknown>): string | null {
+  if (payload.setup !== true || payload.optional !== true || typeof payload.why !== "string" || !payload.why.trim()) return null;
+  const cost = typeof payload.cost === "string" ? payload.cost.trim() : "";
+  return [...new Set([payload.why.trim(), cost].filter(Boolean))].join("\n\n");
+}
+
 /** Converts the authority's typed facts to copy and capabilities for a system-originated notice. */
 export function requestNotice(row: MailboxRow): Notice {
   const source = row.source;
@@ -57,7 +64,7 @@ export function requestNotice(row: MailboxRow): Notice {
       const prompts = Array.isArray(questions) ? questions.map((q) => String(q.prompt ?? "")).filter(Boolean) : [];
       return {
         source: { kind: "interaction", id: interaction.id }, taskId: task.id, agentId: interaction.requestedByAgentId,
-        subject: interaction.title, body: [...new Set([course, northStar?.statement, northStar?.body, northStar?.measures.map(measure => measure.name).join(", "), typeof details === "string" ? details : "", ...prompts].filter(Boolean))].join("\n\n") || interaction.title,
+        subject: interaction.title, body: connectionExplanation(interaction.payload) ?? ([...new Set([course, northStar?.statement, northStar?.body, northStar?.measures.map(measure => measure.name).join(", "), typeof details === "string" ? details : "", ...prompts].filter(Boolean))].join("\n\n") || interaction.title),
         actions: interactionRequestActions(interaction),
       };
     }

@@ -483,9 +483,9 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     description:
       "Propose the ongoing outcome for your business function. Any agent of the function's team may do this. Give businessFunctionId. " +
       "The statement is one sentence naming who benefits and what improves, including the scope the boss gave. The skill checklist guides the decision, not the layout. " +
-      "The body defaults to null. It adds at most two brief sentences only when an explicit constraint or success criterion changes what the boss approves. Research, assumptions and operating details belong in the plan. " +
+      "The body defaults to null. It adds at most two brief sentences when an explicit constraint, success criterion or measurement limit changes what the boss approves. Research, assumptions and operating details belong in the plan. " +
       "The Inbox lists the measures separately. Give measureKeys: 1 to 5 declared measures. The first key represents the closest available measure of the requested outcome, ahead of checks on how the work was done. The team trend uses that first measure. An explicit choice by the boss takes precedence. Missing measures require declare_measure first. " +
-      "The reason explains why this goal fits or what changed in up to three short sentences. If the outcome cannot be measured yet, the reason identifies the gap and what the available measures actually track. " +
+      "If the outcome cannot be measured yet, state that limit in the body and say what you can measure instead. The reason records why this goal fits or what changed. The Inbox shows the statement, body and measures for approval. " +
       "The rules decide whether the boss approves first. Until approval the current north star stays in force. The first plan requires a confirmed north star. A note from the boss allows a revised proposal with this tool." + personReads("the statement, the body and the reason"),
     input: {
       businessFunctionId: Id,
@@ -696,7 +696,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
   define({
     name: "suggest_connection",
     title: "Suggest a tool",
-    description: "Tell the boss that a tool would make this work better. The suggestion blocks no task.",
+    description: "Suggest an optional connection for a step the team has tried and can still complete another way. Future delivery options belong in the plan until there is work to deliver. The suggestion blocks no task.",
     input: {
       businessFunctionId: Id,
       slotKey: z.string().min(1).max(64).nullable().optional().describe("The key of a connection your function's entry names. Give this or kind."),

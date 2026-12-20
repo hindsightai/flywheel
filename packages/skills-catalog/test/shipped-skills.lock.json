@@ -12,8 +12,8 @@
     "sha256": "d175ceb1baedc751540bdc14e43b65ae9b247e2d5a032161e22241d045714a40"
   },
   "asking-the-person-to-connect-a-tool": {
-    "version": "10",
-    "sha256": "66826493d04203f4c0e780b41309d496f5a7f77d65d4fc57123526533340bc27"
+    "version": "11",
+    "sha256": "b068fbe3e86d84af9488e2992f3a8c985033d4b392f0d88e13029fc52f6eb713"
   },
   "briefing-a-search-page": {
     "version": "4",
@@ -260,11 +260,11 @@
     "sha256": "cab230058b716fa9f9b19ea1583514d022cf62c87e6f33cf240fbee8236aef96"
   },
   "writing-the-first-plan": {
-    "version": "20",
-    "sha256": "1e9585a002a0d549846cd2f16eda6d1153f92528de1bb5c1fa12a7cbff5fbee0"
+    "version": "21",
+    "sha256": "04776e193495757b3d9c845e8c782080580f6037fb4105ff6b7ba668eaffa96f"
   },
   "writing-the-north-star": {
-    "version": "7",
-    "sha256": "3947a0debd3993f38d630d837a40960e7b88591d6bdf73f9043ad0c3178bab21"
+    "version": "8",
+    "sha256": "a847f89a05ca19aa7ecd5be2185f78d3839ab76d8903ede32f27067752d71842"
   }
 }

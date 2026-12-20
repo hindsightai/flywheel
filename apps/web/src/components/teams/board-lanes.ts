@@ -177,7 +177,8 @@ export function cardOf(item: TaskListItem, today: number, context: CardContext =
   return {
     id: item.id,
     item,
-    column: columnOf(item, today, now),
+    column: context.waiting?.has(item.id) && item.status === "todo" && !item.assignee
+      ? "waiting" : columnOf(item, today, now),
     workProduct: item.workProduct,
     blocked,
     after: afterOf(item),

@@ -123,7 +123,7 @@ const testingNow = (tests: boolean) => (tests ? "Testing is on now. No rule hold
 const testingAlready = (tests: boolean) => (tests ? "Testing is on already. Nothing changed." : "Testing is off already. Nothing changed.");
 
 /** What the agent reads when a rule holds its act. */
-const heldSentence = (act: string, rule: { text: string }) => `${act} waits for the boss. ${RULE_SAYS}${rule.text} You are woken when the boss decides. Do not block your task for it. Go on with your other work.`;
+const heldSentence = (act: string, rule: { text: string }, next = "Go on with your other work.") => `${act} waits for the boss. ${RULE_SAYS}${rule.text} You are woken when the boss decides. Do not block your task for it. ${next}`;
 
 /**
  * The rule that holds this act in these functions now, or null. It is the strictest active rule of the act.
@@ -861,7 +861,9 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         return { held: false, request: null, message: NORTH_STAR_CHANGED };
       }
       log.info("a rule held a change of the north star", { companyId, businessFunctionId: found.id, agentId, ruleId: outcome.rule.id, requestId: outcome.made.id });
-      return { held: true, request: outcome.made, message: heldSentence(outcome.first ? "The first north star" : "The change of the north star", outcome.rule) };
+      return { held: true, request: outcome.made, message: outcome.first
+        ? heldSentence("The first north star", outcome.rule, "This approval is the next decision. Continue independent research if useful. Leave optional questions and connection suggestions for the step that actually needs them.")
+        : heldSentence("The change of the north star", outcome.rule) };
     },
 
     /**

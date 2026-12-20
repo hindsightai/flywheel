@@ -113,8 +113,9 @@ export function ConnectPanel({ companyId, slug, task, onBrowser, resume, hideSki
   // A closed task that a tool answered shows that tool. There is nothing left to pick.
   const answered = closed && allTools.some((tool) => tool.connected);
   const tools = answered ? allTools.filter((tool) => tool.connected) : allTools;
-  const pickedIdentity = chosen ?? view.data.picked ?? view.data.suggested ?? tools[0]?.identity ?? null;
-  const picked = tools.find((tool) => tool.identity === pickedIdentity) ?? tools[0] ?? null;
+  const pickedIdentity = chosen ?? view.data.picked ?? view.data.suggested;
+  const picked = tools.find((tool) => tool.identity === pickedIdentity)
+    ?? (answered || tools.length === 1 ? tools[0] : null) ?? null;
   const toolWays = picked?.ways ?? [];
   const wayAt = Math.max(0, toolWays.findIndex((way, at) => wayKey(way, at) === chosenWay));
   const way = toolWays[wayAt] ?? null;

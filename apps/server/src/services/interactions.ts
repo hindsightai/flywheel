@@ -55,6 +55,7 @@ import type { GovernanceBlockers } from "./governance-blockers";
 import { declineUndecidedGoalsWithin } from "./goals";
 import type { PlanHook } from "./outcome-loop";
 import { countDecisionWithin } from "./rule-holds";
+import { checkOptionalAsk } from "./north-stars";
 import { sentences } from "./sentences";
 import type { TaskService } from "./tasks";
 import type { WakeService } from "./wakes";
@@ -1523,6 +1524,9 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         if (!task) throw new NotFoundError("Task not found", { taskId });
         if (task.status === "done" || task.status === "cancelled") {
           throw new ConflictError("This task has closed. If the answer still matters, ask on the active task that needs it.", { code: "task_closed", taskId });
+        }
+        if (task.businessFunctionId && input.kind === "questions" && !interactionHoldsTask(input.payload) && !hooks.checkpoint && !hooks.replacesAttemptId) {
+          await checkOptionalAsk(tx, companyId, task.businessFunctionId, agentId);
         }
         // The agent asks properly now, so the question its own block made on this task goes.
         const fromBlock = (input.payload as { fromBlock?: unknown }).fromBlock === true;

@@ -110,6 +110,7 @@ export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
         now={now}
         company={{ id: company.id, slug: company.slug }}
         items={boardTasks(team.items, team.functions)}
+        waiting={team.waitingTaskIds}
         verbs={team.waitingVerbs}
         working={working}
         routines={routineRuns.names}
@@ -138,6 +139,7 @@ function Board({
   now,
   company,
   items,
+  waiting,
   verbs,
   working,
   routines,
@@ -152,6 +154,7 @@ function Board({
   company: { id: string; slug: string };
   items: readonly TaskListItem[];
   /** What the person owes on each waiting task. */
+  waiting: ReadonlySet<string>;
   verbs: ReadonlyMap<string, AskVerb>;
   /** The tasks with a running run. */
   working: ReadonlySet<string>;
@@ -189,9 +192,9 @@ function Board({
         // A task dropped on Done is done now. A task dropped anywhere else no longer waits on the person.
         return status ? { ...item, status, completedAt: status === "done" ? updatedAt : null, waitsOnPerson: false } : item;
       })
-      .map((item) => cardOf(item, today, { verbs, working, routines }, now))
+      .map((item) => cardOf(item, today, { waiting: moved[item.id] ? undefined : waiting, verbs, working, routines }, now))
       .filter((card) => card.column !== null);
-  }, [items, moved, today, verbs, working, routines, now]);
+  }, [items, moved, today, waiting, verbs, working, routines, now]);
   const shown = useMemo(() => cards.filter((card) => passesFilter(card, filter)), [cards, filter]);
   const counts = boardCounts(shown);
   const filters: BoardFilter[] = [
