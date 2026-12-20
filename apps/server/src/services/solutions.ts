@@ -16,6 +16,7 @@ import { inboxSubjects,catalogStartReceipts,tasks as taskRows, newId, agents as 
 import {
   stableStringify,Slug,
   composeRoleCharter,
+  fillRoleCharter,
   fillVariables,
   ANSWERS_DOCUMENT,
   askIsShown,
@@ -36,6 +37,7 @@ import {
   type SetupAsk,
   type SolutionAsk,
   type SolutionConnection,
+  SolutionTeamChoice,
   type SolutionInstantiate,
   type SolutionInstantiated,
   type SolutionRole,
@@ -376,6 +378,7 @@ export interface CatalogRoleHire {
   businessFunctionId: string;
   /** The function's name, which the install filled into the role's texts and the routines' names. */
   functionName: string;
+  teamName: string;
   pipelineId: string | null;
   solutionKey: string;
   roleKey: string;
@@ -510,18 +513,19 @@ export function createSolutionService(deps: SolutionServiceDeps) {
    * Functional teams, Task 8: the team the function goes into.
    *
    * The person picks an existing team or names a new one. With no choice, the entry joins the team that has its
-   * category's name, or makes that team. "Build your own" always makes a new "New team". A new team takes its slug
+   * category's name, or makes that team. "Build your own" always creates a separate team. A new team takes its slug
    * from its own name, and the next free number when another team holds it.
    */
-  async function teamOfPick(tx: Executor, companyId: string, solution: Solution, choice: SolutionInstantiate["team"]): Promise<{ id: string; slug: string; leadAgentId: string | null; made: boolean }> {
+  async function teamOfPick(tx: Executor, companyId: string, solution: Solution, choice: SolutionInstantiate["team"]): Promise<{ id: string; name: string; slug: string; leadAgentId: string | null; made: boolean }> {
     const found = await existingTeamOfPick(tx, companyId, solution, choice);
-    if (found) return { id: found.id, slug: found.slug, leadAgentId: found.leadAgentId, made: false };
+    if (found) return { id: found.id, name: found.name, slug: found.slug, leadAgentId: found.leadAgentId, made: false };
     const category = solution.identity.category;
     const name = choice?.kind === "new" ? choice.name : defaultTeamName(category);
     // The name takes the slug's number, so a second "New team" is "New team 2". An old slug of a team is taken too.
     const { slug, ordinal } = freeSlug(slugFor(name, solution.key), await teamSlugsTaken(tx, companyId));
-    const id = await deps.teams.createWithin(tx, companyId, { name: ordinal === 1 ? name : `${name} ${ordinal}`, slug, taskKey: choice?.kind === "new" ? choice.taskKey : undefined, leadAgentId: null, agentIds: [] });
-    return { id, slug, leadAgentId: null, made: true };
+    const teamName = ordinal === 1 ? name : `${name} ${ordinal}`;
+    const id = await deps.teams.createWithin(tx, companyId, { name: teamName, slug, taskKey: choice?.kind === "new" ? choice.taskKey : undefined, leadAgentId: null, agentIds: [] });
+    return { id, name: teamName, slug, leadAgentId: null, made: true };
   }
 
   /**
@@ -592,20 +596,20 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     const taken = await functionSlugsTaken(tx, companyId);
     const { slug, ordinal } = freeSlug(slugFor(base, solution.key), taken);
     const name = ordinal === 1 ? base : `${base} ${ordinal}`;
-    /*
-     * Task 2.1: the two holes the server can fill. Both take the function's `name`. The entries write "the
-     * {{team_name}} team", so the team's own name, such as "Marketing team", would read "the Marketing team team".
-     *
-     * Every other fact comes from the person, after the pick, in a setup answer. So no entry declares a third
-     * hole, and an installed text never shows "{{".
-     */
     // The zone a routine or a number uses when the entry names none: the browser's, else the zone of the person who installs.
     const zone = knownZone(input.timezone) ?? (await zoneOfInstaller(tx, actor));
-    const values = { ...input.variables, function_name: input.variables.function_name ?? name, team_name: input.variables.team_name ?? name, timezone: zone };
     // What the boss chose and each answer of the Start form, checked before anything is written.
     const told = startSectionsOf(solution, input);
 
-    const team = await teamOfPick(tx, companyId, solution, input.team ?? null);
+    let choice = input.team ?? null;
+    const requestedName = input.variables.team_name?.trim();
+    if (!choice && solution.identity.category === ANY_WORK_CATEGORY && requestedName) {
+      const parsed = SolutionTeamChoice.safeParse({ kind: "new", name: requestedName });
+      if (!parsed.success) throw new ValidationError("Give a team name of at most 120 characters", { field: "variables.team_name" });
+      choice = parsed.data;
+    }
+    const team = await teamOfPick(tx, companyId, solution, choice);
+    const values = { ...input.variables, function_name: input.variables.function_name ?? name, team_name: team.name, timezone: zone };
     const teamId = team.id;
 
     /*
@@ -642,7 +646,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
            */
           name: fillVariables(hire.role.name, values),
           title: fillVariables(hire.role.title, values),
-          charter: composeRoleCharter({ roleTitle: fillVariables(hire.role.title, values), roleCharter: fillVariables(hire.role.charter, values), job: fillVariables(hire.role.job, values) }),
+          charter: composeRoleCharter({ roleTitle: fillVariables(hire.role.title, values), roleCharter: fillRoleCharter(hire.role.charter, values), job: fillVariables(hire.role.job, values) }),
           status: "active",
           // The entry's lead reports to the lead of the team it joins. In a new team it reports to nobody.
           reportsToAgentId: hire.role.lead ? team.leadAgentId : leadAgentId,
@@ -891,7 +895,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     let introductionTaskId: string | null = null;
     const introductionLeadId = team.leadAgentId ?? leadAgentId;
     if (actor.kind === "user" && introductionLeadId) {
-      const teamName = (await findTeam(tx, companyId, teamId))!.name;
+      const teamName = team.name;
       const subject = await deps.tasks.createWithin(
         tx,
         companyId,
@@ -963,7 +967,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     const functionId = hirer ? await functionOfAgent(db, companyId, hirer) : null;
     if (!hirer || (!functionId && !hirer.teamId)) throw new ValidationError("Give roleKey only for a role of your team's catalog entry. You are on no team.", { field: "roleKey" });
     const fns = await db
-      .select({ id: functionRows.id, name: functionRows.name, solutionKey: functionRows.solutionKey, codeAccessRoles: functionRows.codeAccessRoles, pipelineId: functionRows.pipelineId, leadAgentId: functionRows.leadAgentId, teamLeadAgentId: teamRows.leadAgentId })
+      .select({ id: functionRows.id, name: functionRows.name, solutionKey: functionRows.solutionKey, codeAccessRoles: functionRows.codeAccessRoles, pipelineId: functionRows.pipelineId, leadAgentId: functionRows.leadAgentId, teamName: teamRows.name, teamLeadAgentId: teamRows.leadAgentId })
       .from(functionRows)
       .leftJoin(teamRows, eq(teamRows.id, functionRows.teamId))
       .where(and(eq(functionRows.companyId, companyId), functionId ? eq(functionRows.id, functionId) : eq(functionRows.teamId, hirer.teamId!)));
@@ -975,7 +979,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       const role = solution.roles.find((candidate) => candidate.key === roleKey);
       if (!role) continue;
       if (role.lead) throw new ValidationError("The lead is already hired. Give the roleKey of another role.", { field: "roleKey" });
-      const values = { function_name: fn.name, team_name: fn.name };
+      const values = { function_name: fn.name, team_name: fn.teamName ?? fn.name };
       // The instance this hire is, so the second Editor runs the second Editor's model.
       const same = await db
         .select({ id: agentRows.id })
@@ -999,13 +1003,14 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       return {
         businessFunctionId: fn.id,
         functionName: fn.name,
+        teamName: values.team_name,
         pipelineId: fn.pipelineId,
         solutionKey: solution.key,
         roleKey,
         role: role.role,
         name: fillVariables(role.name, values),
         title,
-        charter: composeRoleCharter({ roleTitle: title, roleCharter: fillVariables(role.charter, values), job: fillVariables(role.job, values) }),
+        charter: composeRoleCharter({ roleTitle: title, roleCharter: fillRoleCharter(role.charter, values), job: fillVariables(role.job, values) }),
         harness: { kind: base.kind, config: { ...config, ...(model ? { model } : {}), effort: role.effort, ...roleHarnessOf(role, base.kind, fn.codeAccessRoles?.includes(roleKey) ?? false) } },
       };
     }
@@ -1030,7 +1035,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         .where(and(eq(pipelineStages.companyId, companyId), eq(pipelineStages.pipelineId, prepared.pipelineId), inArray(pipelineStages.key, steps), isNull(pipelineStages.ownerAgentId)));
     }
     // The routines the install wrote for this role, found by name, that nobody owns yet.
-    const values = { function_name: prepared.functionName, team_name: prepared.functionName };
+    const values = { function_name: prepared.functionName, team_name: prepared.teamName };
     const names = solution.routines.filter((routine) => routine.ownerRole === role.key).map((routine) => fillVariables(routine.name, values));
     if (names.length > 0) {
       await tx

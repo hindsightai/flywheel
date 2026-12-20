@@ -985,6 +985,11 @@ export function fillVariables(template: string, values: Record<string, string>):
   return template.replaceAll(/\{\{([a-z][a-z0-9_]*)\}\}/g, (whole, name: string) => values[name] ?? whole);
 }
 
+// Pinned catalog releases wrapped the placeholder in "the ... team" when it held a function label.
+export function fillRoleCharter(template: string, values: Record<string, string>) {
+  return fillVariables(template.replaceAll("of the {{team_name}} team", "for {{team_name}}").replaceAll("the {{team_name}} team", "{{team_name}}"), values);
+}
+
 /**
  * The name of one instance of a role. The first instance keeps the role's name; the next ones are numbered.
  *

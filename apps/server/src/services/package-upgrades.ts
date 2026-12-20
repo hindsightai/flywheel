@@ -13,6 +13,7 @@ import {
   agentSkills,
   agents,
   businessFunctions,
+  teams,
   documentRevisions,
   documents,
   newId,
@@ -40,6 +41,7 @@ import {
   RoutineCreate,
   RoutineSchedule,
   composeRoleCharter,
+  fillRoleCharter,
   fillVariables,
   stableStringify,
   type EffectiveDefinition,
@@ -174,7 +176,10 @@ async function materializeOwned(
   if (!sources) throw new ConflictError("This installation has no recorded source ownership");
   const [fn] = await tx.select().from(businessFunctions).where(eq(businessFunctions.id, row.businessFunctionId));
   if (!fn?.pipelineId) throw new NotFoundError("Function pipeline missing");
+  const [team] = await tx.select({ name: teams.name }).from(teams).where(eq(teams.id, row.teamId));
+  if (!team) throw new NotFoundError("Team missing");
   const values = sources.variables;
+  const roleValues = { ...values, team_name: team.name };
   const expand = (s: string) => fillVariables(s, values);
   function compare<T>(path: string[], ancestor: T, current: T, candidate: T) {
     const merged = mergeOwnedFields(ancestor, current, candidate);
@@ -192,12 +197,16 @@ async function materializeOwned(
     const next = incoming.solution.roles.find((r) => r.key === agent.role);
     if (!prior) continue;
     if (!next) throw new ConflictError(`Role ${agent.role} is still held by an active team member`);
-    const fields = (r: Solution["roles"][number]) => ({
+    const fields = (r: Solution["roles"][number], charter = fillRoleCharter(r.charter, values)) => ({
       title: expand(r.title),
-      charter: composeRoleCharter({ roleTitle: expand(r.title), roleCharter: expand(r.charter), job: expand(r.job) }),
+      charter: composeRoleCharter({ roleTitle: expand(r.title), roleCharter: charter, job: expand(r.job) }),
     });
     const local = { title: agent.title, charter: agent.charter };
-    const merged = compare(["roles", agent.role!, agent.id], fields(prior), local, fields(next));
+    // Older installations rendered the original "the ... team" wording. Preserve edits to either version.
+    const legacy = fields(prior, expand(prior.charter));
+    const ancestor = agent.charter === legacy.charter ? legacy : fields(prior);
+    const candidate = fields(next, fillRoleCharter(next.charter, roleValues));
+    const merged = compare(["roles", agent.role!, agent.id], ancestor, local, candidate);
     if (actor && !equal(merged, local))
       await tx
         .update(agents)
@@ -776,7 +785,9 @@ export function createPackageUpgradeService(deps: UpgradeDeps) {
         const plan = planPackage(await readPlanContext(tx, { companyId, teamId: fn.teamId, releaseId: release.manifest.id }), release);
         const stages = await tx.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, fn.pipelineId));
         const known = stages.filter((s) => s.catalogOverview?.solutionKey === fn.solutionKey);
-        const variables = known[0]?.catalogOverview?.variables ?? { function_name: fn.name, team_name: fn.name };
+        const [team] = await tx.select({ name: teams.name }).from(teams).where(eq(teams.id, fn.teamId));
+        if (!team) throw new NotFoundError("Team missing");
+        const variables = known[0]?.catalogOverview?.variables ?? { function_name: fn.name, team_name: team.name };
         const docs = await tx
           .select({ id: documents.id, key: documents.key, body: documentRevisions.body, summary: documentRevisions.summary })
           .from(documents)
