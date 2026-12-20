@@ -296,7 +296,9 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
     setIntent(mode);
     setComposing(true);
   };
-  const replyControl = (hasDocument || reviewing) && thread.ownerAgentId && canReply && !composing && !body
+  const goalApproval = payload?.effect?.kind === "change_north_star" && payload.subject?.kind === "north_star";
+  const showReplyOptions = (hasDocument || reviewing) && thread.ownerAgentId && canReply && !composing && !body;
+  const replyControl = showReplyOptions
     ? <div className="flex flex-wrap items-center gap-2">
         {reviewing && !currentReview && (!pinnedReview || reader === activeKey) && <><Button variant="outline" disabled={busy} onClick={() => startReply("request_changes")}>{labelFor("request_changes")}</Button>
           <Button variant="outline" disabled={busy} onClick={() => startReply("question")}>{labelFor("question")}</Button></>}
@@ -343,12 +345,15 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
   const inlineProposal = showControls && !workReview && thread.currentAttemptId && live.length > 0 && details &&
     approval?.status === "pending" && activeMessage?.attempt?.status === "open" && !activeMessage.receipt &&
     (!messageId || activeMessage.id === messageId) &&
-    payload?.effect?.kind === "change_north_star" && payload.subject?.kind === "north_star";
+    goalApproval;
+  const goalDecision = inlineProposal && !hasDocument && !activeMessage.sharedDocument &&
+    !activeMessage.attachments.length && !sourceAction && live.some(action => action.key === "approve");
+  const goalFooter = goalDecision && activeMessage.id === last && !nested;
   const controls = showControls && <>
       {thread.waitingReason && <p role="status" className="text-sm font-medium">{t(thread.waitingReason === "feedback" ? "feedbackDelivered" : thread.waitingReason === "request_changes" ? "waitingForChanges" : "waitingForReply", { role: recipient || t("agentSender") })}</p>}
       {!workReview && thread.currentAttemptId && !currentReview && !pinnedReview && (nested || decisionLabel) && <h3 className="font-medium">{heading}</h3>}
       {thread.currentAttemptId && returnedTerms && <Markdown slug={company.slug}>{returnedTerms.body}</Markdown>}
-      {!workReview && thread.currentAttemptId && !!live.length && (
+      {!goalFooter && !workReview && thread.currentAttemptId && !!live.length && (
         <div key={thread.currentAttemptId} className="grid gap-3">
           {sourceAction && ask && !ask.verifying && (!ask.expectedAttemptId || ask.expectedAttemptId === thread.currentAttemptId) && <BrowserRequest ask={{ ...ask, requestThreadId: thread.id, expectedAttemptId: thread.currentAttemptId }} returnTo={returnTo} />}
           {!inlineProposal && details}
@@ -371,7 +376,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
       </div>}
       {workReview && (!reader || readerChanged) && <>{reviewNotice}{ownerActions}
         {!canAnswer && !viewer.isPending && <p className="text-sm text-muted-foreground">{t("replyPermissionRequired")}</p>}</>}
-      {!workReview && (!reader || readerChanged) && (hasDocument && !pinnedReview ? documentFooter : !choiceQuestion && replyControl)}
+      {!workReview && !(goalFooter && showReplyOptions) && (!reader || readerChanged) && (hasDocument && !pinnedReview ? documentFooter : !choiceQuestion && replyControl)}
   </>;
   return (
     <>
@@ -385,6 +390,30 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
       )}
       <ol className="min-w-0 rounded-md border border-border">
         {thread.messages.filter(m => !messageId || m.id === messageId).map((message) => {
+          if (goalDecision && message === activeMessage) {
+            const replacing = payload.subject?.kind === "north_star" && !!payload.subject.current;
+            const titleId = `goal-decision-${message.id}`;
+            return (
+              <li key={message.id} className="min-w-0 border-t border-border first:border-t-0">
+                <section aria-labelledby={titleId}>
+                  <header className="grid gap-1 border-b border-border bg-muted/40 px-3 py-4 sm:px-5">
+                    <h3 id={titleId} className="text-lg font-semibold tracking-tight">{t(replacing ? "replaceGoal" : "adoptGoal")}</h3>
+                    <p className="text-sm leading-5 text-muted-foreground">{t(replacing ? "goalChangeNextStep" : "goalNextStep")}</p>
+                  </header>
+                  <div className="grid min-w-0 gap-3 px-3 py-4 sm:p-5">
+                    {!replacing && <h4 className="text-sm font-medium text-muted-foreground">{t("proposedGoal")}</h4>}
+                    {details}
+                    <Disclosure label={t("originalMessage")}>
+                      <ol><ThreadMessage kind={message.sender.kind} sender={message.sender.role} agentId={message.sender.id} team={message.sender.team} at={message.createdAt}>
+                        <Markdown slug={company.slug} topHeading={3} className="max-w-[70ch] break-words text-[15px] leading-7">{message.body}</Markdown>
+                      </ThreadMessage></ol>
+                    </Disclosure>
+                  </div>
+                  {goalFooter && <footer className="flex flex-wrap items-center gap-2 border-t border-border px-3 py-4 sm:px-5">{decisionControls}{showReplyOptions && replyControl}</footer>}
+                </section>
+              </li>
+            );
+          }
           const key = readerKey(message);
           const editable = activeMessage?.id === message.id ? currentReview : null;
           const snapshot = reader === key && openedReview?.key === key && canAnswer && openedReview.session.userId === boss ? openedReview.session : null;
@@ -561,7 +590,7 @@ function RequestChoices({ thread, actions, busy, act, fileFor, hideAccept, docum
         </fieldset>
       ))}
       {reason !== null && <Textarea aria-label={t("decisionReason")} value={reason} maxLength={4000} onChange={(event) => setReason(event.target.value)} />}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {actions.map(({ key, label }) => {
           if ((key === "refuse" && (review || documentReview)) || (key === "accept" && (confirmation?.inWords || hideAccept)) ||
             (key === "approve" && approval?.effect?.kind === "turn_on_shell_network" && !canConfigure)) return null;
@@ -586,6 +615,7 @@ function RequestChoices({ thread, actions, busy, act, fileFor, hideAccept, docum
             if (current?.document?.decisionVersion && (key === "approve" || key === "accept")) return act(key, { shownDocument: current.document.decisionVersion });
             act(key);
           }}>{key === "reject" ? (payload?.setup === true && payload.optional === true ? t("skipConnection") : confirmation?.rejectLabel ?? checklist?.rejectLabel ?? label) :
+            key === "approve" && approval?.effect?.kind === "change_north_star" && approval.subject?.kind === "north_star" ? t(approval.subject.current ? "approveGoalChange" : "approveGoal") :
             key === "approve" && approval?.effect?.kind === "accept_plan" ? t("acceptPlan") : key === "approve" && decisionLabel && (!review || approval?.effect?.kind === "send_out" && approval.effect.scope) ? decisionLabel : key === "approve" && documentReview && !approval?.effect && !review && label === "Approve" ? (current?.document?.documentType ? t("approveDocumentType", { type: current.document.documentType }) : t("approveDocument")) : label}</Button>;
         })}
         {other}

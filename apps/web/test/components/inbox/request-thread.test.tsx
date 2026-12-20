@@ -924,7 +924,7 @@ it.each([true, false])("shows the owner's question and change note once beside a
   expect(within(screen.getByRole("dialog")).getByText(passage)).toBeVisible();
 });
 
-it.each(["agent", "system"] as const)("shows one active North Star with the original %s message available", async kind => {
+it.each([["agent", false], ["system", false], ["system", true]] as const)("separates the %s goal decision from its original message (replacement %s)", async (kind, replacing) => {
   globalThis.__hosTestSearch = `item=${uid(1)}`;
   const title = "Set the north star: Publishing";
   const change = { statement: "Reach returning readers", body: "Publish weekly.", measureKeys: ["readers"] };
@@ -932,7 +932,7 @@ it.each(["agent", "system"] as const)("shows one active North Star with the orig
   const approval = interaction({ kind: "approve", title, payload: {
     title, detail: "Confirm this goal.", ruleId: uid(91),
     effect: { kind: "change_north_star", businessFunctionId: ids.functionId, ...ask, asks: [ask] },
-    subject: { kind: "north_star", businessFunctionId: ids.functionId, current: null,
+    subject: { kind: "north_star", businessFunctionId: ids.functionId, current: replacing ? { statement: "Reach new readers", body: null, measures: [{ key: "readers", name: "Readers" }] } : null,
       proposed: { statement: change.statement, body: change.body, measures: [{ key: "readers", name: "Readers" }] } },
   } });
   const message = (n: number, current: boolean): RequestThreadMessage => ({
@@ -944,6 +944,10 @@ it.each(["agent", "system"] as const)("shows one active North Star with the orig
   mockFetch(routes(() => thread));
   renderWithProviders(<MailboxPage />, { company: company() });
   expect(await screen.findByTestId("north-star-statement")).toHaveTextContent(change.statement);
+  const decision = screen.getByRole("region", { name: replacing ? "Should the team replace its current goal?" : "Should the team adopt this goal?" });
+  expect(within(decision).getByText(replacing ? /replace the current ones/i : /team will use this goal to write its plan/i)).toBeVisible();
+  expect(within(decision).getByRole("heading", { name: replacing ? "The team proposes" : "Proposed goal" })).toBeVisible();
+  expect(within(decision).getByRole("button", { name: replacing ? "Replace goal" : "Approve goal" })).toBeEnabled();
   expect(screen.getByText("Earlier proposal.")).toBeVisible();
   expect(screen.queryByText("Original proposal and context.")).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Original message" }));
