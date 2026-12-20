@@ -503,7 +503,7 @@ describe("picking a solution", () => {
 
   it("fills the holes in the charter, and the charter ends after what the role owns", async () => {
     const [producer] = await ctx.db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.name, "Producer")));
-    expect(producer?.charter).toContain("You are the Producer of the Media Network team.");
+    expect(producer?.charter).toContain("You are the Producer for Marketing team.");
     // The charter points at the document that holds what the boss chose and each answer.
     expect(producer?.charter).toContain('"What the boss told the team" says what the boss chose and holds each answer the boss gave.');
     expect(producer?.charter.split("\n").filter((line) => line.startsWith("## "))).toEqual(["## What you own"]);
@@ -1680,8 +1680,12 @@ describe("the team a pick goes into", () => {
 
   it("puts the function in the existing team the boss picked", async () => {
     const sales = await install("book-qualified-meetings");
-    const made = await install("automate-seo-strategy", { team: { kind: "existing", teamId: sales.teamId } });
+    const made = await install("automate-seo-strategy", {
+      team: { kind: "existing", teamId: sales.teamId }, variables: { team_name: "Ignored" },
+    });
     expect(made.teamId).toBe(sales.teamId);
+    const [lead] = await ctx.db.select().from(agents).where(eq(agents.id, (await fnOf(made.businessFunctionId)).leadAgentId!));
+    expect(lead!.charter).toContain("Editor for Sales team.");
   });
 
   it("makes the entry's lead the lead of an existing team that has no lead, and keeps its members", async () => {
@@ -1701,6 +1705,32 @@ describe("the team a pick goes into", () => {
     const before = await counts();
     await expect(install("automate-seo-strategy", { team: { kind: "existing", teamId: theirs.teamId } })).rejects.toMatchObject({ details: { field: "team" } });
     expect(await counts()).toEqual(before);
+  });
+
+  it("uses the requested custom name and its collision suffix in the lead charter", async () => {
+    const input = { name: "Maintain beds", want: "Plan planting.", variables: { team_name: " Gardening " } };
+    for (const name of ["Gardening", "Gardening 2"]) {
+      const made = await install("start-from-nothing", input);
+      const team = await teamOf(made.teamId);
+      expect(team.name).toBe(name);
+      expect(team.slug).toBe(name.toLowerCase().replace(" ", "-"));
+      const [lead] = await ctx.db.select().from(agents).where(eq(agents.id, team.leadAgentId!));
+      expect(lead!.charter).toContain(`You lead ${name}.`);
+      const messages = await listCommentsForTask(ctx.db, companyId, made.introductionTaskId!);
+      expect(messages[0]?.body).toContain(`your team lead for ${name}.`);
+    }
+  });
+
+  it("uses the chosen team for both the lead and subsequent catalog hires", async () => {
+    const made = await install("automate-seo-strategy", {
+      name: "Search", variables: { team_name: "Ignored" }, team: { kind: "new", name: "Growth team" },
+    });
+    const team = await teamOf(made.teamId);
+    const [lead] = await ctx.db.select().from(agents).where(eq(agents.id, team.leadAgentId!));
+    expect(lead!.charter).toContain("Editor for Growth team.");
+    const writer = await ctx.services.solutions.roleHires.prepare(companyId, lead!.id, "writer");
+    expect(writer.charter).toContain("Writer for Growth team.");
+    expect(writer.functionName).toBe("Search");
   });
 
   it("makes a new team for each Build your own", async () => {

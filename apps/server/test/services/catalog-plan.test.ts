@@ -160,7 +160,7 @@ describe("accepting the plan of a catalog team opens the work", () => {
     const writer = (await (await lead.hire({ roleKey: "writer", rationale: "Writes for a seller in a call." })).json()).agent;
     const [writerRow] = await ctx.db.select().from(agents).where(eq(agents.id, writer.id));
     expect(writerRow!.charter).toContain("# Writer");
-    expect(writerRow!.charter).toContain("You are the Writer of the Battlecards team. One card per competitor, kept current");
+    expect(writerRow!.charter).toContain("You are the Writer for Sales team. One card per competitor, kept current");
     expect(writerRow!.charter).toContain("## What you own");
 
     expect(await stageOwners(made)).toEqual([

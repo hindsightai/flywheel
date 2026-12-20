@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import {
   businessFunctions,
+  teams,
   deliverableTypes,
   measures,
   kpis,
@@ -90,8 +91,9 @@ export async function recordInstallation(
 ) {
   const id = newId();
   const [fn] = await tx
-    .select({ name: businessFunctions.name, dashboard: businessFunctions.dashboardDefinition })
+    .select({ name: businessFunctions.name, teamName: teams.name, dashboard: businessFunctions.dashboardDefinition })
     .from(businessFunctions)
+    .innerJoin(teams, eq(teams.id, businessFunctions.teamId))
     .where(eq(businessFunctions.id, result.businessFunctionId));
   const [stage] = await tx
     .select({ overview: pipelineStages.catalogOverview })
@@ -115,7 +117,7 @@ export async function recordInstallation(
     documents: Object.fromEntries(solution.documents.map((d, i) => [d.key, result.documentIds[i]!])),
     skills: Object.fromEntries(solution.skills.map((s, i) => [s.slug, result.skillIds[i]!])),
     routines: Object.fromEntries(solution.routines.map((r, i) => [r.key, result.routineIds[i]!])),
-    variables: stage?.overview?.variables ?? { function_name: fn!.name, team_name: fn!.name, ...variables },
+    variables: stage?.overview?.variables ?? { function_name: fn!.name, ...variables, team_name: fn!.teamName },
   };
   await tx.insert(packageInstallations).values({ id, companyId, teamId: result.teamId, businessFunctionId: result.businessFunctionId, sources });
   const activeRevisionId = await recordRevision(tx, id, release, selection, plan, null);
