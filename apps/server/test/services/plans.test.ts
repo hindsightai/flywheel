@@ -86,6 +86,21 @@ describe("one plan decision across tasks", () => {
     return { ...team, other, ask, get, thread, accept };
   }
 
+  it.each([START_FROM_NOTHING.key, WATCH_COMPETITORS.key])("presents %s plan terms without a second authoring run", async key => {
+    const team = await setup(key);
+    const first = await (await team.requestApproval()).json();
+    const path = await team.thread(first.id);
+    const detail = await team.get(path);
+    expect(detail.messages[0].document.body).toBe(aPlan("First"));
+    expect(detail.messages[0].body).toContain("Please review the plan");
+    expect(detail.messages[0].body).not.toContain("No new hires");
+    expect(detail.messages[0].body).not.toContain("The rule says");
+    const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.companyId, companyId));
+    expect(wakes.filter(wake => wake.payload?.legacyRequests)).toHaveLength(0);
+    expect((await team.accept(first.id, detail.currentAttemptId)).status).toBe(200);
+    expect((await team.get(path)).messages.at(-1).body).toBe("Plan approved (revision 1).");
+  });
+
   it("serializes two initial asks from different tasks for one function", async () => {
     const team = await setup("watch-competitors");
     const [a, b] = await Promise.all([team.requestApproval(), team.ask()]);

@@ -33,7 +33,7 @@ import type {
   TaskInteractionList,
   RequestMessageDraft,
 } from "@hindsightai/shared";
-import { reviewDecisionLabel, WORK_PRODUCT_DELIVERABLE_KEY, InteractionRespond as RespondInput, QuestionsPayload, SYSTEM_ACTOR, TAKES_A_CHANGE, interactionHoldsTask } from "@hindsightai/shared";
+import { reviewDecisionLabel, reviewDestination, WORK_PRODUCT_DELIVERABLE_KEY, InteractionRespond as RespondInput, QuestionsPayload, SYSTEM_ACTOR, TAKES_A_CHANGE, interactionHoldsTask } from "@hindsightai/shared";
 import { retryOnLockConflict } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -390,8 +390,15 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       const revision = review ? ` (revision ${review.reviewerRevisionNumber})` : attempt.review ? ` (revision ${attempt.review.revisionNumber})` : "";
       const subject = attempt.review?.title || row.title;
       const effect = attempt.review?.authorizationLabel;
-      body = `${approval ? "Approved" : "Declined"} ${subject}${revision}.`;
-      if (effect && approval && !/^Approve revision \d+$/.test(effect)) body += `\n${effect}`;
+      const terms = (row.payload as ApprovePayload).subject;
+      const decision = approval ? "approved" : "declined";
+      body = terms?.kind === "plan" ? `Plan ${decision} (revision ${terms.revisionNumber}).`
+        : terms?.kind === "north_star" ? `North Star ${decision}.`
+        : `${approval ? "Approved" : "Declined"} ${subject}${revision}.`;
+      const action = (row.payload as ApprovePayload).effect;
+      if (action?.kind === "send_out" && action.scope?.operation === "manual_handoff") {
+        body = `Handoff ${decision} for ${subject}${revision}.`;
+      } else if (effect && approval && !/^Approve revision \d+$/.test(effect)) body += `\n${effect}`;
     } else if (row.kind === "approve" && status === "change_requested") {
       body = review ? `Requested revision of ${row.title} (revision ${review.reviewerRevisionNumber}).` : note;
     } else if (row.kind === "confirmation" || row.kind === "checkbox_confirmation") {
@@ -991,7 +998,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     const decision = approvalPayload.checkpoint ?? approvalPayload.decisionKey;
     const existingThreadId = review ? await existingReviewThread(tx, companyId, review.workProductId, made.taskId, review.effectKind, decision) : undefined;
     const label = reviewDecisionLabel(approvalPayload);
-    const subject = systemNotice && scope && label ? `${label} · ${stage?.title} · ${scope.destination} (${scope.account})`
+    const subject = systemNotice && scope && label ? [label, review?.title ?? stage?.title ?? draft.subject, reviewDestination(scope)].filter(Boolean).join(" · ")
       : null;
     if (approvalPayload.amendment) {
       if (!draft.threadId) throw new ConflictError("Propose the amendment in the accepted decision's thread.");

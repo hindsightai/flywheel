@@ -670,7 +670,9 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
     const refusal = refusalOf(sentence);
     const title = type?.title || label || task.title;
     const reviewSubject = `Review ${title}`;
-    const reviewBody = next
+    const reviewBody = delivery?.operation === "manual_handoff"
+      ? `Please review ${title}. If you approve, the team will send this version to you for delivery.`
+      : next
       ? `Review this version of ${title}. Approving moves it to ${next.name}.`
       : `Review this version of ${title} and approve it when it is ready.`;
     const offerReview = async (request: TaskInteraction) => {

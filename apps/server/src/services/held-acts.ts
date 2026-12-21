@@ -1,8 +1,9 @@
 import { retryOnLockConflict } from "../db/errors";
 import { and, asc, eq, notInArray } from "drizzle-orm";
-import { businessFunctions, functionPathSteps, goals, newId, requestThreadSources, routines, tasks, teams, type Database, type Executor, type Tx } from "@hindsightai/db";
+import { businessFunctions, functionPathSteps, goals, newId, requestThreads, requestThreadSources, routines, tasks, teams, type Database, type Executor, type Tx } from "@hindsightai/db";
 import {
   ApprovePayload,
+  detailBeforeRule,
   BusinessFunctionCreate,
   pacingWords,
   mergePacing,
@@ -305,17 +306,29 @@ const fieldsInWords = (fields: GoalFields | null, unit: MeasureUnit) => {
 };
 
 /** The detail of a held goal: the goal, each ask that waits with the agent's name and the reason, and the warnings. The card says what each answer does. */
-async function goalAsksInWords(tx: Executor, companyId: string, goal: GoalRow, asks: ReadonlyArray<{ agentId: string; change: GoalFields | null; reason: string }>, warnings: readonly GoalWarning[]): Promise<string> {
+async function goalAsksInWords(tx: Executor, companyId: string, goal: GoalRow, asks: ReadonlyArray<{ agentId: string; change: GoalFields | null; reason: string }>, warnings: readonly GoalWarning[], change: GoalFields | null = null) {
   const names = await askerNames(tx, companyId, asks);
   const measure = await measureInWords(tx, goal.businessFunctionId, goal.measureKey);
-  const lines = asks.map((ask) => {
-    const change = fieldsInWords(ask.change, measure?.unit ?? "count");
-    return `- ${names.get(ask.agentId)} asks to ${change ? `change ${change}` : "set this goal"}. The reason: ${ask.reason}`;
-  });
-  const lead = goal.status === "proposed" ? "Agents of the team ask to set a goal." : "Agents of the team ask to change an active goal.";
-  const warned = warnings.includes("ends-before-results") ? [`Warning: ${ENDS_BEFORE_RESULTS}`] : [];
-  // A blank line between the parts, so the card shows each part as its own paragraph.
-  return [lead, await goalInWords(tx, companyId, goal, measure), ...warned, lines.join("\n")].join("\n\n").slice(0, REQUEST_DETAIL_MAX);
+  const unit = measure?.unit ?? "count";
+  const title = `${measure?.name ?? goal.measureKey} · ${valueWords(change?.target ?? goal.target, unit)} by ${change?.endOn ?? goal.endOn}`;
+  const hypothesis = await findHypothesis(tx, companyId, goal.hypothesisId);
+  const detail = [
+    goal.status === "proposed" ? "Please approve this target." : "Please approve the revised target.",
+    title,
+    warnings.includes("ends-before-results") && `Warning: ${ENDS_BEFORE_RESULTS}`,
+    change?.approach ?? goal.approach,
+    `Starting point: ${valueWords(goal.startValue, unit)} on ${goal.startOn}.`,
+    change && `Previous target: ${valueWords(goal.target, unit)} by ${goal.endOn}.`,
+    change?.approach && `Previous approach: ${goal.approach}`,
+    hasCompoundLine(goal) && "The team expects a change of the same percent each day.",
+    hypothesis && `Hypothesis: ${hypothesis.title}`,
+    await goalScheduleInWords(tx, companyId, goal.id),
+    asks.map(ask => {
+      const fields = fieldsInWords(ask.change, unit);
+      return `- ${names.get(ask.agentId)}${fields ? ` proposed changing ${fields}` : ""}: ${ask.reason}`;
+    }).join("\n"),
+  ].filter(Boolean).join("\n\n").slice(0, REQUEST_DETAIL_MAX);
+  return { title, detail };
 }
 
 /** The detail of a held end of a goal: each ask that waits, with the agent's name, the end and the reason. The card says what each answer does. */
@@ -538,7 +551,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           const goal = await findGoal(tx, companyId, goalId);
           if (!open || !effect || !payload || !goal) return;
           const warnings = await goalWarningsOf(tx, companyId, { id: goal.id, endOn: effect.change?.endOn ?? goal.endOn });
-          const detail = await goalAsksInWords(tx, companyId, goal, effect.asks, warnings);
+          const { detail } = await goalAsksInWords(tx, companyId, goal, effect.asks, warnings, effect.change);
           const at = payload.detail?.lastIndexOf(`\n\n${RULE_SAYS}`) ?? -1;
           await deps.requests.refreshApprovalWithin(tx, companyId, open.id, { ...payload, detail: `${detail}${at >= 0 ? payload.detail!.slice(at) : ""}` });
         });
@@ -943,7 +956,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           const warnings = await goalWarningsOf(tx, companyId, row!);
           if (!rule) return { kind: "done" as const, written: await applyGoalWithin(tx, companyId, goalId, null), warnings };
           const asks = [{ agentId, change: null, reason }];
-          const made = await openWithin(tx, agent, { title: `Set a goal: ${fn.name}`, detail: await goalAsksInWords(tx, companyId, row!, asks, warnings), businessFunctionId: fn.id, effect: { kind: "set_goal", businessFunctionId: fn.id, goalId, change: null, agentId, reason, asks }, rule }, open);
+          const made = await openWithin(tx, agent, { ...await goalAsksInWords(tx, companyId, row!, asks, warnings), businessFunctionId: fn.id, effect: { kind: "set_goal", businessFunctionId: fn.id, goalId, change: null, agentId, reason, asks }, rule }, open);
           return { kind: "held" as const, made, rule, goal: toGoal(row!), warnings };
         },
         { field: "goalId", value: goalId },
@@ -984,7 +997,27 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           const asks = [...(waiting?.asks ?? []), { agentId, change: fields, reason }];
           const change = mergeFields(waiting ? waiting.change : null, fields);
           const warnings = await goalWarningsOf(tx, companyId, { id: row.id, endOn: change?.endOn ?? row.endOn });
-          const made = await openWithin(tx, agent, { title: `${row.status === "proposed" ? "Set" : "Change"} a goal: ${fn.name}`, detail: await goalAsksInWords(tx, companyId, row, asks, warnings), businessFunctionId: fn.id, effect: { kind: "set_goal", businessFunctionId: fn.id, goalId, change, agentId, reason, asks }, rule }, open);
+          const made = await openWithin(tx, agent, { ...await goalAsksInWords(tx, companyId, row, asks, warnings, change), businessFunctionId: fn.id, effect: { kind: "set_goal", businessFunctionId: fn.id, goalId, change, agentId, reason, asks }, rule }, open);
+          // A decision about the previous terms cannot authorize the changed goal.
+          const prior = waiting?.change;
+          const changed = !sameFields({
+            target: prior?.target ?? row.target,
+            endOn: prior?.endOn ?? row.endOn,
+            approach: prior?.approach ?? row.approach,
+          }, fields);
+          if (open && (open.status === "change_requested" || changed)) {
+            const source = { kind: "interaction", id: made.id };
+            const thread = await findRequestThreadBySource(tx, companyId, source);
+            if (thread) {
+              await closeRequestAttemptForSource(tx, companyId, source, "superseded", "replaced");
+              await tx.update(requestThreads).set({ subject: made.title }).where(eq(requestThreads.id, thread.id));
+              const message = await appendRequestMessage(tx, companyId, thread.id, {
+                deliveryKey: newId(), sender: { kind: "system", id: null, role: "System", team: null },
+                body: detailBeforeRule((made.payload as ApprovePayload).detail) ?? made.title,
+              });
+              await appendRequestAttempt(tx, { threadId: thread.id, messageId: message.id, actions: interactionRequestActions(made), source });
+            }
+          }
           return { kind: "held" as const, made, rule, goal: toGoal(row), warnings };
         },
         { field: "goalId", value: goalId },

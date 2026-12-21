@@ -355,7 +355,6 @@ export function createTaskService(deps: TaskServiceDeps) {
         });
       }
     }
-    await wakeFiler(tx, companyId, closed, actor, finish);
     for (const blocked of await relations.listBlockedByTask(tx, companyId, closed.id)) {
       if (blocked.assigneeKind !== "agent" || !blocked.assigneeId || isClosed(blocked.status)) continue;
       const stillOpen = await relations.listOpenBlockersForTask(tx, companyId, blocked.id);
@@ -379,7 +378,10 @@ export function createTaskService(deps: TaskServiceDeps) {
       const sentBack = await sentBackHeldBy(tx, companyId, blocked.id, blocked.assigneeId);
       await deps.wakes.enqueue(tx, { companyId, agentId: blocked.assigneeId, taskId: blocked.id, reason: "dependency_cleared", detail: finish, requestedBy: actor, payload: { blockerTaskId: closed.id, ...(sentBack ? { sentBack } : {}) } });
     }
-    if (closed.status === "done") await afterWorkProductTaskDone(tx, companyId, closed, actor);
+    // The next owner already receives the assignment. A second, taskless run for
+    // the filer would act on the same handoff without the new task's conversation.
+    const handedOn = closed.status === "done" && await afterWorkProductTaskDone(tx, companyId, closed, actor);
+    if (!handedOn) await wakeFiler(tx, companyId, closed, actor, finish);
     // Part 3: the task of a getting-started step. Done moves the step on, and a cancel opens the step again.
     if (deps.setup?.stepTaskClosedWithin) await deps.setup.stepTaskClosedWithin(tx, companyId, closed, before);
   }
@@ -542,11 +544,12 @@ export function createTaskService(deps: TaskServiceDeps) {
    * With two or more forward transitions, the stage owner chooses. The owner is woken with no task, because the
    * done task wakes nobody, and the payload names the work product and the stages it can go to.
    */
-  async function afterWorkProductTaskDone(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor): Promise<void> {
-    if (!closed.workProductId) return;
-    if (await deps.moves.afterTaskDoneWithin(tx, closed, actor)) return;
+  async function afterWorkProductTaskDone(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor): Promise<boolean> {
+    if (!closed.workProductId) return false;
+    const move = await deps.moves.afterTaskDoneWithin(tx, closed, actor);
+    if (move) return move.openedTask?.assignee?.kind === "agent" && move.workProduct.stageId !== closed.workProductStageId;
     const choice = await choiceAfterDoneWithin(tx, closed);
-    if (!choice?.stage.ownerAgentId) return;
+    if (!choice?.stage.ownerAgentId) return false;
     await deps.wakes.enqueue(tx, {
       companyId,
       agentId: choice.stage.ownerAgentId,
@@ -565,6 +568,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         },
       },
     });
+    return false;
   }
 
   async function clearInapplicableCapacityWait(tx: Executor, task: repo.TaskRow, reassigned: boolean) {

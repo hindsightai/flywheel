@@ -62,6 +62,8 @@ describe.skipIf(!enabled)("claude_local end to end", () => {
     const comments = thread.items.filter((i: { type: string; comment?: { author: { kind: string } } }) => i.type === "comment" && i.comment?.author.kind === "agent");
     expect(comments.length).toBeGreaterThanOrEqual(1);
     expect(run.effects.comments).toBeGreaterThanOrEqual(1);
-    expect(run.outcome).toBe("advanced");
+    const current = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}`)).json();
+    // The agent may also finish this one-comment task before exiting.
+    expect(run.outcome).toBe(current.status === "done" ? "completed" : "advanced");
   }, 180_000);
 });

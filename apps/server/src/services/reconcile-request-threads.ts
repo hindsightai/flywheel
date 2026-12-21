@@ -21,7 +21,7 @@ import { findTask, toTask, toTaskSummary } from "../repos/tasks";
 import { inboxReason } from "./inbox";
 import type { InteractionService } from "./interactions";
 import type { createMailboxService } from "./mailbox";
-import { connectionExplanation, publishSystemRequest, republishSystemNotice, requestNotice } from "./request-thread-notices";
+import { planNotice, connectionExplanation, publishSystemRequest, republishSystemNotice, requestNotice } from "./request-thread-notices";
 import { resolveRequestOwner } from "./request-thread-authorship";
 import { isRuleNoticeLive } from "./rule-holds";
 import type { WakeService } from "./wakes";
@@ -196,10 +196,11 @@ export function createRequestThreadReconciler(deps: {
       // authorship when the Inbox can render the structured decision itself.
       const proposal = decision?.kind === "question" && decision.interaction.kind === "approve"
         ? ApprovePayload.safeParse(decision.interaction.payload).data : null;
-      const structuredGoal = proposal?.effect?.kind === "change_north_star" && proposal.subject?.kind === "north_star";
+      const structuredGoal = (proposal?.effect?.kind === "change_north_star" && proposal.subject?.kind === "north_star") ||
+        (proposal?.effect?.kind === "set_goal" && !!proposal.detail?.trim());
       const authoring = row.source.kind === "task" || row.source.kind === "rule" ||
         decision?.kind === "access_request" || decision?.kind === "promotion" || decision?.kind === "secret_proposal" ||
-        (decision?.kind === "question" && !structuredGoal && !connectionExplanation(decision.interaction.payload) && (!!decision.interaction.requestedByAgentId || decision.interaction.payload.setup === true));
+        (decision?.kind === "question" && !structuredGoal && !(proposal && planNotice(proposal)) && !connectionExplanation(decision.interaction.payload) && (!!decision.interaction.requestedByAgentId || decision.interaction.payload.setup === true));
       const source = requestNotice(row).source;
       const authoringKey = authoring && !notificationSince ? `${source.kind}:${source.id}` : null;
       const taskId = assignedTask(row);

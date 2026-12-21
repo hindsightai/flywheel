@@ -775,6 +775,7 @@ it.each(["verifying", "replyReceived"] as const)("keeps a pending account with %
 });
 
 it.each([
+  ["manual_handoff", "Approve owner handoff"],
   ["upload_draft", "Approve draft upload"],
   ["publish", "Authorize publication"],
   ["task_artifact", "Accept artifact"],
@@ -783,8 +784,10 @@ it.each([
   const request = interaction({ kind: "approve", payload: {
     title: "Please say yes", ...(operation === "task_artifact"
       ? { reviewScope: { kind: "task_artifact", artifactId: uid(6) } }
-      : { effect: { kind: "send_out", taskId: ids.task1, scope: { operation, destination: "Client Portal", account: "Acme",
-        actor: "stage_owner", method: "connector", blocker: null, policyId: uid(4), planRevisionId: uid(5), connectionId: uid(6), identityId: null, evidenceType: "report" } } }),
+      : { effect: { kind: "send_out", taskId: ids.task1, scope: { operation, blocker: null, policyId: uid(4), planRevisionId: uid(5), identityId: null, evidenceType: "report",
+        ...(operation === "manual_handoff"
+          ? { destination: "Owner", account: "owner", actor: "owner", method: "manual", connectionId: null }
+          : { destination: "Client Portal", account: "Acme", actor: "stage_owner", method: "connector", connectionId: uid(6) }) } } }),
   } });
   const message: RequestThreadMessage = { ...cut(2, true), body: "Release all files now.", review: null, attachments: [] };
   const thread = { ...review(), interaction: request, subject: "Approve everything", messages: [message] };
@@ -793,6 +796,8 @@ it.each([
   expect(await screen.findByRole("button", { name: label })).toBeVisible();
   expect(screen.getByRole("heading", { name: new RegExp(label) })).toBeVisible();
   expect(screen.getByText("Release all files now.")).toBeVisible();
+  if (operation === "manual_handoff") expect(screen.getByRole("heading", { name: label })).toBeVisible();
+  else if (operation !== "task_artifact") expect(screen.getByRole("heading", { name: new RegExp(label) })).toHaveTextContent("Client Portal (Acme)");
 });
 
 it("sends one revision-bound note beside the playable cut and keeps production notes collapsed", async () => {

@@ -19,6 +19,20 @@ beforeEach(() => ({ ctx, companyId, writer, editor, functionId, articleTypeId, t
 const { by, stagesFor, articleStages, anArticle, moveTo, moveOn, tasksOf, activityOf, doneWithNoNextTask, done, aWrittenTask, wakesOf, taskActivityOf, commentsOf } = t;
 
 describe("entering a stage starts its task", () => {
+  it("hands a filed assignment to the next stage owner without also waking the filer", async () => {
+    const stages = await articleStages();
+    const lead = await hireAgent(ctx, companyId, { name: "Producer", title: "Producer" });
+    const { workProduct, openedTask } = await anArticle();
+    await ctx.db.update(tasksTable).set({ createdByKind: "agent", createdById: lead.id }).where(eq(tasksTable.id, openedTask!.id));
+    const next = await aWrittenTask(workProduct.id, stages.get("review")!, editor.id);
+    const res = await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${openedTask!.id}`, { status: "done" });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect((await wakesOf(next.id)).map(w => w.agentId)).toEqual([editor.id]);
+    const extra = await ctx.db.select().from(agentWakeupRequests).where(and(
+      eq(agentWakeupRequests.agentId, lead.id), eq(agentWakeupRequests.reason, "children_completed")));
+    expect(extra).toHaveLength(0);
+  });
+
   it("puts a new work product in the first stage and opens the stage owner's task", async () => {
     const stages = await articleStages();
     const { workProduct, openedTask } = await anArticle();
