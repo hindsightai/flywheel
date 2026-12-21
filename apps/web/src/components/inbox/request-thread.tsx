@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  reviewDecisionLabel, ApprovePayload, CheckboxPayload, ConfirmationPayload, ItemVerdictsPayload, QuestionsPayload, SuggestedTasksPayload,
+  reviewDecisionLabel, reviewDestination, ApprovePayload, CheckboxPayload, ConfirmationPayload, ItemVerdictsPayload, QuestionsPayload, SuggestedTasksPayload,
   RequestThreadMutationResult, ReviewPreviewUrl,
   type AccessRequest, type FeedbackItem, type MailboxRow, type RequestThreadAction, type RequestThreadAttachment, type RequestThreadDetail, type RequestThreadMessage, type RequestReplyIntent,
 } from "@hindsightai/shared";
@@ -255,10 +255,11 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
   const writing = !!thread.ownerAgentId && canReply && (composing || !!body);
   const decisionLabel = payload && reviewDecisionLabel(payload);
   const destination = payload?.effect?.kind === "send_out" ? payload.effect.scope : null;
+  const destinationLabel = destination ? reviewDestination(destination) : undefined;
   const decisionSubject = activeMessage?.review?.title ?? payload?.reviewedDocument?.title ??
     (payload?.subject?.kind === "document" ? payload.subject.title : payload?.subject?.kind === "task_action" ? payload.subject.taskTitle : null);
   const returnedTerms = payload?.decisionTermsMessageId && thread.messages.find(message => message.id === payload.decisionTermsMessageId);
-  const heading = decisionLabel ? [decisionLabel, decisionSubject ?? (returnedTerms ? payload?.title : null), destination && `${destination.destination} (${destination.account})`].filter(Boolean).join(" · ") : thread.subject;
+  const heading = decisionLabel ? [decisionLabel, decisionSubject ?? (returnedTerms ? payload?.title : null), destinationLabel].filter(Boolean).join(" · ") : thread.subject;
   const composer = thread.ownerAgentId && canReply ? (
     <form className="mt-1 grid gap-2 rounded-lg border border-border bg-background px-3 py-3 focus-within:border-ring" onSubmit={(event) => {
       event.preventDefault();
@@ -338,7 +339,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
         activeMessage.document?.decisionVersion ? { shownDocument: activeMessage.document.decisionVersion } : undefined);
     };
     return <ReviewActions feedback={reviewFeedback} editor={editor} role={recipient || t("agentSender")}
-      attempt={thread.currentAttemptId} revision={reviewedRevision} shownDocument={reviewedRevision ? undefined : activeMessage.document?.decisionVersion} version={review?.revisionNumber ?? currentReview?.target.revisionNumber ?? activeMessage.document?.revisionNumber} label={actionLabel} destination={destination ? `${destination.destination} (${destination.account})` : undefined}
+      attempt={thread.currentAttemptId} revision={reviewedRevision} shownDocument={reviewedRevision ? undefined : activeMessage.document?.decisionVersion} version={review?.revisionNumber ?? currentReview?.target.revisionNumber ?? activeMessage.document?.revisionNumber} label={actionLabel} destination={destinationLabel}
       disabled={busy || readerChanged || discoveryPending || !!(session && !currentReview)}
       approvalDisabled={!!missingEvidence} canApprove={!!boss && canAnswer && !!approvalAction} canSend={!!boss && !!thread.ownerAgentId && canReply}
       approve={approve} error={decision.error?.message} />;
@@ -440,7 +441,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
           const visibleFiles = files.filter(file => !inline.some(example => example.attachmentId === file.id));
           const primaryFiles = thread.supportsReviewFeedback && review ? visibleFiles.filter(file => primary === "asset" && file.assetId === review.assetId) : visibleFiles;
           const otherFiles = visibleFiles.filter(file => !primaryFiles.includes(file));
-          const documentCard = (text || message.document?.revisionId) && <DocumentReader title={title} reviewVersion={primaryVersion} reviewContext={primaryVersion && decisionLabel ? [decisionLabel, destination && `${destination.destination} (${destination.account})`].filter(Boolean).join(" · ") : undefined} body={text ?? ""} preview={preview} version={review?.revisionNumber ?? message.document?.revisionNumber} documentType={document?.documentType} previousBody={document?.previousBody} slug={company.slug}
+          const documentCard = (text || message.document?.revisionId) && <DocumentReader title={title} reviewVersion={primaryVersion} reviewContext={primaryVersion && decisionLabel ? [decisionLabel, destinationLabel].filter(Boolean).join(" · ") : undefined} body={text ?? ""} preview={preview} version={review?.revisionNumber ?? message.document?.revisionNumber} documentType={document?.documentType} previousBody={document?.previousBody} slug={company.slug}
                 open={reader === readerKey(message)} onOpenChange={(open) => setReader(open ? readerKey(message) : null)}
                 wide={!!shownReview}
                 footer={!shownReview && activeMessage?.id === message.id ? workReview ? ownerActions : documentFooter :

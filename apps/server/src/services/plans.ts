@@ -15,6 +15,7 @@ import { withOpenRequestAndFunction } from "./held-acts";
 import { retryOnLockConflict } from "../db/errors";
 import { findRun } from "../repos/runs";
 import { appendRequestAttempt, appendRequestMessage, closeRequestAttemptForSource, findRequestThreadBySource } from "../repos/request-threads";
+import { planNotice } from "./request-thread-notices";
 import { interactionRequestActions } from "./request-thread-authorship";
 import { findOpenApproveForEffect, toTaskInteraction, updateInteraction, type InteractionRow } from "../repos/interactions";
 import { insertActivity } from "../repos/task-activity";
@@ -279,10 +280,7 @@ export function createPlanService(deps: PlanServiceDeps) {
     const thread = await findRequestThreadBySource(tx, companyId, source);
     if (!thread || payload.subject?.kind !== "plan" || payload.effect?.kind !== "accept_plan") return request;
     const revision = await documentRepo.findRevisionById(tx, companyId, payload.effect.revisionId);
-    const { revisionNumber, hires = [] } = payload.subject;
-    const names = hires.map(hire => hire.name).join(", ");
-    const body = [`Review revision ${revisionNumber} of the plan.`, revision?.summary,
-      names ? `Proposed hires (${hires.length}): ${names}.` : "No hires proposed.", payload.detail].filter(Boolean).join("\n\n");
+    const body = planNotice(payload, revision?.summary) ?? payload.detail ?? payload.title;
     await closeRequestAttemptForSource(tx, companyId, source, "superseded", "replaced");
     await tx.update(requestThreads).set({ subject: payload.title }).where(eq(requestThreads.id, thread.id));
     const message = await appendRequestMessage(tx, companyId, thread.id, {

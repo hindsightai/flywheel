@@ -64,10 +64,11 @@ describe("POST /agents/me/goals", () => {
     expect(body).toMatchObject({ held: true, warnings: [], goal: { status: "proposed", startValue: 100, target: 200, hypothesisId } });
     const held = await requestsOf("set_goal");
     expect(held).toHaveLength(1);
+    expect(held[0]!.title).toBe(`Readers · 200 by ${inDays(30)}`);
     expect(held[0]!.payload).toMatchObject({ effect: { kind: "set_goal", goalId: body.goal.id, change: null, asks: [{ agentId: lead.id, change: null }] } });
     // The card shows the goal, its hypothesis and its scheduled work, which is empty before Task F1.
     const detail = (held[0]!.payload as { detail: string }).detail;
-    for (const words of ["Agents of the team ask to set a goal.", "The goal: Two long pages each week.", `The team measures the goal with "Readers". The start is 100 on ${inDays(0)}. The target is 200 on ${inDays(30)}.`, 'It tests the hypothesis "Longer pages keep readers"', "No work is on the schedule for this goal yet."]) expect(detail, words).toContain(words);
+    for (const words of ["Please approve this target.", "Two long pages each week.", `Readers · 200 by ${inDays(30)}`, `Starting point: 100 on ${inDays(0)}.`, "Hypothesis: Longer pages keep readers", "No work is on the schedule for this goal yet."]) expect(detail, words).toContain(words);
     // The person reads the name of the measure. The card says what each answer does, in the words of its buttons.
     for (const words of ["readers goes", "linear", "A yes", "a no "]) expect(detail, words).not.toContain(words);
     expect(detail).not.toContain("Warning:");
@@ -85,10 +86,26 @@ describe("POST /agents/me/goals", () => {
     const goalId = ((await res.json()) as GoalSetResult).goal.id;
     const [held] = await requestsOf("set_goal");
     const detail = (held!.payload as { detail: string }).detail;
-    expect(detail).toContain(`The team measures the goal with "Readers who read to the end". The start is 20% on ${inDays(0)}. The target is 40% on ${inDays(30)}. The team expects a change of the same percent each day.`);
+    for (const words of [`Readers who read to the end · 40% by ${inDays(30)}`, `Starting point: 20% on ${inDays(0)}.`, "The team expects a change of the same percent each day."]) expect(detail).toContain(words);
     expect(detail).not.toContain("read-to-the-end");
+    expect(held!.title).toBe(`Readers who read to the end · 40% by ${inDays(30)}`);
+    const inbox = `/api/v1/companies/${companyId}/mailbox/conversations`;
+    const id = (await (await ctx.request("GET", inbox)).json()).aliases[`question:${held!.id}`];
+    const read = async () => (await ctx.request("GET", inbox + "/" + id)).json();
+    const before = await read();
+    expect(before.messages[0].body).toContain("Please approve this target");
+    expect(before.messages[0].body).not.toContain("The rule says");
+    expect(before.messages[0].body).toContain("20% on");
     expect((await changeGoal(goalId, { target: 45, reason: "The first week rose fast." })).status).toBe(202);
-    expect(((await requestsOf("set_goal"))[0]!.payload as { detail: string }).detail).toContain("- Editor asks to change the target to 45%. The reason: The first week rose fast.");
+    const after = await read();
+    expect(after.subject).toBe(`Readers who read to the end · 45% by ${inDays(30)}`);
+    expect(after.currentAttemptId).not.toBe(before.currentAttemptId);
+    expect(after.messages.at(-1).body).toContain("45% by");
+    expect(after.messages.at(-1).body).not.toContain("The rule says");
+    expect((await changeGoal(goalId, { target: 45, reason: "The same forecast." })).status).toBe(202);
+    expect((await read()).currentAttemptId).toBe(after.currentAttemptId);
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${held!.id}/accept`, { shownAttemptId: before.currentAttemptId })).status).toBe(409);
+    expect(((await requestsOf("set_goal"))[0]!.payload as { detail: string }).detail).toContain("- Editor proposed changing the target to 45%: The first week rose fast.");
   });
 
   it("with the set_goal guardrail, a yes after the hypothesis failed declines the goal", async () => {
@@ -242,7 +259,7 @@ describe("PATCH /agents/me/goals/{id}", () => {
     expect(held).toHaveLength(1);
     expect(held[0]!.payload).toMatchObject({ effect: { change: { target: 300, approach: "Three long pages each week." }, asks: [{ agentId: lead.id }, { agentId: writer.id }] } });
     const detail = (held[0]!.payload as { detail: string }).detail;
-    for (const words of ["Agents of the team ask to change an active goal.", "The target is 200 on", "- Editor asks to change the target to 300. The reason: Readers rose faster.", '- Writer asks to change the text of the goal to "Three long pages each week.". The reason: More pages.']) expect(detail, words).toContain(words);
+    for (const words of ["Please approve the revised target.", "Previous target: 200 by", "- Editor proposed changing the target to 300: Readers rose faster.", '- Writer proposed changing the text of the goal to "Three long pages each week.": More pages.']) expect(detail, words).toContain(words);
     expect(detail).not.toContain("until the yes");
     expect((await accept(held[0]!.id)).status).toBe(200);
     expect(await goalRow(made.id)).toMatchObject({ status: "active", target: 300, approach: "Three long pages each week." });

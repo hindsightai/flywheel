@@ -34,6 +34,8 @@ describe("tool catalog", () => {
     expect(description).toContain("The task goes on while the boss answers, and you are woken on the task with the answers.");
     expect(description).toContain("Set stopsTheTask to true when the task cannot go on without the answer. The task then waits until the boss answers.");
     expect(description).not.toMatch(/Never ask|Ask in words/);
+    expect(description).toContain("Inbox shows the prompts and options directly below draft.body");
+    expect(description).not.toContain("personal message explaining the goal");
   });
 
   // Issue #10: the tool refuses a long prompt before the call, with the server's sentence.
@@ -316,6 +318,9 @@ describe("tool catalog", () => {
 
   it("list_documents says that each document has its size, the day of its last change and the note of that change", () => {
     const description = CATALOG.find((t) => t.name === "list_documents")!.description;
+    expect(description).toContain("pipelineId");
+    expect(description).toContain("businessFunctionId");
+    expect(CATALOG.find(t => t.name === "update_task")!.description).toContain("workProductId and stageKey");
     for (const field of ["chars", "changedOn", "note"]) expect(description, field).toContain(field);
   });
 

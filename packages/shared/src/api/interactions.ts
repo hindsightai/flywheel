@@ -464,6 +464,12 @@ export const ApprovePayload = z.object({
 });
 export type ApprovePayload = z.infer<typeof ApprovePayload>;
 
+/** The implicit owner is the recipient of a manual handoff, not an external account. */
+export function reviewDestination(scope: DeliveryScope): string | undefined {
+  if (scope.operation === "manual_handoff" && scope.actor === "owner" && scope.destination === "Owner" && scope.account === "owner") return undefined;
+  return `${scope.destination} (${scope.account})`;
+}
+
 /** Describe only the consequence the server bound to this decision. */
 export function reviewDecisionLabel(payload: ApprovePayload): string | null {
   if (payload.reviewScope?.kind === "task_artifact") return "Accept artifact";
