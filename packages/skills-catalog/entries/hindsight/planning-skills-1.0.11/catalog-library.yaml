@@ -1,0 +1,6 @@
+apiVersion: catalog.hindsight/v1
+id: hindsight/planning-skills
+version: 1.0.11
+skills:
+  writing-the-north-star: skills/writing-the-north-star
+  writing-the-first-plan: skills/writing-the-first-plan
