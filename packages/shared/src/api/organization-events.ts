@@ -21,6 +21,8 @@ export const ORGANIZATION_EVENT_VERSION = 1 as const;
 
 /** The SSE event names. The web listens to each one. */
 export const ORGANIZATION_EVENT_TYPES = [
+  "agent.hired",
+  "work_product.revised",
   "run.started",
   "run.ended",
   "task.created",
@@ -144,13 +146,14 @@ export const WorkProductStageChangedEvent = z
   .meta({ id: "WorkProductStageChangedEvent" });
 
 export const OrganizationEvent = z
-  .discriminatedUnion("type", [RunStartedEvent, RunEndedEvent, TaskCreatedEvent, TaskStatusChangedEvent, TaskCommentPostedEvent, TaskUpdatedEvent, RequestWaitingEvent, RequestSettledEvent, WorkProductStageChangedEvent])
+  .discriminatedUnion("type", [z.object({ ...envelope, type: z.literal("work_product.revised"), workProductId: Id }).meta({ id: "WorkProductRevisedEvent" }), z.object({ ...envelope, type: z.literal("agent.hired") }).meta({ id: "AgentHiredEvent" }), RunStartedEvent, RunEndedEvent, TaskCreatedEvent, TaskStatusChangedEvent, TaskCommentPostedEvent, TaskUpdatedEvent, RequestWaitingEvent, RequestSettledEvent, WorkProductStageChangedEvent])
   .meta({ id: "OrganizationEvent" });
 export type OrganizationEvent = z.infer<typeof OrganizationEvent>;
 export type OrganizationEventOf<T extends OrganizationEventType> = Extract<OrganizationEvent, { type: T }>;
 
 /** The task an event is about, by id, or null for an event about no task. */
 export function eventTaskId(event: OrganizationEvent): string | null {
+  if (event.type === "agent.hired" || event.type === "work_product.revised") return null;
   if (event.type === "work_product.stage_changed") return event.taskId;
   return event.task?.id ?? null;
 }

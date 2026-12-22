@@ -9,7 +9,7 @@ const taskLists = (c: string): QueryKey[] => [["company", c, "tasks", "list"], q
 const oneTask = (c: string, task: Pick<EventTask, "id" | "identifier">): QueryKey[] => [queryKeys.task(c, task.id), queryKeys.taskByIdentifier(c, task.identifier)];
 
 /** The function a task works for: its plan, progress, measures and slots sit under it. */
-const ofFunction = (c: string, functionId: string | null): QueryKey[] => (functionId ? [queryKeys.businessFunction(c, functionId)] : []);
+const ofFunction = (c: string, functionId: string | null): QueryKey[] => (functionId ? [queryKeys.businessFunction(c, functionId), queryKeys.dashboardLifecycle(c, functionId)] : []);
 
 /** What a person owes: Waiting on you, its counts in the rail, the inbox and the improvements. */
 const owed = (c: string): QueryKey[] => [["company",c,"mailbox"],["company",c,"mail-feedback"],["company",c,"mail-history"],queryKeys.waiting(c), queryKeys.attention(c), queryKeys.inbox(c), queryKeys.sidebarBadges(c), queryKeys.improvements(c)];
@@ -21,6 +21,10 @@ const owed = (c: string): QueryKey[] => [["company",c,"mailbox"],["company",c,"m
 export function queryKeysForEvent(event: OrganizationEvent): QueryKey[] {
   const c = event.companyId;
   switch (event.type) {
+    case "work_product.revised":
+      return [queryKeys.workProduct(c, event.workProductId)];
+    case "agent.hired":
+      return [queryKeys.teams(c), queryKeys.agents(c)];
     case "run.started":
     case "run.ended": {
       const keys: QueryKey[] = [queryKeys.liveRuns(c), ["company", c, "runs", "list"], queryKeys.run(c, event.run.id), queryKeys.agents(c), queryKeys.activity(c), queryKeys.overview(c)];

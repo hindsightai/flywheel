@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import type { Agent } from "@hindsightai/shared";
+import { isNewTeamName, type Agent } from "@hindsightai/shared";
 import { Plus, Settings, Workflow } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Badge, cn } from "@hindsightai/ui";
@@ -166,10 +166,12 @@ function TeamRows({
               const href = functionHref(slug, fn.slug);
               const page = pathname === href || pathname.startsWith(`${href}/`);
               const location = !page && href === locationHref;
-              const label = fn.name.startsWith(prefix) ? fn.name.slice(prefix.length) : fn.name;
+              const title = work.functions.length === 1 && isNewTeamName(fn.name) && fn.milestones.some(m => m.key === "installed") && !fn.milestones.some(m => m.key === "plan_accepted")
+                ? t("functionSetup") : fn.name;
+              const label = title.startsWith(prefix) ? title.slice(prefix.length) : title;
               return (
                 <li key={fn.id}>
-                  <Link href={href} aria-current={page ? "page" : location ? "location" : undefined} aria-label={icon ? label : undefined} title={fn.name} className={navRowClass(page || location, layout)}>
+                  <Link href={href} aria-current={page ? "page" : location ? "location" : undefined} aria-label={icon ? label : undefined} title={title} className={navRowClass(page || location, layout)}>
                     <Workflow className="size-4 shrink-0" />
                     {icon ? null : (
                       <>

@@ -1,4 +1,5 @@
 import { productBaselines } from "../repos/owner-decision-baselines";
+import { notifyOrganization } from "../repos/organization-notify";
 import { findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
 import { unverifiedLegacyHandoff } from "../repos/unverified-handoffs";
 import { pinCurrentEvidencePolicy } from "./work-evidence";
@@ -429,6 +430,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     if (artifact && !file) await tx.insert(artifacts).values({ ...artifact, kind: "document", documentId: row.id });
     const receipt = { documentId: row.id, revisionId: row.currentRevisionId!, agentId: p.agentId, operationId: input.operationId, fingerprint, artifactId };
     await tx.insert(documentWriteOperations).values(receipt);
+    await notifyOrganization(tx, { source: "revision", companyId: p.companyId, id: receipt.revisionId });
     return receipt;
   }
 

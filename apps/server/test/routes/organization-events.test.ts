@@ -334,3 +334,15 @@ describe("the keepalive", () => {
     expect(raw).toBe(": ping\n\n");
   });
 });
+
+it("announces a committed hire before a run ends without creating a task alert", async () => {
+  const stream = await openStream();
+  try {
+    const hired = await hireAgent(ctx, companyId, { name: "Mina Chan", title: "Editor" }) as { id: string };
+    const event = await stream.until("agent.hired", e => e.id === hired.id);
+    expect(event).toMatchObject({ companyId, forYou: true });
+    expect(event).not.toHaveProperty("task");
+  } finally {
+    await stream.close();
+  }
+});

@@ -119,3 +119,20 @@ describe("the queries each event refreshes", () => {
     expect(refreshes(queryKeys.progress(c, ids.task1))).toBe(false);
   });
 });
+
+it("refreshes the selected dashboard when a decision arrives", () => {
+  const event = events.requestWaiting({ task: aTask({ businessFunctionId: ids.functionId }) });
+  has(queryKeysForEvent(event), ["company", ids.company, "dashboard-lifecycle", ids.functionId]);
+});
+
+it("refreshes both roster queries on hire without refreshing teams on every run", () => {
+  const keys = queryKeysForEvent({ ...events.runStarted(), type: "agent.hired" });
+  has(keys, queryKeys.teams(c));
+  has(keys, queryKeys.agents(c));
+  lacks(queryKeysForEvent(events.runEnded()), queryKeys.teams(c));
+});
+
+it("refreshes the open work product when a draft is saved without a stage change", () => {
+  const keys = queryKeysForEvent({ ...events.runStarted(), type: "work_product.revised", workProductId: ids.task3 });
+  has(keys, queryKeys.workProduct(c, ids.task3));
+});
