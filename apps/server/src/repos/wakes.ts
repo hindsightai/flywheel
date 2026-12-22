@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, not, or, sql } from "drizzle-orm";
-import { agentWakeupRequests, tasks, type Executor } from "@hindsightai/db";
+import { agentWakeupRequests, taskInteractions, tasks, type Executor } from "@hindsightai/db";
 import type { WakeupRequest } from "@hindsightai/shared";
 import { toActor } from "../db/actors";
 import { outsideAgentCapacityWait } from "./tasks";
@@ -224,4 +224,23 @@ export async function hasBudgetParkedWakes(db: Executor, companyId: string): Pro
     )
     .limit(1);
   return rows.length > 0;
+}
+
+/** A feedback run may itself deliver the requested revision before its fallback wake runs.
+ * Only retire that exact handoff. Coalesced wakes may carry other work. */
+export async function reviewAlreadyReturned(db: Executor, wake: Pick<WakeRow, "companyId" | "agentId" | "taskId" | "reason" | "coalescedCount" | "payload">): Promise<boolean> {
+  const { sentBack, requestThreadReplies } = wake.payload;
+  if (wake.reason !== "commented" || wake.coalescedCount || !wake.taskId ||
+    !sentBack || typeof sentBack !== "object" || !("interactionId" in sentBack) || typeof sentBack.interactionId !== "string" ||
+    !Array.isArray(requestThreadReplies) || requestThreadReplies.length !== 1) return false;
+  const [reply] = requestThreadReplies;
+  if (reply?.intent !== "request_changes" || reply.ownerAgentId !== wake.agentId ||
+    !reply.threadId || !reply.attemptId || !reply.messageId) return false;
+  const receipt = { threadId: reply.threadId, attemptId: reply.attemptId, ownerMessageId: reply.messageId };
+  const [returned] = await db.select({ id: taskInteractions.id }).from(taskInteractions).where(and(
+    eq(taskInteractions.companyId, wake.companyId), eq(taskInteractions.taskId, wake.taskId),
+    eq(taskInteractions.requestedByAgentId, wake.agentId), eq(taskInteractions.id, sentBack.interactionId),
+    sql`${taskInteractions.payload}->'returnedFromReviewHandoff' = ${JSON.stringify(receipt)}::jsonb`,
+  ));
+  return !!returned;
 }
