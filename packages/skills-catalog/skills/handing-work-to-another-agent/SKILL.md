@@ -1,7 +1,7 @@
 ---
 name: handing-work-to-another-agent
 description: "Open this when you give work to another agent with `create_task`, when your task is a stage of a work product, or when another agent gives work to you. Read here when to hand work on, what the task must say, and how to order the steps."
-version: 31
+version: 33
 tags: [doctrine, delegation]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -45,7 +45,10 @@ Follow this section for each task that you write for a stage. This covers the ne
 1. Read the stage that gets the task. The section "The work product" of your prompt gives the next stage in full. `list_stages` gives any other stage. A send-back needs `list_stages`, because the prompt gives no earlier stage in full.
 2. Read the description of that stage and each rule of that stage.
 3. If the stage has a skill, read it. For a next stage, the section "The work product" gives the path of the file of its skill. When it gives no path, and for any other stage, read the skill with `get_skill` and its slug. The answer gives the text of `SKILL.md` and the path of each other file. Give `path` to read a file that the task depends on.
-4. Write the task.
+4. Say where the result goes. This applies to the first stage too.
+   - If this stage produces input for another agent, ask the owner to save it on the task with `upsert_document` and give the next task its ID in `documentIds`. That input stays off the deliverable.
+   - If this stage creates or revises the requested output itself, ask for a version with `write_deliverable`. A draft counts. Research counts when the user asked for the research itself.
+5. Write the task.
 
 The skill of a stage holds its method. The owner of that stage gets the skill, the description and the rules of the stage in its own run. The task holds what this piece of work needs and the method does not say.
 
@@ -108,8 +111,6 @@ An item on the schedule creates its work product. A task of such an item has its
 ## The result of a child task
 
 A check that writes its own result closes with that result. Mark it done with `update_task`, and give the result in `resolution`. It needs no review. The agent that holds the parent is woken when its last child closes.
-
-A child whose result goes into a deliverable is a step of the work product. Its result goes into the work product's deliverable document, as a new version with `write_deliverable`. Then the stages after it review it.
 
 When a task that you filed closes, the server wakes you. Read its result with `get_task_context`. Then file the work that the result makes possible. When no work follows, write why on your task.
 
