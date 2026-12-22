@@ -194,3 +194,12 @@ describe("the methods that left the prompt", () => {
     expect(everySkill().find((skill) => skill.slug === "choosing-search-terms-from-evidence")!.files[0]!.body).not.toContain("## Brief one article");
   });
 });
+
+it("keeps one assignment together without weakening required independent review", () => {
+  const plan = shippedSkills().find(s => s.slug === "writing-the-first-plan")!.files[0]!.body;
+  expect(plan).not.toContain("file 1 task for each subject");
+  expect(plan).not.toContain("someone other than its author must check it");
+  expect(plan).toContain("one owner and one production task");
+  expect(plan).toContain("required independent review");
+  expect(plan).toContain("documentParts");
+});
