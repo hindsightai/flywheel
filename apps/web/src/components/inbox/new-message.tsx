@@ -1,5 +1,6 @@
 "use client";
 
+import { agentLabel } from "./agent-label";
 import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
@@ -14,21 +15,21 @@ import { useMe } from "@/lib/api/me";
 const blank = { agent: "", subject: "", body: "" };
 type Fields = typeof blank;
 
-export function useNewMessageDraft(companyId: string, updateFrom: string | null = null) {
+export function useNewMessageDraft(companyId: string, updateFrom: string | null = null, toAgent: string | null = null) {
   const t = useTranslations("mailbox");
   const subject = updateFrom ? t("updateSubject") : "";
   const body = updateFrom ? t("updateBody") : "";
   const user = useMe().data?.user.id;
-  const key = user ? `inbox-draft:${user}:${companyId}:compose${updateFrom ? ":update:" + updateFrom : ""}` : "";
+  const key = user ? `inbox-draft:${user}:${companyId}:compose${updateFrom ? ":update:" + updateFrom : toAgent ? ":to:" + toAgent : ""}` : "";
   const [saved, setSaved] = useState({ key: "", fields: blank });
   useEffect(() => {
     if (!key) return;
     setSaved({ key, fields: {
-      agent: sessionStorage.getItem(key + ":agent") ?? updateFrom ?? "",
+      agent: sessionStorage.getItem(key + ":agent") ?? updateFrom ?? toAgent ?? "",
       subject: sessionStorage.getItem(key + ":subject") ?? subject,
       body: sessionStorage.getItem(key) ?? body,
     } });
-  }, [key, updateFrom, subject, body]);
+  }, [key, updateFrom, toAgent, subject, body]);
   const ready = !!key && saved.key === key;
   const fields = ready ? saved.fields : blank;
   function update(field: keyof Fields, value: string) {
@@ -42,7 +43,7 @@ export function useNewMessageDraft(companyId: string, updateFrom: string | null 
     for (const suffix of ["", ":subject", ":agent", ":delivery"]) sessionStorage.removeItem(key + suffix);
     setSaved(previous => previous.key === key ? { key, fields: blank } : previous);
   }
-  return { key, ready, fields, update, clear, hasContent: !!(fields.agent || fields.subject || fields.body) };
+  return { key, ready, fields, update, clear, hasContent: !!((fields.agent && fields.agent !== toAgent) || fields.subject || fields.body) };
 }
 
 export function NewMessage({ companyId, teamSlug, draft, onClose, onSent }: {
@@ -61,7 +62,7 @@ export function NewMessage({ companyId, teamSlug, draft, onClose, onSent }: {
   const { agent, subject, body } = draft.fields;
   const recipient = members.find(member => member.id === agent);
   const recipientTeam = orderedTeams.find(team => team.agentIds.includes(agent));
-  const role = recipient && (recipient.title || recipient.role);
+  const role = recipient && agentLabel(recipient, recipient.title || recipient.role);
   const send = useMutation({
     mutationFn: async () => {
       const deliveryKey = sessionStorage.getItem(draft.key + ":delivery") ?? crypto.randomUUID();
@@ -98,7 +99,7 @@ export function NewMessage({ companyId, teamSlug, draft, onClose, onSent }: {
               {groups.filter(group => group.members.length).map(group => <SelectGroup key={group.id}>
                 <SelectLabel>{group.name}</SelectLabel>
                 {group.members.map(member => {
-                  const name = member.title || member.role;
+                  const name = agentLabel(member, member.title || member.role);
                   return <SelectItem key={member.id} value={member.id} textValue={name}>
                     <span className="flex items-center gap-2"><span aria-hidden><AgentAvatar id={member.id} name={name} size="sm" /></span>{name}</span>
                   </SelectItem>;

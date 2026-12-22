@@ -1,12 +1,14 @@
 "use client";
 
+import { agentLabel } from "./agent-label";
+import { useAgents } from "@/lib/api/agents";
 import { CustomRequestSetup } from "../connectors/access-requests-list";
 import { createPortal } from "react-dom";
-import { CornerUpLeft, Ellipsis, Link2 } from "lucide-react";
+import { CornerUpLeft, Link2 } from "lucide-react";
 import { ReviewActions, useReviewFeedback } from "./review-feedback";
 import type { ReviewEditorActions } from "@/components/review/inline-document-review";
 import { ThreadMessage } from "./thread-message";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -14,7 +16,8 @@ import {
   RequestThreadMutationResult, ReviewPreviewUrl,
   type AccessRequest, type FeedbackItem, type MailboxRow, type RequestThreadAction, type RequestThreadAttachment, type RequestThreadDetail, type RequestThreadMessage, type RequestReplyIntent,
 } from "@hindsightai/shared";
-import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Textarea } from "@hindsightai/ui";
+import { Button, Textarea } from "@hindsightai/ui";
+import { useWorkProduct } from "@/lib/api/work-products";
 import { useCompany } from "@/components/company-context";
 import { ErrorState } from "@/components/error-state";
 import { DocumentReviewSession, ReviewDiscoveryStatus, useDocumentReviewSession } from "@/components/review/document-review-session";
@@ -44,6 +47,19 @@ function primaryMaterial(message: RequestThreadMessage) {
   return review?.ownerView?.primary ?? (review?.material === "preview" ? "preview" : review?.assetId ? "asset" : "document");
 }
 
+function ApprovedDelivery({ id, revision, fallback }: { id: string; revision: string; fallback: string }) {
+  const company = useCompany();
+  const item = useWorkProduct(company.id, id).data;
+  const t = useTranslations("workProduct.receipt");
+  const outcome = item?.outcome;
+  if (!outcome || item?.stopReason || outcome.delivery?.operation !== "manual_handoff" || outcome.delivery.actor !== "owner" ||
+    item?.deliverable?.revisions[0]?.id !== revision || item.deliveryDecision?.revisionId !== revision) return <p role="status">{fallback}</p>;
+  if (outcome.status === "authorized") return <p role="status">{t("preparing")}</p>;
+  if (outcome.revisionId === revision && outcome.canConfirmPublication) return <p role="status">{t("share")}</p>;
+  if (outcome.revisionId === revision && outcome.status === "published") return <p role="status">{t("saved")}</p>;
+  return <p role="status">{fallback}</p>;
+}
+
 export function RequestThread({ id, rows, returnTo, access, feedback, feedbackItems, embedded, messageId, controlsHost, pinned }: {
   pinned?: { attempt: string; revision: string | null };
   feedbackItems?: readonly FeedbackItem[] | undefined;
@@ -58,13 +74,52 @@ export function RequestThread({ id, rows, returnTo, access, feedback, feedbackIt
 }) {
   const company = useCompany();
   const viewer = useMe();
+  const agents = useAgents(company.id);
   const conversation = useConversation(company.id, id);
   const t = useTranslations("mailbox");
+  const detail = useMemo(() => {
+    if (conversation.data?.kind !== "request") return null;
+    const source = conversation.data;
+    const byId = new Map(agents.data?.map(agent => [agent.id, agent]));
+    return {
+      ...source,
+      ownerRole: source.ownerAgentId && source.ownerRole ? agentLabel(byId.get(source.ownerAgentId), source.ownerRole) : source.ownerRole,
+      messages: source.messages.map(message => message.sender.kind === "agent"
+        ? { ...message, sender: { ...message.sender, role: agentLabel(byId.get(message.sender.id), message.sender.role) } }
+        : message),
+    };
+  }, [conversation.data, agents.data]);
   if (conversation.isPending) return <CardSkeleton />;
   if (conversation.error) return <ErrorState error={conversation.error} onRetry={() => void conversation.refetch()} />;
-  if (conversation.data?.kind !== "request") return null;
-  const detail = conversation.data;
+  if (!detail) return null;
   const target = pinned && detail.messages.find(message => message.attempt?.id === pinned.attempt);
+  const last = detail.messages.at(-1);
+  const decision = !detail.currentAttemptId && last?.receipt && ["approval", "refusal"].includes(last.receipt.kind) ? last : null;
+  const reviewed = decision && detail.messages.find(turn => turn.attempt?.id === decision.receipt?.attemptId);
+  const title = reviewed?.review?.title || reviewed?.document?.title || decision?.document?.title;
+  const receiptTitle = title ? t(decision?.receipt?.kind === "approval" ? "approvedItem" : "declinedItem", { title }) : decision?.body.split("\n")[0];
+  const approved = reviewed?.attempt?.status === "accepted" && decision?.receipt?.kind === "approval" &&
+    reviewed.review?.ownerView?.primary === "document" && reviewed.review.revisionId === decision.receipt.revisionId
+    ? reviewed.review : null;
+  const approvedLink = approved && <Link className="text-primary underline" href={workProductPath(company.slug, approved.workProductId) + `?revision=${approved.revisionId}`}>
+    {t("openApprovedVersion", { number: approved.revisionNumber })}
+  </Link>;
+  if (pinned && approved && target === reviewed && pinned.revision === approved.revisionId) {
+    return <div className="grid justify-items-start gap-3">
+      <h2 className="text-xl font-semibold">{receiptTitle}</h2>
+      <ApprovedDelivery id={approved.workProductId} revision={approved.revisionId} fallback={decision?.body ?? ""} />
+      {approvedLink}
+    </div>;
+  }
+  if (pinned && target && !detail.currentAttemptId && detail.waitingReason === "feedback" &&
+    last?.receipt?.kind === "feedback" && last.receipt.attemptId === pinned.attempt &&
+    pinned.revision && last.receipt.revisionId === pinned.revision && target.review?.revisionId === pinned.revision) {
+    return <div className="grid justify-items-start gap-3">
+      <p role="status">{t("feedbackDelivered", { role: detail.ownerRole || t("agentSender") })}</p>
+      <p className="whitespace-pre-wrap break-words">{last.body}</p>
+      <Link className="text-primary underline" href={returnTo}>{t("openConversation")}</Link>
+    </div>;
+  }
   if (pinned && (!target || detail.currentAttemptId !== pinned.attempt ||
     (pinned.revision && pinned.revision !== (target.review?.revisionId ?? target.document?.revisionId)))) {
     return <div className="grid justify-items-start gap-3">
@@ -72,9 +127,13 @@ export function RequestThread({ id, rows, returnTo, access, feedback, feedbackIt
       <Link className="text-primary underline" href={returnTo}>{t("openConversation")}</Link>
     </div>;
   }
-  const source = conversation.data.source;
+  const source = detail.source;
   const invitation = feedback ?? feedbackItems?.find(item => source?.kind === "interaction" && item.id === source.id);
-  return <RequestReadingPane key={`${company.id}/${viewer.data?.user.id ?? ""}/${target?.id ?? id}`} initialReader={target && (!detail.supportsReviewFeedback || primaryMaterial(target) === "document") && (target.review?.markdown || target.document) ? readerKey(target) : null} embedded={!!embedded} controlsHost={controlsHost} thread={conversation.data} rows={rows} returnTo={returnTo} access={access} feedback={invitation} messageId={messageId} />;
+  return <>
+    {!embedded && !pinned && <h2 className="text-balance text-xl font-semibold leading-tight tracking-tight sm:text-2xl">{receiptTitle || detail.subject}</h2>}
+    {!pinned && approvedLink}
+    <RequestReadingPane linkedApprovalId={!pinned && approved ? reviewed?.id : undefined} key={`${company.id}/${viewer.data?.user.id ?? ""}/${target?.id ?? id}`} initialReader={target && (!detail.supportsReviewFeedback || primaryMaterial(target) === "document") && (target.review?.markdown || target.document) ? readerKey(target) : null} embedded={!!embedded} controlsHost={controlsHost} thread={detail} rows={rows} returnTo={returnTo} access={access} feedback={invitation} messageId={messageId} />
+  </>;
 }
 
 function ThreadFile({ file, label }: { file: RequestThreadAttachment; label: string }) {
@@ -92,7 +151,8 @@ function ThreadFile({ file, label }: { file: RequestThreadAttachment; label: str
   );
 }
 
-function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded: nested, messageId, controlsHost, initialReader }: {
+function RequestReadingPane({ linkedApprovalId, thread, rows, returnTo, access, feedback, embedded: nested, messageId, controlsHost, initialReader }: {
+  linkedApprovalId?: string | undefined;
   initialReader: string | null;
   controlsHost?: HTMLDivElement | null | undefined;
   messageId?: string | undefined;
@@ -143,8 +203,8 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
     if (draftKey) sessionStorage.setItem(draftKey, JSON.stringify({ body: value, intent, attempt, key }));
   };
   const reply = useMutation({
-    mutationFn: () => apiFetch(base + "/reply", {
-      method: "POST", body: { body, deliveryKey, expectedAttemptId: draftAttempt, intent }, schema: RequestThreadMutationResult,
+    mutationFn: (mode: RequestReplyIntent) => apiFetch(base + "/reply", {
+      method: "POST", body: { body, deliveryKey, expectedAttemptId: draftAttempt, intent: mode }, schema: RequestThreadMutationResult,
     }),
     onError: (error) => { if (isApiError(error, "conflict")) return refresh(); },
     onMutate: () => readerSession,
@@ -194,6 +254,20 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
     ...file, contentUrl: `/api/v1${base}/attachments/${file.id}/content`,
   });
   const activeMessage = thread.messages.find((message) => message.attempt?.id === thread.currentAttemptId);
+  // On opening a long thread, keep the current request in view. Leave the
+  // outer page, pinned reviews, embedded messages and subsequent updates alone.
+  const historyList = useRef<HTMLOListElement>(null);
+  const openedThread = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const list = historyList.current;
+    const pane = list?.closest<HTMLElement>("[data-inbox-pane]");
+    if (!list || !pane || nested || initialReader || messageId || openedThread.current === thread.id) return;
+    openedThread.current = thread.id;
+    const index = activeMessage ? thread.messages.indexOf(activeMessage) : -1;
+    if (index < 1 || pane.scrollHeight <= pane.clientHeight) return;
+    const target = list.children[index];
+    if (target) pane.scrollTop += target.getBoundingClientRect().top - pane.getBoundingClientRect().top - 12;
+  }, [thread.id, thread.messages, activeMessage, nested, initialReader, messageId]);
   const options = thread.interaction?.kind === "questions"
     ? QuestionsPayload.safeParse(thread.interaction.payload).data?.questions.flatMap((question) => question.options)
     : thread.interaction?.kind === "checkbox_confirmation" ? CheckboxPayload.safeParse(thread.interaction.payload).data?.options : undefined;
@@ -246,7 +320,8 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
       sessionStorage.removeItem(draftKey);
     }
   }, [draftKey, workReview]);
-  const reviewFeedback = useReviewFeedback(`${company.id}:${boss ?? ""}:${thread.id}`, base, refresh, workReview ? thread.messages : undefined);
+  const reviewFeedback = useReviewFeedback(`${company.id}:${boss ?? ""}:${thread.id}`, base, refresh,
+    () => setReaderSession(current => current === readerSession ? null : current), workReview ? thread.messages : undefined);
   const reviewedRevision = pinnedRevision ?? currentReview?.target.revisionId ?? payload?.artifactRevisionId ?? payload?.reviewedDocument?.revisionId ?? payload?.revisionId ?? null;
   const ordinaryLabel = recipient ? t("replyToRole", { role: recipient }) : t("reply");
   const labelFor = (mode: RequestReplyIntent) => mode === "request_changes" ? t("requestChanges") : mode === "question" ? t("askAboutDocument") : ordinaryLabel;
@@ -260,15 +335,23 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
     (payload?.subject?.kind === "document" ? payload.subject.title : payload?.subject?.kind === "task_action" ? payload.subject.taskTitle : null);
   const returnedTerms = payload?.decisionTermsMessageId && thread.messages.find(message => message.id === payload.decisionTermsMessageId);
   const heading = decisionLabel ? [decisionLabel, decisionSubject ?? (returnedTerms ? payload?.title : null), destinationLabel].filter(Boolean).join(" · ") : thread.subject;
+  const reviewNotice = session && !currentReview ? <p role="alert">{t("documentChanged")}</p>
+    : discovery.status !== "ineligible" && !currentReview ? <ReviewDiscoveryStatus discovery={discovery} /> : null;
+  // Only plain approvals share the inline reply field.
+  // Reviews with a version, source forms and document readers own their controls.
+  const simpleApproval = reviewing && !workReview && !hasDocument && !activeMessage?.review &&
+    !reviewNotice && live.every(action => action.key === "approve" || action.key === "refuse") && live.some(action => action.key === "approve");
+  const settled = !thread.currentAttemptId && !!thread.messages.at(-1)?.receipt;
+  const inlineReply = simpleApproval && intent === "reply";
   const composer = thread.ownerAgentId && canReply ? (
     <form className="mt-1 grid gap-2 rounded-lg border border-border bg-background px-3 py-3 focus-within:border-ring" onSubmit={(event) => {
       event.preventDefault();
       if (stale || !body.trim() || busy || !boss || !canReply) return;
-      reply.mutate();
+      if (!inlineReply) reply.mutate(intent);
     }}>
-      <label className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground" htmlFor={`request-reply-${thread.id}`}><CornerUpLeft aria-hidden className="size-3.5" />{replyLabel}</label>
-      {reviewing && intent === "reply" && !stale && <p className="text-sm text-muted-foreground">{t("replyWithoutApproval", { role: recipient || t("agentSender") })}</p>}
-      <Textarea autoFocus={composing} id={`request-reply-${thread.id}`} value={body} maxLength={4000} rows={2} className="min-h-12 border-0 bg-transparent px-1 shadow-none focus-visible:ring-0" disabled={reply.isPending} onChange={(event) => store(
+      <label className={inlineReply ? "sr-only" : "inline-flex items-center gap-2 text-xs font-medium text-muted-foreground"} htmlFor={`request-reply-${thread.id}`}><CornerUpLeft aria-hidden className="size-3.5" />{replyLabel}</label>
+      {!inlineReply && reviewing && intent === "reply" && !stale && <p className="text-sm text-muted-foreground">{t("replyWithoutApproval", { role: recipient || t("agentSender") })}</p>}
+      <Textarea placeholder={inlineReply ? t("approvalReplyPlaceholder", { role: recipient || t("agentSender") }) : undefined} autoFocus={composing} id={`request-reply-${thread.id}`} value={body} maxLength={4000} rows={2} className="min-h-12 border-0 bg-transparent px-1 shadow-none focus-visible:ring-0" disabled={reply.isPending} onChange={(event) => store(
         event.target.value, body.trim() ? draftAttempt : thread.currentAttemptId,
         reply.isError ? crypto.randomUUID() : deliveryKey,
       )} />
@@ -282,8 +365,9 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
           }}>{t("keepReply")}</Button>
         </div>
       )}
-      <div className="flex items-center justify-end gap-2">
-        {(hasDocument || reviewing || choiceQuestion) && <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => {
+      {inlineReply && writing && !stale && <p className="text-sm text-muted-foreground">{t("approvalReplyEffect")}</p>}
+      {(!inlineReply || writing) && <div className="flex flex-wrap items-center justify-end gap-2">
+        {(hasDocument || reviewing || choiceQuestion || settled) && <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => {
           setComposing(false);
           setIntent("reply");
           setBody("");
@@ -291,16 +375,19 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
           if (draftKey) sessionStorage.removeItem(draftKey);
           reply.reset();
         }}>{t("cancelReply")}</Button>}
-        <Button size="sm" disabled={!boss || busy || stale || !body.trim()}>{t(reply.isPending ? "sending" : "sendReply")}</Button>
-      </div>
+        {inlineReply ? <>
+          <Button type="button" size="sm" variant="outline" disabled={!boss || busy || stale || !body.trim()} onClick={() => reply.mutate("question")}>{t("askAboutDocument")}</Button>
+          <Button type="button" size="sm" disabled={!boss || busy || stale || !body.trim()} onClick={() => reply.mutate("request_changes")}>{t("requestChanges")}</Button>
+        </> : <Button size="sm" disabled={!boss || busy || stale || !body.trim()}>{t(reply.isPending ? "sending" : "sendReply")}</Button>}
+      </div>}
     </form>
-  ) : !nested && !viewer.isPending && <p className="text-sm text-muted-foreground">{t(thread.ownerAgentId ? "replyPermissionRequired" : "replyUnavailable")}</p>;
+  ) : !nested && !thread.expiredFeedback && !viewer.isPending && <p className="text-sm text-muted-foreground">{t(thread.ownerAgentId ? "replyPermissionRequired" : "replyUnavailable")}</p>;
   const startReply = (mode: RequestReplyIntent) => {
     setIntent(mode);
     setComposing(true);
   };
   const goalApproval = payload?.effect?.kind === "change_north_star" && payload.subject?.kind === "north_star";
-  const showReplyOptions = (hasDocument || reviewing) && thread.ownerAgentId && canReply && !composing && !body;
+  const showReplyOptions = (hasDocument || reviewing || settled) && thread.ownerAgentId && canReply && !composing && !body;
   const replyControl = showReplyOptions
     ? <div className="flex flex-wrap items-center gap-2">
         {reviewing && !currentReview && (!pinnedReview || reader === activeKey) && <><Button variant="outline" disabled={busy} onClick={() => startReply("request_changes")}>{labelFor("request_changes")}</Button>
@@ -312,14 +399,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
   const other = choiceQuestion && thread.ownerAgentId && canReply
     ? <Button type="button" variant="outline" disabled={busy} onClick={() => setComposing(true)}>{t("otherReply")}</Button>
     : null;
-  const reviewNotice = session && !currentReview ? <p role="alert">{t("documentChanged")}</p>
-    : discovery.status !== "ineligible" && !currentReview ? <ReviewDiscoveryStatus discovery={discovery} /> : null;
-  // The same decision and reply intents share one row for ordinary approvals.
-  // Reviews with a version, source forms and document readers own their controls.
-  const simpleApproval = reviewing && !workReview && !hasDocument && !activeMessage?.review &&
-    !reviewNotice && live.every(action => action.key === "approve" || action.key === "refuse") && live.some(action => action.key === "approve");
-  const refusal = simpleApproval ? live.find(action => action.key === "refuse") : undefined;
-  const decisionControls = reviewNotice ?? ((!optionalDocumentQuestion || choiceQuestion) && !sourceAction && live.length > 0 && <RequestChoices key={thread.currentAttemptId} thread={thread} actions={refusal ? live.filter(action => action !== refusal) : live} busy={busy || (hasDocument && readerChanged)} act={act} fileFor={fileFor} hideAccept={setup && (!task.data || !!slot)} documentReview={hasDocument} other={other} />);
+  const decisionControls = reviewNotice ?? ((!optionalDocumentQuestion || choiceQuestion) && !sourceAction && live.length > 0 && <RequestChoices key={thread.currentAttemptId} thread={thread} actions={live} busy={busy || (hasDocument && readerChanged)} act={act} fileFor={fileFor} hideAccept={setup && (!task.data || !!slot)} documentReview={hasDocument} other={other} />);
   const decisionError = (decision.error || dismiss.error) && <p role="alert">{(decision.error ?? dismiss.error)?.message}</p>;
   const questionControls = <><div hidden={writing} className={writing ? undefined : "grid gap-3"}>{decisionControls}</div>{writing && composer}</>;
   const documentFooter = currentReview && activeMessage ? replyControl : <div className="grid gap-2">
@@ -329,7 +409,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
   const renderReviewActions = (editor?: ReviewEditorActions) => {
     if (!activeMessage || !thread.currentAttemptId) return null;
     const review = activeMessage.review;
-    const actionLabel = (destination && decisionLabel) || review?.authorizationLabel || currentReview?.target.authorizationLabel || decisionLabel || approvalAction?.label || t("approveDocument");
+    const actionLabel = payload?.effect?.kind === "accept_plan" ? t("approvePlan") : (destination && decisionLabel) || review?.authorizationLabel || currentReview?.target.authorizationLabel || decisionLabel || approvalAction?.label || t("approveDocument");
     const missingEvidence = !!review && review.material !== "preview" && (review.assetId || primaryMaterial(activeMessage) === "asset") &&
       !activeMessage.attachments.some(file => !!review.assetId && file.assetId === review.assetId);
     const discoveryPending = discovery.status !== "ineligible" && discovery.status !== "ready";
@@ -354,27 +434,12 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
     approval?.status === "pending" && activeMessage?.attempt?.status === "open" && !activeMessage.receipt &&
     (!messageId || activeMessage.id === messageId) &&
     goalApproval;
-  const approvalRow = simpleApproval && (writing ? composer : (
-    <div className="flex flex-wrap items-center gap-2">
-      {decisionControls}
-      {showReplyOptions && <Button variant="outline" disabled={busy} onClick={() => startReply("reply")}>
-        <CornerUpLeft aria-hidden className="size-4" />{ordinaryLabel}
-      </Button>}
-      {(showReplyOptions || refusal) && <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" aria-label={t("moreActions")} disabled={busy}><Ellipsis aria-hidden className="size-4" /></Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          {showReplyOptions && <>
-            <DropdownMenuItem onSelect={() => startReply("request_changes")}>{labelFor("request_changes")}</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => startReply("question")}>{labelFor("question")}</DropdownMenuItem>
-          </>}
-          {showReplyOptions && refusal && <DropdownMenuSeparator />}
-          {refusal && <DropdownMenuItem onSelect={() => act(refusal.key)}>{refusal.label}</DropdownMenuItem>}
-        </DropdownMenuContent>
-      </DropdownMenu>}
-    </div>
-  ));
+  const approvalRow = simpleApproval && <div className="grid gap-2">
+    {composer}
+    {!writing && decisionControls}
+  </div>;
+  const reviewInReader = activeMessage?.review?.markdown?.trim() && !activeMessage.review.assetId &&
+    activeMessage.review.material !== "preview" && primaryMaterial(activeMessage) === "document";
   const controls = showControls && <>
       {thread.waitingReason && <p role="status" className="text-sm font-medium">{t(thread.waitingReason === "feedback" ? "feedbackDelivered" : thread.waitingReason === "request_changes" ? "waitingForChanges" : "waitingForReply", { role: recipient || t("agentSender") })}</p>}
       {!workReview && thread.currentAttemptId && !currentReview && !pinnedReview && (nested || decisionLabel) && <h3 className="font-medium">{heading}</h3>}
@@ -400,7 +465,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
         <p role="status" className="text-sm text-muted-foreground">{t("documentChanged")}</p>
         {workReview && <Button type="button" variant="outline" size="sm" onClick={() => setReader(hasDocument ? activeKey : null)}>{t("reviewCurrentVersion")}</Button>}
       </div>}
-      {workReview && (!reader || readerChanged) && <>{reviewNotice}{ownerActions}
+      {workReview && (!reader || readerChanged) && <>{reviewNotice}{!reviewInReader && ownerActions}
         {!canAnswer && !viewer.isPending && <p className="text-sm text-muted-foreground">{t("replyPermissionRequired")}</p>}</>}
       {!workReview && !simpleApproval && (!reader || readerChanged) && (hasDocument && !pinnedReview ? documentFooter : !choiceQuestion && replyControl)}
   </>;
@@ -414,14 +479,21 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
       {thread.expiredFeedback && (!messageId || messageId === last) && (
         <p role="status" className="text-sm text-muted-foreground">{t("expiredQuestion", { reason: feedback?.outcome ?? t("feedbackEnded") })}</p>
       )}
-      <ol className="min-w-0 border-y border-border">
+      <ol ref={historyList} className="min-w-0 border-y border-border">
         {thread.messages.filter(m => !messageId || m.id === messageId).map((message) => {
           const key = readerKey(message);
           const editable = activeMessage?.id === message.id ? currentReview : null;
           const snapshot = reader === key && openedReview?.key === key && canAnswer && openedReview.session.userId === boss ? openedReview.session : null;
           const shownReview = editable ?? snapshot;
           const review = message.review;
-          const document = message.document ?? (message.id === activeMessage?.id ? embedded : null);
+          const receipt = message.receipt;
+          const original = !messageId && receipt?.kind === "approval" && message.document?.revisionId
+            ? thread.messages.find(turn => turn.attempt?.id === receipt.attemptId)
+            : undefined;
+          const alreadyShown = original && original.review?.material !== "preview"
+            && (original.review?.revisionId ?? original.document?.revisionId) === message.document?.revisionId
+            && (original.review?.markdown || original.document?.body) === message.document?.body;
+          const document = alreadyShown ? null : message.document ?? (message.id === activeMessage?.id ? embedded : null);
           const text = review?.material === "preview" ? null : review?.markdown || document?.body;
           const primaryVersion = editable?.target.revisionNumber ?? (activeMessage?.id === message.id ? pinnedReview?.revisionNumber : undefined);
           const title = document?.title ?? review?.title ?? thread.subject;
@@ -441,10 +513,35 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
           const visibleFiles = files.filter(file => !inline.some(example => example.attachmentId === file.id));
           const primaryFiles = thread.supportsReviewFeedback && review ? visibleFiles.filter(file => primary === "asset" && file.assetId === review.assetId) : visibleFiles;
           const otherFiles = visibleFiles.filter(file => !primaryFiles.includes(file));
-          const documentCard = (text || message.document?.revisionId) && <DocumentReader title={title} reviewVersion={primaryVersion} reviewContext={primaryVersion && decisionLabel ? [decisionLabel, destinationLabel].filter(Boolean).join(" · ") : undefined} body={text ?? ""} preview={preview} version={review?.revisionNumber ?? message.document?.revisionNumber} documentType={document?.documentType} previousBody={document?.previousBody} slug={company.slug}
+          const acceptedPlan = message.attempt?.status === "accepted" && message.acceptedSubject?.kind === "plan" &&
+            message.acceptedSubject.body === text && !!document;
+          const planFirst = !evidenceReader && message === activeMessage && message.sender.kind === "system" &&
+            payload?.effect?.kind === "accept_plan" && payload.subject?.kind === "plan" && text === payload.subject.body;
+          // A long cover letter must not push the work or the review action out of view.
+          const reviewFirst = !evidenceReader && primary === "document" && !!primaryVersion &&
+            message === activeMessage && !!review && !!text;
+          // The sender's advice belongs to this attempt. Keep it outside the
+          // editable material and the authoritative delivery terms.
+          const coverNote = message === activeMessage && destination && primaryVersion && message.review &&
+            message.sender.kind === "agent" && message.body.trim() && message.body.trim() !== text?.trim() ? (
+              <div className="mx-auto mb-6 max-w-[68ch] break-words border-b border-border pb-6">
+                <p className="mb-2 text-sm font-semibold">{message.sender.role}</p>
+                <Markdown slug={company.slug} pinnedReviewMaterial={text} topHeading={3} className="gap-3 text-[15px] leading-6">{message.body}</Markdown>
+              </div>
+            ) : null;
+          const documentCard = (text || (!alreadyShown && message.document?.revisionId)) && <DocumentReader title={title} messageText={message.body} coverNote={coverNote} inlinePlan={acceptedPlan || (activeMessage?.id === message.id && payload?.subject?.kind === "plan")} request={message === activeMessage && destination && primaryVersion ? (
+                  destination.operation === "manual_handoff" && destination.actor === "owner"
+                    ? t("manualReviewConsequence")
+                    : [decisionLabel, destinationLabel].filter(Boolean).join(" · ")
+                ) : !planFirst && !reviewFirst && message.review && message.body && message.sender.kind !== "user" ?
+                  <Markdown slug={company.slug} pinnedReviewMaterial={text} topHeading={3}>{message.body}</Markdown> : null}
+                reviewVersion={primaryVersion} reviewContext={primaryVersion ? destinationLabel : undefined} body={text ?? ""} preview={preview} version={review?.revisionNumber ?? message.document?.revisionNumber} documentType={document?.documentType} previousBody={document?.previousBody} slug={company.slug}
                 open={reader === readerKey(message)} onOpenChange={(open) => setReader(open ? readerKey(message) : null)}
                 wide={!!shownReview}
-                footer={!shownReview && activeMessage?.id === message.id ? workReview ? ownerActions : documentFooter :
+                footer={!shownReview && activeMessage?.id === message.id ? <>
+                  {planFirst && <p className="max-w-[72ch] whitespace-pre-wrap break-words text-sm leading-5">{message.body}</p>}
+                  {workReview ? ownerActions : documentFooter}
+                </> :
                   !shownReview && thread.supportsReviewFeedback && reader === key && message.attempt && thread.currentAttemptId && key !== activeKey
                     ? <p role="status">{t("documentChanged")}</p> : null}>
                 {shownReview ? <>
@@ -455,23 +552,27 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
                   {discovery.status === "error" && <ReviewDiscoveryStatus discovery={discovery} />}
                   <DocumentReviewSession renderActions={thread.supportsReviewFeedback && !editable ? () => null : workReview ? renderReviewActions : undefined} session={shownReview} disabledReason={editable ? undefined : t("documentChanged")} slug={company.slug} onDone={() => setReader(null)} />
                 </> : (activeMessage?.id === message.id && payload?.subject?.kind === "plan" &&
-                  <RequestSubject subject={payload.subject} tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} />)}
+                  <RequestSubject inReader subject={payload.subject} tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} />)}
               </DocumentReader>;
-          const requester = message === activeMessage && message.sender.kind === "system" && approval?.requestedByAgentId &&
-            approval.requestedByAgentId === thread.ownerAgentId && thread.ownerRole;
+          const requester = message.sender.kind === "system" && thread.ownerAgentId && thread.ownerRole &&
+            (message.viaOwner || (message === activeMessage && approval?.requestedByAgentId === thread.ownerAgentId))
+            ? thread.ownerRole : null;
           const byline = requester ? t("viaFlywheel", { role: requester }) :
             message.sender.kind === "user" && message.sender.id === boss ? t("you") : message.sender.role;
           return (
             <ThreadMessage key={message.id} kind={requester ? "agent" : message.sender.kind} sender={byline}
               agentId={requester ? thread.ownerAgentId : message.sender.id} team={message.sender.team} at={message.createdAt}>
-              {inlineProposal && message === activeMessage && payload?.subject?.kind === "north_star" ? <>
+              {(planFirst || reviewFirst) && documentCard}
+              {acceptedPlan ? null : inlineProposal && message === activeMessage && payload?.subject?.kind === "north_star" ? <>
                 <p className="text-[15px] leading-6">{t(payload.subject.current ? "replaceGoal" : "adoptGoal")}</p>
                 {payload.effect?.kind === "change_north_star" && payload.effect.agentId === thread.ownerAgentId && recipient &&
                   (payload.effect.asks.length > 1 || approval.changesRequested > 0) &&
                   <p className="text-sm text-muted-foreground">{subjectText(approval.changesRequested > 0 ? "northStarChangedAfterNote" : "northStarChanged", { agent: recipient })}</p>}
                 <RequestSubject subject={payload.subject} />
-              </> : message.receipt ? <p className="whitespace-pre-wrap break-words">{message.body}</p> :
-                <Markdown slug={company.slug} pinnedReviewMaterial={message.attempt && message.sender.kind === "agent" ? text : null} topHeading={3} className="max-w-[70ch] break-words text-[15px] leading-7">{message.body}</Markdown>}
+              </> : message.acceptedSubject && message.attempt?.status === "accepted" ? (
+                <RequestSubject subject={message.acceptedSubject} />
+              ) : thread.inactiveTaskNotice && message === thread.messages.at(-1) ? <p>{t("taskNoticeEnded")}</p> : message.receipt ? <p className="whitespace-pre-wrap break-words">{message.body}</p> :
+                <Markdown slug={company.slug} pinnedReviewMaterial={message.attempt && message.sender.kind === "agent" ? text : null} topHeading={3} className="max-w-[62ch] text-pretty break-words text-[15px] leading-7">{message.body}</Markdown>}
               {workReview && message === activeMessage && !review && !hasDocument && payload?.subject &&
                 <RequestSubject subject={payload.subject} tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} />}
               {primaryFiles.map(renderFile)}
@@ -479,11 +580,11 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
                 {ownerView.sections?.map(section => <Markdown key={section.heading} slug={company.slug} topHeading={3}>{section.markdown}</Markdown>)}
                 {!!ownerView.fields?.length && <dl className="grid gap-2">{ownerView.fields.map(field => <div key={field.name}><dt className="text-sm text-muted-foreground">{field.name}</dt><dd className="whitespace-pre-wrap break-words">{field.value}</dd></div>)}</dl>}
               </>}
-              {review && (
+              {review && (!reviewFirst || preview || review.assetId || !review.markdown) && (
                 <div className="grid min-w-0 gap-3">
-                  <Link className="justify-self-start text-sm text-primary hover:underline" href={workProductPath(company.slug, review.workProductId) + `?revision=${review.revisionId}`}>
+                  {linkedApprovalId !== message.id && <Link className="justify-self-start text-sm text-primary hover:underline" href={workProductPath(company.slug, review.workProductId) + `?revision=${review.revisionId}`}>
                     {t("deliverableVersion", { version: review.revisionNumber })}
-                  </Link>
+                  </Link>}
                   {preview && (
                     <a href={preview} target="_blank" rel="noreferrer noopener" className="min-w-0 break-all text-sm text-primary hover:underline">
                       {t("openPreview")} · {preview}
@@ -494,7 +595,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
                   )}
                 </div>
               )}
-              {!evidenceReader && documentCard}
+              {!evidenceReader && !planFirst && !reviewFirst && documentCard}
               {(otherFiles.length > 0 || (evidenceReader && documentCard)) && <details className="text-sm">
                 <summary className="cursor-pointer py-2 font-medium">{t("reviewEvidence")}</summary>
                 {otherFiles.map(renderFile)}
@@ -504,7 +605,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
                 <summary className="cursor-pointer text-muted-foreground">{t("viewReference", { title: shared.title })}</summary>
                 <Markdown slug={company.slug} className="mt-3 max-w-[70ch]">{shared.body}</Markdown>
               </details> : <SharedDocumentCard document={shared} slug={company.slug} />)}
-              {message.attempt && message.attempt.status !== "open" && !thread.messages.some(turn => turn.receipt?.attemptId === message.attempt?.id) && (
+              {message.attempt && !(thread.expiredFeedback && message.id === last) && message.attempt.status !== "open" && !thread.messages.some(turn => turn.receipt?.attemptId === message.attempt?.id) && (
                 <p className="text-sm text-muted-foreground">{t("requestOutcome", { outcome: message.attempt.outcome ?? message.attempt.status, fallback: (message.attempt.outcome ?? message.attempt.status).replaceAll("_", " ") })}</p>
               )}
             </ThreadMessage>
@@ -622,6 +723,7 @@ function RequestChoices({ thread, actions, busy, act, fileFor, hideAccept, docum
             if (current?.document?.decisionVersion && (key === "approve" || key === "accept")) return act(key, { shownDocument: current.document.decisionVersion });
             act(key);
           }}>{key === "reject" ? (payload?.setup === true && payload.optional === true ? t("skipConnection") : confirmation?.rejectLabel ?? checklist?.rejectLabel ?? label) :
+            key === "approve" && approval?.effect?.kind === "set_goal" && !approval.effect.change ? t("approveTarget") :
             key === "approve" && approval?.effect?.kind === "change_north_star" && approval.subject?.kind === "north_star" ? t(approval.subject.current ? "approveGoalChange" : "approveGoal") :
             key === "approve" && approval?.effect?.kind === "accept_plan" ? t("acceptPlan") : key === "approve" && decisionLabel && (!review || approval?.effect?.kind === "send_out" && approval.effect.scope) ? decisionLabel : key === "approve" && documentReview && !approval?.effect && !review && label === "Approve" ? (current?.document?.documentType ? t("approveDocumentType", { type: current.document.documentType }) : t("approveDocument")) : label}</Button>;
         })}

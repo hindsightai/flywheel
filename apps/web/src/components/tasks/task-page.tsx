@@ -157,7 +157,7 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
     setOpenDocumentId(readFirst.documentId);
     setPanel("documents");
   }, [readFirst, readFirstKey, requestedTab]);
-  const [railOpen, setRailOpen] = useState(true);
+  const [railOpen, setRailOpen] = useState(!task.fromSolution?.brief);
   // The rail sticks under the 56 px header, or with its foot at the window's foot when it is taller.
   const sideRef = useRef<HTMLDivElement>(null);
   const sideTop = useStickyTop(sideRef, 56, 16);

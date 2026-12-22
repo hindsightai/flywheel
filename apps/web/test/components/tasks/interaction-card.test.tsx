@@ -813,3 +813,14 @@ describe("the offer on the card of a trusted hold", () => {
     expect(screen.getByRole("button", { name: "Ask me again from now on" })).toBeInTheDocument();
   });
 });
+
+it("keeps a goal decision in Inbox concise when the thread already shows its terms", async () => {
+  const ask = {agentId:ids.writer,change:null,reason:"Reach more readers."};
+  const row = interaction({kind:"approve", title:"Readers", payload:{title:"Readers",detail:"Reach 200 readers.",
+    effect:{kind:"set_goal",businessFunctionId:ids.functionId,goalId:ids.task1,...ask,asks:[ask]}}});
+  mockFetch([{path:api("/me"),body:me()}]);
+  renderWithProviders(<InteractionCard interaction={row} companyId={ids.company} threadMode="details" />, {company:company()});
+  expect(await screen.findByText("Approval makes this the team’s active target.")).toBeVisible();
+  expect(screen.queryByText("Sent for approval")).toBeNull();
+  expect(screen.queryByText("What your answer does")).toBeNull();
+});
