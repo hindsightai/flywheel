@@ -14,7 +14,7 @@ function commonDashboard(available: DashboardAvailable, workFirst: boolean): Das
     title: type.label,
     typeId: type.id,
     view: "table",
-    filter: type.isDeliverable ? "all" : "open",
+    filter: "all",
     pageSize: 10,
     showPreview: true,
     columns: [],
