@@ -890,6 +890,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
      * the function, so it is in the prompt of every run.
      */
 
+    let assignmentIdentifier: string | undefined;
     const taskIds: string[] = [];
     const work = startingWork(solution, values);
     // Part 1: only what blocks is owed. A recommended tool and an ask that does not block are asked, and hold nothing.
@@ -908,7 +909,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
           description: [input.want!.trim(), input.additionalInstructions?.trim()].filter(Boolean).join("\n\n"),
           businessFunctionId, status: "todo", priority: 0,
           assignee: {kind: "agent", id: leadAgentId}, parentTaskId: null, dueDate: null,
-        }, actor, {fromPerson:true});
+        }, actor, { fromPerson: true });
+        assignmentIdentifier = task.identifier;
         taskIds.push(task.id);
       } else {
         await catchUpRoutines(tx, companyId, businessFunctionId);
@@ -956,7 +958,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       });
     }
     const teamTaskKey = (await teamTaskKeys(tx, companyId, [teamId])).get(teamId);
-    return { introductionTaskId, teamTaskKey, teamId, businessFunctionId, organizationSlug: organization.slug, teamSlug: team.slug, businessFunctionSlug: slug, pipelineId: pipeline.id, agentIds, skillIds, routineIds, documentIds, taskIds, measureIds, kpiIds, ruleIds };
+    return { ...(assignmentIdentifier && { assignmentIdentifier }), introductionTaskId, teamTaskKey, teamId, businessFunctionId, organizationSlug: organization.slug, teamSlug: team.slug, businessFunctionSlug: slug, pipelineId: pipeline.id, agentIds, skillIds, routineIds, documentIds, taskIds, measureIds, kpiIds, ruleIds };
   }
 
   /**

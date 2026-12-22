@@ -143,7 +143,7 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
           sessionStorage.removeItem(storageKey);
           const displayName = teamName && made.teamTaskKey ? `${teamName} (${made.teamTaskKey})` : teamName;
           const introduction = team.kind === "existing" && !!made.introductionTaskId;
-          const href = introduction
+          const href = made.assignmentIdentifier ? `/c/${made.organizationSlug}/tasks/${made.assignmentIdentifier}` : introduction
             ? `/c/${made.organizationSlug}/inbox?view=messages&item=${made.introductionTaskId}`
             : teamHref(made.organizationSlug, made.teamSlug);
           setCreated({
@@ -151,7 +151,7 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
             introduction,
             title: team.kind === "existing" ? t("built.added", { team: teamName }) :
               displayName ? t("built.title", { team: displayName }) : t("built.titlePlain"),
-            next: firstStep ? t("built.firstStep", { lead: lead!.title, goal: firstStep.goal }) : t("built.plan", { lead: lead!.title }),
+            next: made.assignmentIdentifier ? t("built.assignment", { lead: lead!.title }) : firstStep ? t("built.firstStep", { lead: lead!.title, goal: firstStep.goal }) : t("built.plan", { lead: lead!.title }),
           });
           router.push(href);
         },

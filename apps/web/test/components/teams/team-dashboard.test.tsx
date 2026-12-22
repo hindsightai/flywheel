@@ -68,6 +68,20 @@ describe("TeamDashboard", () => {
     expect(await screen.findByRole("link", {name:"Wren Ito · "+live.task!.title})).toBeVisible();
   });
 
+  it("opens the assignment without promising a plan", async () => {
+    const fn = { ...sreFunction(), deliverableTypes: [deliverableType({ label: "Report" })] };
+    mockFetch([
+      { path: api(`/companies/${ids.company}/business-functions/${fn.id}/dashboard-lifecycle`), body: {
+        businessFunctionId: fn.id, phase: "kickoff", lead: { id: ids.writer, name: "Wren" }, firstDelivery: "Report",
+        assignment: {identifier: "ACME-1", title: "Prepare the briefing", status:"todo"}, leadQueued: true, steps: [], currentTask: { id: ids.task1, identifier: "ACME-1", title: "Prepare a plan" }, findings: [],
+        plan: { documentId: null, taskIdentifier: null, status: "preparing", acceptedAt: null }, requests: [], startedWork: null,
+      } }, ...routes({ functions: [fn], groups: [], workProducts: [] }),
+    ]);
+    renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
+    expect(await screen.findByRole("link", {name:"Prepare the briefing"})).toHaveAttribute("href", expect.stringContaining("/tasks/ACME-1"));
+    expect(screen.queryByText(/prepare your plan/i)).toBeNull();
+  });
+
   it("uses the function as context when the first delivery is just a type", async () => {
     const fn = { ...sreFunction(), deliverableTypes: [deliverableType({ label: "Report" })] };
     mockFetch([

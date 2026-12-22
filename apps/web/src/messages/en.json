@@ -5509,6 +5509,7 @@
       "title": "{team} is built.",
       "titlePlain": "The team is built.",
       "firstStep": "First, the {lead} works on this: {goal}",
+      "assignment": "The {lead} has your brief. Follow the work on the task.",
       "plan": "First, the {lead} writes the team's plan."
     },
     "runsOn": {

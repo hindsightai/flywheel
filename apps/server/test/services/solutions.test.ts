@@ -2062,6 +2062,10 @@ it("starts one unstaged assignment for an open brief and leaves declared workflo
     expect(rows[0]!.description).toContain(want);
     expect(rows[0]!.description).toContain("Keep these internal.");
     expect(made.taskIds).toEqual([rows[0]!.id]);
+    expect(made.assignmentIdentifier).toBe(rows[0]!.identifier);
+    const {readDashboardLifecycle} = await import("../../src/services/function-dashboard");
+    const dashboard = await readDashboardLifecycle(lab.db, company.id, made.businessFunctionId);
+    expect(dashboard.assignment).toMatchObject({identifier: rows[0]!.identifier, title:"Field onboarding"});
     const channel = await lab.services.solutions.instantiate(company.id, "run-a-youtube-channel", {
       name:"Example",variables:{team_name:"Channel"},
     },user);

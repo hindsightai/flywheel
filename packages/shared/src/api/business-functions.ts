@@ -294,6 +294,7 @@ export type FunctionGettingStartedStep = z.infer<typeof FunctionGettingStartedSt
 
 export const FunctionDashboardLifecycle = z.object({
   /** The plan task can keep running during setup after the decision has closed. */
+  assignment: z.object({ brief: z.string().nullable().optional(), identifier: z.string(), title: z.string(), status: z.string() }).optional(),
   setupTaskId: Id.optional(),
   introductionTaskId: Id.optional(),
   leadQueued: z.literal(true).optional(),

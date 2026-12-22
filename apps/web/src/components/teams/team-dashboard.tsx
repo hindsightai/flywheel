@@ -115,7 +115,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   const queued = kickoff?.leadQueued || (kickoff?.lead && liveAgentIds?.has(kickoff.lead.id) && !leadRunning);
   const why = whyNothingRuns(company.slug, team, agents.data ?? [], liveAgentIds, now, queued ? kickoff?.currentTask?.id : undefined);
   const state: TeamState = teamIsWorking(team, running) ? "working" : team.waitingCount > 0 || publication ? "waiting" : queued && !why ? "queued" : "idle";
-  const kickoffShowsState = kickoff?.plan.status === "preparing" && !kickoff.requests.length &&
+  const kickoffShowsState = !!kickoff?.assignment || kickoff?.plan.status === "preparing" && !kickoff.requests.length &&
     !!kickoff.currentTask && !why && (leadRunning || (queued && state === "queued"));
   const activeRuns = (live.data?.items ?? []).filter(item =>
     item.run.status === "running" && item.task && team.team.agentIds.includes(item.agent.id));

@@ -194,11 +194,20 @@ export async function readDashboardLifecycle(db: Executor, companyId: string, id
           ),
         )
     : [];
+  // A person can give the lead work directly before a plan exists. Keep the
+  // result reachable after completion. Never replace an existing setup path.
+  const [assignment] = lead && !startedWork && !doc && !fn.planAcceptedAt && !candidateTaskId && !steps.length && !recorded.length
+    ? await db.select({ id: tasks.id, identifier: tasks.identifier, title: tasks.title, status: tasks.status, brief: sql<string | null>`left(${tasks.description}, 500)` }).from(tasks)
+        .where(and(scopedTask, eq(tasks.fromPerson, true), eq(tasks.createdByKind, "user"),
+          eq(tasks.assigneeId, lead.id), isNull(tasks.conversationAgentId), isNull(tasks.parentTaskId),
+          isNull(tasks.workProductId), isNull(tasks.setupSlotKey)))
+        .orderBy(asc(tasks.createdAt), asc(tasks.id)).limit(1)
+    : [];
   // Show the approved opening only during handoff. Never present a newer draft as approved.
   const excerpt = !startedWork && !currentTask && !pending.requests.length && fn.planAcceptedAt
     ? doc?.opening?.replace(/^#+[ \t]+.*$/gm, "").trim().split(/\n\s*\n/)[0]?.trim()
     : undefined;
-  const evidenceTasks = [...new Set([...recorded.map((row) => row.id), ...(planTaskId ? [planTaskId] : [])])];
+  const evidenceTasks = [...new Set([...(assignment ? [assignment.id] : []), ...recorded.map((row) => row.id), ...(planTaskId ? [planTaskId] : [])])];
   const findings = evidenceTasks.length
     ? await db
         .select({ documentId: documents.id, title: documents.title, taskIdentifier: tasks.identifier })
@@ -260,6 +269,7 @@ export async function readDashboardLifecycle(db: Executor, companyId: string, id
     businessFunctionId: id,
     phase: startedWork ? "ongoing" : "kickoff",
     ...(!startedWork && fn.planAcceptedAt && planTaskId ? { setupTaskId: planTaskId } : {}),
+    ...(assignment && !welcome && { assignment }),
     ...(welcome && { introductionTaskId: welcome.id }),
     ...(pendingLead && { leadQueued: true as const }),
     startedWork,
