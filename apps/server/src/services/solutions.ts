@@ -912,7 +912,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
           description: [input.want!.trim(), input.additionalInstructions?.trim()].filter(Boolean).join("\n\n"),
           businessFunctionId, status: "todo", priority: 0,
           assignee: {kind: "agent", id: leadAgentId}, parentTaskId: null, dueDate: null,
-        }, actor, { fromPerson: true });
+        }, actor, { fromPerson: true, directAssignment: true });
         assignmentIdentifier = task.identifier;
         taskIds.push(task.id);
       } else {

@@ -95,7 +95,7 @@ export interface ExecutorDeps {
   /** The prompt is the agent's largest read, so another reviewed agent's unpublished words are replaced here too. */
   trust: Pick<TrustService, "bodyForAgent" | "noteForAgent" | "hiddenFromAgent">;
   /** P6b W12: the skills an agent has been given, rendered into its prompt. Absent in a few older tests. */
-  skills?: { forAgent(companyId: string, agentId: string, run?: { routineId?: string | null; stageSkillId?: string | null; nextStageSkillIds?: readonly string[] }): Promise<PromptSkill[]> } | undefined;
+  skills?: { forAgent(companyId: string, agentId: string, run?: { personTaskId?: string; routineId?: string | null; stageSkillId?: string | null; nextStageSkillIds?: readonly string[] }): Promise<PromptSkill[]> } | undefined;
   /** The connections an agent can reach, listed in its prompt. Absent in a few older tests. */
   connections?: Pick<ConnectionReachService, "listForAgent"> | undefined;
   /** Part E, Task E3b: a runtime fault with a known fix reaches the person as one card. Absent in older tests. */
@@ -620,7 +620,7 @@ export function createExecutor(deps: ExecutorDeps) {
     // The tools this agent can reach load beside them. A failure is logged and the prompt has no tools section.
     const [givenSkills, connections] = await Promise.all([
       deps.skills
-        ? deps.skills.forAgent(run.companyId, agent.id, { routineId, stageSkillId, nextStageSkillIds }).catch((err) => {
+        ? deps.skills.forAgent(run.companyId, agent.id, { ...(task?.fromPerson && !task.workProductId && { personTaskId: task.id }), routineId, stageSkillId, nextStageSkillIds }).catch((err) => {
             throw new Error(`The skills of ${agent.name} could not be read, so the run did not start: ${err instanceof Error ? err.message : String(err)}`);
           })
         : [],

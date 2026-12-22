@@ -1,3 +1,4 @@
+import { assignmentMethod } from "./single-owner";
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, notExists, notInArray, sql, type SQL } from "drizzle-orm";
 import {
   agentSkills,
@@ -21,6 +22,7 @@ import {
   skills,
   stageChanges,
   tasks,
+  taskActivity,
   teams,
   type SkillCatalogBase,
   type Database,
@@ -837,7 +839,7 @@ export function createSkillService(deps: SkillServiceDeps) {
      * installed later or updated to require something new, and a prompt built from a stale resolution is
      * a prompt with a hole in it.
      */
-    async forAgent(companyId: string, agentId: string, run?: { routineId?: string | null; stageSkillId?: string | null; nextStageSkillIds?: readonly string[] }): Promise<PromptSkill[]> {
+    async forAgent(companyId: string, agentId: string, run?: { personTaskId?: string; routineId?: string | null; stageSkillId?: string | null; nextStageSkillIds?: readonly string[] }): Promise<PromptSkill[]> {
       const teamId = await teamOfAgent(db, companyId, agentId);
       // The skills of the agent's team given to the agent, and the organization skills a person gave it.
       const given = await db
@@ -922,12 +924,26 @@ export function createSkillService(deps: SkillServiceDeps) {
         if (!tests && TESTING_SKILLS.includes(skill.slug)) continue;
         await visit(skill, 0);
       }
+      // Only the install transaction marks a direct brief. Never infer it from
+      // a user's wording, the current charter or a package name.
+      const [direct] = run?.personTaskId ? await db.select({id: taskActivity.taskId}).from(taskActivity)
+        .where(and(eq(taskActivity.companyId, companyId), eq(taskActivity.taskId, run.personTaskId),
+          eq(taskActivity.kind, "created"), sql`${taskActivity.data}->>'directAssignment' = 'true'`)).limit(1) : [];
       const out: PromptSkill[] = [];
       for (const row of ordered) {
         const body = (await read(row)).body;
-        const files = (await filesOf(row.currentVersionId)).filter((file) => file.path !== "SKILL.md");
+        const version = await filesOf(row.currentVersionId);
+        const files = version.filter((file) => file.path !== "SKILL.md");
         const mark = everyById.get(row.id);
-        out.push({ slug: row.slug, description: row.description, body, files, ...(row.id === ofStage?.id ? { ofStage: true as const } : {}), ...(ofNextIds.has(row.id) ? { nextStageSkillId: row.id } : {}), ...(mark?.builtIn ? { builtIn: true as const } : {}), ...(mark?.always ? { always: true as const } : {}) });
+        let text = { description: row.description, body };
+        if (direct && mark?.builtIn && !row.teamId) {
+          const variant = assignmentMethod(row.slug, body);
+          if (variant) {
+            const stock = builtInOf(catalog).find(entry => entry.slug === row.slug);
+            if (stock && fileDigest(stock.files) === fileDigest(version)) text = variant;
+          }
+        }
+        out.push({ slug: row.slug, ...text, files, ...(row.id === ofStage?.id ? { ofStage: true as const } : {}), ...(ofNextIds.has(row.id) ? { nextStageSkillId: row.id } : {}), ...(mark?.builtIn ? { builtIn: true as const } : {}), ...(mark?.always ? { always: true as const } : {}) });
       }
       return out;
     },
