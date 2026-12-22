@@ -15,6 +15,7 @@ export interface ReviewEditorActions {
   disabled: boolean;
   edited: boolean;
   approve: () => void;
+  requestRevision: () => void;
   documentReview?: Pick<InlineReviewSubmission, "body" | "comments" | "acceptedAnnotationIds"> | undefined;
   clearSubmittedDraft: () => void;
 }
@@ -55,7 +56,8 @@ function ReviewSession({ storageKey, companyId, documentId, revision, snapshotKe
   const t = useTranslations("inlineReview");
   const key = `inline-document-review:v1:${storageKey}`;
   const [draft, setDraft] = useState<ReviewDraft | null>(null);
-  const [mode, setMode] = useState<"read" | "edit" | "select">("read");
+  const [mode, setMode] = useState<"read" | "edit">("read");
+  const [choosingPassage, setChoosingPassage] = useState(false);
   const [error, setError] = useState("");
   const [storageError, setStorageError] = useState(false);
   const [conflict, setConflict] = useState(false);
@@ -65,6 +67,7 @@ function ReviewSession({ storageKey, companyId, documentId, revision, snapshotKe
   const sending = useRef(false);
   const article = useRef<HTMLDivElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
+  const readingPosition = useRef<{ top: number; source: number; fraction: number } | null>(null);
   const selection = useRef<[number, number] | null>(null);
   const [archived, setArchived] = useState<ReviewDraft[]>([]);
 
@@ -101,6 +104,36 @@ function ReviewSession({ storageKey, companyId, documentId, revision, snapshotKe
     try { localStorage.setItem(key, JSON.stringify(next)); setStorageError(false); } catch { setStorageError(true); }
   }
 
+  function changeMode(view: "read" | "edit") {
+    if (view === mode) return;
+    const root = (article.current ?? textarea.current)?.closest<HTMLElement>("[data-reader-scroll]");
+    if (root && view === "edit" && article.current) {
+      const top = root.getBoundingClientRect().top + 64;
+      const first = Array.from(article.current.querySelectorAll<HTMLElement>("[data-source-start]"))
+        .find(node => node.getBoundingClientRect().bottom > top);
+      readingPosition.current = {
+        top: root.scrollTop,
+        source: selection.current?.[0] ?? Number(first?.dataset.sourceStart ?? 0),
+        fraction: root.scrollTop / Math.max(1, root.scrollHeight - root.clientHeight),
+      };
+    }
+    setMode(view);
+    setChoosingPassage(false);
+    setError("");
+    selection.current = null;
+    if (!root) return;
+    requestAnimationFrame(() => {
+      const saved = readingPosition.current;
+      if (!saved || !root.isConnected) return;
+      if (view === "edit" && textarea.current) {
+        textarea.current.setSelectionRange(saved.source, saved.source);
+        textarea.current.scrollTop = saved.fraction * (textarea.current.scrollHeight - textarea.current.clientHeight);
+      } else if (view === "read" && article.current) {
+        root.scrollTop = saved.top;
+      }
+    });
+  }
+
   function changeText(value: string, caret: number) {
     const updated = rebaseComments(current.comments, current.body, value, caret);
     selection.current = null;
@@ -121,11 +154,11 @@ function ReviewSession({ storageKey, companyId, documentId, revision, snapshotKe
     if (current.comments.length >= 100) { setError(t("commentLimit")); return; }
     const range = selection.current;
     if (!range) {
-      setMode("select");
+      setChoosingPassage(true);
       setError("");
-      requestAnimationFrame(() => textarea.current?.focus());
       return;
     }
+    setChoosingPassage(false);
     const [start, end] = range;
     if (end - start > 2000) { setError(t("quoteLimit")); return; }
     save({ composer: { ...anchorPassage(current.body, start, end, edited ? "draft" : "original"), body: "" } });
@@ -158,7 +191,12 @@ function ReviewSession({ storageKey, companyId, documentId, revision, snapshotKe
     return <div key={index} className="space-y-1 rounded-md bg-muted/55 p-3 text-sm">
       <blockquote className="whitespace-pre-wrap break-words text-muted-foreground">{comment.quote}</blockquote>
       <p className="whitespace-pre-wrap break-words">{comment.body}</p>
-      <Button disabled={off} size="sm" variant="ghost" onClick={() => save({ comments: current.comments.filter((_, i) => i !== index) })}>{t("removeComment")}</Button>
+      <Button disabled={off} size="sm" variant="ghost" onClick={event => {
+        // The button disappears. Keep focus in the reader so the dialog
+        // does not send it back to the first control above the document.
+        event.currentTarget.closest<HTMLElement>("[data-reader-scroll]")?.focus({ preventScroll: true });
+        save({ comments: current.comments.filter((_, i) => i !== index) });
+      }}>{t("removeComment")}</Button>
     </div>;
   }
 
@@ -184,6 +222,7 @@ function ReviewSession({ storageKey, companyId, documentId, revision, snapshotKe
   const actions = renderActions?.({
     disabled: toolsOff, edited, submissionId: current.submissionId,
     approve: () => { void submit("approve"); },
+    requestRevision: () => { if (canRequest) void submit("request_revision"); },
     documentReview: edited || current.comments.length || current.acceptedAnnotationIds.length ? {
       body: current.body, comments: current.comments.map(submittedComment), acceptedAnnotationIds: current.acceptedAnnotationIds,
     } : undefined,
@@ -194,7 +233,7 @@ function ReviewSession({ storageKey, companyId, documentId, revision, snapshotKe
     },
   });
   if (actionsOnly) return <>{actions}{(error || disabledReason || conflict || superseded || current.composer) && <p role="status">{error || disabledReason || t("openReviewDraft")}</p>}</>;
-  return <div className="grid min-w-0 gap-5" onKeyDown={event => {
+  return <div className="grid min-w-0 grid-cols-1 gap-5" onKeyDown={event => {
     if (event.altKey && event.key.toLowerCase() === "m") { event.preventDefault(); rememberSelection(); startComment(); }
   }}>
     {archived.map(old => <details key={old.submissionId} className="border-b border-border pb-2">
@@ -207,21 +246,22 @@ function ReviewSession({ storageKey, companyId, documentId, revision, snapshotKe
     <div className="sticky top-0 z-10 grid gap-2 border-b border-border bg-background py-2">
       <div className="flex flex-wrap items-center gap-3">
         <div role="group" aria-label={t("documentMode")} className="inline-flex rounded-md bg-muted p-1">
-          {(["read", "edit"] as const).map(view => <Button key={view} variant="ghost" size="sm" aria-pressed={view === (mode === "select" ? "read" : mode)}
+          {(["read", "edit"] as const).map(view => <Button key={view} variant="ghost" size="sm" aria-pressed={view === mode}
             className="gap-2 aria-pressed:bg-background aria-pressed:shadow-sm" disabled={toolsOff}
-            onClick={() => { setMode(view); setError(""); selection.current = null; }}>
+            onClick={() => changeMode(view)}>
             {view === "read" ? <BookOpen aria-hidden className="size-4" /> : <Pencil aria-hidden className="size-4" />}{t(view)}
           </Button>)}
         </div>
         <Button variant="outline" size="sm" aria-keyshortcuts="Alt+M" disabled={toolsOff}
           onMouseDown={event => event.preventDefault()} onClick={startComment}><MessageSquare aria-hidden className="size-4" />{t("comment")}</Button>
-        {mode === "select" && <Button size="sm" variant="ghost" onClick={() => { setMode("read"); setError(""); }}>{t("cancel")}</Button>}
+        {choosingPassage && <Button size="sm" variant="ghost" onClick={() => { setChoosingPassage(false); selection.current = null; setError(""); }}>{t("cancel")}</Button>}
       </div>
-      {mode === "select" && <p role="status" className="text-sm text-muted-foreground">{t("selectHelp")}</p>}
+      {mode === "edit" && !choosingPassage && <p role="status" className="text-sm text-muted-foreground">{t("editingDraft", { revision })}</p>}
+      {choosingPassage && <p role="status" className="text-sm text-muted-foreground">{t(mode === "edit" ? "selectHelp" : "choosePassage")}</p>}
     </div>
-    {mode === "read" ? <div ref={article} onPointerUp={rememberSelection} onKeyUp={rememberSelection} onMouseUp={rememberSelection}>
-      <Markdown slug={slug} reviewBlock={renderBlock} reviewHighlights={[...current.comments.filter(c => !c.detached), ...(current.composer ? [current.composer] : [])]} className="gap-4 text-base leading-7 [&_h2]:text-xl [&_h3]:text-lg">{current.body}</Markdown>
-    </div> : <Textarea ref={textarea} aria-label={t(mode === "edit" ? "editBody" : "selectBody")} readOnly={mode === "select" || toolsOff} autoFocus rows={16} maxLength={500000}
+    {mode === "read" ? <div data-review-body className="min-w-0 [overflow-wrap:anywhere]" ref={article} onPointerUp={rememberSelection} onKeyUp={rememberSelection} onMouseUp={() => { rememberSelection(); if (choosingPassage && selection.current) startComment(); }}>
+      <Markdown slug={slug} reviewBlock={renderBlock} reviewHighlights={[...current.comments.filter(c => !c.detached), ...(current.composer ? [current.composer] : [])]} className="gap-4 text-base leading-7 [&_h2]:text-xl [&_h3]:text-lg [&_li+li]:mt-2 [&_li>p+p]:mt-1 [&_a]:underline [&_a]:underline-offset-2">{current.body}</Markdown>
+    </div> : <Textarea ref={textarea} aria-label={t("editBody")} readOnly={toolsOff} autoFocus rows={16} maxLength={500000}
       className="min-h-64 resize-y text-base leading-7" value={current.body} onSelect={rememberSelection} onChange={event => changeText(event.target.value, event.target.selectionEnd)} />}
     {current.comments.some(c => !c.detached) && <details className="text-sm">
       <summary className="cursor-pointer font-medium">{t("allComments", { count: current.comments.length - detached.length })}</summary>

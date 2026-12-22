@@ -70,6 +70,7 @@ test("a reviewer edits and annotates the pinned task document in the inbox", asy
     await expect(reader.getByRole("complementary", { name: "Comments on this passage" }).getByText("Which inputs are provisional?")).toBeVisible();
     await expect(reader.getByRole("button", { name: "Request revision" })).toHaveCount(0);
     const note = "Which inputs are provisional? Keep my edits and check the estimate.";
+    await reader.getByRole("button", { name: /^Reply to / }).click();
     await reader.getByRole("textbox", { name: /Feedback for the / }).fill(note);
     const submitted = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/reply"));
     await reader.getByRole("button", { name: "Send", exact: true }).click();

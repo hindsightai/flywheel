@@ -18,7 +18,7 @@ interface FeedbackDraft {
   editorSubmissionId?: string | undefined;
 }
 
-export function useReviewFeedback(scope: string, base: string, refresh: () => Promise<unknown>, legacyMessages?: RequestThreadMessage[]) {
+export function useReviewFeedback(scope: string, base: string, refresh: () => Promise<unknown>, onDelivered: () => void, legacyMessages?: RequestThreadMessage[]) {
   const key = "review-feedback:" + scope;
   const [draft, setDraft] = useState<FeedbackDraft | null>(() => {
     try {
@@ -60,7 +60,10 @@ export function useReviewFeedback(scope: string, base: string, refresh: () => Pr
         intent: "feedback", expectedAttemptId: sent.attempt, shownRevisionId: sent.revision,
         ...(sent.shownDocument && { shownDocument: sent.shownDocument }), body: sent.body, deliveryKey: sent.deliveryKey, ...(editor?.documentReview ? { documentReview: editor.documentReview } : {}),
       } }),
-    onSuccess: async (_result, { sent, editor }) => {
+    // The reader may have been closed and reopened before the reply landed.
+    onMutate: () => onDelivered,
+    onSuccess: async (_result, { sent, editor }, closeSubmittingReader) => {
+      closeSubmittingReader?.();
       if (latest.current?.deliveryKey === sent.deliveryKey) {
         // Another instance of this conversation may have opened during delivery.
         try {
@@ -84,6 +87,15 @@ export function ReviewActions({ feedback, attempt, revision, version, shownDocum
   const t = useTranslations("mailbox");
   const id = useId();
   const { draft, save, mutation } = feedback;
+  const common = useTranslations("inlineReview");
+  const [replying, setReplying] = useState(false);
+  const showReply = replying || !!draft || !canApprove || approvalDisabled;
+  useEffect(() => {
+    if (mutation.isSuccess || !canSend) setReplying(false);
+  }, [mutation.isSuccess, canSend]);
+  const composing = canSend && (replying || !!draft);
+  const count = editor?.documentReview?.comments.length ?? 0;
+  const commentsOnly = count > 0 && canApprove && !approvalDisabled && !draft;
   const busy = mutation.isPending || disabled || !!editor?.disabled;
   const stale = !!draft && (draft.attempt !== attempt || draft.revision !== revision || draft.shownDocument !== shownDocument);
   const update = (body: string, rebind = false) => {
@@ -92,12 +104,18 @@ export function ReviewActions({ feedback, attempt, revision, version, shownDocum
     mutation.reset();
   };
   return <div className="grid min-w-0 gap-3">
-    {editor?.edited && <p className="text-sm">{t("reviewIncludesEdits")}</p>}
+    {count > 0 && <p role="status" className="text-sm">{t(composing ? "commentsIncluded" : "commentsUnsent", { count })}</p>}
+    {editor?.edited && <p className="text-sm">{t("reviewIncludesEdits")}{!composing && canApprove && !destination && <>{" "}<strong>{label}</strong></>}</p>}
     {destination && <p className="text-sm font-medium">{destination}</p>}
-    {canApprove && <Button type="button" className="h-auto min-h-9 justify-self-start whitespace-normal" disabled={busy || stale || approvalDisabled} onClick={approve}>{label}</Button>}
-    {canSend && <form className="grid gap-2" onSubmit={event => {
+    {!composing && <div className="flex flex-wrap items-center gap-2">
+      {canApprove && <Button type="button" variant={count ? "outline" : "default"} className="h-auto min-h-9 whitespace-normal" disabled={busy || stale || approvalDisabled || !!draft?.body.trim()} onClick={approve}>{editor?.edited ? common("approveEdited") : label}</Button>}
+      {canSend && !showReply && <Button type="button" variant={count ? "default" : "outline"} disabled={busy} onClick={() => setReplying(true)}>{t("replyToRole", { role })}</Button>}
+    </div>}
+    {canSend && showReply && <form className="grid gap-2" onSubmit={event => {
       event.preventDefault();
-      if (!draft?.body.trim() || busy || stale) return;
+      if (busy || stale) return;
+      if (commentsOnly) return editor?.requestRevision();
+      if (!draft?.body.trim()) return;
       const editorSubmissionId = editor?.documentReview ? editor.submissionId : undefined;
       const sent = draft.editorSubmissionId === editorSubmissionId ? draft : {
         ...draft, editorSubmissionId, deliveryKey: crypto.randomUUID(),
@@ -105,13 +123,19 @@ export function ReviewActions({ feedback, attempt, revision, version, shownDocum
       save(sent);
       mutation.mutate({ sent, editor });
     }}>
-      <label htmlFor={id} className="text-sm font-medium">{t("reviewFeedback", { role })}</label>
-      <Textarea id={id} maxLength={4000} rows={2} disabled={busy} value={draft?.body ?? ""} onChange={e => update(e.target.value)} />
+      <label htmlFor={id} className="text-sm font-medium">{t(count && canApprove && !approvalDisabled ? "optionalReviewFeedback" : "reviewFeedback", { role })}</label>
+      <Textarea autoFocus={replying} id={id} maxLength={4000} rows={2} disabled={busy} value={draft?.body ?? ""} onChange={e => update(e.target.value)} />
       {stale && <div className="grid justify-items-start gap-2">
         <p role="status" className="text-sm">{draft.version && version && draft.version !== version ? t("reviewReplacedVersions", { previous: draft.version, current: version }) : t("reviewReplaced")}</p>
         <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => update(draft.body, true)}>{t("useCurrentReview")}</Button>
       </div>}
-      <Button type="submit" size="sm" className="justify-self-end" disabled={busy || stale || !draft?.body.trim()}>{t(mutation.isPending ? "sending" : "sendFeedback")}</Button>
+      <div className="flex items-center justify-end gap-2">
+        {canApprove && !approvalDisabled && <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => {
+          update("");
+          setReplying(false);
+        }}>{common("cancel")}</Button>}
+        <Button type="submit" size="sm" disabled={busy || stale || (!commentsOnly && !draft?.body.trim())}>{commentsOnly ? common("request") : t(mutation.isPending ? "sending" : "sendFeedback")}</Button>
+      </div>
     </form>}
     {(mutation.error || error) && <p role="alert" className="text-sm">{mutation.error?.message ?? error}</p>}
   </div>;
