@@ -51,7 +51,10 @@ async function writesOf(name: string): Promise<string[]> {
   }) as Parameters<(typeof CATALOG)[number]["call"]>[1];
   const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: UUID, agentId: UUID, runId: UUID, taskId: UUID };
   try {
-    await tool.call(sample(z.object(tool.input)) as never, api, env);
+    const args = sample(z.object(tool.input)) as Record<string, unknown>;
+    // The inline body and a composed snapshot are mutually exclusive.
+    if ("body" in args && "documentParts" in args) delete args.documentParts;
+    await tool.call(args as never, api, env);
   } catch {
     // A tool that reads the answer of its write may throw on the stub's answer. The write is already recorded.
   }
