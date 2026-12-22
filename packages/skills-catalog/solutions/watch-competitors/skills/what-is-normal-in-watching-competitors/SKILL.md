@@ -1,7 +1,7 @@
 ---
 name: what-is-normal-in-watching-competitors
 description: "Open this when you lead a team that watches competitors, before you research, write the plan or review it. Read here how the number usually breaks down, what a team usually does not know at the start and where the answer shows, and what good work usually looks like."
-version: 2
+version: 3
 tags: [solution, knowledge]
 requires: []
 ---
@@ -18,7 +18,7 @@ This is background for your research and your plan. None of it is decided. Check
 
 ## The pace
 
-No pace is right for every competitor list. A usual start is one card refreshed a week, with no more than three rewrites waiting to go out. Work out the pace for this boss from how often the competitors on the list change, how many cards the team finishes at the quality the boss approves, and how many cards the boss wants to read. Propose the pace in the plan, with its reason. After the boss accepts the plan, set the promise with `set_cadence` from the pace of the plan.
+No pace is right for every competitor list. Work out the pace for this boss from how often the competitors on the list change, how many cards the team finishes at the quality the boss approves, and how many cards the boss wants to read. Propose the pace in the plan, with its reason. After the boss accepts the plan, set the promise with `set_cadence` from the pace of the plan.
 
 ## What a team usually does not know at the start, and where the answer shows
 
@@ -30,7 +30,6 @@ No pace is right for every competitor list. A usual start is one card refreshed 
 
 ## What good work usually looks like
 
-- Every competitor on the competitor list has a current card within 7 days.
 - Every claim on a card opens to a page that supports it.
 - The boss approves at least 2 of 3 cards with no change.
 - A change reaches its card within 7 days of the read.
