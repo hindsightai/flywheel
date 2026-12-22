@@ -244,7 +244,7 @@ describe("the shipped skills", () => {
     });
 
     it("opens with the first commitment and keeps the prior decision as a reference", () => {
-      expect(String(skill().frontmatter.version)).toBe("36");
+      expect(String(skill().frontmatter.version)).toBe("37");
       // The first task of the lead no longer starts with the id of the function. The prompt gives it.
       expect(body()).toContain("Give the `businessFunctionId` of your function, and the reason. Your prompt gives it where it says that you lead the function.");
       expect(String(skill().frontmatter.description)).toMatch(/^Open this when /);
@@ -580,12 +580,12 @@ describe("the shipped skills", () => {
    * Part 9 pass test: the lead filed one task per subject from one template, and only the name changed. The lead
    * first learns what is particular about each subject, and the task names what to probe for that subject.
    */
-  it("teach the lead to learn each subject before it files the subject's task, and to name what to probe", () => {
+  it("researches each subject without requiring a separate task per subject", () => {
     const body = shippedSkills().find((candidate) => candidate.slug === "writing-the-first-plan")!.files[0]!.body;
-    expect(body).toContain("When the same work runs on several subjects, file 1 task for each subject.");
-    expect(body).toContain("When 2 tasks differ only in the name of the subject, write both tasks again.");
+    expect(body).toContain("Keep related pieces with one owner");
+    expect(body).toContain("Split work for separate delivery");
     const tasks = shippedSkills().find((candidate) => candidate.slug === "splitting-work-into-tasks")!;
-    expect(String(tasks.frontmatter.version)).toBe("6");
+    expect(String(tasks.frontmatter.version)).toBe("7");
     expect(tasks.files[0]!.body).toContain("what to probe for this subject");
     expect(tasks.files[0]!.body).not.toMatch(/```|example|for instance|such as|e\.g\./im);
   });

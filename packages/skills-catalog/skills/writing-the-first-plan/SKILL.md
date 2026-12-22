@@ -1,7 +1,7 @@
 ---
 name: writing-the-first-plan
 description: "Open this when you lead a business function, the boss has confirmed the north star, and you work on the \"Write the plan\" task. Read here what the first plan holds, how to present the first commitments, how short to keep it, and what to set up once it is accepted."
-version: 36
+version: 37
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task]
 ---
@@ -42,9 +42,13 @@ The confirmed north star is already available alongside the plan. Do not repeat 
 
 Check the strategy against the full result the boss asked for and their quality bar. Read existing steps with `list_stages`. Choose the work, checks, reporting pace and measures that fit this team. The catalog offers suggestions. Record the actual steps, schedules and measures in their own records. Read `list_hypotheses` and record new guesses and how to test them with `propose_hypothesis`. Never present a guess as a fact.
 
+### Keep ownership of the result
+
+Start with one owner and one production task for a coherent assignment. Do the work yourself when you can. Research, writing, checking and responding to feedback are part of the job. A list of subjects or formats does not require a department for each step. Preserve the full brief, the research on effective work and the reader’s real decision in any handoff. Judge the finished result against those, even when all fields are filled and every fact checks out.
+
 ### Who to hire
 
-Your task lists available roles. Don't copy the list into the plan as the team. Read `list_agents`. Assign the first weeks of work to existing agents wherever possible. Hire a role now only for work of the first weeks that no agent of the team can do, or that the agent who made the work must not do. Give each hire a reason that comes from the strategy. When the first weeks need several roles, hire them, each with its own reason. When a wrong claim could reach a reader, someone other than its author must check it. Leave future hires out until needed.
+Your task lists available roles. Don't copy the list into the plan as the team. Read `list_agents`. Assign the first weeks of work to existing agents wherever possible. Hire a role now only for work of the first weeks that no agent of the team can do, or that the agent who made the work must not do. Give each hire a reason that comes from the strategy. When the first weeks need several roles, hire them, each with its own reason. The author must check the evidence and try the result in the reader’s situation. Keep any required independent review. Add a specialist only when the risk or expertise warrants it. Leave future hires out until needed.
 
 Give only the agents you hire now. Give the same agents to the server in `hires` of `write_plan`. Use the `roleKey` from the task where one fits, otherwise a kind accepted by `hire_agent` and a name. Give an empty list when hiring nobody.
 
@@ -89,7 +93,7 @@ When your task says that a pilot comes later, do steps 1 to 3 and then mark your
 4. Set the first goals with `set_goal`, one for each guess the first work should settle. Set few. For each one, choose a target that the start value makes reachable by that day, and end the goal after its results can be read.
 5. Put the work of each goal on the schedule with `schedule_work`, as the skill `planning-the-schedule-of-a-goal` says.
 6. File the first task of each kind of work with `create_task`. Give each task an end that an agent can reach. Write each task for its own subject: what to find out, from which sources, with which inputs.
-7. When the same work runs on several subjects, file 1 task for each subject. When 2 tasks differ only in the name of the subject, write both tasks again.
+7. Keep related pieces with one owner when they share a decision and delivery. Use separate task documents for individually editable pieces. For a combined written deliverable use documentParts in write_deliverable with their current document and revision IDs. Split work for separate delivery, schedules, permissions, required checks or genuinely independent owners. Respect the stage and delivery rules already in force.
 8. When new research or a new reading comes back, read your open work against it. Stop the work that the plan does not support, and say why.
 
 Later changes go through the skill `changing-the-plan`. Then mark your task done.

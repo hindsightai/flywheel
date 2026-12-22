@@ -124,8 +124,8 @@
     "sha256": "09fa4c3b1847a17d6981a4a5f751ed6916f3b77cc4750780e8f0bdde95d8b9fa"
   },
   "splitting-work-into-tasks": {
-    "version": "6",
-    "sha256": "bc84e9a0e49ca077aa3af5f4fe9fc6837da61ddad875ef2f3ceff1f13e25f632"
+    "version": "7",
+    "sha256": "3b3aee4ebe1a797a87e28e5b00e4f22f4a7e7580cef8cb1ed5df7c2f8cea19f7"
   },
   "starting-and-ending-a-task": {
     "version": "30",
@@ -260,8 +260,8 @@
     "sha256": "839cca6a66aae63d589068d5a326aec65fc651c34ca004217eb6566fc232c0f5"
   },
   "writing-the-first-plan": {
-    "version": "36",
-    "sha256": "c1bbebca4bc600ff782d2e1b9230f6df2f19402d5a0d0b4e2d8a9fb3c7e10515"
+    "version": "37",
+    "sha256": "940034e3b76b5fa7fc6be4ceb6b14e0b4f6048f4729f57984875f4b463e82083"
   },
   "writing-the-north-star": {
     "version": "10",
