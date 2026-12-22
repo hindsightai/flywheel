@@ -63,7 +63,7 @@ export function CommentComposer({ companyId, taskId, liveRun = false, assigneeNa
         rows={2}
         className="min-h-[56px] resize-none border-0 bg-transparent p-1 shadow-none focus-visible:ring-0"
       />
-      <div className="flex items-center justify-end gap-2">
+      {(!liveRun || body.trim() || pending) && <div className="flex flex-wrap items-center justify-end gap-2">
         {liveRun ? (
           <Button type="button" variant="ghost" size="sm" disabled={!body.trim() || pending} onClick={() => send("interrupt")}>
             {t("interruptComment")}
@@ -74,7 +74,7 @@ export function CommentComposer({ companyId, taskId, liveRun = false, assigneeNa
           {liveRun ? (queue.isPending ? t("queueing") : t("queueComment")) : create.isPending ? t("commenting") : t("comment")}
           <ArrowUp />
         </Button>
-      </div>
+      </div>}
     </form>
   );
 }

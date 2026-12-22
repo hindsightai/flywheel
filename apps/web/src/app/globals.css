@@ -34,3 +34,8 @@
 .dark [data-connector-logo][data-logo-treatment="plate"] {
   background-color: var(--logo-plate);
 }
+
+[data-review-body] ::highlight(reader-hit) {
+  background-color: #ffe294;
+  color: #241c09;
+}
