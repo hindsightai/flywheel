@@ -8,10 +8,10 @@ import styles from "./solution-detail.module.css";
 import { useState } from "react";
 import { ChevronRight, LayoutGrid } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { toast } from "sonner";
 import { defaultTeamName, findKind, TaskKey, teamRolesOf, type Solution, type SolutionConnection, type SolutionDelivery, type SolutionTeamChoice } from "@hindsightai/shared";
 import { Button, cn } from "@hindsightai/ui";
 import { Link, useRouter } from "@/i18n/navigation";
+import { useHarnesses } from "@/lib/api/harnesses";
 import { useCompanies } from "@/lib/api/companies";
 import { usePackagePreview, useSolution, useStartSolution } from "@/lib/api/solutions";
 import { useKindTools } from "@/lib/api/connector-ways";
@@ -27,9 +27,6 @@ import { PackageOptionsForm, defaultPackageOptions } from "./package-options";
 import { NO_CHOICE, StartForm, startInputOf, startReady, type StartChoice } from "@/components/catalog/start-form";
 import { ConnectorLogo } from "@/components/connectors/connector-logo";
 import { WaysList } from "@/components/connectors/ways-list";
-
-/** How long the toast that confirms a build stays. Sonner's default of 4 seconds is too short to read two lines. */
-const BUILT_TOAST_MS = 20_000;
 
 /** The one size of a section heading on this page. */
 const H2 = "text-xl font-semibold tracking-tight text-foreground";
@@ -51,8 +48,11 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
   // No organization yet means no teams to offer, so the Team field shows the name alone.
   const teams = useTeams(organization?.id ?? "", { enabled: organization !== null });
   const pick = useStartSolution();
+  const [created, setCreated] = useState<{ href: string; title: string; next: string; introduction: boolean } | null>(null);
   // Null until the person touches it, which means the machine's own recommendation.
   const [runsOn, setRunsOn] = useState<RunsOnChoice | null>(null);
+  const harnesses = useHarnesses(organization?.id ?? null);
+  const canRun = harnesses.data?.items.some(item => item.kind === runsOn?.kind && item.adapter && item.status === "ready") === true;
   // Null until the person touches the Team field, which means the default of section 3.2 of the design.
   const [teamChosen, setTeamChosen] = useState<SolutionTeamChoice | null>(null);
   // The answers of the Start form. Empty until the boss gives one.
@@ -68,6 +68,21 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
   };
   const preview = usePackagePreview(previewInput);
   const packageReady = !previewInput.releaseId || Boolean(preview.data && !preview.data.blockingIssues.length && !preview.isFetching && !preview.error);
+
+  if (created) {
+    return (
+      <Shell>
+        <OrganizationBar organization={organization} />
+        <div role="status">
+          <h1 className={H2}>{created.title}</h1>
+          <p className="my-3">{created.next}</p>
+        </div>
+        <Link href={created.href} className="text-info-text underline">
+          {t(created.introduction ? "built.openMessage" : "built.openTeam")}
+        </Link>
+      </Shell>
+    );
+  }
 
   if (solution.isPending)
     return (
@@ -115,9 +130,7 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
 
   // The button waits until the organization in the path is known, so the pick always names it.
   const start = () => {
-    if (!organization || !packageReady) return;
-    // Issue #16: after a build, nothing on screen said it worked or what happens next. The toast says both, on the
-    // team page the build lands on, after every build. It stays long enough to read.
+    if (!organization || !packageReady || !canRun) return;
     const teamName = team.kind === "new" ? team.name.trim() : (teamOptions.find((row) => row.id === team.teamId)?.name ?? "");
     const firstStep = entry.gettingStarted[0];
     const storageKey="catalog-start:"+organization.id+":"+entry.key+":"+JSON.stringify([runsOn,team,startChoice,previewInput.releaseId,packageOptions]);
@@ -129,11 +142,18 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
         onSuccess: (made) => {
           sessionStorage.removeItem(storageKey);
           const displayName = teamName && made.teamTaskKey ? `${teamName} (${made.teamTaskKey})` : teamName;
-          toast.success(displayName ? t("built.title", { team: displayName }) : t("built.titlePlain"), {
-            description: firstStep ? t("built.firstStep", { lead: lead!.title, goal: firstStep.goal }) : t("built.plan", { lead: lead!.title }),
-            duration: BUILT_TOAST_MS,
+          const introduction = team.kind === "existing" && !!made.introductionTaskId;
+          const href = introduction
+            ? `/c/${made.organizationSlug}/inbox?view=messages&item=${made.introductionTaskId}`
+            : teamHref(made.organizationSlug, made.teamSlug);
+          setCreated({
+            href,
+            introduction,
+            title: team.kind === "existing" ? t("built.added", { team: teamName }) :
+              displayName ? t("built.title", { team: displayName }) : t("built.titlePlain"),
+            next: firstStep ? t("built.firstStep", { lead: lead!.title, goal: firstStep.goal }) : t("built.plan", { lead: lead!.title }),
           });
-          router.push(team.kind === "existing" && made.introductionTaskId ? `/c/${made.organizationSlug}/inbox?view=messages&item=${made.introductionTaskId}` : teamHref(made.organizationSlug, made.teamSlug));
+          router.push(href);
         },
       },
     );
@@ -176,12 +196,12 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
             <ul data-testid="setup-items">{blockingJobs.map((job) => <li key={job.key}>{t("setupAsk", { title: job.title })}</li>)}</ul>
           </div>}
           {codeRoles.length > 0 && <p className="text-sm text-muted-foreground">{t("runsPrograms", { roles: new Intl.ListFormat(locale, { type: "conjunction" }).format(codeRoles), count: codeRoles.length })}</p>}
-          {entry.firstOutputWithin && <p className="text-sm text-muted-foreground">{t("firstOutput", { when: entry.firstOutputWithin })}</p>}
+          {canRun && entry.firstOutputWithin && <p className="text-sm text-muted-foreground">{t("firstOutput", { when: entry.firstOutputWithin })}</p>}
           {pick.error && <p role="alert" className="text-sm text-destructive">{pick.error.message}</p>}
-          <Button className="h-11 w-full text-sm" disabled={!organization || !teamNamed || !ready || !packageReady || pick.isPending} onClick={start}>
+          <Button className="h-11 w-full text-sm" disabled={!organization || !teamNamed || !canRun || !ready || !packageReady || pick.isPending} onClick={start}>
             {pick.isPending ? t("settingUp") : t("setUpThisProcess")}
           </Button>
-          {asks === 0 && ready && <p className="text-center text-xs text-muted-foreground">{t("setupNeedsNothing")}</p>}
+          {asks === 0 && canRun && ready && <p className="text-center text-xs text-muted-foreground">{t("setupNeedsNothing")}</p>}
           {!ready && <p className="text-sm text-muted-foreground">{t("start.wantMissing")}</p>}
           {running.length > 0 && <p className="text-sm text-muted-foreground"><span>{t("alreadyRunning", { count: running.length })}</span> · <Link className="text-info-text underline" href={functionHref(organization?.slug ?? "", running[0]!.slug)}>{t("goToExisting", { count: running.length })}</Link></p>}
         </section>

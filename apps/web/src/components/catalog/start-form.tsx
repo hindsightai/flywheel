@@ -69,12 +69,6 @@ export function StartForm({ entry, value, onChange }: { entry: Solution; value: 
           <Textarea id={`${id}-want`} aria-describedby={`${id}-want-detail`} required rows={3} maxLength={2000} value={value.want} onChange={(event) => onChange({ ...value, want: event.target.value })} className="max-w-[560px] text-sm" />
         </div>
       ) : null}
-      {asks.length > 1 ? (
-        <details className={styles.disclosure}>
-          <summary>{entry.key === "run-a-youtube-channel" ? catalog("channelBrief") : catalog("optionalBrief")} <small className="me-auto text-muted-foreground">{catalog("levelRecommended")}</small></summary>
-          <div className="grid gap-4 pb-3">{fields}</div>
-        </details>
-      ) : fields}
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={`${id}-instructions`} className="text-sm font-medium text-foreground">
           {t("additionalInstructions")} <span className="font-normal text-muted-foreground">{catalog("levelRecommended")}</span>
@@ -83,6 +77,13 @@ export function StartForm({ entry, value, onChange }: { entry: Solution; value: 
           placeholder={t("instructionsPlaceholder")} onChange={(event) => onChange({ ...value, additionalInstructions: event.target.value })}
           className="max-w-[560px] text-sm" />
       </div>
+      {asks.length > 1 ? (
+        <details className={styles.disclosure}>
+          <summary>{entry.key === "run-a-youtube-channel" ? catalog("channelBrief") : catalog("optionalBrief")} <small className="me-auto text-muted-foreground">{catalog("levelRecommended")}</small></summary>
+          <div className="grid gap-4 pb-3">{fields}</div>
+        </details>
+      ) : fields}
+
 
     </div>
   );

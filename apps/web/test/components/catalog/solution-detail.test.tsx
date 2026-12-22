@@ -77,6 +77,8 @@ describe("SolutionDetail", () => {
     await waitFor(() => expect(screen.getByRole("checkbox", { name: "narration" })).toBeChecked());
     await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
     await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/teams/video-production"));
+    expect(screen.queryByRole("button", { name: "Build this team" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Open team" })).toHaveAttribute("href", "/c/acme/teams/video-production");
     expect(calls.find(call => call.url.endsWith("/solutions/apply"))?.body).toMatchObject({
       releaseId: "studio/daily", previewDigest: "with-voice", companyId: ids.company,
       requestKey: expect.any(String), selection: { components: { narration: true } },
@@ -226,6 +228,8 @@ describe("SolutionDetail", () => {
     const { calls } = render("publish-a-daily-video", {}, startRoutes);
     await userEvent.click(await screen.findByRole("button", { name: "Build this team" }));
     await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/teams/video-production"));
+    expect(screen.queryByRole("button", { name: "Build this team" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Open team" })).toHaveAttribute("href", "/c/acme/teams/video-production");
     expect(calls.some((call) => call.method === "POST" && call.url.endsWith(`/companies/${ids.company}/solutions/publish-a-daily-video/instantiate`))).toBe(true);
   });
 
@@ -250,7 +254,9 @@ describe("SolutionDetail", () => {
       render("publish-a-daily-video", {}, startRoutes);
       await userEvent.click(await screen.findByRole("button", { name: "Build this team" }));
       await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
-      expect(toast.success).toHaveBeenCalledWith("Marketing team is built.", expect.objectContaining({ description: "First, the Producer writes the team's plan." }));
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(screen.getByText("Marketing team is built.")).toBeVisible();
+      expect(screen.getByText("First, the Producer writes the team's plan.")).toBeVisible();
     });
 
     it("names the first step's goal on an entry with a getting-started path", async () => {
@@ -264,7 +270,9 @@ describe("SolutionDetail", () => {
       render("publish-a-daily-video", { solutions: [solution] }, startRoutes);
       await userEvent.click(await screen.findByRole("button", { name: "Build this team" }));
       await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
-      expect(toast.success).toHaveBeenCalledWith("Marketing team is built.", expect.objectContaining({ description: `First, the Producer works on this: ${goal}` }));
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(screen.getByText("Marketing team is built.")).toBeVisible();
+      expect(screen.getByText(`First, the Producer works on this: ${goal}`)).toBeVisible();
     });
 
     it("confirms every build, also into a team the organization already has", async () => {
@@ -272,7 +280,7 @@ describe("SolutionDetail", () => {
       await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Team" }), teamId);
       await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
       await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
-      expect(toast.success).toHaveBeenCalledWith("Video Production is built.", expect.anything());
+      expect(screen.getByText("Work added to Video Production.")).toBeVisible();
     });
 
     it("says nothing when the build fails", async () => {
@@ -310,6 +318,7 @@ describe("SolutionDetail", () => {
   it("hides the topic once a channel is given, takes one pick with one click, and sends each answer", async () => {
     const { calls } = render("publish-a-daily-video", {}, startRoutes);
     const form = await screen.findByTestId("start-form");
+    expect(within(form).getByLabelText(/Instructions for the team lead/).compareDocumentPosition(within(form).getByText("Team brief")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await userEvent.click(within(form).getByText("Team brief"));
     // With no channel yet, the form asks for the topic. The line under the pick is not asked.
     await userEvent.type(within(form).getByRole("textbox", { name: "What will the channel be about?" }), "Woodworking");
@@ -394,6 +403,14 @@ describe("SolutionDetail", () => {
   });
 
   /** A signed-out harness needs the person, so its choice is open without a click. */
+  it.each(["missing", "unknown", "needs_login"])("keeps setup actionable without promising a start when %s", async (status) => {
+    render("publish-a-daily-video", { harnesses: [detectedHarness({ status, account: null })], recommended: null });
+    await screen.findByRole("button", { name: "Check again" });
+    expect(screen.getByRole("button", { name: "Build this team" })).toBeDisabled();
+    expect(screen.queryByText(/Nothing to set up/)).toBeNull();
+    if (status !== "needs_login") expect(screen.queryByText(/Sign in before you build/)).toBeNull();
+  });
+
   it("opens the choice by itself when the harness is not signed in", async () => {
     render("publish-a-daily-video", { harnesses: [detectedHarness({ status: "needs_login", account: null })], recommended: null });
     expect(await screen.findByText("Claude Code is not signed in. Sign in before you build the team.")).toBeInTheDocument();
@@ -470,6 +487,8 @@ describe("SolutionDetail", () => {
     expect(screen.queryByRole("combobox", { name: "Team" })).not.toBeInTheDocument();
     await userEvent.clear(field);
     await userEvent.type(field, "Growth");
+    expect(screen.getByLabelText("Task abbreviation")).not.toBeVisible();
+    await userEvent.click(screen.getByText("Task abbreviation", { selector: "summary" }));
     await userEvent.type(screen.getByRole("textbox", { name: "Task abbreviation" }), "buy");
     await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
     await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
