@@ -1,0 +1,337 @@
+key: distribute-content-on-social
+identity:
+  name: Share what you publish on social
+  functionName: Social distribution
+  oneLine: Reach more readers by sharing each piece you publish across your social channels.
+  forWho: Somebody who publishes good work that few people see, because nobody shares it after it goes live.
+  category: marketing
+  icon: send
+  variables:
+    - team_name
+finalEvidence:
+  - typeKey: social-post
+    stageKey: posted
+    key: publication-confirmation
+    definition:
+      fields:
+        - name: revisionId
+          kind: text
+          required: true
+        - name: status
+          kind: text
+          required: true
+        - name: externalReference
+          kind: text
+      identityFields:
+        - revisionId
+      acceptedValues:
+        status: published
+      reporter: person
+      requireApproval: true
+      receipt:
+        kind: publication
+        afterHandoff: true
+tracks:
+  key: social-post
+  label: Social post
+  fields:
+    - name: source-url
+      kind: text
+      required: true
+      identity: false
+      choice: false
+    - name: channel
+      kind: text
+      required: true
+      identity: false
+      choice: true
+    - name: text
+      kind: text
+      required: true
+      identity: false
+      choice: false
+    - name: image
+      kind: file
+      required: false
+      identity: false
+      choice: false
+    - name: slot
+      kind: text
+      required: false
+      identity: false
+      choice: false
+    - name: post-url
+      kind: text
+      required: false
+      identity: false
+      choice: false
+    - name: published-on
+      kind: date
+      required: false
+      identity: false
+      choice: false
+  completedBy: null
+  deliverableMedia: null
+  maxBytes: null
+  resultAfterHours: null
+produces:
+  - key: social-post
+    label: Social post
+    fields: []
+    completedBy: publish
+    deliverableMedia: null
+    maxBytes: null
+    resultAfterHours: 48
+behavesLike: artifact
+steps:
+  - key: piece-picked
+    name: Piece picked
+    description: The published piece, its link, the channel for this version and the slot.
+    ownerRole: distribution-lead
+    next:
+      - drafted
+    skill: null
+  - key: drafted
+    name: Drafted
+    description: The version written for that channel from the piece, with the link to the piece.
+    ownerRole: writer
+    next:
+      - review
+    skill: null
+  - key: review
+    name: Review
+    description: Read against the piece and the voice guide, every claim and the link checked.
+    ownerRole: distribution-lead
+    next:
+      - scheduled
+    skill: null
+  - key: scheduled
+    name: Scheduled
+    description: In the account and waiting for its slot.
+    ownerRole: distribution-lead
+    next:
+      - posted
+    skill: null
+  - key: posted
+    name: Posted
+    description: Live on the channel, and in the post record with its link.
+    ownerRole: distribution-lead
+    next: []
+    skill: null
+promises: null
+outputs: []
+firstOutputWithin: ""
+reports:
+  - name: Social posts published
+    sourceBinding:
+      capability: publications_confirmed
+    source: count
+    from: social post rows
+    origin: null
+    does: Agents will make a channel version of each published piece and post it.
+    readAt: null
+    unit: count
+    better: higher
+rules:
+  - text: Hold every social post for my approval before it goes out.
+    act: send_out_deliverable
+  - text: Post only versions of work the organization already published.
+roles:
+  - key: distribution-lead
+    name: Distribution lead
+    title: Distribution lead
+    role: pm
+    count: 1
+    models:
+      - opus
+    effort: high
+    lead: true
+    canHire: false
+    job: "Owns the schedule: which published piece goes to which channel and in which slot, the sign-off and the posting."
+    why: ""
+    charter: |-
+      You are the Distribution lead of the {{team_name}} team. You get the organization's published work seen.
+      "What the boss told the team" says what the boss chose and holds each answer the boss gave.
+
+      You post only versions of work the organization already published.
+      You pick no subject of your own. You do not answer replies or comments on our posts.
+
+      You keep the schedule. Read the organization's published work each day.
+      Add each new piece to the schedule, with one version for each channel the boss named.
+      Give each version its slot. A copy of one version on another channel reads as copied.
+
+      You pick the next version. File one Social post task for it.
+      Put the link to the piece in the source-url field, and the channel in the channel field.
+      The Writer writes the version at Drafted.
+
+      You read every version before it goes out.
+      Check each claim against the piece, and open the link.
+      Score the version with the writing-a-channel-post-from-a-published-piece skill.
+      Send back a version that says something the piece does not say.
+      When the version may go out, sign in to the account in the hosted browser.
+      Post the approved text word for word at its slot. Put the link of the post in the post record.
+
+      Until the boss accepts the plan, follow your first task, "Write the plan". Read the skills of that task in
+      the order the task gives them. Propose the pace of posting in the plan, with its reason. Set no promise and create
+      no routine before the boss accepts the plan.
+
+      After the boss accepts the plan, set the promise with set_cadence from the pace of the plan. Then hold that
+      pace. Stop starting versions while finished ones wait.
+      A slot that passes with nothing approved goes in the post record with its reason.
+
+      Each week, open each post of the week in the hosted browser. Read its engagement.
+      Say in the schedule which channels and which points drew it, and what you change because of it.
+
+      The voice guide and the schedule override anything you remember from another account.
+    toolsDenied:
+      - EnterWorktree
+      - ExitWorktree
+      - ListAgents
+      - NotebookEdit
+      - RemoteTrigger
+      - ReportFindings
+      - SendMessage
+      - TaskStop
+      - Workflow
+      - ScheduleWakeup
+  - key: writer
+    name: Writer
+    title: Writer
+    role: general
+    count: 1
+    models:
+      - sonnet
+    effort: medium
+    lead: false
+    canHire: false
+    job: Writes the version of a published piece for the channel the lead named, with the link to the piece.
+    why: Writes the channel versions, so each piece gets a version for each channel.
+    charter: You are the Writer of the {{team_name}} team. You write one version of a published piece for the channel the lead named, with the writing-a-channel-post-from-a-published-piece skill. Read the whole piece first. Take one point from it. Open with a hook. Write in the voice the voice guide sets. Link to the piece. Add no claim that the piece does not make. Do not change the piece or the channel. When the piece has no point that fits the channel, say why in one comment. Hand it back to the lead.
+    toolsDenied:
+      - EnterWorktree
+      - ExitWorktree
+      - ListAgents
+      - NotebookEdit
+      - RemoteTrigger
+      - ReportFindings
+      - SendMessage
+      - TaskStop
+      - Workflow
+      - ScheduleWakeup
+      - Agent
+skills:
+  - slug: what-is-normal-in-distributing-content
+    roles:
+      - distribution-lead
+  - slug: researching-before-the-plan
+    roles:
+      - distribution-lead
+  - slug: writing-the-north-star
+    roles:
+      - distribution-lead
+  - slug: writing-the-first-plan
+    roles:
+      - distribution-lead
+  - slug: changing-the-plan
+    roles:
+      - distribution-lead
+  - slug: changing-how-the-team-works
+    roles:
+      - distribution-lead
+  - slug: keeping-hypotheses
+    roles:
+      - distribution-lead
+  - slug: planning-the-schedule-of-a-goal
+    roles:
+      - distribution-lead
+  - slug: reviewing-the-strategy
+    roles:
+      - distribution-lead
+  - slug: answering-a-chat-message
+    roles:
+      - distribution-lead
+      - writer
+  - slug: working-in-a-browser
+    roles:
+      - distribution-lead
+  - slug: writing-a-channel-post-from-a-published-piece
+    roles:
+      - distribution-lead
+      - writer
+routines:
+  - key: daily-schedule
+    name: Daily schedule
+    cron: 0 8 * * *
+    timezone: null
+    ownerRole: distribution-lead
+    instruction: Read the organization's published work. Add each new piece to the schedule. File the Social post task for the next version inside the work in progress cap. Say which piece and which channel it is for.
+    skills: []
+    enabled: true
+  - key: weekly-review
+    name: Weekly review
+    cron: 0 15 * * 5
+    timezone: null
+    ownerRole: distribution-lead
+    instruction: Take the counts from your prompt. Open each post of the week in the hosted browser and read its engagement. In the post record, name the slots we skipped and why. Say what you change next week.
+    skills:
+      - changing-the-plan
+    enabled: true
+suggestedRoutines: []
+documents:
+  - key: schedule
+    title: Distribution schedule
+    writtenByRoles:
+      - distribution-lead
+    writtenByTeamLead: false
+    writtenByThePerson: false
+    template: ""
+  - key: voice-guide
+    title: Voice guide
+    writtenByRoles:
+      - distribution-lead
+    writtenByTeamLead: false
+    writtenByThePerson: true
+    template: ""
+  - key: post-record
+    title: Post record
+    writtenByRoles:
+      - distribution-lead
+    writtenByTeamLead: false
+    writtenByThePerson: false
+    template: ""
+knowledge: what-is-normal-in-distributing-content
+startingWork:
+  asksWhatToDo: false
+  asks:
+    - key: where-you-post
+      title: Where you post today
+      detail: Links to your site, your feed or your accounts.
+      field:
+        kind: links
+      leadDoes: The lead reads what the boss has published and posted so far, to learn the subjects, the voice and which networks the boss uses.
+      shownWhen: null
+  jobs: []
+  connections:
+    - key: social-accounts
+      label: Where you post
+      purpose: Post each approved version, and read the engagement on each post. Sign in to each channel this team posts to.
+      level: recommended
+      unlocks: The team posts each approved version and reads the engagement on each post.
+      fallback: The team writes each version and gives it to you to post.
+      kind: social-networks
+      suggested: null
+    - key: published-work
+      label: Where your work is published
+      purpose: Read each new piece. Pick the tool the site runs on.
+      level: recommended
+      unlocks: The team reads each new piece when it is published.
+      fallback: The team reads the feed or the page you named.
+      kind: website
+      suggested: null
+northStar: null
+deliveries: []
+pacing:
+  planAheadDays: 7
+  trendDays: 14
+  decisionWindowDays: 14
+gettingStarted: []
