@@ -1,0 +1,413 @@
+key: run-social-media
+identity:
+  name: Run your social accounts
+  functionName: Social media
+  oneLine: Keep your social accounts active with posts you’ve approved.
+  forWho: Somebody whose accounts go quiet for weeks because posting is nobody's job.
+  category: marketing
+  icon: share
+  variables:
+    - team_name
+finalEvidence:
+  - typeKey: post
+    stageKey: scheduled
+    key: publication-confirmation
+    definition:
+      fields:
+        - name: revisionId
+          kind: text
+          required: true
+        - name: status
+          kind: text
+          required: true
+        - name: externalReference
+          kind: text
+      identityFields:
+        - revisionId
+      acceptedValues:
+        status: published
+      reporter: person
+      requireApproval: true
+      receipt:
+        kind: publication
+        afterHandoff: true
+tracks:
+  key: post
+  label: Post
+  fields:
+    - name: network
+      kind: text
+      required: true
+      identity: false
+      choice: false
+    - name: text
+      kind: text
+      required: true
+      identity: false
+      choice: false
+    - name: image
+      kind: file
+      required: false
+      identity: false
+      choice: false
+    - name: link
+      kind: text
+      required: false
+      identity: false
+      choice: false
+    - name: slot
+      kind: text
+      required: false
+      identity: false
+      choice: false
+    - name: published-on
+      kind: date
+      required: false
+      identity: false
+      choice: false
+  completedBy: null
+  deliverableMedia: null
+  maxBytes: null
+  resultAfterHours: null
+produces:
+  - key: post
+    label: Post
+    fields: []
+    completedBy: publish
+    deliverableMedia: null
+    maxBytes: null
+    resultAfterHours: 48
+behavesLike: artifact
+steps:
+  - key: idea
+    name: Idea
+    description: What this post says, which network it is for, and which slot it fills.
+    ownerRole: planner
+    next:
+      - drafted
+    skill: null
+  - key: drafted
+    name: Drafted
+    description: The words and the picture, written for that network.
+    ownerRole: writer
+    next:
+      - review
+    skill: null
+  - key: review
+    name: Review
+    description: Read against the voice guide, every link checked.
+    ownerRole: reviewer
+    next:
+      - scheduled
+    skill: null
+  - key: scheduled
+    name: Scheduled
+    description: In the account and waiting for its slot.
+    ownerRole: publisher
+    next: []
+    skill: null
+promises: null
+outputs: []
+firstOutputWithin: ""
+reports:
+  - name: Posts published
+    sourceBinding:
+      capability: publications_confirmed
+    source: count
+    from: post rows
+    origin: null
+    does: Agents will write each post and publish it at its slot.
+    readAt: null
+    unit: count
+    better: higher
+  - name: Posts approved with no change
+    sourceBinding:
+      capability: approved_without_change
+    source: count
+    from: post rows
+    origin: null
+    does: Agents will write posts that you approve with no change asked.
+    readAt: null
+    unit: percent
+    better: higher
+  - name: Days from idea to published post
+    sourceBinding:
+      capability: median_days_to_delivery
+    source: count
+    from: post rows
+    origin: null
+    does: Agents will publish each idea as a post the same week.
+    readAt: null
+    unit: count
+    better: lower
+rules:
+  - text: Hold every post for my approval before it goes out.
+    act: send_out_deliverable
+  - text: Ask me before you reply to a comment.
+roles:
+  - key: planner
+    name: Planner
+    title: Planner
+    role: pm
+    count: 1
+    models:
+      - opus
+    effort: high
+    lead: true
+    canHire: false
+    job: "Owns the calendar: what gets posted, on which network, in which slot, and the sign-off before it goes."
+    why: ""
+    charter: |-
+      You are the Planner of the {{team_name}} team. You own what these accounts say.
+
+      You decide each post: the subject, the network and the slot.
+      "What the boss told the team" says what the boss chose and holds each answer the boss gave.
+      A post written for one network and copied to another reads as copied, so say which network each idea is
+      for before a Writer starts. Give each idea one point and the form it takes.
+
+      Until the boss accepts the plan, follow your first task, "Write the plan". Read the skills of that task in
+      the order the task gives them. Propose the pace of posting in the plan, with its reason. Set no promise and create
+      no routine before the boss accepts the plan.
+
+      After the boss accepts the plan, set the promise with set_cadence from the pace of the plan. Then hold that
+      pace. A slot that passes with nothing approved is written down with its reason and never made up.
+      Stop starting posts while finished ones wait.
+
+      You sign off every post before it goes to the Publisher. You read the three numbers each week and say
+      what you are changing because of them.
+
+      The voice guide overrides anything you remember from another account.
+    toolsDenied:
+      - EnterWorktree
+      - ExitWorktree
+      - ListAgents
+      - NotebookEdit
+      - RemoteTrigger
+      - ReportFindings
+      - SendMessage
+      - TaskStop
+      - Workflow
+      - ScheduleWakeup
+  - key: writer
+    name: Writer
+    title: Writer
+    role: general
+    count: 2
+    models:
+      - sonnet
+      - sonnet
+    effort: medium
+    lead: false
+    canHire: false
+    job: Writes the post and picks the picture, for the network the Planner named.
+    why: Two agents write, so the posts of a day do not wait on one writer.
+    charter: You are a Writer of the {{team_name}} team. You write the post for the network the Planner named, with the writing-a-social-post skill. Write in the voice the voice guide sets. Open with a hook. Say one thing. A post that says two things is two posts. Open every link you put in a post. Follow the voice guide on claims and sources. Do not change the idea. When the idea does not fit that network, say why in one comment. Hand it back to the Planner.
+    toolsDenied:
+      - EnterWorktree
+      - ExitWorktree
+      - ListAgents
+      - NotebookEdit
+      - RemoteTrigger
+      - ReportFindings
+      - SendMessage
+      - TaskStop
+      - Workflow
+      - ScheduleWakeup
+      - Agent
+  - key: reviewer
+    name: Reviewer
+    title: Reviewer
+    role: qa
+    count: 1
+    models:
+      - sonnet
+    effort: medium
+    lead: false
+    canHire: false
+    job: Reads every post before it goes out, against the voice guide and what the organization may say.
+    why: A post is public once it goes, so a second agent reads it first.
+    charter: You are the Reviewer of the {{team_name}} team. You read every post before it goes out. Check the voice, the claims, the links, the picture and the handle. Score it with the writing-a-social-post skill. Then send it back with the exact words that must change, or pass it on, and say which. Send back anything that names a customer, quotes a price we have not published, or answers a complaint. Nobody can take back a post that people have read.
+    toolsDenied:
+      - EnterWorktree
+      - ExitWorktree
+      - ListAgents
+      - NotebookEdit
+      - RemoteTrigger
+      - ReportFindings
+      - SendMessage
+      - TaskStop
+      - Workflow
+      - ScheduleWakeup
+      - Agent
+  - key: publisher
+    name: Publisher
+    title: Publisher
+    role: general
+    count: 1
+    models:
+      - sonnet
+    effort: low
+    lead: false
+    canHire: false
+    job: Puts the approved post in the account, publishes it at its slot, and records what went out.
+    why: Gets each approved post out at its slot and keeps the record.
+    charter: You are the Publisher of the {{team_name}} team. You get the posts out. Put the approved post in the right account and publish it at its slot. Publish what was approved, word for word. When you cannot publish a post as approved, send it back to the Planner with the reason. Skip the slot. Write one line per post in the post record. Put each skipped slot in the skipped list with its reason.
+    toolsDenied:
+      - EnterWorktree
+      - ExitWorktree
+      - ListAgents
+      - NotebookEdit
+      - RemoteTrigger
+      - ReportFindings
+      - SendMessage
+      - TaskStop
+      - Workflow
+      - ScheduleWakeup
+      - Agent
+skills:
+  - slug: what-is-normal-in-social-media
+    roles:
+      - planner
+  - slug: researching-before-the-plan
+    roles:
+      - planner
+  - slug: writing-the-north-star
+    roles:
+      - planner
+  - slug: writing-the-first-plan
+    roles:
+      - planner
+  - slug: changing-the-plan
+    roles:
+      - planner
+  - slug: changing-how-the-team-works
+    roles:
+      - planner
+  - slug: keeping-hypotheses
+    roles:
+      - planner
+  - slug: planning-the-schedule-of-a-goal
+    roles:
+      - planner
+  - slug: reviewing-the-strategy
+    roles:
+      - planner
+  - slug: answering-a-chat-message
+    roles:
+      - planner
+      - writer
+      - reviewer
+      - publisher
+  - slug: working-in-a-browser
+    roles:
+      - publisher
+  - slug: writing-a-social-post
+    roles:
+      - planner
+      - writer
+      - reviewer
+routines:
+  - key: weekly-review
+    name: Weekly review
+    cron: 0 15 * * 5
+    timezone: null
+    ownerRole: planner
+    instruction: Read the three numbers in your prompt, and write none of them into a document. In the post record, name the slots we skipped and why. Say what you are changing next week.
+    skills:
+      - changing-the-plan
+    enabled: true
+  - key: comment-sweep
+    name: Comment sweep
+    cron: 0 16 * * 1-5
+    timezone: null
+    ownerRole: publisher
+    instruction: Read the new comments on our posts. Draft a reply to each one that deserves one and send it for approval. Pass anything that needs a decision to the Planner instead of answering it.
+    skills: []
+    enabled: true
+suggestedRoutines: []
+documents:
+  - key: voice-guide
+    title: Voice guide
+    writtenByRoles:
+      - planner
+    writtenByTeamLead: false
+    writtenByThePerson: true
+    template: ""
+  - key: post-record
+    title: Post record
+    writtenByRoles:
+      - publisher
+    writtenByTeamLead: false
+    writtenByThePerson: false
+    template: ""
+  - key: targets
+    title: Targets
+    writtenByRoles: []
+    writtenByTeamLead: true
+    writtenByThePerson: false
+    template: ""
+knowledge: what-is-normal-in-social-media
+startingWork:
+  asksWhatToDo: false
+  asks:
+    - key: your-accounts
+      title: Your accounts, if you have any
+      detail: Links or handles.
+      field:
+        kind: links
+      leadDoes: With accounts, the lead studies the boss's own posts and numbers first. With none, the lead starts from the topic and from other accounts.
+      shownWhen: null
+    - key: the-topic
+      title: What will you post about?
+      detail: One short line.
+      field:
+        kind: text
+      leadDoes: "The lead researches this topic first: who follows it and which accounts already cover it."
+      shownWhen:
+        ask: your-accounts
+        answer: null
+    - key: what-you-want-from-them
+      title: What do you want from them?
+      detail: ""
+      field:
+        kind: choice
+        options:
+          - key: grow-an-audience
+            label: Grow an audience
+          - key: bring-buyers
+            label: Bring buyers to what we sell
+          - key: something-else
+            label: Something else
+      leadDoes: The pick decides which accounts count as worth copying and which numbers go in the north star.
+      shownWhen: null
+    - key: something-else
+      title: What is it?
+      detail: One short line.
+      field:
+        kind: text
+      leadDoes: The lead reads these words as what the boss wants from the accounts. They decide which accounts count as worth copying and which numbers go in the north star.
+      shownWhen:
+        ask: what-you-want-from-them
+        answer: something-else
+  jobs: []
+  connections:
+    - key: social-accounts
+      label: Where you post
+      purpose: Post and read the comments. Sign in to each network this team runs.
+      level: recommended
+      unlocks: The team posts and reads the comments.
+      fallback: The team writes each post and gives it to you to post.
+      kind: social-networks
+      suggested: null
+northStar: null
+deliveries:
+  - key: file-store
+    kinds:
+      - file-storage
+    label: Where the pictures are kept
+    purpose: Hold the pictures a post uses.
+pacing:
+  planAheadDays: 7
+  trendDays: 14
+  decisionWindowDays: 14
+gettingStarted: []
