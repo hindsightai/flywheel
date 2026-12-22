@@ -7,6 +7,11 @@ import * as packageReader from "../src/package-reader";
 import { solutionSkills } from "../src/catalog";
 
 describe("shipped package parity", () => {
+  it.each(["watch-competitors", "start-from-nothing"])("ships the current goal instructions to new %s teams", alias => {
+    const skill = compilePackage(shippedPackage(alias)!).skills["writing-the-north-star"]!;
+    expect(skill.files[0]!.body).toContain("Leave guesses in your research.");
+    expect(skill.files[0]!.body).not.toContain("as your guess");
+  });
   it("loads all current catalog aliases from release directories", () => {
     expect([...new Set(shippedPackages().map(p => p.definition.key))].sort()).toEqual(Object.keys(SOLUTIONS).sort());
   });
@@ -39,6 +44,7 @@ describe("shipped package parity", () => {
     expect(shippedPackage(release.manifest.id)).toBe(release);
     const effective = compilePackage(release);
     expect(effective.solution).toEqual(solution);
+    expect(effective.skills["writing-the-first-plan"]!.files[0]!.body).toContain("one plain paragraph before any heading");
     for (const skill of solutionSkills(solution.key)) {
       expect(effective.skills[skill.slug]?.files).toEqual(skill.files);
     }
