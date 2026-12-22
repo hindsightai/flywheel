@@ -157,7 +157,7 @@ test("an article of the SEO entry goes from the schedule to out, and the person 
       await expect(page.getByRole("button", { name: "Edit", exact: true })).toBeEnabled();
       // Keep the delivery actor's assignment open while the fixture carries out its approved transfer.
       await json(request.patch(at(`/agents/${editor}`), { data: { harness: { kind: "fake", config: { sleepMs: SLEEP_MS } } } }));
-      await page.getByRole("button", { name: "Approve owner handoff", exact: true }).click();
+      await page.getByRole("button", { name: "Approve for manual delivery", exact: true }).click();
       await expect.poll(async () => (await article()).stage?.key).toBe("published");
       const selected = await article();
       expect(selected.sentOutAt).toBeNull();
@@ -177,7 +177,7 @@ test("an article of the SEO entry goes from the schedule to out, and the person 
       expect(await published()).not.toContain(articleId);
       await page.getByLabel("Publication date and time (local time)").fill(new Date().toISOString().slice(0, 16));
       await page.getByLabel("Publication link or reference (optional)").fill("https://example.com/vector-database-pricing");
-      await page.getByRole("button", { name: "Record receipt" }).click();
+      await page.getByRole("button", { name: "Confirm publication" }).click();
       await expect.poll(published).toContain(articleId);
       await expect(page.getByTestId("now-box")).toContainText("Published");
       await expect(page.getByTestId("work-properties")).toContainText("Published");

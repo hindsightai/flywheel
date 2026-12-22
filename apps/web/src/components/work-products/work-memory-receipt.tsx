@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { WorkMemoryAccountStatus, WorkMemorySettings, type WorkMemoryReceipt as Receipt, type WorkProductDetail } from "@hindsightai/shared";
+import { reviewDestination, WorkMemoryAccountStatus, WorkMemorySettings, type WorkMemoryReceipt as Receipt, type WorkProductDetail } from "@hindsightai/shared";
 import { Button, Input } from "@hindsightai/ui";
 import { queryKeys } from "@/lib/api/keys";
 import { useMe } from "@/lib/api/me";
@@ -92,12 +92,14 @@ function ReceiptForm({ item, paidOn, publication, ledger }: { item: WorkProductD
     },
     onSuccess: () => { void cache.invalidateQueries({ queryKey: queryKeys.company(item.companyId) }); },
   });
+  const destination = publication && item.outcome?.delivery && reviewDestination(item.outcome.delivery);
+  const title = item.deliverable?.title.trim() || item.title;
   const observed = new Date(date);
   const today = new Date().toISOString().slice(0, 10);
   const future = publication ? observed.getTime() > Date.now() : date > today;
   const mismatch = !!paidOn && !!date && date !== paidOn;
   const ready = !publication ? !!reference.trim() && /^\d{4}-\d{2}-\d{2}$/.test(date) && !mismatch && !future : Number.isFinite(observed.getTime()) && !future;
-  return <section className="space-y-3 rounded-lg border border-border bg-card p-4">
+  return <section id={publication?.afterHandoff ? "publication" : undefined} className="scroll-mt-20 space-y-3 rounded-lg border border-border bg-card p-4">
     <h3 className="font-semibold">{t(publication ? "publication" : "payment")}</h3>
     {save.isSuccess ? <p role="status">{t("saved")}</p> :
       <form className="grid max-w-md gap-3" onSubmit={event => {
@@ -106,20 +108,30 @@ function ReceiptForm({ item, paidOn, publication, ledger }: { item: WorkProductD
           ? { kind: "publication", revisionId: publication.revisionId, publishedAt: observed.toISOString() }
           : { kind: "bank_settlement", bankTransactionId: reference.trim(), settledOn: date });
       }}>
-        <p className="text-sm text-muted-foreground">{publication ? t("publishedVersion", { number: publication.number }) : t("bankHelp")}</p>
-        {publication?.afterHandoff && <label className="grid gap-1 text-sm">{t("publicationReference")}
-          <Input maxLength={500} value={reference} onChange={event => setReference(event.target.value)} />
-        </label>}
+        <p className="break-words text-sm text-muted-foreground">
+          {publication
+            ? destination
+              ? t("sharedAt", { title, number: publication.number, destination })
+              : t("publishedVersion", { title, number: publication.number })
+            : t("bankHelp")}
+        </p>
         {!publication && <label className="grid gap-1 text-sm">{ledger ? t("bankReferenceAt", {ledger}) : t("bankReference")}
           <Input required maxLength={200} value={reference} onChange={event => setReference(event.target.value)} />
         </label>}
         <label className="grid gap-1 text-sm">{t(publication ? "publicationDate" : "settlementDate")}
           <Input type={publication ? "datetime-local" : "date"} max={publication ? undefined : today} required value={date} onChange={event => setDate(event.target.value)} />
         </label>
+        {publication && <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={() => {
+          const now = new Date();
+          setDate(new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16));
+        }}>{t("useCurrentTime")}</Button>}
+        {publication?.afterHandoff && <label className="grid gap-1 text-sm">{t("publicationReference")}
+          <Input maxLength={500} value={reference} onChange={event => setReference(event.target.value)} />
+        </label>}
         {mismatch && <p role="alert">{t("dateMismatch", { date: paidOn })}</p>}
         {future && <p role="alert">{t(publication ? "future" : "futurePayment")}</p>}
         {save.isError && <p role="alert">{save.error.message}</p>}
-        <Button type="submit" size="sm" className="justify-self-start" disabled={!ready || save.isPending}>{t("save")}</Button>
+        <Button type="submit" size="sm" className="justify-self-start" disabled={!ready || save.isPending}>{t(publication?.afterHandoff ? "publication" : "save")}</Button>
       </form>}
   </section>;
 }

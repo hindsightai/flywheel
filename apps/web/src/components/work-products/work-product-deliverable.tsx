@@ -1,5 +1,6 @@
 "use client";
 
+import { documentReviewHref } from "@/lib/document-review-href";
 import { useEffect, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, FileText, Film, Image as ImageIcon } from "lucide-react";
@@ -59,7 +60,7 @@ export function DecisionBar({ item, companyId, slug, onScreenRevisionId = null }
     const review = item.pendingDocumentReview;
     return <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/40 bg-warning/5 p-4">
       <p className="font-medium">{t("awaitingVersion", { version: review.revisionNumber })}</p>
-      <Link className="font-medium text-primary hover:underline" href={`/c/${slug}/inbox?view=all&item=${review.threadId}`}>{t("openReview")}</Link>
+      <Link className="font-medium text-primary hover:underline" href={documentReviewHref(slug, review)}>{t("openReview")}</Link>
     </section>;
   }
   if (!task || !request) return reviewOpen ? reader : null;
@@ -209,6 +210,16 @@ export interface DeliverableSource {
   media: boolean;
 }
 
+// The absence of a draft is also normal while an agent is working. A task
+// document may be research for someone else. Keep it on its source task.
+// Preserve the historical fallback for items without an outcome and prior handoffs.
+function canInferVersions(item: WorkProductDetail) {
+  const outcome = item.outcome;
+  return !item.deliverable && !item.type.deliverableMedia &&
+    !(outcome?.open && outcome.status === "unverified" && !outcome.handedOverAt &&
+      !outcome.delivery && !outcome.revisionId && !item.approved && !item.sentOutAt && !item.closedAt);
+}
+
 /**
  * The deliverable of a work product, found the same way `Deliverable` finds it. The review page uses it to know if
  * there is a deliverable to show, and which document holds its versions.
@@ -217,10 +228,10 @@ export interface DeliverableSource {
  * work product's artifacts, which include the artifacts of its tasks.
  */
 export function useDeliverableSource(companyId: string, item: WorkProductDetail | undefined): DeliverableSource {
-  const guessed = item !== undefined && item.deliverable === null;
+  const guessed = item !== undefined && canInferVersions(item);
   const documents = useTaskDocuments(companyId, item, guessed);
   // A type that declares its media shows only the file a version names, so nothing is guessed for it (MYORGA-818).
-  const newest = item && guessed && !item.type.deliverableMedia ? (deliverableVersions(documents.rows, item.artifacts)[0] ?? null) : null;
+  const newest = item && guessed ? (deliverableVersions(documents.rows, item.artifacts)[0] ?? null) : null;
   const artifact = useArtifact(companyId, newest?.artifactId ?? null);
   if (!item) return { isPending: true, found: false, documentId: null, media: false };
   if (item.deliverable) return { isPending: false, found: true, documentId: item.deliverable.documentId, media: false };
@@ -237,12 +248,12 @@ export function useDeliverableSource(companyId: string, item: WorkProductDetail 
  * before that document existed has none (`deliverable` is null). Only then does the page guess the versions from the
  * documents its tasks wrote and from its artifacts.
  */
-export function Deliverable({ item, companyId, slug, onShown, initialRevisionId }: { item: WorkProductDetail; companyId: string; slug: string; initialRevisionId?: string | undefined; onShown?: ((revisionId: string | null) => void) | undefined }) {
+export function Deliverable({ item, companyId, slug, onShown, initialRevisionId, useDocumentHeading }: { item: WorkProductDetail; useDocumentHeading?: boolean | undefined; companyId: string; slug: string; initialRevisionId?: string | undefined; onShown?: ((revisionId: string | null) => void) | undefined }) {
   const t = useTranslations("workProduct.deliverable");
   if (initialRevisionId && !item.deliverable?.revisions.some((revision) => revision.id === initialRevisionId)) {
     return <p className="text-sm text-muted-foreground">{t("versionUnavailable")}</p>;
   }
-  if (item.deliverable) return <DeliverableDocument item={item} deliverable={item.deliverable} companyId={companyId} slug={slug} onShown={onShown} initialRevisionId={initialRevisionId} />;
+  if (item.deliverable) return <DeliverableDocument useDocumentHeading={useDocumentHeading} item={item} deliverable={item.deliverable} companyId={companyId} slug={slug} onShown={onShown} initialRevisionId={initialRevisionId} />;
   return <GuessedDeliverable item={item} companyId={companyId} slug={slug} />;
 }
 
@@ -254,7 +265,7 @@ export function Deliverable({ item, companyId, slug, onShown, initialRevisionId 
  * hand-over with `deliverable: true`. A version that names none says so where the player would be. On 2026-11-22 the
  * page of Short 6 played the newest video, a 10 s working clip, for approval (MYORGA-818).
  */
-function DeliverableDocument({ item, deliverable, companyId, slug, onShown, initialRevisionId }: { item: WorkProductDetail; deliverable: NonNullable<WorkProductDetail["deliverable"]>; companyId: string; slug: string; initialRevisionId?: string | undefined; onShown?: ((revisionId: string | null) => void) | undefined }) {
+function DeliverableDocument({ item, deliverable, companyId, slug, onShown, initialRevisionId, useDocumentHeading }: { item: WorkProductDetail; useDocumentHeading?: boolean | undefined; deliverable: NonNullable<WorkProductDetail["deliverable"]>; companyId: string; slug: string; initialRevisionId?: string | undefined; onShown?: ((revisionId: string | null) => void) | undefined }) {
   const t = useTranslations("workProduct.deliverable");
   const revisions = deliverable.revisions;
   const [selected, setSelected] = useState(initialRevisionId);
@@ -269,8 +280,13 @@ function DeliverableDocument({ item, deliverable, companyId, slug, onShown, init
   const mediaKind = item.type.deliverableMedia;
   const mediaId = shown?.mediaArtifactId ?? null;
   const media = useArtifact(companyId, mediaId);
-  const text = at === 0 ? deliverable.body : (older.data?.body ?? "");
   const loading = (at > 0 && older.isPending) || (mediaId !== null && media.isPending);
+  const body = at === 0 ? deliverable.body : (older.data?.body ?? "");
+  // Promote only a plain Markdown title. Keep rich headings, review sources
+  // and edit offsets intact. Use the selected revision, including older drafts.
+  const heading = useDocumentHeading && deliverable.format === "markdown"
+    ? /^# +([^\r\n*_\x60<>[\]\\#]+?) *\r?\n/.exec(body) : null;
+  const text = heading ? body.slice(heading[0].length) : body;
   const task = shown?.taskId ? item.tasks.items.find((candidate) => candidate.id === shown.taskId) : undefined;
   const by = shown?.author?.name ?? null;
   const total = revisions.length;
@@ -279,9 +295,12 @@ function DeliverableDocument({ item, deliverable, companyId, slug, onShown, init
     <section data-testid="deliverable" className="flex min-w-0 flex-col gap-3">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <h3 data-testid="deliverable-title" className="text-[16px] font-semibold text-foreground">
-            {deliverable.title}
-          </h3>
+          {useDocumentHeading ? (
+            <h2 data-testid="deliverable-title" className="break-words text-2xl font-semibold">{heading?.[1] ?? deliverable.title}</h2>
+          ) : (
+            <h3 data-testid="deliverable-title" className="text-base font-semibold">{deliverable.title}</h3>
+          )}
+          {total === 1 && shown && <span className="text-sm font-medium">{t("singleVersion", { number: shown.number })}</span>}
           {shown ? (
             <p className="mt-0.5 text-[12.5px] text-muted-foreground">
               {by ? t("writtenBy", { name: by, date: formatDateTime(shown.createdAt) }) : t("written", { date: formatDateTime(shown.createdAt) })}
@@ -347,14 +366,16 @@ function GuessedDeliverable({ item, companyId, slug }: { item: WorkProductDetail
   const t = useTranslations("workProduct.deliverable");
   // Index 0 is the newest version.
   const [index, setIndex] = useState(0);
-  const documents = useTaskDocuments(companyId, item);
+  const guessed = canInferVersions(item);
+  const documents = useTaskDocuments(companyId, item, guessed);
   // A type that declares its media shows only the file a version names, so nothing is guessed for it (MYORGA-818).
-  const versions = item.type.deliverableMedia ? [] : deliverableVersions(documents.rows, item.artifacts);
+  const versions = guessed ? deliverableVersions(documents.rows, item.artifacts) : [];
   const shown = versions[Math.min(index, Math.max(versions.length - 1, 0))] ?? null;
   const artifact = useArtifact(companyId, shown?.artifactId ?? null);
   const document = useDocument(companyId, shown?.documentId ?? artifact.data?.documentId ?? null);
 
   if (!shown && documents.isPending) return <Skeleton data-testid="deliverable-loading" className="h-64 w-full" />;
+  if (!shown && !item.type.isDeliverable) return null;
   if (!shown) {
     const stage = item.stages.find((candidate) => candidate.id === item.stage?.id);
     const name = stage?.ownerAgentName ?? item.tasks.items.filter(isOpenTask).find((task) => task.assignee?.kind === "agent")?.assignee?.name ?? null;
