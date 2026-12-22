@@ -865,6 +865,7 @@ export type SolutionSummaryList = z.infer<typeof SolutionSummaryList>;
 export const SolutionInstantiated = z
   .object({
     introductionTaskId: z.uuid().nullable().optional(),
+    assignmentIdentifier: z.string().optional(),
     teamTaskKey: TaskKey.optional(),
     teamId: z.uuid(),
     businessFunctionId: z.uuid(),

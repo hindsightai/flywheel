@@ -29,6 +29,34 @@ export function FunctionKickoff({ receiving, members = [], idleTeam, fn, dashboa
   const progress = useProgress(id, handoff ? fn.id : null);
   const single = fn.deliverableTypes.length === 1 ? fn.deliverableTypes[0] : undefined;
   const pipeline = usePipeline(id, single?.pipelineId ?? "", handoff);
+  const taskStatus = useTranslations("tasks.status");
+  const assignment = dashboard.assignment;
+  if (assignment) {
+    return (
+      <section className="space-y-4 rounded-xl border border-border bg-card p-6">
+        <div className="flex items-center justify-between gap-4 text-sm text-muted-foreground">
+          <span>{lead?.name} · {taskStatus(assignment.status)}</span>
+          <Link className={linkStyle} href={companyHref(slug, `tasks/${assignment.identifier}`)}>{t("viewTask")}</Link>
+        </div>
+        <h2 className="break-words text-2xl font-semibold tracking-tight">
+          <Link className="hover:underline" href={companyHref(slug, `tasks/${assignment.identifier}`)}>{assignment.title}</Link>
+        </h2>
+        {!!assignment.brief && !requests.length && !findings.length &&
+          <p className="line-clamp-3 max-w-prose break-words text-sm leading-relaxed text-muted-foreground">{assignment.brief}</p>}
+        {requests.map(request => (
+          <Link key={request.id} className={linkStyle + " block"}
+            href={companyHref(slug, `inbox?${new URLSearchParams({ view: "required", item: request.inboxItem })}`)}>
+            {request.title}
+          </Link>
+        ))}
+        {!!findings.length && <ul className="divide-y border-t border-border">
+          {findings.map(item => <li key={item.documentId}>
+            <Link className="block break-words py-3 text-sm hover:underline" href={documentLink(item.taskIdentifier, item.documentId)}>{item.title}</Link>
+          </li>)}
+        </ul>}
+      </section>
+    );
+  }
   if (handoff) {
     const stages = pipeline.data?.enabled
       ? pipeline.data.stages.filter(stage => !stage.isTerminal).sort((a, b) => a.position - b.position)
