@@ -1,5 +1,5 @@
 import { agents, artifacts, businessFunctions, newId, requestThreads, rules, tasks, teams, type Tx } from "@hindsightai/db";
-import { reviewDestination, detailBeforeRule, ApprovePayload, ApprovalSubject, FeedbackContext, type Capability, type MailboxRow, type RequestThreadAction } from "@hindsightai/shared";
+import { reviewDestination, detailBeforeRule, ApprovePayload, ApprovalSubject, FeedbackContext, type Capability, type DeliveryScope, type MailboxRow, type RequestThreadAction } from "@hindsightai/shared";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { ConflictError } from "../errors";
 import { mailRecipient } from "../repos/mail-recipient";
@@ -32,22 +32,29 @@ export function planNotice(payload: ApprovePayload, summary?: string | null): st
   if (effect?.kind !== "accept_plan" || subject?.kind !== "plan" || !subject.body.trim() ||
       subject.documentId !== effect.documentId || subject.businessFunctionId !== effect.businessFunctionId) return null;
   const hires = (subject.hires ?? []).map(h => h.name || h.role);
-  const delivery = (effect.deliveryScopes ?? []).map(scope => {
+  return [summary, planDecisionText(hires, effect.deliveryScopes ?? [])].filter(Boolean).join("\n\n");
+}
+
+/** The author sees the same handoff and hiring question that follows the proposal in Inbox. */
+export function planDecisionText(hires: string[], scopes: readonly DeliveryScope[]): string {
+  const delivery = scopes.map(scope => {
     if (scope.operation === "manual_handoff") {
       const destination = reviewDestination(scope);
-      return [destination ? `You’ll deliver the work to ${destination}.` : "The team will send the work to you for delivery.", scope.blocker].filter(Boolean).join(" ");
+      return [destination ? `You’ll deliver the work to ${destination}.` : "You’ll share the work yourself until a destination is set.", scope.blocker].filter(Boolean).join(" ");
     }
     const action = scope.operation === "upload_draft" ? "Upload a draft" : "Publish the approved revision";
     return [`${action} to ${scope.destination} (${scope.account}).`, scope.blocker].filter(Boolean).join(" ");
   });
-  return [summary ? `Please review revision ${subject.revisionNumber} of the plan.` : "Please review the plan before the team starts work.",
-    summary, hires.length ? `Approval lets the team hire ${hires.join(", ")}.` : null,
-    ...new Set(delivery)].filter(Boolean).join("\n\n");
+  const decision = hires.length
+    ? `Can I add ${new Intl.ListFormat("en").format(hires)} to the team and get started?`
+    : "Can I get started on this plan?";
+  return [...new Set(delivery), decision].filter(Boolean).join(" ");
 }
 
 /** Converts the authority's typed facts to copy and capabilities for a system-originated notice. */
 export function requestNotice(row: MailboxRow): Notice {
   const source = row.source;
+  if (source.kind === "publication") throw new Error("Publication status is read directly from work outcomes");
   if (source.kind === "task") {
     const { task, reason } = source.item;
     return {
@@ -84,7 +91,7 @@ export function requestNotice(row: MailboxRow): Notice {
       const prompts = Array.isArray(questions) ? questions.map((q) => String(q.prompt ?? "")).filter(Boolean) : [];
       return {
         source: { kind: "interaction", id: interaction.id }, taskId: task.id, agentId: interaction.requestedByAgentId,
-        subject: interaction.title, body: (approval?.effect?.kind === "set_goal" ? detailBeforeRule(approval.detail) : approval && planNotice(approval)) ?? connectionExplanation(interaction.payload) ?? ([...new Set([course, northStar?.statement, northStar?.body, northStar?.measures.map(measure => measure.name).join(", "), typeof details === "string" ? details : "", ...prompts].filter(Boolean))].join("\n\n") || interaction.title),
+        subject: interaction.title, body: (approval?.effect?.kind === "set_goal" ? detailBeforeRule(approval.detail) : approval && planNotice(approval)) ?? connectionExplanation(interaction.payload) ?? ([...new Set([course, northStar?.statement, northStar?.body, northStar?.measures.map(measure => measure.name).join(", "), !northStar && typeof details === "string" ? details : "", ...prompts].filter(Boolean))].join("\n\n") || interaction.title),
         actions: interactionRequestActions(interaction),
       };
     }

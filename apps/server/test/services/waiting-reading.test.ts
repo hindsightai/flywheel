@@ -38,3 +38,9 @@ describe("readingOfRequest", () => {
     expect(readingOfRequest("questions", { questions: [] })).toEqual({ readFirst: false, reads: null, documentId: null });
   });
 });
+
+it.each([{kind:"set_goal",change:null},{kind:"decide_goal",status:"met"}])("names $kind without inferring it from the title", change => {
+  const ask = {...change, agentId:ID, reason:"Check the target"};
+  const effect = {...ask,businessFunctionId:ID,goalId:ID,asks:[ask]};
+  expect(approve({effect, detail:"Please review."})).toEqual({readFirst:false,reads:"goal",documentId:null});
+});

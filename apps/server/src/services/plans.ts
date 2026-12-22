@@ -1,9 +1,10 @@
+import { isNewTeamName } from "@hindsightai/shared";
 import { isDeepStrictEqual } from "node:util";
 import { resolvePlanDelivery } from "./delivery-scope";
 import { functionDefinition } from "../repos/function-definition";
 import { and, desc, eq, isNotNull, lt, or, sql } from "drizzle-orm";
 import { businessFunctions, newId, requestThreads, taskInteractions, teams, type Database, type Executor, type Tx } from "@hindsightai/db";
-import { ANY_WORK_CATEGORY, PLAN_DOCUMENT, AGENT_ROLES, defaultTeamName, PLAN_MAX_CHARS, type SolutionRole, type ApprovePayload, type BusinessFunctionPlan, type PlanAcceptedNow, type PlanApprovalCreate, type PlanHire, type PlanWrite, type PlanWritten, type RequestEffect, type TaskInteraction } from "@hindsightai/shared";
+import { PLAN_DOCUMENT, AGENT_ROLES, PLAN_MAX_CHARS, type SolutionRole, type ApprovePayload, type BusinessFunctionPlan, type PlanAcceptedNow, type PlanApprovalCreate, type PlanHire, type PlanWrite, type PlanWritten, type RequestEffect, type TaskInteraction } from "@hindsightai/shared";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { reach } from "./milestones";
@@ -15,7 +16,7 @@ import { withOpenRequestAndFunction } from "./held-acts";
 import { retryOnLockConflict } from "../db/errors";
 import { findRun } from "../repos/runs";
 import { appendRequestAttempt, appendRequestMessage, closeRequestAttemptForSource, findRequestThreadBySource } from "../repos/request-threads";
-import { planNotice } from "./request-thread-notices";
+import { planDecisionText, planNotice } from "./request-thread-notices";
 import { interactionRequestActions } from "./request-thread-authorship";
 import { findOpenApproveForEffect, toTaskInteraction, updateInteraction, type InteractionRow } from "../repos/interactions";
 import { insertActivity } from "../repos/task-activity";
@@ -28,12 +29,6 @@ import type { InteractionService } from "./interactions";
 import { planTaskIdWithin } from "./getting-started";
 import { linkOf, NO_REASON_LINK, reasonColumnsOf } from "./reason-links";
 import { freeSlug, slugFor, teamSlugFor } from "./solutions";
-
-/** "New team", or "New team 2" and on: the name of a "Build your own" team before its plan names it. */
-function isNewTeamName(name: string): boolean {
-  const base = defaultTeamName(ANY_WORK_CATEGORY);
-  return name === base || (name.startsWith(`${base} `) && /^[1-9][0-9]*$/.test(name.slice(base.length + 1)));
-}
 
 /** The refusal an agent reads when it is not the lead of the function. */
 export const ONLY_THE_LEAD_WRITES_THE_PLAN = "Only the team lead writes the plan. Tell the lead what should change.";
@@ -259,7 +254,7 @@ export function createPlanService(deps: PlanServiceDeps) {
     const effect: RequestEffect = { kind: "accept_plan", deliveryScopes, businessFunctionId: fn.id, documentId: doc.id, revisionId: revision.id, ...(fn.testsAsked === null ? {} : { tests: fn.testsAsked }) };
     return {
       // The speed check of 2026-11-02, F3: the person accepts the name in the plan, so the request uses it.
-      title: `Accept the plan of ${fn.planName ?? fn.name}`,
+      title: `Review the plan for ${fn.planName ?? fn.name}`,
       detail: (rule
         ? `${previous ? `Revision ${revision.revisionNumber}. ` : ""}Nobody is hired before you accept it, because a rule holds the plan. Ask for a change to send it back to the team lead with your note.\n\nThe rule says: ${rule.text}`
         : `Revision ${revision.revisionNumber}.`) + (deliveryDetail ? "\n\n" + deliveryDetail : ""),
@@ -396,7 +391,20 @@ export function createPlanService(deps: PlanServiceDeps) {
         }));
       }
       await reach(db, log, p.companyId, fn.id, "plan_written", { revisionNumber: written.currentRevision?.revisionNumber ?? null });
-      return acceptedNow === null ? written : { ...written, accepted: true, message: PLAN_ACCEPTED_NOW };
+      if (acceptedNow !== null) return { ...written, accepted: true, message: PLAN_ACCEPTED_NOW };
+      // Give feedback only on the first held draft. Later edits may include details the boss requested.
+      if (rule && written.currentRevision?.revisionNumber === 1) {
+        const words = Array.from(new Intl.Segmenter(undefined, { granularity: "word" }).segment(input.body))
+          .filter(segment => segment.isWordLike).length;
+        const scopes = await resolvePlanDelivery(db, fn, written.currentRevision.id);
+        const decision = planDecisionText((hires ?? fn.planHires ?? []).map(h => h.name || h.role), scopes);
+        const length = words > 90 ? `At ${words} words, use write_plan to reduce this to 60–90 words. Cut background and examples first. ` : "";
+        return {
+          ...written,
+          message: `Draft saved. ${length}Describe what the reader receives and when. Remove repeated steps. Do not promise the order of Inbox messages. Keep mandatory risks and permissions. Leave unverified findings in your notes unless they change this decision. Include a recurring schedule only for ongoing work. Inbox already adds:\n\n${decision}`,
+        };
+      }
+      return written;
     },
 
     /**
