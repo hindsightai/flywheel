@@ -2075,3 +2075,13 @@ it("starts one unstaged assignment for an open brief and leaves declared workflo
     expect(channel.introductionTaskId).toBeTruthy();
   } finally { await lab.close(); }
 }, 90000);
+
+it("checks single-owner eligibility by declarations, including the number of lead instances", async () => {
+  const { canStartDirectly } = await import("../../src/services/single-owner");
+  const blank = findSolution("start-from-nothing")!;
+  const custom = { ...blank, key: "internal-brief" };
+  expect(canStartDirectly(custom)).toBe(true);
+  const lead = custom.roles[0]!;
+  expect(canStartDirectly({ ...custom, roles: [{ ...lead, count: 2, models: [...lead.models, ...lead.models] }] })).toBe(false);
+  expect(canStartDirectly({ ...custom, reports: RUN_A_YOUTUBE_CHANNEL.reports })).toBe(false);
+});

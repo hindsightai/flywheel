@@ -5,8 +5,8 @@ export function canStartDirectly(solution: Solution): boolean {
   const start = solution.startingWork;
   return start.asksWhatToDo && !start.asks.length && !start.jobs.length && !start.connections.length &&
     !solution.gettingStarted.length && !solution.tracks && !solution.produces.length && !solution.steps.length &&
-    !solution.promises && !solution.deliveries.length && !solution.routines.length &&
-    !solution.rules.length && solution.roles.length === 1 && solution.roles[0]?.lead === true;
+    !solution.outputs.length && !solution.reports.length && !solution.promises && !solution.deliveries.length && !solution.routines.length &&
+    !solution.rules.length && solution.roles.length === 1 && solution.roles[0]?.lead === true && solution.roles[0].count === 1;
 }
 
 // Leave these methods on the team for later use, not in the owner's context.
