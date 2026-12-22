@@ -82,7 +82,15 @@ describe("fields", () => {
     expect(cardLine([{ text: " agent memory " }, { text: "https://example.com/a" }, { text: "Recall" }], "Agent Memory")).toBe("Recall");
     expect(cardLine([{ text: "Agent memory" }, { text: "https://example.com/a" }], "Agent memory")).toBe("https://example.com/a");
     expect(cardLine([{ text: "Agent memory" }], "Agent memory")).toBeNull();
+    expect(cardLine([{text:"Ford Model T"}], "Ford Model T in 60 seconds")).toBeNull();
     expect(cardLine([], "Agent memory")).toBeNull();
+    expect(cardLine([{text: "Orion"}, {text: "June"}], "Launch: Orion")).toBe("June");
+    expect(cardLine([{text: "Orion"}], "Orion launch")).toBeNull();
+    expect(cardLine([{text: "June"}], "Juneau launch")).toBe("June");
+    expect(cardLine([{text: "Orion"}], "First launch: Orion")).toBeNull();
+    expect(cardLine([{text:"Orion"}], "Review the Orion project")).toBeNull();
+    expect(cardLine([{text:"Net"}], "Network coverage")).toBe("Net");
+    expect(cardLine([{text:"200"}], "200 remaining")).toBe("200");
   });
 });
 

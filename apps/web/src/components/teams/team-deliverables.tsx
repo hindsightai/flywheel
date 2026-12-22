@@ -1,5 +1,6 @@
 "use client";
 
+import { documentReviewHref } from "@/lib/document-review-href";
 import { FileText } from "lucide-react";
 import { useWorkProduct } from "@/lib/api/work-products";
 import { summaryOf } from "./deliverable-card";
@@ -77,7 +78,7 @@ function DeliverableCard({ index, slug, companyId, item, children, cardLink }: {
   const heading = preview?.text.trimStart().match(/^#{1,6}[ \t]+([^\n]+)/)?.[1]?.trim();
   if (usesDocumentCard(item, cardLink) && !artifact?.asset?.contentType?.startsWith("video/")) {
     const datedPublication = outcome?.status === "published" && outcome.completedAt;
-    const reviewHref = review ? `/c/${slug}/inbox?view=all&item=${review.threadId}` : null;
+    const reviewHref = review ? documentReviewHref(slug, review) : null;
     return (
       <li data-testid="deliverable-card" className="grid min-w-0">
         <SentOutCard slug={slug} item={item} fn={null} index={index} href={publicHref ?? reviewHref ?? workHref} coverTitle={item.title}>
@@ -98,7 +99,7 @@ function DeliverableCard({ index, slug, companyId, item, children, cardLink }: {
       ) : artifact ? (
         <DeliverableMedia artifact={artifact} className="aspect-[9/16] bg-black" />
       ) : documentTile ? (
-        <Link href={publicHref ?? (review ? `/c/${slug}/inbox?view=all&item=${review.threadId}` : workHref)}
+        <Link href={publicHref ?? (review ? documentReviewHref(slug, review) : workHref)}
           className="relative block aspect-[9/16] w-full overflow-hidden rounded-lg border border-border bg-muted/40 hover:border-primary">
           <span className="absolute inset-0 flex min-w-0 flex-col items-start justify-center gap-2 overflow-hidden p-3 sm:p-4">
             <FileText aria-hidden className="size-5 shrink-0 text-muted-foreground" />

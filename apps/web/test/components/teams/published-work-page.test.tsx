@@ -61,16 +61,15 @@ describe("PublishedWorkPage", () => {
   });
 
   /** The card draws the deliverable: a small page with its type, its title and its number, then its opening lines. */
-  it("draws a written deliverable as a page with its type, title and number, and the first lines and the agent below", async () => {
+  it("links the published document once and leaves the opening and author visible", async () => {
     const card = sent("2026-10-29T09:00:00.000Z", {
       type: { id: typeIds.shortVideo, key: "article", label: "Article", isDeliverable: true, deliverableMedia: null },
       preview: { title: "Agent memory, explained", text: "# Agent memory\n\nAn agent remembers what it learned on the last task and uses it on the next one.", by: "Maya Chen", mediaArtifactId: null },
     });
     render({ workProducts: [card, sent("2026-10-20T09:00:00.000Z", { id: workProductIds.second, title: "Tulip mania" })] });
     const cards = await screen.findAllByTestId("sent-out-card");
-    const sheet = within(cards[0]!).getByTestId("deliverable-sheet");
-    expect(sheet).toHaveTextContent("Article");
-    expect(within(sheet).getByTestId("deliverable-sheet-title")).toHaveTextContent("Agent memory, explained");
+    expect(within(cards[0]!).queryByTestId("deliverable-sheet")).toBeNull();
+    expect(within(cards[0]!).getByRole("link", {name: "Agent memory, explained"})).toHaveAttribute("href", expect.stringContaining("?revision="));
     // The preview carries no number: a gallery position is not a fact about the work product.
     expect(within(cards[0]!).queryByTestId("deliverable-number")).toBeNull();
     expect(within(cards[0]!).getByTestId("deliverable-summary")).toHaveTextContent("An agent remembers what it learned on the last task and uses it on the next one.");

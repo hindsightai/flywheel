@@ -44,11 +44,14 @@ describe("WorkBoardPage", () => {
       workProductItem({ id: workProductIds.third, title: "Already delivered", stage: inStage("done"), sentOutAt: finishedAt }),
     ]);
     expect(await screen.findByText("Awaiting release")).toBeInTheDocument();
+    expect(screen.getByText("1 open")).toBeVisible();
     expect(screen.queryByText("Stopped in Script")).toBeNull();
     expect(screen.queryByText("Already delivered")).toBeNull();
-    expect(screen.getByRole("heading", { name: "1 work product is in flight" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Short video 1" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Waiting on you 1" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Short video" })).toBeVisible();
+    expect(screen.queryByRole("tab")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Waiting on you 1" })).toBeNull();
+    expect(screen.queryByText("Empty.")).toBeNull();
+    expect(screen.queryByText(/A card is one work product/)).toBeNull();
     expect(within(screen.getByRole("region", { name: "Triage" })).getByText("0")).toBeInTheDocument();
     expect(calls.filter(({ url }) => url.includes("open=false") || url.includes("/work-products/history"))).toEqual([]);
   });
@@ -62,7 +65,7 @@ describe("WorkBoardPage", () => {
     expect(await screen.findByRole("heading", { name: "2 work products are in flight" })).toBeVisible();
     expect(screen.getByRole("tab", { name: "Fact sheet 1" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tab", { name: "Short video 1" })).toHaveAttribute("aria-selected", "false");
-    expect(screen.getByRole("button", { name: "All 1" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "All 1" })).toBeNull();
     expect(within(screen.getByRole("region", { name: "No stage" })).getByText("Review figures")).toBeVisible();
     expect(screen.getByRole("link", { name: "History" })).toHaveAttribute("href", `/c/acme/teams/video-production/work?view=history&type=${typeIds.factSheet}`);
   });
@@ -74,6 +77,12 @@ describe("WorkBoardPage", () => {
     expect(screen.getByRole("heading", { name: "Showing 500 active work products" })).toBeInTheDocument();
   });
 
+  it("omits filters that could only return every item or none", async () => {
+    render([workProductItem(), workProductItem({id:workProductIds.second,title:"Next video"})]);
+    await screen.findByTestId("work-board");
+    expect(screen.queryByRole("button", {name:"All 2"})).toBeNull();
+  });
+
   it("draws one lane per stage of the type, with the stage owner and a count", async () => {
     render([workProductItem()]);
     const board = await screen.findByTestId("work-board");
@@ -81,12 +90,13 @@ describe("WorkBoardPage", () => {
     expect([...lanes].map((lane) => lane.getAttribute("data-work-lane"))).toEqual([stageIds.triage, stageIds.working, stageIds.done]);
     expect(within(lanes[0] as HTMLElement).getByText("Owner: Maya Chen")).toBeInTheDocument();
     expect(within(lanes[1] as HTMLElement).getAllByTestId("work-card")).toHaveLength(1);
-    expect(screen.getByRole("tab", { name: /Short video/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("heading", { name: "Short video" })).toBeVisible();
   });
 
   it("shows the field line, the task count, who works on it now and the flags, and opens the work product page", async () => {
     render([
       workProductItem({
+        title: "A century of cars",
         fields: { car: "Ford Model T" },
         flags: { waitingOnYou: true, blocked: false, blockedReason: null },
         workingNow: { agent: { id: ids.cmo, name: "Maya Chen" }, task: { id: ids.task3, identifier: "MEDA-402", title: "Write the script" }, since: "2026-10-28T10:00:00.000Z" },
@@ -94,10 +104,19 @@ describe("WorkBoardPage", () => {
     ]);
     const card = await screen.findByTestId("work-card");
     expect(within(card).getByText("Ford Model T")).toBeInTheDocument();
-    expect(within(card).getByText("1 of 2 tasks")).toBeInTheDocument();
+    expect(within(card).getByText("1 of 2 tasks done")).toBeInTheDocument();
     expect(within(card).getByText("Maya Chen is working")).toBeInTheDocument();
     expect(within(card).getByText("Waiting on you")).toBeInTheDocument();
     expect(within(card).getByRole("link")).toHaveAttribute("href", `/c/acme/work/${workProductIds.first}`);
+  });
+
+  it("does not present an unconfirmed handoff as published", async () => {
+    render([workProductItem({stage: inStage("done"), outcome: {
+      open: true, status: "handed_over", publicationExpected: true, canConfirmPublication: true,
+      revisionId: ids.task2, completedAt: null, confirmedAt: null, confirmedBy: null,
+      externalReference: null, scheduledFor: null, handedOverAt: "2026-11-01T12:00:00.000Z",
+    }})]);
+    expect(await screen.findByRole("region", {name: "Pending delivery"})).toHaveTextContent("1 open");
   });
 
   it("shows the newest facts on a card in the last stage", async () => {
