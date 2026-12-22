@@ -1,3 +1,4 @@
+import { deliverableTitleSql } from "../repos/work-product-reads";
 import { isDeepStrictEqual } from "node:util";
 import { assertDeliveryMaterial, deliveryScopeForProduct, requiresScopedDeliveryReceipt } from "./delivery-scope";
 import { and, desc, eq, exists, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
@@ -580,7 +581,7 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
     // Only a done that sends a work product out is held. Other work stays inside the organization.
     if (!move && !forDispatch && !(await wouldSendOut(tx, task))) return null;
     const [type] = await tx
-      .select({ title: workProducts.title, functionId: workProducts.businessFunctionId, label: deliverableTypes.label, fields: deliverableTypes.fields, isDeliverable: deliverableTypes.isDeliverable })
+      .select({ title: deliverableTitleSql(), functionId: workProducts.businessFunctionId, label: deliverableTypes.label, fields: deliverableTypes.fields, isDeliverable: deliverableTypes.isDeliverable })
       .from(workProducts)
       .innerJoin(deliverableTypes, eq(deliverableTypes.id, workProducts.typeId))
       .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, task.workProductId)))
@@ -665,13 +666,15 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
     if (!open && policy?.review?.material === "preview" && (!offer?.previewUrl || !revision)) {
       return { ruleId, preparation: { revisionId: revision?.revisionId ?? null }, refusal: "Prepare the preview for this revision. Retry completion with its URL, revisionId and your message in reviewOffer." };
     }
-    const starts = next ? (next.owner ? ` Approve moves it to ${next.name}, and ${next.owner} gets the task${next.description ? `: ${next.description.replace(/[.!?]+$/, "")}` : ""}.` : ` Approve moves it to ${next.name}, and it goes out.`) : "";
+    const starts = delivery?.operation === "manual_handoff" && delivery.actor === "owner"
+      ? " The boss delivers the approved version. Approval does not publish it."
+      : next ? (next.owner ? ` Approve moves it to ${next.name}, and ${next.owner} gets the task${next.description ? `: ${next.description.replace(/[.!?]+$/, "")}` : ""}.` : ` Approve moves it to ${next.name}, and it goes out.`) : "";
     const sentence = `${act} waits for the boss.${starts} ${rule ? `The rule says: ${rule.text}` : "The delivery plan requires approval."}`;
     const refusal = refusalOf(sentence);
     const title = type?.title || label || task.title;
     const reviewSubject = `Review ${title}`;
     const reviewBody = delivery?.operation === "manual_handoff"
-      ? `Please review ${title}. If you approve, the team will send this version to you for delivery.`
+      ? `Please review ${title}. If you approve, you’ll deliver it yourself. The team won’t publish it.`
       : next
       ? `Review this version of ${title}. Approving moves it to ${next.name}.`
       : `Review this version of ${title} and approve it when it is ready.`;

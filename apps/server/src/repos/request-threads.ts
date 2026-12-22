@@ -5,7 +5,7 @@ import {
   requestThreadReaders, requestThreadSources, requestThreads, taskActivity, taskAttachments, taskInboxArchives, taskInboxDismissals, taskInteractions, tasks, teams, type Database, type Executor, type Tx,
 } from "@hindsightai/db";
 import {
-  ApprovalSubject, reviewDecisionLabel, type ApprovePayload, ReviewedDocumentRevision, can, capabilitiesFor, CheckboxPayload, NEEDS_YOU_CODES, QuestionsPayload, RequestAttachments, type MemberRole, type RequestMessageSender, type RequestThreadAction,
+  ApprovalSubject, detailBeforeRule, reviewDecisionLabel, type ApprovePayload, ReviewedDocumentRevision, can, capabilitiesFor, CheckboxPayload, NEEDS_YOU_CODES, QuestionsPayload, RequestAttachments, type MemberRole, type RequestMessageSender, type RequestThreadAction,
   type RequestReviewEvidence, type RequestAttemptStatus, type RequestThreadAttachment, type RequestThreadDetail, type RequestThreadSummary,
 } from "@hindsightai/shared";
 import { alias } from "drizzle-orm/pg-core";
@@ -127,6 +127,20 @@ export async function appendRequestAttempt(tx: Tx, input: {
   const [row] = await tx.insert(requestThreadAttempts).values({
     ...attempt, reviewedDocument, id: newId(), sourceKind: source?.kind ?? null, sourceId: source?.id ?? null,
   }).returning();
+  // A renewed decision may have a new interaction ID. Only retire the handoff
+  // when this attempt was posted after the owner's reply in the same thread.
+  if (source?.kind === "interaction") {
+    await tx.update(requestThreads).set({ handoff: null }).where(and(
+      eq(requestThreads.id, input.threadId),
+      sql`${requestThreads.handoff} is not null and exists (
+        select 1 from ${requestThreadMessages} reply
+        join ${requestThreadMessages} renewal on renewal.thread_id = reply.thread_id
+        where reply.thread_id = ${requestThreads.id}
+          and reply.id::text = ${requestThreads.handoff}->>'ownerMessageId'
+          and renewal.id = ${input.messageId} and renewal.sequence > reply.sequence
+      )`,
+    ));
+  }
   return row!;
 }
 
@@ -271,6 +285,7 @@ async function summaries(tx: Executor, actor: RequestThreadActor, id?: string, f
       sql`(${requestThreadMessages.sender}->>'kind' <> 'user' or ${requestThreadMessages.sender}->>'id' <> ${actor.userId})`))
     .orderBy(desc(requestThreadMessages.sequence)).limit(1).as("latest_incoming");
   const latest = tx.select({
+    decided: sql<boolean>`${requestThreadMessages.receipt}->>'kind' in ('approval', 'refusal')`.as("decided"),
     messageId: requestThreadMessages.id, sender: requestThreadMessages.sender, body: sql<string>`left(${requestThreadMessages.body}, 180)`.as("preview"), at: requestThreadMessages.createdAt,
   }).from(requestThreadMessages).where(eq(requestThreadMessages.threadId, requestThreads.id))
     .orderBy(desc(requestThreadMessages.sequence)).limit(1).as("latest_request_message");
@@ -280,8 +295,13 @@ async function summaries(tx: Executor, actor: RequestThreadActor, id?: string, f
       and ${tasks.companyId} = ${requestThreads.companyId} and ${tasks.conversationAgentId} = ${requestThreads.ownerAgentId}
       and ${mailRecipient} = ${actor.userId} and ${requestThreads.teamId} is not distinct from ${agents.teamId})`,
     waitingReason: sql<RequestThreadSummary["waitingReason"]>`${requestThreads.handoff}->>'intent'`,
-    ownerRole: agents.title, teamSlug: teams.slug, sourceTaskId: requestThreads.sourceTaskId, sender: latest.sender, preview: latest.body, at: latest.at,
+    ownerRole: agents.title, teamSlug: teams.slug, sourceTaskId: requestThreads.sourceTaskId, decided: latest.decided, sender: latest.sender, preview: latest.body, at: latest.at,
     incoming: incoming.sequence, read: requestThreadReaders.sequence, currentAttemptId: requestThreadAttempts.id,
+    requestedByOwner: sql<boolean>`exists (select 1 from ${taskInteractions}
+      where ${taskInteractions.companyId} = ${requestThreads.companyId}
+        and ${taskInteractions.id}::text = ${requestThreadAttempts.sourceId}
+        and ${taskInteractions.kind} = 'approve'
+        and ${taskInteractions.requestedByAgentId} = ${requestThreads.ownerAgentId})`,
     latestIsAttempt: sql<boolean>`${latest.messageId} = ${requestThreadAttempts.messageId}`, sourceActive: sourceIsActive(actor), actions: requestThreadAttempts.actions, sourceKind: requestThreadAttempts.sourceKind, sourceId: requestThreadAttempts.sourceId,
   }).from(requestThreads)
     .innerJoinLateral(latest, sql`true`)
@@ -293,19 +313,25 @@ async function summaries(tx: Executor, actor: RequestThreadActor, id?: string, f
     .where(and(requestThreadVisibleTo(actor), id ? eq(requestThreads.id, id) : undefined, functionId ? inArray(requestThreads.sourceTaskId,
       tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, actor.companyId), eq(tasks.businessFunctionId, functionId)))) : undefined))
     .orderBy(desc(latest.at), asc(requestThreads.id));
-  return Promise.all(rows.map(async ({ at, incoming, read, actions, currentAttemptId, sourceKind, sourceId, sourceActive, latestIsAttempt, ...rest }) => {
+  return Promise.all(rows.map(async ({ at, incoming, read, actions, currentAttemptId, sourceKind, sourceId, sourceActive, latestIsAttempt, requestedByOwner, decided, ...rest }) => {
     const feedback = sourceActive && sourceKind === "interaction" && sourceId && actions?.some(action => action.optional)
       ? await requestFeedbackState(tx, actor.companyId, actor.userId, sourceId) : null;
     const expiredFeedback = feedback === "expired" && latestIsAttempt;
     const feedbackOpen = sourceActive && (!feedback || feedback === "open") && await ruleSourceIsActive(tx, actor.companyId, sourceKind, sourceId);
     const authorized = (feedbackOpen ? actions ?? [] : []).filter((action) => can(actor.role, action.capability));
+    const inactiveTaskNotice = !feedbackOpen && sourceKind === "task" && latestIsAttempt && rest.sender.kind === "system";
     const summary: RequestThreadSummary = {
       kind: "request", ...rest, updatedAt: at.toISOString(),
+      // A live replacement already stored before the handoff fix needs a decision now.
+      ...(((latestIsAttempt && currentAttemptId && feedbackOpen) || decided) && { waitingReason: null }),
+      ...(feedbackOpen && latestIsAttempt && sourceKind === "interaction" && requestedByOwner && rest.sender.kind === "system" ? { viaOwner: true as const } : {}),
       approvalAttemptId: authorized.some((action) => !action.optional && (action.key === "approve" || action.key === "held_tool"))
         ? currentAttemptId : null,
+      ...(inactiveTaskNotice && { inactiveTaskNotice: true }),
+      ...(decided && !currentAttemptId && { decisionRecorded: true }),
       hasOpenAttempt: feedbackOpen && currentAttemptId !== null,
       ...(expiredFeedback ? { expiredFeedback: true } : {}),
-      unread: !expiredFeedback && incoming !== null && incoming > (read ?? 0), needsAction: authorized.some((action) => !action.optional),
+      unread: !expiredFeedback && !inactiveTaskNotice && incoming !== null && incoming > (read ?? 0), needsAction: authorized.some((action) => !action.optional),
     };
     const source = feedbackOpen && sourceKind && sourceId
       ? { kind: sourceKind, id: sourceKind === "task" ? rest.sourceTaskId ?? sourceId : sourceId } : null;
@@ -431,13 +457,17 @@ export function createRequestThreadReads(db: Database) {
         const interaction = messages.find((message) => message.attempt?.id === result.currentAttemptId)?.interaction;
         // Held decisions have their own task for routing. Link to the work that raised
         // the decision only when it belongs to the same function and is visible to this reader.
+        // A receipt can still link to the source, but must never restore a live interaction.
+        const receipt = messages.at(-1)?.receipt;
+        const originInteraction = interaction ?? (!result.currentAttemptId && receipt
+          ? messages.find(message => message.attempt?.id === receipt.attemptId)?.interaction : undefined);
         const wrapper = alias(tasks, "decision_task");
-        const [origin] = interaction?.sourceRunId && interaction.payload.closesTask === true
+        const [origin] = originInteraction?.sourceRunId && originInteraction.payload.closesTask === true
           ? await tx.select({ identifier: tasks.identifier }).from(runs)
             .innerJoin(tasks, and(eq(tasks.id, runs.taskId), eq(tasks.companyId, actor.companyId)))
-            .innerJoin(wrapper, and(eq(wrapper.id, interaction.taskId), eq(wrapper.companyId, actor.companyId),
+            .innerJoin(wrapper, and(eq(wrapper.id, originInteraction.taskId), eq(wrapper.companyId, actor.companyId),
               eq(wrapper.businessFunctionId, tasks.businessFunctionId)))
-            .where(and(eq(runs.id, interaction.sourceRunId), eq(runs.companyId, actor.companyId), mailVisibleTo(actor.userId)))
+            .where(and(eq(runs.id, originInteraction.sourceRunId), eq(runs.companyId, actor.companyId), mailVisibleTo(actor.userId)))
           : [];
         const activeReview = messages.find(m => m.attempt?.id === result.currentAttemptId)?.review;
         const activeEffect = (interaction?.payload as ApprovePayload | undefined)?.effect;
@@ -450,6 +480,12 @@ export function createRequestThreadReads(db: Database) {
           ...(origin && { originTaskIdentifier: origin.identifier }),
           ...result.summary, supportsReviewFeedback: true, source: result.source, interaction: interaction ? toTaskInteraction(interaction) : null, currentAttemptId: result.currentAttemptId, actions: result.actions,
           messages: messages.map(({ sharedDocument, reviewedDocument, review, markdown, documentTitle, interaction: source, ...message }, index) => {
+            // Scheduled work is added after a goal is proposed. Read the refreshed terms
+            // of this exact approval without replacing authored messages or superseded attempts.
+            const proposal = source?.kind === "approve" ? source.payload as ApprovePayload : null;
+            const goalTerms = message.sender.kind === "system" && proposal?.effect?.kind === "set_goal" &&
+              (message.attempt?.id === result.currentAttemptId || message.attempt?.status === "accepted")
+              ? detailBeforeRule(proposal.detail) : null;
             const attachments = byMessage.get(message.id) ?? [];
             let authorizationLabel = review?.authorizationLabel;
             if (review && /^Approve revision \d+$/.test(authorizationLabel ?? "")) {
@@ -457,8 +493,8 @@ export function createRequestThreadReads(db: Database) {
               const effect = payload?.effect;
               const destination = effect?.kind === "send_out" && effect.move && names.get(effect.move.toStageId);
               authorizationLabel = effect?.kind === "send_out" && effect.scope ? reviewDecisionLabel(payload!) ?? "Approve this version"
-                : destination ? `Approve for ${destination}` : activeDestination && message.attempt?.id === result.currentAttemptId
-                  ? `Approve for ${activeDestination.name}` : "Approve this version";
+                : destination ? `Approve and move to ${destination}` : activeDestination && message.attempt?.id === result.currentAttemptId
+                  ? `Approve and move to ${activeDestination.name}` : "Approve this version";
             }
             const subject = source?.kind === "approve" && !review ? ApprovalSubject.safeParse(source.payload.subject).data : null;
             const document = message.receipt?.reviewSubmissionId ? receipts.get(message.receipt.reviewSubmissionId) : reviewedDocument && markdown !== null
@@ -467,7 +503,12 @@ export function createRequestThreadReads(db: Database) {
               ? { title: subject.title, body: subject.body, previousBody: subject.previousBody, documentType: subject.kind === "document" ? subject.documentType : undefined, decisionVersion: documentDecisionVersion(source.payload) }
               : !review && documentTitle && markdown !== null ? { title: documentTitle, body: markdown, previousBody: null } : undefined;
             return {
-              ...message, ...(sharedDocument && { sharedDocument }), ...(document ? { document } : {}),
+              // Use the interaction bound to this exact decision, never the function's current goal.
+              ...(message.sender.kind === "system" && message.attempt?.status === "accepted" && source?.status === "accepted" &&
+                (subject?.kind === "north_star" || subject?.kind === "plan") ? { acceptedSubject: subject } : {}),
+              ...(message.sender.kind === "system" && source?.kind === "approve" && result.summary.ownerAgentId &&
+                source.requestedByAgentId === result.summary.ownerAgentId ? { viaOwner: true as const } : {}),
+              ...message, ...(goalTerms && { body: goalTerms }), ...(sharedDocument && { sharedDocument }), ...(document ? { document } : {}),
               attempt: message.attempt && result.inactiveAttemptId === message.attempt.id
               ? { ...message.attempt, status: "cancelled" as const, outcome: "closed" } : message.attempt,
               review: review ? { ...review, authorizationLabel: authorizationLabel ?? review.authorizationLabel, ownerView: review.ownerView ?? { primary: review.material === "preview" ? "preview" : review.assetId && attachments.some(file => file.assetId === review.assetId) ? "asset" : "document" }, title: documentTitle, markdown } : null, createdAt: message.createdAt.toISOString(), attachments,

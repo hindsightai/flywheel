@@ -1,3 +1,4 @@
+import { deliverableTitleSql } from "../repos/work-product-reads";
 import {
   workProducts, accessRequests, agentWakeupRequests, browserIdentities, budgetIncidents, companySecretProposals, documents, rules,
   taskActivity, taskComments, taskInteractions, tasks, requestThreadMessages, requestThreads, requestThreadSources, newId, type Database, type Executor, type Tx,
@@ -53,6 +54,7 @@ async function liveSystemSource(tx: Tx, actor: RequestThreadActor, row: MailboxR
     const [rule] = await tx.select().from(rules).where(and(eq(rules.companyId, companyId), eq(rules.id, source.rule.id))).for("update");
     return !!rule && await isRuleNoticeLive(tx, rule);
   }
+  if (source.kind === "publication") return false; // Derived from work outcomes, never a request to author.
   const decision = source.decision;
   switch (decision.kind) {
     case "access_request":
@@ -130,7 +132,7 @@ export function createRequestThreadReconciler(deps: {
       const revision = revisionId && await currentDeliverableRevisionOfTask(tx, companyId, effect.taskId, { lock: true });
       if (owner && revision && revision.revisionId === revisionId) {
         const notice = requestNotice(row);
-        const [product] = await tx.select({ title: workProducts.title }).from(workProducts)
+        const [product] = await tx.select({ title: deliverableTitleSql() }).from(workProducts)
           .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, revision.workProductId)));
         const subject = product?.title ? `Review ${product.title}` : "Review this version";
         await deps.interactions.publishExistingReviewWithin(tx, companyId, owner.id, interaction, {
