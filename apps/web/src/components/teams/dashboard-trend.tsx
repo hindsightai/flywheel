@@ -35,7 +35,7 @@ export function TrendChart({
   return (
     <article className="min-w-0 p-5 sm:p-7">
       <div className="flex items-start justify-between gap-3">
-        <h3 className="text-lg font-semibold">{widget.title}</h3>
+        <h3 className="text-balance break-words text-lg font-semibold">{widget.title}</h3>
         <select
           aria-label={t("chartPeriod")}
           value={windowDays}
