@@ -250,6 +250,15 @@ describe("SolutionDetail", () => {
   describe("the confirmation after a build", () => {
     beforeEach(() => jest.mocked(toast.success).mockClear());
 
+    it("routes a direct assignment to the work instead of promising a plan", async () => {
+      render("publish-a-daily-video", {}, [
+        { ...startRoutes[0]!, body: { ...made, assignmentIdentifier: "BRIEF-1" } }, startRoutes[1]!,
+      ]);
+      await userEvent.click(await screen.findByRole("button", { name: "Build this team" }));
+      await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/tasks/BRIEF-1"));
+      expect(screen.getByText("The Producer has your brief. Follow the work on the task.")).toBeVisible();
+    });
+
     it("says the team is built and that the lead writes the plan first, on an entry with no getting-started path", async () => {
       render("publish-a-daily-video", {}, startRoutes);
       await userEvent.click(await screen.findByRole("button", { name: "Build this team" }));
