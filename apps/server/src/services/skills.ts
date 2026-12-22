@@ -938,9 +938,12 @@ export function createSkillService(deps: SkillServiceDeps) {
         let text = { description: row.description, body };
         if (direct && mark?.builtIn && !row.teamId) {
           const variant = assignmentMethod(row.slug, body);
-          if (variant) {
+          if (variant !== undefined) {
             const stock = builtInOf(catalog).find(entry => entry.slug === row.slug);
-            if (stock && fileDigest(stock.files) === fileDigest(version)) text = variant;
+            if (stock && fileDigest(stock.files) === fileDigest(version)) {
+              if (variant === null) continue;
+              text = variant;
+            }
           }
         }
         out.push({ slug: row.slug, ...text, files, ...(row.id === ofStage?.id ? { ofStage: true as const } : {}), ...(ofNextIds.has(row.id) ? { nextStageSkillId: row.id } : {}), ...(mark?.builtIn ? { builtIn: true as const } : {}), ...(mark?.always ? { always: true as const } : {}) });
