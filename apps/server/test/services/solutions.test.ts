@@ -1272,8 +1272,9 @@ describe("the team starts working", () => {
   });
 
   it("writes each answer into the answers document, under the question it answers, and closes its task", () => withEntry(SEO_HELD, async () => {
-    // The job that holds the start is a setup task.
-    const seo = await ctx.services.solutions.instantiate(companyId, "automate-seo-strategy", { name: "", variables: {} }, { kind: "user", id: operatorId });
+    // The synthetic legacy entry has a different skill source from the installed channel.
+    // Give it a separate team so this test reaches the setup question.
+    const seo = await ctx.services.solutions.instantiate(companyId, "automate-seo-strategy", { name: "", variables: {}, team: { kind: "new", name: "Editorial" } }, { kind: "user", id: operatorId });
     const owed = await setupRequestsOf(ctx, companyId, seo.businessFunctionId);
     const question = owed.find(({ task }) => task.title === HOLDING_JOB.title)!;
     await answerSetupRequest(ctx, companyId, question.request, "https://example.com");
@@ -1892,7 +1893,9 @@ it("welcomes a custom team with the actual assignment before the lead starts", a
   const messages = await listCommentsForTask(ctx.db, companyId, made.introductionTaskId!);
   expect(messages).toHaveLength(1);
   const intro = messages[0]!.body;
-  expect(intro).toContain("Competitive intelligence");
+  const [subject] = await ctx.db.select().from(tasks).where(eq(tasks.id, made.introductionTaskId!));
+  expect(subject!.title).toContain("Competitive intelligence");
+  expect(intro).not.toContain("Competitive intelligence");
   expect(intro).toContain("competitive sales battlecards for Hindsight");
   expect(intro).toContain("Mem0, Zep and Letta");
   expect(intro).not.toContain("New team");
@@ -1909,7 +1912,7 @@ it("keeps a long multi-line assignment brief and treats its Markdown as text", a
   expect(message!.body).toContain("Review the purchase orders");
   expect(message!.body).not.toContain("![image](");
   expect(message!.body.length).toBeLessThan(700);
-  expect(message!.body).toContain("[agent profile]");
+  expect(message!.body).not.toContain("[agent profile]");
 });
 
 it("omits the temporary team name from the introduction when no name was chosen", async () => {
@@ -1923,6 +1926,24 @@ it("omits the temporary team name from the introduction when no name was chosen"
   expect(message!.body).toContain("Review customer feedback every Friday.");
 });
 
+it.each([
+  ["watch-competitors", "Generate competitive battlecards for the Hindsight sales team to help them win competitive deals against mem0, zep, and letta."],
+  ["run-a-youtube-channel", "Help first-time gardeners grow vegetables on a balcony."],
+])("uses the submitted brief in the %s welcome and Inbox preview when the form sends an empty want", async (key, additionalInstructions) => {
+  const made = await ctx.services.solutions.instantiate(companyId, key, {
+    name: "", variables: {}, want: "", answers: {}, additionalInstructions,
+  }, { kind: "user", id: operatorId });
+  const base = `/api/v1/companies/${companyId}/mailbox/threads`;
+  const page = await (await ctx.request("GET", base)).json();
+  const intro = page.items.find((item: { id: string }) => item.id === made.introductionTaskId);
+  expect(intro.preview.indexOf(additionalInstructions.slice(0, 40))).toBeLessThan(30);
+  expect(intro.preview).toContain(additionalInstructions.slice(0, 40));
+  const thread = await (await ctx.request("GET", base + "/" + made.introductionTaskId)).json();
+  expect(thread.items).toHaveLength(1);
+  expect(thread.items[0].body).toContain(additionalInstructions);
+  expect(thread.items[0].body).toContain("plan");
+});
+
 it("uses the catalog function when the user did not provide an assignment", async () => {
   const made = await pick();
   const [message] = await listCommentsForTask(ctx.db, companyId, made.introductionTaskId!);
@@ -1933,9 +1954,11 @@ it("introduces the lead in a replyable inbox subject before any run", async () =
   const made = await pick();
   expect(made.introductionTaskId).toBeTruthy();
   const messages = await listCommentsForTask(ctx.db, companyId, made.introductionTaskId!);
-  expect(messages[0]?.body).toContain("Hi boss, I’m your team lead");
+  expect(messages[0]?.body).toContain("You don’t need to reply now");
+  expect(messages[0]?.body).not.toContain("Hi boss");
+  expect(messages[0]?.body).toContain("inbox");
   expect(messages[0]?.authorKind).toBe("agent");
-  expect(messages[0]?.body).toContain(`[agent profile](/c/${made.organizationSlug}/agents/${messages[0]?.authorId})`);
+  expect(messages[0]?.body).not.toContain(`[agent profile](/c/${made.organizationSlug}/agents/${messages[0]?.authorId})`);
 });
 
 it("keeps subjects separate and delivers a retried boss reply only once", async () => {

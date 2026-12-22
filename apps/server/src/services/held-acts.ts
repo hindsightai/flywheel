@@ -1,3 +1,4 @@
+import { isNewTeamName } from "@hindsightai/shared";
 import { retryOnLockConflict } from "../db/errors";
 import { and, asc, eq, notInArray } from "drizzle-orm";
 import { businessFunctions, functionPathSteps, goals, newId, requestThreads, requestThreadSources, routines, tasks, teams, type Database, type Executor, type Tx } from "@hindsightai/db";
@@ -851,7 +852,10 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         const asks = [...(waiting?.asks ?? []), { agentId, change, reason }];
         const current = await activeNorthStarOf(tx, companyId, fn.id);
         const subject = { kind: "north_star" as const, businessFunctionId: fn.id, proposed: await northStarShown(tx, fn.id, change), current: current ? await northStarShown(tx, fn.id, current) : null };
-        const made = await openWithin(tx, agent, { title: `${current ? "Change" : "Set"} the north star: ${fn.name}`, detail: northStarProposalWords(fn, !current), businessFunctionId: fn.id, effect: { kind: "change_north_star", businessFunctionId: fn.id, change, agentId, reason, asks }, rule, subject }, open, reply?.proposal?.taskId);
+        // Before the first plan, a provisional function name can conceal the team the operator chose.
+        const team = !fn.planAcceptedAt && isNewTeamName(fn.name) ? await findTeam(tx, companyId, fn.teamId) : null;
+        const name = team && !isNewTeamName(team.name) ? team.name : fn.name;
+        const made = await openWithin(tx, agent, { title: `${current ? "Change the north star:" : "Review the North Star for"} ${name}`, detail: northStarProposalWords({ name }, !current), businessFunctionId: fn.id, effect: { kind: "change_north_star", businessFunctionId: fn.id, change, agentId, reason, asks }, rule, subject }, open, reply?.proposal?.taskId);
         const source = { kind: "interaction", id: made.id };
         const threadId = open ? (await findRequestThreadBySource(tx, companyId, source))?.id : reply?.proposal && reply.threadId;
         if (threadId) {
