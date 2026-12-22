@@ -39,7 +39,7 @@ export async function acceptedCheckpoint(db: Executor, companyId: string, agentI
 
 /** A visible open review of the exact deliverable, including one on a dependency-blocked task. */
 export async function visibleDocumentReview(db: Executor, viewer: RequestThreadActor, workId: string, documentId: string, revisionId: string) {
-  const [row] = await db.select({ threadId: requestThreads.id, taskId: taskInteractions.taskId })
+  const [row] = await db.select({ threadId: requestThreads.id, attemptId: requestThreadAttempts.id, taskId: taskInteractions.taskId })
     .from(requestThreadAttempts)
     .innerJoin(requestThreads, eq(requestThreads.id, requestThreadAttempts.threadId))
     .innerJoin(taskInteractions, and(eq(requestThreadAttempts.sourceKind, "interaction"), eq(requestThreadAttempts.sourceId, sql`${taskInteractions.id}::text`)))

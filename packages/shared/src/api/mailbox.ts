@@ -1,3 +1,4 @@
+import { ApprovalSubject } from "./approval-subject";
 import { OwnerDecisionBaseline } from "./owner-decision";
 import { DocumentReviewSubmit } from "./document-review";
 import { SharedMessageDocument } from "./request-message";
@@ -17,6 +18,7 @@ export const MailboxRow = z.object({
   view: z.enum(["required", "updates"]),
   since: z.string(),
   source: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("publication"), workProductId: z.uuid(), revisionId: z.uuid().optional(), title: z.string() }),
     z.object({ kind: z.literal("decision"), decision: InboxDecision }),
     z.object({ kind: z.literal("login"), identityId: z.string(), connectionId: z.string(), name: z.string(), taskId: z.uuid().optional() }),
     z.object({ kind: z.literal("task"), item: InboxItem }),
@@ -138,6 +140,8 @@ export type DecisionReceipt = z.infer<typeof DecisionReceipt>;
 export const SavedInboxMessage = z.object({ threadId: z.uuid(), body: z.string() });
 
 export const RequestThreadMessage = z.object({
+  acceptedSubject: ApprovalSubject.optional(),
+  viaOwner: z.literal(true).optional(),
   sharedDocument: SharedMessageDocument.optional(),
   id: z.uuid(),
   sender: RequestMessageSender,
@@ -156,6 +160,8 @@ export const RequestReplyIntent = z.enum(["reply", "question", "request_changes"
 export type RequestReplyIntent = z.infer<typeof RequestReplyIntent>;
 
 export const RequestThreadSummary = z.object({
+  /** Latest notice was posted by the system for the agent who requested this approval. */
+  viaOwner: z.literal(true).optional(),
   kind: z.literal("request"),
   id: z.uuid(),
   subject: z.string(),
@@ -165,6 +171,8 @@ export const RequestThreadSummary = z.object({
   waitingReason: RequestReplyIntent.nullable().optional(),
   approvalAttemptId: z.uuid().nullable().optional(),
   hasOpenAttempt: z.boolean().optional(),
+  decisionRecorded: z.boolean().optional(),
+  inactiveTaskNotice: z.boolean().optional(),
   expiredFeedback: z.boolean().optional(),
   sender: RequestMessageSender,
   teamSlug: z.string().nullable(),

@@ -1,3 +1,4 @@
+import { deliverableTitleSql } from "../repos/work-product-reads";
 import { amendedBaseline, assertAmendmentSource } from "../repos/owner-decision-baselines";
 import { nextStageOf } from "./stage-graph";
 import { findFunctionForUpdate } from "../repos/business-functions";
@@ -389,7 +390,6 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     } else if (row.kind === "approve" && (approval || status === "rejected")) {
       const revision = review ? ` (revision ${review.reviewerRevisionNumber})` : attempt.review ? ` (revision ${attempt.review.revisionNumber})` : "";
       const subject = attempt.review?.title || row.title;
-      const effect = attempt.review?.authorizationLabel;
       const terms = (row.payload as ApprovePayload).subject;
       const decision = approval ? "approved" : "declined";
       body = terms?.kind === "plan" ? `Plan ${decision} (revision ${terms.revisionNumber}).`
@@ -397,8 +397,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         : `${approval ? "Approved" : "Declined"} ${subject}${revision}.`;
       const action = (row.payload as ApprovePayload).effect;
       if (action?.kind === "send_out" && action.scope?.operation === "manual_handoff") {
-        body = `Handoff ${decision} for ${subject}${revision}.`;
-      } else if (effect && approval && !/^Approve revision \d+$/.test(effect)) body += `\n${effect}`;
+        body = `${approval ? "Approved" : "Declined"} ${subject}${revision} for manual delivery.`;
+      }
     } else if (row.kind === "approve" && status === "change_requested") {
       body = review ? `Requested revision of ${row.title} (revision ${review.reviewerRevisionNumber}).` : note;
     } else if (row.kind === "confirmation" || row.kind === "checkbox_confirmation") {
@@ -951,7 +951,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
 
   async function currentReviewPresentation(tx: Executor, companyId: string, workProductId: string, revisionId: string, assetId: string | null) {
     await findWorkProduct(tx, companyId, workProductId, { lock: true });
-    const [stage] = await tx.select({ title: workProducts.title, fields: workProducts.fields, review: pipelineStages.review }).from(workProducts)
+    const [stage] = await tx.select({ title: deliverableTitleSql(), fields: workProducts.fields, review: pipelineStages.review }).from(workProducts)
       .leftJoin(pipelineStages, eq(pipelineStages.id, workProducts.stageId))
       .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, workProductId)));
     const revision = stage?.review?.ownerView?.primary === "selection" && stage.review.ownerView.headings.length
@@ -989,7 +989,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     const nextStage = evidence && effectKind === "send_out" && !scope && !stage?.review?.authorizationLabel
       ? await nextStageOf(tx, { companyId, id: made.taskId, workProductId: evidence.workProductId }) : null;
     const review = evidence && ownerView && (effectKind === "complete_task" || effectKind === "send_out")
-      ? { ...evidence, ownerView, effectKind, ...(stage?.review?.decisionScope && { decisionScope: stage.review.decisionScope }), ...(stage?.title ? { title: stage.title } : {}), ...(stage?.review ? { material: stage.review.material } : {}), authorizationLabel: operationLabel ?? stage?.review?.authorizationLabel ?? (nextStage ? `Approve for ${nextStage.name}` : "Approve this version"), previewUrl: draft.previewUrl ?? null } : undefined;
+      ? { ...evidence, ownerView, effectKind, ...(stage?.review?.decisionScope && { decisionScope: stage.review.decisionScope }), ...(stage?.title ? { title: stage.title } : {}), ...(stage?.review ? { material: stage.review.material } : {}), authorizationLabel: operationLabel ?? stage?.review?.authorizationLabel ?? (nextStage ? `Approve and move to ${nextStage.name}` : "Approve this version"), previewUrl: draft.previewUrl ?? null } : undefined;
     const ids = fileIdsOfRequest(made.payload);
     const attachments = ids.length ? await tx.select({ id: artifacts.assetId }).from(artifacts)
       .where(and(eq(artifacts.companyId, companyId), inArray(artifacts.id, ids))) : [];

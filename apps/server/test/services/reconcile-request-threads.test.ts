@@ -209,7 +209,7 @@ it("opens one new turn if a task is assigned back to its previous recipient", as
   await ctx.db.transaction(async (tx) => {
     await tx.execute(sql`select now()`);
     expect((await assign(otherUser)).status).toBe(200);
-    expect(await detail()).toMatchObject({ currentAttemptId: null, unread: false });
+    expect(await detail()).toMatchObject({ currentAttemptId: null, unread: false, inactiveTaskNotice: true });
     const other = await ctx.services.mailboxConversations.list({ ...actor, userId: otherUser });
     expect(other.aliases?.[`task:${task.id}`]).toEqual(expect.any(String));
     expect(other.aliases?.[`task:${task.id}`]).not.toBe(threadId);

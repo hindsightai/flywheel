@@ -751,7 +751,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const requestThreadReads = createRequestThreadReads(deps.db);
   const requestThreadMutations = createRequestThreadService(deps.db, wakes, interactions, feedbackRouter, accessRequests.reuseVerifiedAccessWithin, teamBanks);
   const reconcileRequests = createRequestThreadReconciler({ db: deps.db, mailbox: legacyMailbox, interactions, wakes, log: deps.log });
-  const mailbox = createMailboxCounts(legacyMailbox, requestThreadReads);
+  const mailbox = createMailboxCounts(deps.db, legacyMailbox, requestThreadReads);
   const slackInboxWorker = createSlackInboxWorker({
     db: deps.db, publicUrl: config.webUrl, channels, tenancy: slots.TENANCY, log: deps.log,
     reconcile: (actor, since) => reconcileRequests.reconcile(actor, 40, since),
