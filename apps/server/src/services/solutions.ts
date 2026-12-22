@@ -1,4 +1,4 @@
-import { ASSIGNMENT_CHARTER, canStartDirectly } from "./single-owner";
+import { ASSIGNMENT_CHARTER, canStartDirectly, PLANNING_METHODS } from "./single-owner";
 import { createPackageUpgradeService } from "./package-upgrades";
 import { compilePackage, SolutionInstantiate as parsePick, type PackageApplyRequest, type PackagePreviewRequest, type EffectiveDefinition } from "@hindsightai/shared";
 import { packageCatalogSkill, shippedPackage, shippedPackages } from "@hindsightai/skills-catalog";
@@ -650,7 +650,10 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     // Every instance of a role, because a skill goes to all of them. Both Editors write a video.
     const agentsOfRole = new Map<string, string[]>();
     let leadAgentId: string | null = null;
-    for (const hire of installHiresOf(solution, values)) {
+    for (const preset of installHiresOf(solution, values)) {
+      // Restrict both harness delegation and Flywheel delegation on this hire.
+      const hire = direct ? { ...preset, role: { ...preset.role, canHire: false,
+        toolsDenied: [...new Set([...preset.role.toolsDenied, "Agent"])] } } : preset;
       const agent = await deps.agents.hireWithin(
         tx,
         companyId,
@@ -730,7 +733,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       const source = packageDefinition?.skills[declared.slug];
       const entry = source ? packageCatalogSkill(source) : deps.skills.entryFor(declared.slug, solution.key);
       if (!entry) throw new NotFoundError(`${solution.identity.name} declares a skill called ${declared.slug}, and nothing ships one`, { field: "skills", slug: declared.slug });
-      const holders = declared.roles.flatMap((role) => agentsOfRole.get(role) ?? []);
+      const holders = direct && PLANNING_METHODS.has(declared.slug) ? [] : declared.roles.flatMap((role) => agentsOfRole.get(role) ?? []);
       const skillId = await deps.skills.installForAgentsWithin(tx, companyId, teamId, entry, holders, actor);
       skillIds.push(skillId);
       skillIdOf.set(declared.slug, skillId);
