@@ -307,3 +307,17 @@ export async function updateKpiTarget(
   if (!row) throw new Error("update of kpis returned no row");
   return row;
 }
+
+/** A new key alone cannot distinguish a correction from a second whole-period total. */
+export async function currentAgentTotal(db: Executor, companyId: string, measureId: string, date: string, currency: string | null) {
+  const [row] = await db.select({ key: facts.observationKey, revision: facts.revision }).from(facts).where(and(
+    eq(facts.companyId, companyId), eq(facts.measureId, measureId), eq(facts.source, "agent"),
+    eq(facts.effectiveDate, date), currency ? eq(facts.currency, currency) : isNull(facts.currency),
+    isNull(facts.workProductId), isNull(facts.sourceSubjectId), isNotNull(facts.observationKey),
+    sql`${facts.dimensions} = '{}'::jsonb`,
+    sql`not exists (select 1 from ${facts} newer
+      where newer.company_id = ${facts.companyId} and newer.measure_id = ${facts.measureId}
+        and newer.observation_key = ${facts.observationKey} and newer.revision > ${facts.revision})`,
+  )).orderBy(desc(facts.createdAt)).limit(1);
+  return row;
+}

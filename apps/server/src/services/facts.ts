@@ -358,6 +358,10 @@ export function createFactService(deps: FactServiceDeps) {
     const revision = input.revision ?? 1;
     if (revision > 1 && !input.observationKey) throw new ValidationError("A correction names the original source observation.", { field: "observationKey" });
     if (input.observationKey) {
+      const wholePeriod = source === "agent" && measure.meaning?.subject === "function"
+        && measure.meaning.reading === "period_total" && !input.sourceSubjectId && !Object.keys(input.dimensions).length;
+      // Serialize across keys, including corrections that move a reading to another date.
+      if (wholePeriod) await repo.lockObservation(tx, companyId, measure.id, "");
       await repo.lockObservation(tx, companyId, measure.id, input.observationKey);
       const existing = await repo.observationRevision(tx, companyId, measure.id, input.observationKey, revision);
       if (existing) {
@@ -369,6 +373,15 @@ export function createFactService(deps: FactServiceDeps) {
           throw new ConflictError("That revision already contains a different reading. Send a new revision for a correction.", { field: "revision" });
         }
         return repo.toFact(existing);
+      }
+      if (wholePeriod && input.effectiveDate) {
+        const total = await repo.currentAgentTotal(tx, companyId, measure.id, input.effectiveDate, input.currency ?? null);
+        if (total && total.key !== input.observationKey) {
+          throw new ConflictError(
+            `A total already exists for ${input.effectiveDate}. To correct it use observationKey ${JSON.stringify(total.key)} and revision ${total.revision + 1}. For a separate source, specify its sourceSubjectId.`,
+            { field: "observationKey" },
+          );
+        }
       }
       if (revision > 1) {
         const prior = await repo.observationRevision(tx, companyId, measure.id, input.observationKey, revision - 1);
