@@ -170,3 +170,12 @@ describe("a task the agent filed closed", () => {
     expect(cancelled).toContain('A task you filed was cancelled: ACME-9 "Topic list".');
   });
 });
+
+it("keeps attribution honest in the opening of a private reply and preserves the collection window", () => {
+  const input = { ...base, privateTurns: [{ id: "t1", body: "Did the new route reduce delays?" }] };
+  const { prompt } = buildRunPrompt(input);
+  expect(prompt).toContain("including the first sentence");
+  expect(prompt).toContain("observed difference");
+  expect(prompt).toContain("shorter window");
+  expect(buildRunPrompt(base).prompt).not.toContain("including the first sentence");
+});
