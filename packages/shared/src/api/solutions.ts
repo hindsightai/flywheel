@@ -96,6 +96,12 @@ export const DEFAULT_TEAM_NAMES: Record<SolutionCategory, string> = {
 
 export const defaultTeamName = (category: SolutionCategory): string => DEFAULT_TEAM_NAMES[category];
 
+/** "New team", or "New team 2" and on: the name of a "Build your own" team before its plan names it. */
+export function isNewTeamName(name: string): boolean {
+  const base = defaultTeamName(ANY_WORK_CATEGORY);
+  return name === base || (name.startsWith(`${base} `) && /^[1-9][0-9]*$/.test(name.slice(base.length + 1)));
+}
+
 export const SolutionIdentity = z
   .object({
     /** The card title: what a person gets. The business function does not take it. */

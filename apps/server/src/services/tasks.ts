@@ -33,7 +33,7 @@ import type {
 import { SYSTEM_ACTOR, toolNamesInWords, type SolutionConnection, type WakeReason } from "@hindsightai/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { actorPair, sameActor, toActor } from "../db/actors";
-import { openTriggeredTask, type TriggeredTask } from "./triggered-tasks";
+import { openTriggeredTask, setupBrief, type TriggeredTask } from "./triggered-tasks";
 import { reach } from "./milestones";
 import { decodeCursor, encodeCursor } from "../db/cursor";
 import { isUniqueViolation, retryOnLockConflict } from "../db/errors";
@@ -843,7 +843,7 @@ export function createTaskService(deps: TaskServiceDeps) {
             blocked: step.blocked,
           })),
           checkout: checkout ? toTaskCheckout(checkout) : null,
-          fromSolution,
+          fromSolution: fromSolution && { ...fromSolution, brief: setupBrief(row.description) },
           origin: await originOf(tx, companyId, row, fromSolution),
           createdByRunId: row.createdByRunId,
           moves: await movesOfRow(tx, companyId, row),

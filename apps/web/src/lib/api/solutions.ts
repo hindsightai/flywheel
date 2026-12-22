@@ -76,7 +76,7 @@ export function useStartSolution() {
       plan ? apiFetch("/solutions/apply", { method: "POST", body: { ...plan, input }, schema: SolutionInstantiated }) :
       apiFetch(`/companies/${organizationId}/solutions/${encodeURIComponent(key)}/instantiate`, { method: "POST", body: input, schema: SolutionInstantiated }),
     // One call writes an organization, a team, a function, agents, routines and tasks, so everything is stale.
-    onSuccess: () => client.clear(),
+    onSuccess: () => { void client.invalidateQueries({ refetchType: "none" }); },
     onError: (err) => toastError(err),
   });
 }

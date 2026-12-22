@@ -345,7 +345,7 @@ export const TaskDetail = z
      * The catalog entry that wrote this task, for a task the system created. The opener names it in place of an author.
      * Null for every task an agent or a person created.
      */
-    fromSolution: z.object({ key: z.string(), name: z.string() }).nullable(),
+    fromSolution: z.object({ key: z.string(), name: z.string(), brief: z.string().optional() }).nullable(),
     /** Who asked for the task. Null when the walk reaches no person, routine or entry. */
     origin: TaskOrigin.nullable(),
     /** The agent run that created the task. Null for a task a person, a routine or an entry wrote. */

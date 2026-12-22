@@ -167,15 +167,17 @@ function answerLine(ask: SolutionAsk, answer: string | undefined): string {
 /** What the answers document says under a question the form showed and the boss skipped. */
 const LEFT_EMPTY = "The boss left this empty.";
 
-/** The introduction is sent before the first run. Quote the user's assignment, never setup answers or private instructions. */
-function welcomeWork(want: string | undefined, functionName: string): string {
-  const assignment = want?.trim().replace(/\s+/gu, " ");
+/** The catalog form sends an empty want when it only offers the instructions box.
+ * Prefer the explicit assignment when present. Never concatenate notes or connection answers. */
+function welcomeWork(input: Pick<PickInput, "want" | "additionalInstructions">, functionName: string): string {
+  const brief = input.want?.trim() || input.additionalInstructions?.trim();
+  const assignment = brief?.replace(/\s+/gu, " ");
   if (!assignment) return `I’ll put together a plan for your ${functionName}.`;
   const chars = Array.from(assignment);
   const excerpt = chars.length <= 240 ? assignment : chars.slice(0, 239).join("").replace(/\s+\S*$/u, "") + "…";
   // This appears in a Markdown message attributed to the lead. Keep user-supplied links and formatting literal.
   const quote = excerpt.replace(/[\\`*_{}[\]()<>~|]/gu, "\\$&");
-  return `I’ll start by researching your request and putting together a plan.\n\n> ${quote}`;
+  return `I’ll start with your brief: “${quote}”\n\nI’ll research what’s involved and draft a plan.`;
 }
 
 /** The heading of the entry the boss picked, in "What the boss told the team". */
@@ -933,11 +935,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         authorKind: "agent",
         authorId: introductionLeadId,
         body: [
-          teamName ? `Hi boss, I’m your team lead for ${teamName}.` : "Hi boss, I’m your team lead.",
-          welcomeWork(input.want, solution.identity.functionName),
-          "I’ll send you a message when I need your feedback.",
-          `If you want to see what I’m working on, you can visit my [agent profile](/c/${organization.slug}/agents/${introductionLeadId}).`,
-          "If you have any questions, you can always send me a message or reply to this one.",
+          welcomeWork(input, solution.identity.functionName),
+          "You don’t need to reply now. I’ll send a message to your inbox when I need your input.",
         ].join("\n\n"),
       });
     }
