@@ -18,7 +18,7 @@ const deliverable: NonNullable<WorkProductDetail["deliverable"]> = { documentId:
   revisions: [{ id: approved.revisionId, number: 2, createdAt: item.createdAt, author: null, taskId: null, note: null, mediaArtifactId: null, sameFileAs: null }] };
 const article = workProductDetail({ stage, approved, deliverable, outcome: { ...publishedOutcome(item.createdAt), revisionId: approved.revisionId, completedAt: null, status: "handed_over", open: true, confirmedAt: null, canConfirmPublication: true } });
 
-function render(detail: WorkProductDetail, terminals: WorkMemorySettings["policy"]["terminals"], mode: WorkMemorySettings["policy"]["mode"] = "all") {
+function render(detail: WorkProductDetail, terminals: WorkMemorySettings["policy"]["terminals"], mode: WorkMemorySettings["policy"]["mode"] = "all", pin?: string) {
   const base = api(`/companies/${ids.company}`);
   const path = base + "/work-products/" + detail.id;
   const settings = base + "/business-functions/" + detail.function.id + "/work-memory/" + detail.type.id;
@@ -29,7 +29,7 @@ function render(detail: WorkProductDetail, terminals: WorkMemorySettings["policy
     { method: "POST", path: path + "/confirm-publication", status: 200, body: detail },
     { method: "POST", path: path + "/work-memory-receipt", status: 200, body: { revisionId: ids.task3 } },
   ]);
-  return { calls, settings, ...renderWithProviders(<WorkProductPage workProductId={detail.id} />, { company: company() }) };
+  return { calls, settings, ...renderWithProviders(<WorkProductPage workProductId={detail.id} initialRevisionId={pin} />, { company: company() }) };
 }
 
 it("records independent bank evidence only after the settlement date agrees with this deal", async () => {
@@ -52,9 +52,11 @@ it("records independent bank evidence only after the settlement date agrees with
 it("records the observed publication time against the latest approved version", async () => {
   const { calls } = render(article, [publication]);
   const date = await screen.findByLabelText("Publication date and time (local time)");
-  expect(screen.getByText(/version 2 appeared/)).toBeInTheDocument();
+  expect(screen.getByText(/Pump maintenance.*version 2.*published/)).toBeInTheDocument();
+  expect(date.closest("section")).toHaveAttribute("id", "publication");
+  expect(screen.getByRole("button", { name: "Confirm publication" })).toBeDisabled();
   fireEvent.change(date, { target: { value: "2024-06-20T11:15" } });
-  await userEvent.click(screen.getByRole("button", { name: "Record receipt" }));
+  await userEvent.click(screen.getByRole("button", { name: "Confirm publication" }));
   expect(await screen.findByText("Receipt recorded.")).toBeInTheDocument();
   expect(calls.find(c => c.method === "POST")?.url).toMatch(/confirm-publication$/);
   expect(calls.find(c => c.method === "POST")?.body).toEqual({ revisionId: approved.revisionId,
@@ -80,4 +82,27 @@ it("keeps the configured pre-handoff publication receipt available for an author
   await userEvent.click(screen.getByRole("button", { name: "Record receipt" }));
   expect(await screen.findByText("Receipt recorded.")).toBeInTheDocument();
   expect(calls.find(call => call.method === "POST")?.url).toMatch(/work-memory-receipt$/);
+});
+
+it("offers the handoff on the pinned approved version with an editable local time", async () => {
+  render(article, [publication], "all", approved.revisionId);
+  expect(await screen.findByText("When was “Pump maintenance” (version 2) published?")).toBeVisible();
+  const date = await screen.findByLabelText("Publication date and time (local time)");
+  await userEvent.click(screen.getByRole("button", { name: "Use current time" }));
+  expect((date as HTMLInputElement).value).toMatch(/^\d{4}-\d\d-\d\dT/);
+  expect(screen.getByRole("button", { name: "Confirm publication" })).toBeEnabled();
+});
+
+it("does not expose a delivery action for an unavailable revision", async () => {
+  render(article, [publication], "all", ids.task3);
+  expect(await screen.findByText("This version is unavailable.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Confirm publication" })).toBeNull();
+  expect(screen.queryByText("Replace the seal")).toBeNull();
+});
+
+it("keeps the publication receipt tied to the version that went out", async () => {
+  render({...article, outcome: {...publishedOutcome(item.createdAt), revisionId: approved.revisionId, confirmedAt: item.createdAt,
+    delivery: { operation: "manual_handoff", actor: "owner", destination: "Owner", account: "owner", verifiedAt: null, blocker: null }}}, [publication], "all", approved.revisionId);
+  expect(await screen.findByText(/Pump maintenance · Version 2 ·/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Confirm publication" })).toBeNull();
 });
