@@ -181,6 +181,7 @@ export const queryKeys = {
    */
   teams: (companyId: string) => ["company", companyId, "teams"] as const,
   businessFunctions: (companyId: string) => ["company", companyId, "business-functions"] as const,
+  dashboardLifecycle: (companyId: string, functionId?: string) => ["company", companyId, "dashboard-lifecycle", functionId] as const,
   businessFunction: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId] as const,
   waiting: (companyId: string) => ["company", companyId, "waiting"] as const,
   /** What a delete of one function or one team removes. The dialog reads it each time it opens. */

@@ -296,6 +296,14 @@ describe("Sidebar, what needs the person", () => {
     expect(row).toHaveAccessibleName("Inbox");
   });
 
+  it("distinguishes a provisional function from a command to create another team", async () => {
+    const fn = businessFunction({ name: "New team 2", milestones: [{ key: "installed", reachedAt: "2026-12-20T00:00:00Z" }] });
+    renderSidebar("/c/acme/teams/video-production", { teams: [team()], functions: [fn] });
+    const link = await screen.findByRole("link", { name: "Function setup" });
+    expect(link.getAttribute("href")).toContain(fn.slug);
+    expect(link).not.toHaveAttribute("title", "New team 2");
+  });
+
   it("marks a team working only while one of its agents has a running run", async () => {
     renderSidebar("/c/acme/teams/video-production", { teams: [team()], functions: [businessFunction({ status: "running" })] });
     const trigger = await screen.findByRole("button", { name: /Change team/ });

@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { and, eq, gte, or, sql as dsql } from "drizzle-orm";
 import type postgres from "postgres";
-import { agents, agentWakeupRequests, documentRevisions, pipelineStages, runs, taskActivity, taskComments, taskInteractions, tasks, users, workProductActivity, workProducts, type Executor } from "@hindsightai/db";
+import { agents, agentWakeupRequests, documents, documentRevisions, pipelineStages, runs, taskActivity, taskComments, taskInteractions, tasks, users, workProductActivity, workProducts, type Executor } from "@hindsightai/db";
 import {
   heldRequestFacts,
   OrganizationEvent,
@@ -220,6 +220,24 @@ async function describeWorkProduct(db: Executor, notice: Extract<OrganizationNot
 
 /** Reads the row a notice names and writes the event a page reads. Null when there is nothing to say. */
 export async function describeNotice(db: Executor, notice: OrganizationNotice): Promise<PublishedEvent | null> {
+  if (notice.source === "revision") {
+    const [row] = await db.select({ workProductId: documents.ownerId, at: documentRevisions.createdAt })
+      .from(documentRevisions).innerJoin(documents, eq(documentRevisions.documentId, documents.id))
+      .where(and(eq(documentRevisions.id, notice.id), eq(documentRevisions.companyId, notice.companyId),
+        eq(documents.companyId, notice.companyId), eq(documents.ownerKind, "work_product"))).limit(1);
+    if (!row) return null;
+    return {
+      event: OrganizationEvent.parse({ ...base(notice.id, notice.companyId, row.at),
+        type: "work_product.revised", workProductId: row.workProductId }),
+      audience: { taskId: null, answeredBy: null },
+    };
+  }
+  if (notice.source === "hire") {
+    const [agent] = await db.select({ id: agents.id }).from(agents)
+      .where(and(eq(agents.companyId, notice.companyId), eq(agents.id, notice.id))).limit(1);
+    if (!agent) return null;
+    return { event: OrganizationEvent.parse({ ...base(agent.id, notice.companyId, new Date()), type: "agent.hired" }), audience: { taskId: null, answeredBy: null } };
+  }
   if (notice.source === "run") return describeRun(db, notice);
   if (notice.source === "activity") return describeActivity(db, notice);
   return describeWorkProduct(db, notice);
