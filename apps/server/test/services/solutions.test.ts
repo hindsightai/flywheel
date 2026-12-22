@@ -2062,6 +2062,9 @@ it("starts one unstaged assignment for an open brief and leaves declared workflo
     expect(rows[0]!.description).toContain(want);
     expect(rows[0]!.description).toContain("Keep these internal.");
     expect(made.taskIds).toEqual([rows[0]!.id]);
+    const [owner] = await lab.db.select().from(agents).where(eq(agents.id, made.agentIds[0]!));
+    expect(owner!.harness?.config.toolsDenied).toContain("Agent");
+    expect((await lab.services.skills.forAgent(company.id, owner!.id)).map(skill => skill.slug)).not.toContain("writing-the-first-plan");
     expect(made.assignmentIdentifier).toBe(rows[0]!.identifier);
     const {readDashboardLifecycle} = await import("../../src/services/function-dashboard");
     const dashboard = await readDashboardLifecycle(lab.db, company.id, made.businessFunctionId);
