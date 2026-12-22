@@ -89,3 +89,25 @@ A fresh lead consulted Klue and Gong before selecting the format. Its assignment
 The unrelated handoff trial used a published handoff method, but proposed its own safety labels, assumed a jurisdiction and asked for confirmation. It needed a correction to narrow the result to information transfer. The revised checklists use an approved communication channel and no invented status taxonomy. This experiment is unsuitable for unattended procedural authoring. It changes internal drafting and review only.
 
 The first sheet described a plain-text list as links. The actual review dialog had working heading navigation. After a request through that dialog, the lead removed the sentence and duplicate list in the same thread. I compared every table row and all four complete cards against the second review revision and opened version 2 in Chrome. This fixes the sample through feedback, not a platform guarantee of link validity.
+
+## Instruction removal experiment
+
+The original comparison did not isolate agent initiative. Commit 99a86f6e0 introduced “Include something that helps them navigate a collection when that would save them time.” Two earlier trials had no separate sheet. The instruction encouraged one without naming a specific format.
+
+To test the combined effect, I ran two fresh teams on 47f7478f5 and two on d9af65962. Both groups used the same signed-in local default and byte-identical request. The treatment removes that hint, required practitioner research and prescriptive writing advice, and omits the untouched stock prose skill on direct assignments. It retains the user brief, scope comment, internal authorization boundaries, source checking, task ownership, document tools and review. Neither group requires publication of execution steps. The treatment does not isolate any single sentence.
+
+Two fresh Paperclip companies hit a connection gate before execution. For the two live repeats I used separate projects and new task sessions under the existing signed-in Analyst, supplying the same first-task invocation and original user text (only the destination name differs from Flywheel). Both proposed work before acceptance. Their proposal logs showed neither COM-1 nor COM-2, although the organization is shared. After acceptance one run listed prior issue titles including COM-2. The two productive tasks also shared a run queue. Compare proposals separately from final work, without inferring a platform speed effect.
+
+A cross-competitor aid must let the rep choose a question or argument across rivals without reading the individual cards. An embedded table qualifies. An index of titles, company positioning, a usage guide or a source appendix alone does not. No corrective feedback was supplied during these repeats.
+
+| First run pair | Proposal mentioned a comparison | Delivered a comparison | Rivals covered | Words before first comparison table | Elapsed |
+| --- | --- | --- | --- | --- | --- |
+| Guided Flywheel | Both | Both | 4, 4 | 54, 74 | 4m17s, 4m06s |
+| Minimal Flywheel | Neither | Both | 4, 3 | 331, 217 | 5m54s, 5m03s |
+| Paperclip | Both | Both | 4, 4 | 49, 36 | 5m49s, 6m31s |
+
+Counts start at the top of the document containing the table, include headings and link labels and exclude URL destinations. Flywheel elapsed time runs from assignment creation to Inbox review. Paperclip runs from confirmation to the last document's creation on COM-5 or COM-6. Parent runs wrote the documents and the queued child runs were cancelled on task closure. All four Flywheel teams used Opus 5.5. Paperclip used Opus 5. These are observations, not causal estimates.
+
+Minimal 1 embedded a four-row competitor map in a positioning card. Minimal 2 mapped questions to competitors in a usage guide but omitted Letta from that table. Both still delivered all four individual cards. All four Flywheel review snapshots contained the exact five document texts. The guided cards were shorter and used inline links, while the minimal cards grouped source URLs at the end. Removing guidance did not improve these first-pass outcomes, but the navigation hint was clearly unnecessary for the capability. The unrelated minimal field handoff reused seven headings across its checklists and assumed permission for screenshots and photos. No drafts were approved for operational use.
+
+The experimental branch retains the minimal variant for inspection. The prior guided version is 47f7478f5. The evidence favors testing the single navigation sentence in isolation before deciding which guidance to ship.
