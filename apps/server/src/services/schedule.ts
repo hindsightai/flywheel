@@ -115,7 +115,7 @@ export async function scheduleWarningsOf(db: Executor, companyId: string, goal: 
 /** The scheduled work of a goal in words, for the request of the goal. */
 export async function goalScheduleInWords(db: Executor, companyId: string, goalId: string): Promise<string> {
   const planned = (await plannedOfGoal(db, companyId, goalId)).filter((row) => row.status === "scheduled");
-  if (planned.length === 0) return "No work is on the schedule for this goal yet.";
+  if (planned.length === 0) return "No scheduled tasks are linked to this target.";
   const zone = planned[0]!.businessFunctionId ? await zoneOf(db, planned[0]!.businessFunctionId) : "UTC";
   return [`Work on the schedule for this goal:`, ...planned.map((row) => `- ${row.title}, starts ${startWords(row.startsAt!, zone)}`)].join("\n");
 }

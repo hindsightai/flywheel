@@ -16,6 +16,8 @@ import type { Logger } from "../log";
 import { findAgent, listAgents, type AgentRow } from "../repos/agents";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
 import { findRevisionById, listDocumentLinesByOwner, listDocumentsByOwner } from "../repos/documents";
+import { findWorkProduct } from "../repos/work-products";
+import { hasOwnerHandoff } from "../services/delivery-scope";
 import { functionOfTask, leadOfPipeline, pipelineOfFunction, scopeOfCall, stagesOfPipeline, teamOpenWork, teamsLedBy, skillOfTask, workProductOfTask } from "../repos/function-of-task";
 import { accountAnswersOfTask } from "../services/access-requests";
 import { slotOfTask } from "../services/connect-tasks";
@@ -606,6 +608,8 @@ export function createExecutor(deps: ExecutorDeps) {
     // Plan 2026-12-01, task 1.5: a run that writes the task of a next stage gets the skill of that stage, so it reads
     // the method that the agent of that stage follows. They are the next stages that the prompt gives in full.
     const workProduct = task ? await workProductOfTask(db, run.companyId, task.id) : null;
+    const deliverable = workProduct?.sendsOut ? await findWorkProduct(db, run.companyId, workProduct.id) : null;
+    const ownerHandoff = deliverable ? await hasOwnerHandoff(db, deliverable) : false;
     const nextStageSkillIds = (workProduct?.nextStageSkills ?? []).map((one) => one.skillId);
     // Plan 2026-11-24, Part B: the run of a task that a routine made reads the routine's skills with the agent's own.
     const routineOfTask = task?.routineRunId ? await findRoutineOfRun(db, run.companyId, task.routineRunId) : null;
@@ -706,7 +710,7 @@ export function createExecutor(deps: ExecutorDeps) {
             writtenBy: { by: task.createdByKind && task.createdById && task.createdByKind !== "system" ? await label(task.createdByKind, task.createdById) : null, at: task.createdAt.toISOString() },
             parent: parent ? { identifier: parent.identifier, title: parent.title } : null,
             children: children.map((c) => ({ identifier: c.identifier, title: c.title, status: c.status })),
-            workProduct,
+            workProduct: workProduct && ownerHandoff ? { ...workProduct, ownerHandoff } : workProduct,
             childResults,
             inputResults,
             revisionReviews: (await reviewsAwaitingRevision(db, run.companyId, task.id)).map(review => review.identifier),

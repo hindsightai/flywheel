@@ -20,6 +20,7 @@ export type TaskDone =
 
 /** The work product a task is one step of, as the prompt names it. */
 export interface TaskWorkProduct {
+  ownerHandoff?: boolean;
   ownerDecisions?: { id: string; threadId: string; scope: string; approved: string }[];
   definitionVersion?:number;
   definitionReason?:string;

@@ -169,6 +169,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
             ? { agent: { id: run.agentId, name: run.agentName }, task: { id: runTask.id, identifier: runTask.identifier, title: runTask.title }, since: (run.startedAt ?? run.createdAt).toISOString() }
             : null,
         flags: {
+          ...(row.revising && { revising: true }),
           waitingOnYou: row.outcome.canConfirmPublication || open.some((task) => waiting.has(task.id)),
           blocked: open.some((task) => task.status === "blocked"),
           blockedReason: open.map(reasonOf).find((reason) => reason !== null) ?? null,

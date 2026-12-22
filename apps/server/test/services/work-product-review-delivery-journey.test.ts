@@ -101,6 +101,7 @@ it.each([
   expect((await write(monday + " Chart attached.", original.currentRevisionId)).status).toBe(409);
   expect((await detail()).deliverable).toMatchObject({ body: friday, revisions: [expect.objectContaining({ number: 2 }), expect.objectContaining({ number: 1 })] });
   expect((await gates()).map(g => g.status)).toEqual(["revising"]);
+  expect((await detail()).flags.revising).toBe(true);
   const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, taskId));
   expect(wakes).toContainEqual(expect.objectContaining({ agentId: lead.lead, payload: expect.objectContaining({ sentBack: expect.objectContaining({
     documentReview: expect.objectContaining({ reviewerRevisionId: submission.result.documentReview.reviewerRevisionId }),
@@ -120,6 +121,7 @@ it.each([
   await ok(ctx.request("POST", second.path, { submissionId: newId(), revisionId: corrected.currentRevisionId,
     attemptId: second.target.attemptId, outcome: "approve", body: correctedBody, comments: [] }));
   expect((await gates()).map(g => g.status)).toEqual(["approved"]);
+  expect((await detail()).flags.revising).toBeFalsy();
   expect(await inbox(second.thread)).toMatchObject({ hasOpenAttempt: false });
   expect(await detail()).toMatchObject({ stage: { id: delivery.id }, deliverable: { body: correctedBody },
     outcome: { status: "authorized", delivery: { actor: "stage_owner", operation: "upload_draft" } } });

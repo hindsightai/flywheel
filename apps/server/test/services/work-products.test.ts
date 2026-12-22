@@ -109,7 +109,7 @@ describe("a version-bound inbox review", () => {
     const { target } = await (await ctx.request("GET", path)).json() as { target: { revisionId: string; attemptId: string } };
     expect(target.revisionId).toBe(original.row.currentRevisionId);
     expect((await ctx.services.workProducts.get(companyId, work.id, auth)).pendingDocumentReview).toMatchObject({
-      threadId: first.requestThreadId, revisionId: target.revisionId, revisionNumber: 1,
+      threadId: first.requestThreadId, attemptId: target.attemptId, revisionId: target.revisionId, revisionNumber: 1,
     });
     await t.aWrittenTask(work.id, stages.get("review")!, t.editor.id);
     const res = await ctx.request("POST", path, { revisionId: target.revisionId, attemptId: target.attemptId, submissionId: newId(),

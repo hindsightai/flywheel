@@ -25,7 +25,7 @@ export interface WorkProductFilters {
   published?: boolean | undefined;
   limit?: number | undefined;
   offset?: number | undefined;
-  order?: "dashboard" | undefined;
+  order?: "dashboard" | "active-first" | undefined;
 }
 
 export function buildWorkProductSearch(filters: WorkProductFilters): string {

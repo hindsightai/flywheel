@@ -306,6 +306,10 @@ export async function workProductOfTask(db: Executor, companyId: string, taskId:
     const next = forward[0];
     if ((others?.count ?? 0) > 0) done = { kind: "waits", open: others?.count ?? 0 };
     else if (forward.length > 1) done = { kind: "choice", owner: stages[at]?.owner ?? null, options: forward.map((stage) => stage.name), stages: await inFull(forward) };
+    // An owned terminal stage has no next edge. Completing its last task still finishes the work.
+    else if (!next && row.servedStageId === row.stageId && isTerminal(at) && stages[at]?.owner) {
+      done = row.isDeliverable ? { kind: "sends_out" } : { kind: "closes" };
+    }
     // A last stage with an owner is work. The server moves the work product into it, and its owner gets the written task.
     else if (next && isTerminal(stages.indexOf(next)) && !next.owner) done = row.isDeliverable ? { kind: "sends_out" } : { kind: "closes" };
     else if (next) {

@@ -181,6 +181,8 @@ export const FACTS: RegExp[] = [
   line("- When this task is done: (?:1 other task of it is|\\d+ other tasks of it are) open, so it does not move\\. Done on the last open task moves it\\."),
   line(`- When this task is done: it moves to ${V}\\.`),
   line(`- Next stage: ${V}, key ${V}, (?:owner ${V}|no owner)\\.(?: Its task: not written\\.| Its task is written: ${V}\\.)?`),
+  fixed("- The boss delivers the approved version. Prepare the copy for the boss. Flywheel handles approval and confirmation of delivery. No agent publishes it or sends it to an audience."),
+  fixed("- The boss already approved this version for manual delivery. Mark the preparation task done when the copy is ready. Flywheel then asks the boss to confirm delivery. Do not ask for approval again, send the copy or record delivery yourself."),
   fixed("- When this task is done: it goes out. A rule may hold the done for the boss first. Then the boss approves it, and the yes sends it out."),
   fixed("- When this task is done: it closes."),
   line(`- When this task is done: it does not move by itself\\. (?:${V} chooses|The stage owner chooses) the next stage: ${V}(?: or ${V})*\\.`),

@@ -305,6 +305,10 @@ describe("the work product a task is a step of", () => {
     const [anyAgent] = await ctx.db.select().from(agents).where(eq(agents.companyId, companyId)).limit(1);
     await ctx.db.update(pipelineStages).set({ ownerAgentId: anyAgent!.id }).where(eq(pipelineStages.id, (await stageOf("Published")).id));
     expect((await workProductOfTask(ctx.db, companyId, card.id))!.done).toMatchObject({ kind: "moves", to: "Published", owner: anyAgent!.name });
+    const last = (await stageOf("Published")).id;
+    await ctx.db.update(workProducts).set({ stageId: last }).where(eq(workProducts.id, workProduct.id));
+    await ctx.db.update(tasks).set({ workProductStageId: last }).where(eq(tasks.id, card.id));
+    expect((await workProductOfTask(ctx.db, companyId, card.id))!.done).toEqual({ kind: "sends_out" });
   });
 });
 

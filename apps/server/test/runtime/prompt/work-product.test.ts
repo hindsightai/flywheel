@@ -26,6 +26,31 @@ describe("the work product of a task in the prompt", () => {
     expect(built.prompt).not.toContain("where-we-win");
   });
 
+  it("distinguishes owner delivery from a stage that sounds like publication", () => {
+    for (const done of [{ kind: "moves", to: "Published" }, { kind: "sends_out" }] as const) {
+      const material = workProduct(done, { ownerHandoff: true, title: "Customer report", label: "Report" });
+      const { prompt } = buildRunPrompt({ ...base, task: { ...base.task, workProduct: material } });
+      expect(prompt).toContain("The boss delivers the approved version");
+      expect(prompt).not.toContain("the yes sends it out");
+      if (done.kind === "moves") expect(prompt).toContain('it moves to "Published"');
+    }
+  });
+
+  it("closes the preparation task only for the current owner-approved handoff", () => {
+    const prompt = (ownerHandoff: boolean, version: number, done: TaskWorkProduct["done"]) =>
+      buildRunPrompt({ ...base, task: { ...base.task, workProduct: workProduct(done, {
+        ownerHandoff, approved: { version, on: "2026-12-21" },
+        deliverable: { version: 3, writer: "Editor", writtenOn: "2026-12-20", note: null },
+      }) } }).prompt;
+    const ready = prompt(true, 3, { kind: "sends_out" });
+    expect(ready).toContain("The boss already approved this version");
+    expect(ready).toContain("Mark the preparation task done");
+    expect(ready).not.toContain("next task is to hand");
+    for (const other of [prompt(false, 3, { kind: "sends_out" }), prompt(true, 2, { kind: "sends_out" }), prompt(true, 3, { kind: "moves", to: "Check" })]) {
+      expect(other).not.toContain("Mark the preparation task done");
+    }
+  });
+
   it("says what done on the task does to its work product", () => {
     const said = (done: TaskWorkProduct["done"]) => buildRunPrompt({ ...base, task: { ...base.task, workProduct: workProduct(done) } }).prompt;
     expect(said({ kind: "sends_out" })).toContain("- When this task is done: it goes out. A rule may hold the done for the boss first. Then the boss approves it, and the yes sends it out.");
