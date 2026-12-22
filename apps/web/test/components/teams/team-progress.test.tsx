@@ -110,6 +110,36 @@ describe("TeamProgress", () => {
     expect(screen.queryByText("Subscribers")).toBeNull();
   });
 
+  it("fits short histories in the shortest offered range and respects a later explicit selection", async () => {
+    const layout = layoutFixture();
+    layout.revision = 0;
+    layout.definition.widgets = [{id:"volume",kind:"trend",title:"Received",chart:"line",periodDays:30,periodOptions:[30,7],
+      series:[{kind:"measure",id:measureIds.views}]}];
+    layout.definition.sections = [{id:"dashboard",kind:"widgets",widgetIds:["volume"]}];
+    const measure = series({measureId:measureIds.views,key:"received",name:"Received"},[0,2,null,1]);
+    mockFetch([{path:api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/progress`),body:progress({measures:[measure]})}]);
+    renderWithProviders(<FunctionDashboardWidgets fn={businessFunction()} layout={layout} teamSlug="operations" />, {company:company()});
+    const select = await screen.findByLabelText("Chart period");
+    expect(select).toHaveValue("7");
+    fireEvent.change(select,{target:{value:"30"}});
+    expect(select).toHaveValue("30");
+  });
+
+  it.each([null, 0, 14])("keeps a sparse default series compact without losing a reading of %s", async value => {
+    const layout = layoutFixture();
+    layout.revision = 0;
+    layout.definition.widgets = [{id:"elapsed",kind:"trend",title:"Elapsed minutes", chart:"line",periodDays:30,periodOptions:[7,30],
+      series:[{kind:"measure",id:measureIds.views}]}];
+    layout.definition.sections = [{id:"dashboard",kind:"widgets",widgetIds:["elapsed"]}];
+    const measure = series({measureId:measureIds.views,key:"elapsed",name:"Elapsed minutes"},[null,null,null,value]);
+    mockFetch([{path:api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/progress`),body:progress({measures:[measure]})}]);
+    renderWithProviders(<FunctionDashboardWidgets fn={businessFunction()} layout={layout} teamSlug="operations" />, {company:company()});
+    expect(await screen.findByText("Elapsed minutes")).toBeVisible();
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByText("View daily readings")).toBeNull();
+    expect(screen.getByText(value == null ? "No reading yet" : String(value))).toBeVisible();
+  });
+
   it.each(["line","bar"] as const)("renders an edited multi-series %s with a shared calendar and a table distinguishing zero from missing", async chart => {
     const layout: DashboardLayout = layoutFixture();
     layout.definition.widgets = [{id:"volume",kind:"trend",title:"Intake and resolutions", chart, periodDays:7,periodOptions:[7,30],
@@ -461,4 +491,121 @@ describe("TeamProgress with goal lines", () => {
     const chart = await screen.findByTestId("progress-chart");
     expect(within(chart).queryByTestId("goal-line")).toBeNull();
   });
+});
+
+it.each([[0,null,true,0],[1,null,false,0],[0,"2026-10-20T16:45:00.000Z",false,0],[0,"2026-10-20T16:45:00.000Z",true,1],[0,"2026-10-20T16:45:00.000Z",false,2]] as const)(
+  "compacts only untouched default publication trends (revision %s, last reading %s)", async (revision,lastReadAt,compact,days) => {
+    const layout = layoutFixture();
+    layout.revision = revision;
+    layout.definition.widgets = [{id:"volume",kind:"trend",title:"Reports published",chart:"line",periodDays:30,periodOptions:[7,30],
+      series:[{kind:"measure",id:measureIds.views}]}];
+    layout.definition.sections = [{id:"reports",kind:"widgets",widgetIds:["volume"]}];
+    const measure = series({measureId:measureIds.views,key:"published",name:"Reports published",countsAllPublished:true,lastReadAt},[0,0,0,0]);
+    measure.points.forEach((point, i) => { point.readings = i >= measure.points.length - days ? 1 : 0; point.value = point.readings; });
+    mockFetch([{path:api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/progress`),body:progress({measures:[measure]})}]);
+    renderWithProviders(<FunctionDashboardWidgets fn={businessFunction()} layout={layout} teamSlug="finance" />, {company:company()});
+    await screen.findByText("Reports published");
+    if (compact) {
+      expect(screen.getByText(days ? "1" : "0")).toBeVisible();
+      expect(screen.queryByLabelText("Chart period")).toBeNull();
+    } else expect(screen.getByLabelText("Chart period")).toBeVisible();
+  },
+);
+
+it("shows actual supporting readings while an unedited dashboard awaits its primary result", async () => {
+  const layout = layoutFixture(true);
+  layout.revision = 0;
+  layout.definition = {
+    width: "reading", showStrategy: true, sections: [{ kind: "widgets", id: "home", widgetIds: ["primary"] }],
+    widgets: [{ kind: "trend", id: "primary", title: "Renewals", series: [{ kind: "measure", id: measureIds.views }], chart: "line", periodDays: 30, periodOptions: [7, 30] }],
+  };
+  const body = progress({ measures: [
+    series({ key: "renewals", name: "Renewals", measureId: measureIds.views }, []),
+    series({ key: "eligible", name: "Eligible accounts", measureId: measureIds.engaged }, [0]),
+    series({ key: "closed", name: "Missing data", measureId: measureIds.watched }, []),
+  ] });
+  mockFetch([{ path: api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/progress`), body }]);
+  renderWithProviders(<FunctionDashboardWidgets fn={businessFunction()} layout={layout} teamSlug="test" />, { company: company() });
+  expect(await screen.findByText("Eligible accounts")).toBeVisible();
+  expect(screen.getByText("0")).toBeVisible();
+  expect(screen.getByText("No reading yet")).toBeVisible();
+  expect(screen.queryByText("Missing data")).toBeNull();
+});
+
+it.each(["UTC", "Pacific/Auckland"])("keeps the reporting day labelled with its source zone %s on compact readings", async timezone => {
+  const layout = layoutFixture(true);
+  layout.revision = 0;
+  layout.definition = {
+    width: "reading", showStrategy: true, sections: [{ kind: "widgets", id: "home", widgetIds: ["primary"] }],
+    widgets: [{ kind: "trend", id: "primary", title: "Shipments", series: [{ kind: "kpi", id: kpiIds.views }], chart: "line", periodDays: 30, periodOptions: [7, 30] }],
+  };
+  const metric: NonNullable<ProgressMeasure["metric"]> = {
+    kpiId: kpiIds.views, question: "How many shipped?", subject: "function", calculation: "latest",
+    timezone, currency: null, period: { from: "2026-09-21", to: days[3]! }, headline: { day: days[0]!, value: 0 },
+    coverage: { observed: 1, due: 1, missed: 0, unattributed: 0 }, status: "observed", reason: null,
+  };
+  const body = progress({ measures: [series({ key: "shipped", name: "Shipments", measureId: measureIds.views, metric }, [0])] });
+  mockFetch([{ path: api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/progress`), body }]);
+  renderWithProviders(<FunctionDashboardWidgets fn={businessFunction()} layout={layout} teamSlug="test" />, { company: company() });
+  expect(await screen.findByText("Shipments")).toBeVisible();
+  expect(screen.getByText(new RegExp(timezone))).toBeVisible();
+  expect(screen.getByText("0")).toBeVisible();
+});
+
+it("keeps an unmeasured result distinct from zero while the team is working", async () => {
+  const layout = layoutFixture(true);
+  layout.revision = 0;
+  layout.definition = {
+    width: "reading", showStrategy: true, sections: [{ kind: "widgets", id: "home", widgetIds: ["main"] }],
+    widgets: [{ kind: "trend", id: "main", title: "Parcels returned", series: [{ kind: "measure", id: measureIds.views }], chart: "line", periodDays: 30, periodOptions: [7,30] }],
+  };
+  const body = progress({measures: [series({measureId: measureIds.views, name: "Parcels returned", key: "returns", lastReadAt: null}, [])]});
+  mockFetch([{ path: api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/progress`), body }]);
+  renderWithProviders(<FunctionDashboardWidgets fn={businessFunction()} layout={layout} teamSlug="test" teamWorking />, {company:company()});
+  expect(await screen.findByText("Parcels returned")).toBeVisible();
+  expect(screen.getByText("Awaiting the first reading")).toBeVisible();
+  expect(screen.queryByText("0")).toBeNull();
+});
+
+it("retains observed supporting readings when the first primary reading arrives", async () => {
+  const layout = layoutFixture(true);
+  layout.revision = 0;
+  layout.definition = {
+    width: "reading", showStrategy: true, sections: [{ kind: "widgets", id: "home", widgetIds: ["primary"] }],
+    widgets: [{ kind: "trend", id: "primary", title: "Renewals", series: [{ kind: "measure", id: measureIds.views }], chart: "line", periodDays: 30, periodOptions: [7, 30] }],
+  };
+  const body = progress({ measures: [
+    series({ key: "renewals", name: "Renewals", measureId: measureIds.views }, [9]),
+    series({ key: "eligible", name: "Eligible accounts", measureId: measureIds.engaged }, [0]),
+    series({ key: "closed", name: "Missing data", measureId: measureIds.watched }, []),
+  ] });
+  mockFetch([{ path: api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/progress`), body }]);
+  renderWithProviders(<FunctionDashboardWidgets fn={businessFunction()} layout={layout} teamSlug="test" />, { company: company() });
+  expect(await screen.findByText("Eligible accounts")).toBeVisible();
+  expect(screen.getByText("0")).toBeVisible();
+  expect(screen.getByText("9")).toBeVisible();
+  expect(screen.getByRole("heading", {name: "Renewals"})).toBeVisible();
+  expect(document.querySelectorAll("time")).toHaveLength(1);
+  expect(screen.queryByText("Missing data")).toBeNull();
+});
+
+it("compares sparse observations by their actual dates and keeps only matching series", async () => {
+  const layout = layoutFixture(true);
+  layout.revision = 0;
+  layout.definition = {
+    width: "reading", showStrategy: true, sections: [{ kind: "widgets", id: "home", widgetIds: ["primary"] }],
+    widgets: [{ kind: "trend", id: "primary", title: "Harvest", series: [{ kind: "measure", id: measureIds.views }], chart: "line", periodDays: 30, periodOptions: [7,30] }],
+  };
+  const body = progress({ measures: [
+    series({ measureId:measureIds.views, name:"Harvest", key:"harvest" }, [85,null,null,90]),
+    series({ measureId:measureIds.engaged, name:"Losses", key:"losses" }, [2,null,null,0]),
+    series({ measureId:measureIds.watched, name:"Other week", key:"other" }, [1,2,null,null]),
+  ] });
+  mockFetch([{path:api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/progress`),body}]);
+  renderWithProviders(<FunctionDashboardWidgets fn={businessFunction()} layout={layout} teamSlug="test" />, {company:company()});
+  const table = await screen.findByRole("table", {name:"Recorded results"});
+  expect(table).toHaveTextContent("Harvest8590");
+  expect(table).toHaveTextContent("Losses20");
+  expect(table).not.toHaveTextContent("Other week");
+  expect(screen.getByLabelText("Chart period")).toBeVisible();
 });

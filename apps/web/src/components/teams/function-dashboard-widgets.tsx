@@ -14,7 +14,7 @@ import { measureItems, type MeasureItem } from "./team-progress";
 import { DashboardInventory } from "./dashboard-inventory";
 import { SeriesPlot, TrendChart, seriesColors } from "./dashboard-trend";
 
-type Props = { fn: BusinessFunction; layout: DashboardLayout; teamSlug: string };
+type Props = { fn: BusinessFunction; layout: DashboardLayout; teamSlug: string; teamWorking?: boolean; hasActiveWork?: boolean };
 type MetricWidget = Exclude<DashboardWidget, { kind: "inventory" }>;
 type Trend = Extract<MetricWidget, { kind: "trend" }>;
 
@@ -26,6 +26,24 @@ function multipleReadings(items: MeasureItem[], days: number) {
   const series = items.map((item) => new Map(item.measure.points.slice(-days).map((point) => [point.day, point.value])));
   const dates = [...new Set(series.flatMap((values) => [...values.keys()]))].sort().reverse();
   return dates.map((date) => ({ date, values: series.map((s) => s.get(date)) }));
+}
+
+function Period({widget, days, onDays}: {widget: Trend; days: number; onDays: (days: number) => void}) {
+  const t = useTranslations("progress");
+  return (
+        <select
+          aria-label={t("chartPeriod")}
+          value={days}
+          onChange={(e) => onDays(Number(e.target.value))}
+          className="rounded-md border border-border bg-card px-2 py-1.5 text-xs"
+        >
+          {widget.periodOptions.map((n) => (
+            <option key={n} value={n}>
+              {t("lastDays", { days: n })}
+            </option>
+          ))}
+        </select>
+  );
 }
 
 function MultiTrend({
@@ -44,18 +62,7 @@ function MultiTrend({
     <article className="min-w-0 p-5 sm:p-7">
       <div className="flex items-center justify-between">
         <h3 className="text-lg font-semibold">{widget.title}</h3>
-        <select
-          aria-label={t("chartPeriod")}
-          value={days}
-          onChange={(e) => onDays(Number(e.target.value))}
-          className="rounded-md border border-border bg-card px-2 py-1.5 text-xs"
-        >
-          {widget.periodOptions.map((n) => (
-            <option key={n} value={n}>
-              {t("lastDays", { days: n })}
-            </option>
-          ))}
-        </select>
+        <Period widget={widget} days={days} onDays={onDays} />
       </div>
       <ul className="mt-2 flex flex-wrap gap-x-4 text-sm">
         {items.map((item, index) => (
@@ -96,8 +103,15 @@ function MultiTrend({
   );
 }
 
-function Reading({ item, title }: { item: MeasureItem; title: string }) {
+function ReadingDate({ item }: { item: MeasureItem }) {
+  if (!item.latest) return null;
+  const zone = item.measure.metric?.timezone;
+  return <time dateTime={item.latest.day}>{day(item.latest.day)}{zone && ` · ${zone.replaceAll("_", " ")}`}</time>;
+}
+
+function Reading({ item, title, sharedDate }: { item: MeasureItem; title: string; sharedDate?: boolean }) {
   const t = useTranslations("progress");
+  const note = item.measure.metric?.reason ?? (!item.latest ? t("noReading") : "");
   return (
     <div className="py-3">
       <div className="flex items-baseline justify-between gap-3">
@@ -106,9 +120,9 @@ function Reading({ item, title }: { item: MeasureItem; title: string }) {
           {item.latest ? formatMeasureValue(item.latest.value, item.measure.unit, item.measure.metric?.currency) : "—"}
         </dd>
       </div>
-      <dd className="text-xs text-muted-foreground">
-        {item.latest && day(item.latest.day)} {item.measure.metric?.reason ?? (!item.latest ? t("noReading") : "")}
-      </dd>
+      {(!sharedDate || note) && <dd className="text-xs text-muted-foreground">
+        {!sharedDate && <ReadingDate item={item} />} {note}
+      </dd>}
     </div>
   );
 }
@@ -128,12 +142,18 @@ function resolvedItems(fn: BusinessFunction, report: FunctionProgress, widget: M
   });
 }
 
-function Metric({ fn, widget, aside }: { fn: BusinessFunction; widget: MetricWidget; aside: boolean }) {
+function Metric({ fn, widget, aside, defaultLayout, teamWorking }: { teamWorking: boolean; defaultLayout: boolean; fn: BusinessFunction; widget: MetricWidget; aside: boolean }) {
   const company = useCompany();
   const t = useTranslations("progress");
-  const [days, setDays] = useState(widget.kind === "trend" ? widget.periodDays : 30);
+  const [selectedDays, setDays] = useState<number>();
+  const days = selectedDays ?? (widget.kind === "trend" ? widget.periodDays : 30);
   const subject = widget.kind === "latest" && widget.workProductId ? { workProductId: widget.workProductId } : undefined;
-  const base = useQuery(progressQuery(company.id, fn.id, subject));
+  // A run may record several readings before its completion event invalidates progress.
+  // Only the default trend refreshes the shared report, and only during active work.
+  const base = useQuery({
+    ...progressQuery(company.id, fn.id, subject),
+    refetchInterval: teamWorking && defaultLayout && widget.kind === "trend" ? 10_000 : false,
+  });
   const measures =
     widget.kind === "trend" ? widget.series.flatMap((ref) => base.data?.measures.filter((m) => matchesSeries(m, ref)) ?? []) : [];
   const to = measures.find((m) => m.metric)?.metric?.period.to ?? base.data?.to;
@@ -166,10 +186,86 @@ function Metric({ fn, widget, aside }: { fn: BusinessFunction; widget: MetricWid
     const reading = <Reading item={items[0]} title={widget.title} />;
     return aside ? reading : <dl className="px-5 sm:px-7">{reading}</dl>;
   }
+  // A zero is an observation. Synthetic days before the first publication are not.
+  const { measure, goal } = items[0];
+  const observed = measure.points.filter(point => point.value !== null && point.readings > 0);
+  const simple = defaultLayout && widget.series.length === 1 && !goal && measure.target == null;
+  const olderHistory = measure.countsAllPublished && measure.lastReadAt && !observed.length;
+  if (simple && !olderHistory && observed.length < 2 && days === widget.periodDays) {
+    const reading = items[0];
+    // Keep other observations visible when the first primary reading arrives.
+    const recent = measureItems([fn], [result.data], null, () => "higher")
+      .filter(item => item.measure.key !== measure.key && item.latest &&
+        item.measure.points.some(point => point.readings > 0 && point.value !== null))
+      .sort((a, b) => b.latest!.day.localeCompare(a.latest!.day))
+      .slice(0, 3);
+    const waiting = teamWorking && !measure.lastReadAt && !measure.metric?.reason;
+    const sharedDate = !!reading.latest && recent.every(item =>
+      item.latest?.day === reading.latest?.day && item.measure.metric?.timezone === measure.metric?.timezone);
+    return (
+      <div className="px-5 sm:px-7">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 py-4">
+          <h3 className="text-balance break-words text-lg font-semibold">{widget.title}</h3>
+          {reading.latest ? (
+            <span className="text-3xl font-semibold tracking-tight tabular-nums">
+              {formatMeasureValue(reading.latest.value, measure.unit, measure.metric?.currency)}
+            </span>
+          ) : <span className="text-sm text-muted-foreground">{waiting ? t("awaitingReading") : measure.metric?.reason || t("noReading")}</span>}
+        </div>
+        {reading.latest && <p className="-mt-2 pb-4 text-xs text-muted-foreground">
+          <ReadingDate item={reading} /> {measure.metric?.reason}
+        </p>}
+        {recent.length > 0 && (
+          <dl className="divide-y divide-border border-t border-border">
+            {recent.map(item => <Reading key={item.measure.key} item={item} title={item.measure.name} sharedDate={sharedDate} />)}
+          </dl>
+        )}
+      </div>
+    );
+  }
+  // Isolated observations have no line segments. Show the actual values side by side.
+  const visible = observed.filter(point => !from || point.day >= from);
+  if (simple && widget.chart === "line" && visible.length >= 2 && visible.length <= 4 &&
+      !measure.metric?.reason && visible.every((point, i) => !i || visible[i - 1]!.day < fromDay(point.day, 2))) {
+    const dates = visible.map(point => point.day);
+    const aligned = [measure, ...result.data.measures.filter(other =>
+      other.key !== measure.key && !other.metric?.reason && other.metric?.timezone === measure.metric?.timezone &&
+      dates.every(date => other.points.some(p => p.day === date && p.value !== null && p.readings > 0))
+    ).slice(0, 3)];
+    return (
+      <section className="p-5 sm:p-7">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className="text-lg font-semibold">{t("recordedResults")}</h3>
+          <Period widget={widget} days={days} onDays={setDays} />
+        </div>
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full text-sm tabular-nums" aria-label={t("recordedResults")}>
+            <thead className="text-xs text-muted-foreground"><tr>
+              <th scope="col" className="pb-2 text-left font-normal">{measure.metric?.timezone?.replaceAll("_", " ")}</th>
+              {dates.map(date => <th key={date} scope="col" className="whitespace-nowrap pb-2 pl-4 text-right font-normal"><time dateTime={date}>{day(date)}</time></th>)}
+            </tr></thead>
+            <tbody>{aligned.map((row, i) => (
+              <tr key={row.measureId} className="border-t border-border">
+                <th scope="row" className="py-3 text-left font-medium">{i ? row.name : widget.title}</th>
+                {dates.map(date => <td key={date} className="py-3 pl-4 text-right text-muted-foreground last:font-semibold last:text-foreground">
+                  {formatMeasureValue(row.points.find(p => p.day === date)!.value!, row.unit, row.metric?.currency)}
+                </td>)}
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      </section>
+    );
+  }
+  // Never zoom a period chosen by the owner. Keep unobserved days inside the window.
+  const first = observed[0];
+  const fitted = simple && selectedDays === undefined && first && observed.length > 1 && to
+    ? Math.min(days, ...widget.periodOptions.filter(period => fromDay(to, period) <= first.day))
+    : days;
   return widget.series.length > 1 ? (
     <MultiTrend widget={widget} items={items} days={days} onDays={setDays} />
   ) : (
-    <TrendChart item={items[0]} widget={widget} days={days} onDays={setDays} />
+    <TrendChart item={items[0]} widget={widget} days={fitted} onDays={setDays} />
   );
 }
 
@@ -189,7 +285,7 @@ export function FunctionDashboardWidgets(props: Props) {
       widget.kind === "inventory" ? (
         <DashboardInventory {...props} widget={widget} />
       ) : (
-        <Metric fn={props.fn} widget={widget} aside={aside} />
+        <Metric teamWorking={!!props.teamWorking} fn={props.fn} widget={widget} aside={aside} defaultLayout={props.layout.revision === 0 && definition.width === "reading" && !aside} />
       );
     return (
       <Fragment key={id}>
@@ -206,7 +302,14 @@ export function FunctionDashboardWidgets(props: Props) {
     <>
       {definition.sections.map((section, index) => {
         if (section.kind === "widgets") {
-          const widgets = section.widgetIds.map((id) => {
+          const activeFirst = props.hasActiveWork && props.layout.revision === 0 && definition.width === "reading" &&
+            definition.sections.length === 1 && section.widgetIds.every(id => {
+              const widget = widgetById.get(id);
+              return widget?.kind === "trend" || (widget?.kind === "inventory" && widget.view === "table");
+            });
+          const ids = activeFirst ? [...section.widgetIds].sort((a, b) =>
+            Number(widgetById.get(b)?.kind === "inventory") - Number(widgetById.get(a)?.kind === "inventory")) : section.widgetIds;
+          const widgets = ids.map((id) => {
             const widget = widgetById.get(id);
             if (widget?.kind === "inventory" && widget.view === "cards") return renderWidget(id);
             return (
@@ -223,7 +326,7 @@ export function FunctionDashboardWidgets(props: Props) {
               key={section.id}
               className="flex min-w-0 flex-col gap-3"
             >
-              {section.title && <h2 className="text-2xl font-semibold tracking-tight">{section.title}</h2>}
+              {section.title ? <h2 className="text-2xl font-semibold tracking-tight">{section.title}</h2> : <h2 className="sr-only">{props.fn.name}</h2>}
               {widgets}
             </section>
           );
