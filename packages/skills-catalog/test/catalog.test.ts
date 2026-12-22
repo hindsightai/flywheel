@@ -62,7 +62,7 @@ describe("the shipped skills", () => {
 
   it("teach the reviewer to read the deliverable document itself, with no copy", () => {
     const review = shippedSkills().find((skill) => skill.slug === "asking-for-and-doing-a-review")!;
-    expect(String(review.frontmatter.version)).toBe("18");
+    expect(String(review.frontmatter.version)).toBe("21");
     expect(review.files[0]!.body).toContain("request_task_changes");
     expect(review.files[0]!.body).toContain("The work is the deliverable document. Read it with `read_deliverable`.");
     expect(review.files[0]!.body).toContain("Do not copy the text into a task document or a comment to review it.");
@@ -108,10 +108,26 @@ describe("the shipped skills", () => {
     expect(body).not.toContain("create research tasks");
   });
 
+  it("checks reused evidence where it affects a decision", () => {
+    const body = shippedSkills().find(skill => skill.slug === "asking-for-and-doing-a-review")!.files[0]!.body;
+    const stage = body.split("## Reviewing a work product in your stage")[1]!.split("\n## ")[0]!;
+    expect(stage).toContain("`reviewOffer`");
+    expect(stage).toContain("exact revisionId");
+    expect(stage).toContain("what remains uncertain");
+    expect(stage).toContain("at most two sentences");
+    expect(stage).toContain("revision history");
+    expect(stage).toContain("Keep internal instructions out");
+    expect(stage).toContain("section heading");
+    expect(stage).toContain("shared references");
+    expect(stage).toContain("each recommendation");
+    expect(stage).toContain("An empty reference");
+    expect(stage).toContain("permission");
+  });
+
   /** Run six, fault 8: a sweep with nothing to sweep asked the person to review its empty report. */
   it("teach that a check with nothing to do closes without a review", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "asking-for-and-doing-a-review")!;
-    expect(String(skill.frontmatter.version)).toBe("18");
+    expect(String(skill.frontmatter.version)).toBe("21");
     expect(skill.files[0]!.body).toContain("A check that found nothing to do needs no review.");
   });
 
@@ -126,8 +142,11 @@ describe("the shipped skills", () => {
   /** Part 8: a step another agent does on its own inputs is a child task, and the child names those inputs. */
   it("teach a child task per step, with its inputs named, and a step of a work product that names it", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "handing-work-to-another-agent")!;
-    expect(String(skill.frontmatter.version)).toBe("31");
+    expect(String(skill.frontmatter.version)).toBe("33");
     const body = skill.files[0]!.body;
+    const stage = body.split("## What the task of a stage says")[1]!.split("## When to delegate")[0]!;
+    expect(stage).toContain("requested output itself");
+    expect(stage).toContain("`documentIds`");
     expect(body).toContain("For each document, decide whether the assignee needs it to do this task.");
     expect(body).toContain("The prompt holds no text of a listed document.");
     expect(body).toContain("Give its `documentId` in `documentIds` of `create_task`.");
@@ -204,21 +223,36 @@ describe("the shipped skills", () => {
     expect(section).not.toMatch(/video|render|channel|subscriber/i);
   });
 
-  /** The install writes no plan. The lead writes it from its research and the confirmed north star, strategy first. */
+  /** The install writes no plan. The lead writes it from its research and the confirmed north star, commitments first. */
   describe("writing-the-first-plan", () => {
     const skill = () => shippedSkills().find((candidate) => candidate.slug === "writing-the-first-plan")!;
     const body = () => skill().files[0]!.body;
     const part = (heading: string) => body().slice(body().indexOf(heading)).split(/\n##+ /)[0]!;
 
-    it("puts the confirmed north star first, then the strategy, then how the team operates", () => {
-      expect(String(skill().frontmatter.version)).toBe("21");
+    it("distinguishes a request to spend from what running the team costs", () => {
+      expect(body()).toContain("spending that needs approval");
+      expect(body()).toContain("agent usage");
+    });
+
+    it("keeps the internal queue separate from what the reader receives", () => {
+      const note = part("## What goes in it");
+      expect(note).toContain("When will the reader hear from you again?");
+      expect(note).toContain("queue limits");
+      expect(note).toContain("what the reader gets and when");
+      expect(note).toContain("what must happen before work resumes");
+      expect(note).not.toContain("if several items need attention together");
+    });
+
+    it("opens with the first commitment and keeps the prior decision as a reference", () => {
+      expect(String(skill().frontmatter.version)).toBe("36");
       // The first task of the lead no longer starts with the id of the function. The prompt gives it.
       expect(body()).toContain("Give the `businessFunctionId` of your function, and the reason. Your prompt gives it where it says that you lead the function.");
       expect(String(skill().frontmatter.description)).toMatch(/^Open this when /);
-      expect(body()).toContain("The plan starts with the confirmed north star, then the strategy, then how the team operates.");
-      expect(body().indexOf("### The north star")).toBeLessThan(body().indexOf("### The strategy"));
-      expect(body().indexOf("### The strategy")).toBeLessThan(body().indexOf("### How the team operates"));
-      expect(part("### The north star")).toContain("Don't write the north star out again, and don't reword it.");
+      expect(part("## What goes in it")).toContain("one plain paragraph before any heading");
+      expect(part("## What goes in it")).toContain("first delivery");
+      expect(part("## What goes in it")).toContain("Research is not authorization");
+      expect(part("## What goes in it")).toContain("never by default");
+      expect(part("## What goes in it")).toContain("Do not repeat it");
       for (const tool of ["propose_north_star_change", "propose_hypothesis", "list_hypotheses", "set_goal", "schedule_work", "write_plan"]) expect(body(), tool).toContain(`\`${tool}\``);
     });
 
@@ -227,13 +261,43 @@ describe("the shipped skills", () => {
       expect(part("## After the plan is accepted")).toContain("When your task says that a pilot comes later, do steps 1 to 3 and then mark your task done. Schedule no work and create no work item: the pilot step starts the work.");
     });
 
-    it("asks for a strategy the boss can decide from, with each guess marked and how the first work settles it", () => {
-      const strategy = part("### The strategy");
-      expect(strategy).toContain("This is the part the boss decides from.");
-      expect(strategy).toContain("why you expect that to deliver the north star");
-      expect(strategy).toContain("Mark every guess as a guess.");
-      expect(strategy).toContain("how the first few weeks of work will settle each one");
-      expect(strategy).toContain("Don't force it into a fixed set of headings.");
+    it("asks once for the next decision and keeps unrelated choices outside the plan", () => {
+      const note = part("## What goes in it");
+      expect(note).toContain("State each commitment once");
+      expect(note).toContain("Put the basis for the schedule in `reason`");
+      expect(note).toContain("Keep separate decisions out of this request");
+      expect(note).not.toContain("What will the team do first, and what will that produce?");
+    });
+
+    it("bases the first review on real dependencies, independently of recurring work", () => {
+      const note = part("## What goes in it");
+      expect(note).toContain("Start independent work as soon as the plan is approved");
+      expect(note).toContain("Do not count the reader’s review time");
+      expect(note).toContain("Without a reliable estimate");
+      expect(note).toContain("Honor dates the reader supplied");
+      expect(note).not.toContain("first delivery and by when");
+    });
+
+    it("does not anchor initial coverage to a default calendar week", () => {
+      const normal = solutionSkills("watch-competitors").find(s => s.slug === "what-is-normal-in-watching-competitors")!;
+      expect(normal.files[0]!.body).not.toContain("a current card within 7 days");
+    });
+
+    it("does not require a research finding to justify the requested work", () => {
+      const note = part("## What goes in it");
+      expect(note).not.toContain("Give one reason from the strongest evidence");
+      expect(note).toContain("Only cite research if it changes a decision");
+      expect(note).toContain("after the first delivery");
+      expect(note).toContain("approval and distribution");
+    });
+
+    it("separates material evidence from guesses and records hypotheses outside the plan", () => {
+      expect(part("## What goes in it")).toContain("strongest evidence");
+      expect(part("## What goes in it")).toContain("Silence");
+      expect(part("## What goes in it")).toContain("who made the claim");
+      expect(part("## What goes in it")).toContain("when you will change course");
+      expect(part("## Work out the details")).toContain("Never present a guess as a fact");
+      expect(part("## Work out the details")).toContain("how to test them");
     });
 
     /** 2026-11-30: a lead hired every role of its entry the minute the plan was accepted. The list of roles is a list of what exists. */
@@ -242,7 +306,7 @@ describe("the shipped skills", () => {
       expect(hires).toContain("Don't copy the list into the plan as the team.");
       expect(hires).toContain("Hire a role now only for work of the first weeks that no agent of the team can do, or that the agent who made the work must not do.");
       expect(hires).toContain("Give each hire a reason that comes from the strategy");
-      expect(hires).toContain("For each role you leave for later, say in the plan what would make you hire it");
+      expect(hires).toContain("Leave future hires out until needed");
       expect(hires).toContain("When the first weeks need several roles, hire them, each with its own reason.");
       expect(hires).toContain("Give only the agents you hire now.");
       expect(hires).not.toMatch(/video|channel|page|article|search|for instance|such as|e\.g\./i);
@@ -280,8 +344,14 @@ describe("the shipped skills", () => {
     const body = () => skill().files[0]!.body;
     const part = (heading: string) => body().slice(body().indexOf(heading)).split(/\n##+ /)[0]!;
 
+    it("keeps guesses out of the proposed scope in the lead instructions", () => {
+      expect(body()).not.toContain("as your guess");
+      expect(body()).toContain("Leave guesses in your research.");
+      expect(body()).toContain("If a missing fact would change the goal, ask before proposing it.");
+    });
+
     it("teaches what the north star says: the full picture of what the boss wants, with no finish line", () => {
-      expect(String(skill().frontmatter.version)).toBe("8");
+      expect(String(skill().frontmatter.version)).toBe("10");
       expect(String(skill().frontmatter.description)).toMatch(/^Open this when /);
       const says = part("## What it says");
       for (const line of [
@@ -312,6 +382,9 @@ describe("the shipped skills", () => {
     it("makes the lead wait for an answer the north star depends on before it proposes", () => {
       const wait = part("## Wait for the answers it depends on");
       expect(wait).toContain("wait for the answer");
+      expect(wait).toContain("stopsTheTask");
+      expect(wait).toContain("Keep the scope the boss gave");
+      expect(wait).toContain("nonblocking question");
       expect(wait).toContain("Propose the north star after you have read the answer.");
       expect(body().indexOf("## Wait for the answers it depends on")).toBeLessThan(body().indexOf("## What it says"));
     });
@@ -588,9 +661,16 @@ describe("the shipped skills", () => {
   });
 
   /** A person read a request for a goal and did not understand the terms of the team in it. */
+  it("keeps reference prompts distinguishable from answers and names sources", () => {
+    const body = shippedSkills().find(s => s.slug === "writing-for-a-reader")!.files[0]!.body;
+    expect(body).toContain("question or instruction on its own line");
+    expect(body).toContain("descriptive Markdown link");
+    expect(body).not.toContain("Do not ask a question and then answer it yourself.");
+  });
+
   it("teach how to write text that the boss reads, with no sample to copy", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "writing-for-a-reader")!;
-    expect(String(skill.frontmatter.version)).toBe("5");
+    expect(String(skill.frontmatter.version)).toBe("6");
     const body = skill.files[0]!.body;
     const section = body.slice(body.indexOf("## Text that the boss reads"), body.indexOf("## Words to leave out"));
     expect(section).toContain("The boss did not read your plan, your notes or the output of your tools.");
@@ -1099,11 +1179,11 @@ describe("the skill of each entry that says what is normal in its work", () => {
     ["look-for-investment-opportunities", "A usual start is two businesses screened a week, with no more than four memos waiting to be read."],
     ["publish-long-form-content", "A usual start is three pieces a month, with no more than two finished pieces waiting to go out."],
     ["run-social-media", "A usual start is three slots a day, with no more than six finished posts waiting to go out."],
-    ["watch-competitors", "A usual start is one card refreshed a week, with no more than three rewrites waiting to go out."],
+    ["watch-competitors", "how often the competitors on the list change"],
     ["write-and-send-the-newsletter", "A usual start is one issue a week, with no more than two finished issues waiting to go out."],
   ] as const)("%s: the skill gives the usual pace as background, and the lead proposes the pace in the plan", (key, usual) => {
     const skill = solutionSkills(key).find((candidate) => candidate.slug === SOLUTIONS[key]!.knowledge)!;
-    expect(String(skill.frontmatter.version)).toBe("2");
+    expect(String(skill.frontmatter.version)).toBe(key === "watch-competitors" ? "3" : "2");
     const body = skill.files[0]!.body;
     const pace = body.slice(body.indexOf("## The pace"), body.indexOf("## What a team usually does not know at the start"));
     expect(pace).toMatch(/^## The pace\n\nNo pace is right for every /);
@@ -1607,6 +1687,11 @@ describe("writing-a-page-that-ai-tools-quote", () => {
 describe("writing-and-checking-a-battlecard", () => {
   const body = () => solutionSkills("watch-competitors").find((skill) => skill.slug === "writing-and-checking-a-battlecard")!.files[0]!.body;
 
+  it("requires evidence without forcing a particular finding", () => {
+    expect(body()).toContain("Give the evidence in the same way");
+    expect(body()).not.toContain("A card with no losses is not finished");
+  });
+
   it("names the parts of a card in order, from the buyer's decision to what to test", () => {
     const parts = ["## 1. The decision a buyer makes", "## 2. Questions that find the buyer's side", "## 3. Where we win", "## 4. Where we lose", "## 5. Objections a seller will hear", "## 6. What to test before you believe either side"];
     const at = parts.map((part) => body().indexOf(part));
@@ -1625,7 +1710,7 @@ describe("writing-and-checking-a-battlecard", () => {
   });
 
   it("is version 5", () => {
-    expect(String(solutionSkills("watch-competitors").find((skill) => skill.slug === "writing-and-checking-a-battlecard")!.frontmatter.version)).toBe("5");
+    expect(String(solutionSkills("watch-competitors").find((skill) => skill.slug === "writing-and-checking-a-battlecard")!.frontmatter.version)).toBe("6");
   });
 
   /** Run seven, fault N6: the Zep and Letta objections were unlabelled "Buyer:" lines that read as recorded statements. */

@@ -4,8 +4,8 @@
     "sha256": "338bc0f1fecfc0401535d588026d2d70a1605eadd648492c602a7997d1a946fd"
   },
   "asking-for-and-doing-a-review": {
-    "version": "18",
-    "sha256": "09b693f1d6238b723507befb3368c03a4c71206ddcf131972db82070374b5eb9"
+    "version": "21",
+    "sha256": "28ca9dd4d38509decb7bdb3bc0892322f0148340f113a93760a7557a9d993d95"
   },
   "asking-the-person-to-answer-or-approve": {
     "version": "24",
@@ -56,8 +56,8 @@
     "sha256": "6ce41907358f947466321ee5baa9bd3bc76bd9fe0a0bcca98daf3e07937527f1"
   },
   "handing-work-to-another-agent": {
-    "version": "31",
-    "sha256": "ad7f5562b864acaf5fc11b8f25aaaddd076e7909069e7a844d5383ca21bc1cfa"
+    "version": "33",
+    "sha256": "f5bd96219905e06103225f088204d097b2f35aea7ff97139b4b3725eee865c3b"
   },
   "hiring-an-agent": {
     "version": "11",
@@ -200,8 +200,8 @@
     "sha256": "e360c1e41f2baa018b3f4f45ac632aea17f512013cf382fadcb281c8b34779bd"
   },
   "what-is-normal-in-watching-competitors": {
-    "version": "2",
-    "sha256": "2d8dfb17b1715b178e92f9dc939a1b80869da647e8d3e0d6ffa5cdb23a1df750"
+    "version": "3",
+    "sha256": "5eab7475b7fb3e795085a8b0c9e5576501fd81e79af92e6999cc0dae3d3c4ba2"
   },
   "what-is-normal-on-a-youtube-channel": {
     "version": "2",
@@ -244,8 +244,8 @@
     "sha256": "33393af03e3c62dbc55c63f7e5c8897ee6e56d38b5d3206c11f906be80cfac38"
   },
   "writing-and-checking-a-battlecard": {
-    "version": "5",
-    "sha256": "4a133256df5c7b15b8080ca31d689f668ab4d8cb4d51446630bb7fd418866b92"
+    "version": "6",
+    "sha256": "22f45ffe0aa9d2c221b4b4b134b9f280480c44ae5a3fa48eac161ec8693691e5"
   },
   "writing-and-reviewing-a-video-script": {
     "version": "13",
@@ -256,15 +256,15 @@
     "sha256": "a28dab9d4bc6c54e70de04161b184e220bbc0c646b6927e6daa8827658c78734"
   },
   "writing-for-a-reader": {
-    "version": "5",
-    "sha256": "cab230058b716fa9f9b19ea1583514d022cf62c87e6f33cf240fbee8236aef96"
+    "version": "6",
+    "sha256": "839cca6a66aae63d589068d5a326aec65fc651c34ca004217eb6566fc232c0f5"
   },
   "writing-the-first-plan": {
-    "version": "21",
-    "sha256": "04776e193495757b3d9c845e8c782080580f6037fb4105ff6b7ba668eaffa96f"
+    "version": "36",
+    "sha256": "c1bbebca4bc600ff782d2e1b9230f6df2f19402d5a0d0b4e2d8a9fb3c7e10515"
   },
   "writing-the-north-star": {
-    "version": "8",
-    "sha256": "a847f89a05ca19aa7ecd5be2185f78d3839ab76d8903ede32f27067752d71842"
+    "version": "10",
+    "sha256": "65a379d21998e03dafbec7d522c8f440d80c384c9a81e150e2c5b2c85897b641"
   }
 }
