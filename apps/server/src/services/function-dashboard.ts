@@ -1,15 +1,18 @@
+import { findPendingWakeForTask } from "../repos/wakes";
 import { openWorkSql } from "../repos/work-outcomes";
-import { and, asc, eq, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import {
   agents,
   deliverableTypes,
   documents,
   documentRevisions,
   functionPathSteps,
+  inboxSubjects,
   requestThreadSources,
   routineRuns,
   routines,
   taskActivity,
+  taskReadStates,
   tasks,
   workProductActivity,
   workProducts,
@@ -155,8 +158,10 @@ export async function readDashboardLifecycle(db: Executor, companyId: string, id
       .orderBy(functionPathSteps.openedAt, functionPathSteps.id),
   ]);
   const steps = stepsOf.get(id) ?? [];
-  const currentTaskId =
+  const candidateTaskId =
     steps.find((step) => step.status === "open" && step.taskId)?.taskId ?? recorded.find((row) => row.status === "open")?.id ?? planTaskId;
+  // The lead can still be finishing setup on the planning task after approval.
+  const currentTaskId = fn.planAcceptedAt && candidateTaskId === planTaskId ? null : candidateTaskId;
   const [lead] = leadId
     ? await db
         .select({ id: agents.id, name: agents.name })
@@ -171,8 +176,14 @@ export async function readDashboardLifecycle(db: Executor, companyId: string, id
     : [];
   const [doc] = fn.pipelineId
     ? await db
-        .select({ id: documents.id })
+        .select({ id: documents.id, opening: sql<string | null>`left(${documentRevisions.body}, 1500)` })
         .from(documents)
+        .leftJoin(documentRevisions, and(
+          eq(documentRevisions.companyId, companyId),
+          eq(documentRevisions.documentId, documents.id),
+          eq(documentRevisions.id, documents.currentRevisionId),
+          fn.planAcceptedRevisionId ? eq(documentRevisions.id, fn.planAcceptedRevisionId) : sql`false`,
+        ))
         .where(
           and(
             eq(documents.companyId, companyId),
@@ -183,6 +194,10 @@ export async function readDashboardLifecycle(db: Executor, companyId: string, id
           ),
         )
     : [];
+  // Show the approved opening only during handoff. Never present a newer draft as approved.
+  const excerpt = !startedWork && !currentTask && !pending.requests.length && fn.planAcceptedAt
+    ? doc?.opening?.replace(/^#+[ \t]+.*$/gm, "").trim().split(/\n\s*\n/)[0]?.trim()
+    : undefined;
   const evidenceTasks = [...new Set([...recorded.map((row) => row.id), ...(planTaskId ? [planTaskId] : [])])];
   const findings = evidenceTasks.length
     ? await db
@@ -229,9 +244,24 @@ export async function readDashboardLifecycle(db: Executor, companyId: string, id
         .where(and(eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.businessFunctionId, id), eq(deliverableTypes.isDeliverable, true)))
         .limit(2);
   const approval = pending.approvalTask;
+  const pendingLead = !startedWork && lead && currentTask
+    ? await findPendingWakeForTask(db, companyId, lead.id, currentTask.id, { dueBy: new Date() })
+    : null;
+  // Only the recipient can open this private conversation. A decision takes priority.
+  const [welcome] = viewer && lead && !startedWork && !doc && !fn.planAcceptedAt && !pending.requests.length
+    ? await db.select({ id: inboxSubjects.taskId }).from(inboxSubjects)
+        .innerJoin(tasks, and(eq(tasks.id, inboxSubjects.taskId), eq(tasks.companyId, companyId), eq(tasks.conversationAgentId, lead.id)))
+        .leftJoin(taskReadStates, and(eq(taskReadStates.taskId, tasks.id), eq(taskReadStates.userId, viewer.userId)))
+        .where(and(eq(inboxSubjects.companyId, companyId), eq(inboxSubjects.userId, viewer.userId),
+          eq(inboxSubjects.origin, id), isNull(taskReadStates.lastReadAt)))
+        .limit(1)
+    : [];
   return {
     businessFunctionId: id,
     phase: startedWork ? "ongoing" : "kickoff",
+    ...(!startedWork && fn.planAcceptedAt && planTaskId ? { setupTaskId: planTaskId } : {}),
+    ...(welcome && { introductionTaskId: welcome.id }),
+    ...(pendingLead && { leadQueued: true as const }),
     startedWork,
     lead: lead ?? null,
     currentTask: currentTask ?? null,
@@ -239,6 +269,7 @@ export async function readDashboardLifecycle(db: Executor, companyId: string, id
     findings,
     firstDelivery: nextItem?.title ?? (declared.length === 1 ? declared[0]!.label : null),
     plan: {
+      ...(excerpt && { excerpt }),
       documentId: doc?.id ?? null,
       taskIdentifier: approval,
       acceptedAt: fn.planAcceptedAt?.toISOString() ?? null,

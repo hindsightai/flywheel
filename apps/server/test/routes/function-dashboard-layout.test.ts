@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createAgentMcpServer } from "@hindsightai/agent-mcp";
-import { businessFunctions, facts, kpis, measures, teams, newId } from "@hindsightai/db";
+import { businessFunctions, facts, kpis, measures, northStars, teams, newId } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { RUN_A_YOUTUBE_CHANNEL, type DashboardLayout, type DashboardWidget } from "@hindsightai/shared";
 import { initializeDashboardLayout } from "../../src/services/dashboard-layout";
@@ -21,6 +21,19 @@ const install = async (key: string) => {
   return (await r.json()).businessFunctionId as string;
 };
 
+it("follows the active goal when its measure was added after the original proposal", async () => {
+  const scope = { companyId: t.companyId, businessFunctionId: t.functionId };
+  for (const key of ["processed", "retained"]) {
+    await t.ctx.db.insert(measures).values({ ...scope, id: newId(), key, name: key, source: "agent", unit: "count" });
+  }
+  await t.ctx.db.insert(northStars).values({
+    ...scope, id: newId(), statement: "Keep more customers", measureKey: "retained", status: "active",
+  });
+  const layout = await read(t.functionId);
+  expect(layout.available.metrics.filter((m) => m.primary).map((m) => m.key)).toEqual(["retained"]);
+  expect(layout.definition.widgets.find((w) => w.id === "primary")).toMatchObject({ title: "retained" });
+});
+
 it("installs and restores catalog suggestions, keeps edits after a rename, and scopes unavailable references", async () => {
   const video = await install("run-a-youtube-channel");
   const finance = await install("order-to-cash");
@@ -32,7 +45,7 @@ it("installs and restores catalog suggestions, keeps edits after a rename, and s
   });
   expect(layout.issues).toEqual([]);
   const other = await read(finance);
-  expect(other.definition.widgets[0]).toMatchObject({ kind: "inventory", filter: "open" });
+  expect(other.definition.widgets[0]).toMatchObject({ kind: "inventory", filter: "all" });
   const [fn] = await t.ctx.db
     .update(businessFunctions)
     .set({ dashboardDefinition: null, dashboardRevision: 0 })

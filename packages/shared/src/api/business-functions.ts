@@ -293,6 +293,10 @@ export const FunctionGettingStartedStep = z
 export type FunctionGettingStartedStep = z.infer<typeof FunctionGettingStartedStep>;
 
 export const FunctionDashboardLifecycle = z.object({
+  /** The plan task can keep running during setup after the decision has closed. */
+  setupTaskId: Id.optional(),
+  introductionTaskId: Id.optional(),
+  leadQueued: z.literal(true).optional(),
   businessFunctionId: Id,
   phase: z.enum(["kickoff", "ongoing"]),
   lead: z.object({ id: Id, name: z.string() }).nullable(),
@@ -301,6 +305,7 @@ export const FunctionDashboardLifecycle = z.object({
   steps: z.array(FunctionGettingStartedStep),
   findings: z.array(z.object({ documentId: Id, title: z.string(), taskIdentifier: z.string() })),
   plan: z.object({
+    excerpt: z.string().optional(),
     documentId: Id.nullable(), taskIdentifier: z.string().nullable(), status: z.enum(["preparing", "draft", "awaiting_approval", "accepted"]), acceptedAt: z.iso.datetime().nullable(),
   }),
   requests: z.array(z.object({ id: Id, title: z.string(), verb: z.enum(["answer", "approve"]), taskIdentifier: z.string(), inboxItem: z.string() })),

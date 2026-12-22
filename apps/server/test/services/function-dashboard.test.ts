@@ -101,7 +101,7 @@ it("opens, writes and accepts the plan for a from-scratch team before starting i
   const ask = await ctx.request("POST", "/api/v1/agents/me/plan/approval", { businessFunctionId: fn.id }, auth);
   expect(ask.status).toBe(201);
   await ctx.services.interactions.accept(companyId, (await ask.json()).id, {}, { kind: "user", id: ctx.operator.id });
-  expect(await read(fn.id)).toMatchObject({ phase: "kickoff", plan: { status: "accepted", documentId: expect.any(String) } });
+  expect(await read(fn.id)).toMatchObject({ phase: "kickoff", currentTask: null, setupTaskId: first.currentTask!.id, plan: { status: "accepted", excerpt: "Resolve documented claims with the member.", documentId: expect.any(String) } });
   const item = await aWorkProduct(ctx, companyId, { functionId: fn.id, typeId: fn.deliverableTypes[0]!.id, title: "Claim 1", task: {} });
   await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${item.task!.id}`, { status: "in_progress" });
   expect(await read(fn.id)).toMatchObject({ phase: "ongoing", startedWork: { kind: "task", id: item.task!.id } });

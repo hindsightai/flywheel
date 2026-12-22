@@ -66,3 +66,10 @@ it("lets a custom function apply the catalog presentation to its own installed d
   const missing = DashboardDefinition.parse(resolveDashboardPreset({ ...available, metrics: [] }, RUN_A_YOUTUBE_CHANNEL.dashboard));
   expect(missing.widgets).toEqual(custom.widgets.slice(1));
 });
+
+it("keeps completed internal work discoverable in the common inventory", async () => {
+  const { resolveDashboardPreset } = await import("../../src");
+  const types = [{ id: metric.id, key: "case", label: "Case", isDeliverable: false, fields: [] }];
+  const layout = resolveDashboardPreset({ types, metrics: [] });
+  expect(layout.widgets[0]).toMatchObject({ kind: "inventory", filter: "all" });
+});
