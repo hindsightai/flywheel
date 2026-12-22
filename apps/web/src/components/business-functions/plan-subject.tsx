@@ -23,14 +23,14 @@ type PlanSubjectData = Extract<ApprovalSubject, { kind: "plan" }>;
  * view shows changes, also when the lead wrote the plan several times before it asked. After a decision the card
  * gives the lead's reason for each revision since then, and what changed, heading by heading.
  */
-export function PlanSubject({ subject, act = null, tests }: { subject: PlanSubjectData; act?: string | null | undefined; tests?: boolean | undefined }) {
+export function PlanSubject({ subject, act = null, tests, inReader = false }: { inReader?: boolean; subject: PlanSubjectData; act?: string | null | undefined; tests?: boolean | undefined }) {
   const t = useTranslations("plan");
   const company = useCompany();
   const [view, setView] = useState<"plan" | "changes">("plan");
   const decidedOn = subject.previousRevisionNumber;
   const previous = decidedOn === null ? null : subject.previousBody;
   // The reason is stored on the revision. The plan page reads it from the same place.
-  const revisions = useRevisions(company.id, subject.documentId);
+  const revisions = useRevisions(company.id, subject.documentId, { enabled: !inReader || decidedOn !== null });
   const revision = revisions.data?.find((row) => row.revisionNumber === subject.revisionNumber);
   // The lead can give 1 reason for 2 revisions. The card gives each reason 1 time, the oldest first.
   const since = (revisions.data ?? []).filter((row) => decidedOn !== null && row.revisionNumber > decidedOn && row.revisionNumber <= subject.revisionNumber).sort((a, b) => a.revisionNumber - b.revisionNumber);
@@ -47,6 +47,13 @@ export function PlanSubject({ subject, act = null, tests }: { subject: PlanSubje
       {label}
     </button>
   );
+
+  // The reader already supplies a title and decision controls. Keep comparison
+  // and revision reasons for a plan the reader has previously decided on.
+  if (inReader && decidedOn === null) return <div data-testid="plan-subject" className="grid min-w-0 gap-5">
+    <PlanBody body={subject.body} reading />
+    {tests && <p className="text-sm text-muted-foreground">{t("teamTests")}</p>}
+  </div>;
 
   return (
     // No card of its own: the panel or the request card around it is the surface, and a card in a card is noise.
@@ -86,15 +93,15 @@ export function PlanSubject({ subject, act = null, tests }: { subject: PlanSubje
  * The plan under its headings, with a compact index of them that sticks under the page header. The body's own
  * `# Plan` title is not drawn, because the card already names the plan.
  */
-function PlanBody({ body }: { body: string }) {
+function PlanBody({ body, reading = false }: { body: string; reading?: boolean }) {
   const t = useTranslations("plan");
   const base = `plan-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const sections = planSections(body);
   const headed = sections.map((section, index) => ({ ...section, id: `${base}-${index}` }));
   const named = headed.filter((section) => section.heading !== null);
   return (
-    <div className="flex flex-col gap-4">
-      {named.length >= 3 ? (
+    <div className={reading ? "flex flex-col gap-6 [&_h4]:text-lg [&_p]:text-base [&_p]:leading-7 [&_li]:text-base [&_li]:leading-7" : "flex flex-col gap-4"}>
+      {named.length >= (reading ? 5 : 3) ? (
         <nav aria-label={t("headingsIndex")} className="sticky top-[var(--plan-header-offset,3rem)] z-10 border-y border-border bg-card py-1.5">
           {/* The fade at the right edge says the row scrolls when the headings do not fit. */}
           <ul className="flex gap-1 overflow-x-auto whitespace-nowrap [mask-image:linear-gradient(to_right,black_88%,transparent)] [scrollbar-width:none]">

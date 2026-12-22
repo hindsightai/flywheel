@@ -68,7 +68,7 @@ describe("POST /agents/me/goals", () => {
     expect(held[0]!.payload).toMatchObject({ effect: { kind: "set_goal", goalId: body.goal.id, change: null, asks: [{ agentId: lead.id, change: null }] } });
     // The card shows the goal, its hypothesis and its scheduled work, which is empty before Task F1.
     const detail = (held[0]!.payload as { detail: string }).detail;
-    for (const words of ["Please approve this target.", "Two long pages each week.", `Readers · 200 by ${inDays(30)}`, `Starting point: 100 on ${inDays(0)}.`, "Hypothesis: Longer pages keep readers", "No work is on the schedule for this goal yet."]) expect(detail, words).toContain(words);
+    for (const words of ["Please approve this target.", "Two long pages each week.", `Readers · 200 by ${inDays(30)}`, `Starting point: 100 on ${inDays(0)}.`, "Hypothesis: Longer pages keep readers", "No scheduled tasks are linked to this target."]) expect(detail, words).toContain(words);
     // The person reads the name of the measure. The card says what each answer does, in the words of its buttons.
     for (const words of ["readers goes", "linear", "A yes", "a no "]) expect(detail, words).not.toContain(words);
     expect(detail).not.toContain("Warning:");

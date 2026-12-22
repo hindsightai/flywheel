@@ -487,6 +487,20 @@ describe("the delete of a business function", () => {
 });
 
 describe("GET function dashboard lifecycle", () => {
+  it("links only the viewer's own introduction during kickoff", async () => {
+    const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", {
+      name: "", variables: {}, want: "Review weekly supplier risk.",
+    }, { kind: "user", id: ctx.operator.id });
+    const { readDashboardLifecycle } = await import("../../src/services/function-dashboard");
+    const read = (userId: string) => readDashboardLifecycle(ctx.db, companyId, made.businessFunctionId, { userId, role: "owner" });
+    expect(made.introductionTaskId).toBeTruthy();
+    expect(await read(ctx.operator.id)).toMatchObject({ introductionTaskId: made.introductionTaskId, leadQueued: true });
+    expect((await read(newId())).introductionTaskId).toBeUndefined();
+    const { upsertReadState } = await import("../../src/repos/inbox");
+    await upsertReadState(ctx.db, { companyId, userId: ctx.operator.id, taskId: made.introductionTaskId! });
+    expect((await read(ctx.operator.id)).introductionTaskId).toBeUndefined();
+  });
+
   it("shows installed steps, the plan task, sourced findings and only outstanding requests", async () => {
     const kickoffPath = [
       { key: "interview", kind: "discovery", goal: "Find the newsletter audience", enough: "Reader interviews recorded", after: [] },

@@ -1,3 +1,4 @@
+import { RequestSubject } from "@/components/tasks/request-subject";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { BusinessFunctionPlan, DocumentDetail, DocumentRevision, TaskInteraction } from "@hindsightai/shared";
 import { agent, api, company, documentRow, ids, interaction, me, task, taskDetail } from "@test/fixtures";
@@ -504,4 +505,16 @@ describe("The plan on the team pages", () => {
     // Each settings part is its own page, so the rules are not on this one.
     expect(screen.queryByTestId("team-rules")).toBeNull();
   });
+});
+
+it("opens the first decision on the proposed work, with the agreed goal after it", () => {
+  const subject = { kind: "plan" as const, businessFunctionId: functionIds.shorts, documentId: planId, revisionNumber: 1, title: "Plan",
+    body: "Review the first payroll on Friday.\n\n## Checks\nA second reviewer reconciles all payments.",
+    previousBody: null, previousRevisionNumber: null, hires: [],
+    northStar: { statement: "Pay employees on time", body: null, measures: [{ key: "late", name: "Late payments" }] } };
+  renderWithProviders(<RequestSubject inReader subject={subject} tests={false} />, { company: company() });
+  const opening = screen.getByText("Review the first payroll on Friday.");
+  expect(opening.compareDocumentPosition(screen.getByText("Pay employees on time")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.queryByTestId("plan-subject-tests")).toBeNull();
+  expect(screen.queryByTestId("approval-act")).toBeNull();
 });
