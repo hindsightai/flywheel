@@ -2068,8 +2068,10 @@ it("starts one unstaged assignment for an open brief and leaves declared workflo
     const skillsFor = (personTaskId?: string) => lab.services.skills.forAgent(company.id, owner!.id, personTaskId ? { personTaskId } : {});
     const prose = async (id?: string) => (await skillsFor(id)).find(s => s.slug === "writing-for-a-reader");
     expect((await prose())?.body).toContain("Patterns to cut");
-    expect((await prose(rows[0]!.id))?.body).not.toContain("Patterns to cut");
-    expect((await prose(rows[0]!.id))?.body).toContain("audience");
+    expect(await prose(rows[0]!.id)).toBeUndefined();
+    expect(owner!.charter).toContain("propose the most useful outcome");
+    expect(owner!.charter).not.toMatch(/navigate a collection|practitioner guide|design choice|prescribed format/i);
+    expect(owner!.charter).toContain("request_review");
     const taskMethod = (await skillsFor(rows[0]!.id)).find(s => s.slug === "starting-and-ending-a-task");
     expect(taskMethod?.body).toContain("Use the outcome brief");
     expect(taskMethod?.body).not.toContain("post the steps in the thread");
