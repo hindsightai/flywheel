@@ -70,11 +70,13 @@ export function NextAction({
   // What the person must do comes first. The task's name follows in the line under it.
   // A held tool call or a held hire reads from its payload. The line under it is the agent's reason.
   const words = useWaitingWords(row.kind === "request" ? row.request : { title: "", taskTitle: "", taskIdentifier: "", held: null, agentName: null, reads: null }, null, workProduct);
-  const title = row.kind === "request" ? words.title : row.kind === "rule" ? row.rule.text : tw("signInTitle", { account: row.signIn.account });
+  const namedReview = row.kind === "request" && row.request.reads === "deliverable" && !row.request.held && workProduct;
+  const title = namedReview ? namedReview.title : row.kind === "request" ? words.title : row.kind === "rule" ? row.rule.text : tw("signInTitle", { account: row.signIn.account });
   // The line sits inside a sentence that adds its own full stop. A title that names the work already says it.
   // A sign-in has no task, so its line is what the team does with the account.
   const line = row.kind === "signIn" ? row.signIn.purpose : words.namesWork ? null : (workProduct?.title ?? words.line);
-  const task = line?.replace(/[.\s]+$/u, "") ?? null;
+  const detail = line?.replace(/[.\s]+$/u, "") ?? null;
+  const task = detail === title.replace(/[.\s]+$/u, "") ? null : detail;
   const sub =
     row.kind === "rule"
       ? row.rule.offers.length > 0
@@ -97,7 +99,7 @@ export function NextAction({
         <div className="min-w-0">
           <div className="text-[11px] font-semibold uppercase tracking-[0.09em] text-info-text">{t("nextAction")}</div>
           <p title={title} className="mt-0.5 line-clamp-2 break-words text-[15px] font-medium text-foreground">{title}</p>
-          <p className="text-[12px] text-muted-foreground">{row.kind === "signIn" ? row.signIn.purpose : sub}</p>
+          {!namedReview && <p className="text-[12px] text-muted-foreground">{row.kind === "signIn" ? row.signIn.purpose : row.kind === "request" && Date.now() - Date.parse(row.since) < 60000 ? task : sub}</p>}
         </div>
       </div>
       {/* The link and the button wrap under each other on a phone, so neither runs past the band. */}
