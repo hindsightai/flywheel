@@ -29,6 +29,7 @@ import { ConnectPanel } from "@/components/tasks/connect-panel";
 
 export function rowTitle(row: MailboxRow) {
   const src = row.source;
+  if (src.kind === "publication") return `Ready to publish · ${src.title}`;
   if (src.kind === "login") return "Sign in again to " + src.name;
   if (src.kind === "rule") return src.rule.text;
   if (src.kind === "task") return src.item.task.title;
@@ -252,6 +253,10 @@ export function MailDecision({ row, inThread = false }: { row: MailboxRow; inThr
     },
   });
   const src = row.source;
+  if (src.kind === "publication") return <div className="space-y-3">
+    <p>{t("manualPublication")}</p>
+    <Link className="text-primary underline" href={`/c/${company.slug}/work/${src.workProductId}${src.revisionId ? "?revision=" + src.revisionId : ""}`}>{t("openApprovedWork")}</Link>
+  </div>;
   if (src.kind === "login") return <SavedLogin source={src} />;
   if (src.kind === "rule")
     return (

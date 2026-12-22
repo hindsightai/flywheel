@@ -1,9 +1,11 @@
 "use client";
+import { agentLabel } from "./agent-label";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
 import { TaskComment, type MailThread } from "@hindsightai/shared";
 import { Button, Textarea } from "@hindsightai/ui";
+import { queryKeys } from "@/lib/api/keys";
 import { apiFetch } from "@/lib/api/client";
 import { markTaskRead } from "@/lib/api/inbox";
 import { useAgents } from "@/lib/api/agents";
@@ -22,10 +24,13 @@ export function MailConversation({ companyId, thread, onSent, decisions = [], re
   const agents = useAgents(companyId);
   const boss = useMe().data?.user.id;
   const draftKey = "inbox-draft:" + boss + ":" + companyId + ":" + thread.id;
+  const [editing, setEditing] = useState(false);
   const [body, setBody] = useState("");
   const [deliveryKey, setDeliveryKey] = useState(() => crypto.randomUUID());
   useEffect(() => {
-    setBody(sessionStorage.getItem(draftKey) ?? "");
+    const draft = sessionStorage.getItem(draftKey) ?? "";
+    setBody(draft);
+    setEditing(Boolean(draft));
     const key = sessionStorage.getItem(draftKey + ":delivery") ?? crypto.randomUUID();
     sessionStorage.setItem(draftKey + ":delivery", key);
     setDeliveryKey(key as ReturnType<typeof crypto.randomUUID>);
@@ -36,7 +41,12 @@ export function MailConversation({ companyId, thread, onSent, decisions = [], re
   useEffect(() => {
     if (thread?.unread && messages)
       void markTaskRead(companyId, thread.id)
-        .then(() => client.invalidateQueries({ queryKey: ["company", companyId, "mail-conversations"] }))
+        .then(() => {
+          if (thread.introductionFor) {
+            void client.invalidateQueries({ queryKey: queryKeys.dashboardLifecycle(companyId, thread.introductionFor) });
+          }
+          return client.invalidateQueries({ queryKey: ["company", companyId, "mail-conversations"] });
+        })
         .catch(() => {});
   }, [thread, companyId, client, messages]);
   const send = useMutation({
@@ -47,6 +57,7 @@ export function MailConversation({ companyId, thread, onSent, decisions = [], re
     onSuccess: async (id) => {
       for (const suffix of ["", ":subject", ":agent", ":delivery"]) sessionStorage.removeItem(draftKey + suffix);
       setBody("");
+      setEditing(false);
       const next = crypto.randomUUID();
       setDeliveryKey(next);
       sessionStorage.setItem(draftKey + ":delivery", next);
@@ -77,7 +88,7 @@ export function MailConversation({ companyId, thread, onSent, decisions = [], re
           let sender = author ? t("systemSender") : t("unknownSender");
           if (kind === "agent") {
             const agent = agents.data?.find((entry) => entry.id === author?.id);
-            sender = author?.id === thread.agentId ? thread.role : agent?.title || agent?.role || t("agentSender");
+            sender = agentLabel(agent, author?.id === thread.agentId ? thread.role : agent?.title || agent?.role || t("agentSender"));
           }
           if (kind === "user") sender = author?.id === boss ? t("you") : t("theBoss");
           return (
@@ -90,7 +101,10 @@ export function MailConversation({ companyId, thread, onSent, decisions = [], re
         })}
       </ol>
       <div ref={setControlsHost} className="grid gap-3 empty:hidden" />
-      {showComposer && <form
+      {showComposer && !editing && (
+        <Button variant="outline" className="min-h-11 justify-self-start px-5 sm:min-h-9" disabled={!boss} onClick={() => setEditing(true)}>{t("reply")}</Button>
+      )}
+      {showComposer && editing && <form
         className="grid gap-2 rounded-lg border border-border bg-background p-3 focus-within:border-ring"
         onSubmit={(e) => {
           e.preventDefault();
@@ -99,6 +113,7 @@ export function MailConversation({ companyId, thread, onSent, decisions = [], re
       >
         <label className="text-xs font-medium text-muted-foreground" htmlFor="mail-body">{t("reply")}</label>
         <Textarea
+          autoFocus
           id="mail-body"
           rows={2} className="min-h-12 border-0 bg-transparent px-1 shadow-none focus-visible:ring-0"
           value={body}
@@ -109,9 +124,12 @@ export function MailConversation({ companyId, thread, onSent, decisions = [], re
           }}
         />
         {send.error && <p role="alert">{send.error.message}</p>}
-        <Button size="sm" className="justify-self-end" disabled={!boss || send.isPending || !body.trim()}>
+        <div className="flex justify-end gap-2">
+          <Button type="button" size="sm" variant="ghost" disabled={send.isPending} onClick={() => setEditing(false)}>{t("cancelReply")}</Button>
+          <Button size="sm" disabled={!boss || send.isPending || !body.trim()}>
           {send.isPending ? t("sending") : t("sendReply")}
-        </Button>
+          </Button>
+        </div>
       </form>}
     </div>
   );

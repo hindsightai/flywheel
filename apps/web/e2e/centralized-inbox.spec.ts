@@ -17,7 +17,9 @@ for (const width of [1280, 390]) {
     expect(install.ok(), await install.text()).toBeTruthy();
     const made = await install.json();
     await page.goto(`/c/${slug}/inbox?view=messages&item=${made.introductionTaskId}`);
-    await expect(page.getByRole("article", { name: "Inbox message", exact: true })).toContainText("Hi boss, I’m your team lead for Studio");
+    await expect(page.getByRole("article", { name: "Inbox message", exact: true })).toContainText("You don’t need to reply now");
+    await expect(page.getByLabel("Reply", { exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Reply", exact: true }).click();
     await page.getByLabel("Reply", { exact: true }).fill("Focus the pilot on founders.");
     await page.getByRole("button", { name: "Send reply", exact: true }).click();
     await expect(page.getByRole("article", { name: "Inbox message", exact: true })).toContainText("Focus the pilot on founders.");
@@ -177,6 +179,7 @@ test("a fresh review plays both cuts and approves the revised video from Inbox",
     await expect(pane).toContainText("The original cut uses the studio recording");
     await expect.poll(async () => (await detail()).unread).toBe(false);
     const reply = async (text: string) => {
+      await pane.getByRole("button", { name: /^Reply to / }).click();
       await pane.getByLabel(/^Feedback for the /).fill(text);
       const sending = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/reply"));
       await pane.getByRole("button", { name: "Send", exact: true }).click();

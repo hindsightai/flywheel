@@ -184,6 +184,15 @@ function ApproveForm({ interaction, companyId, reviewHref, sender, threadMode, h
   // The yes changes an agent's setting, so it needs what the agent's page needs. A person without it reads the card only.
   const mayConfigure = useCan(companyId, "agents:configure");
   const fixLocked = runtimeFix !== null && !mayConfigure;
+  // In Inbox the active message already contains the target, reasons, schedule and warnings.
+  // Keep change decisions and requests with extra material on their complete review path.
+  if (threadMode === "details" && effect?.kind === "set_goal" && !effect.change &&
+      detail && !payload?.subject && !payload?.attachments?.length && !pinned) {
+    return <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-muted-foreground">
+      <span>{t("held.goalApprovalEffect")}</span>
+      {rule.href && <Link className="text-info-text hover:underline" href={rule.href}>{t("held.seeRule")}</Link>}
+    </div>;
+  }
 
   const content = (
     <>

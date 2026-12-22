@@ -16,7 +16,7 @@ import { ToolCallValues } from "@/components/tasks/held-request";
  *
  * The server writes the subject on the request. The request card on the task shows it above its buttons.
  */
-export function RequestSubject({ subject, compact = false, tests }: { subject: ApprovalSubjectData; compact?: boolean | undefined; tests?: boolean | undefined }) {
+export function RequestSubject({ subject, compact = false, tests, inReader = false }: { inReader?: boolean; subject: ApprovalSubjectData; compact?: boolean | undefined; tests?: boolean | undefined }) {
   const t = useTranslations("interactions.subject");
   /**
    * What approving commits the company to, above the thing itself. The card used to show a post's body, its
@@ -77,10 +77,14 @@ export function RequestSubject({ subject, compact = false, tests }: { subject: A
         </Card>
       ) : null}
 
-      {/* The north star the boss confirmed comes first: the plan says how the team reaches it. */}
-      {subject.kind === "plan" && subject.northStar ? <NorthStarCard testId="plan-north-star" heading={t("northStarOfPlan")} measuresLabel={t("northStarMeasures")} star={subject.northStar} /> : null}
-      {/* Task 9.5: the plan in full, because accepting it starts the work. The card has no height cap. */}
-      {subject.kind === "plan" ? <PlanSubject subject={subject} act={act ? t(act.key, act.values) : null} tests={tests} /> : null}
+      {subject.kind === "plan" && <>
+        {!inReader && subject.northStar && <NorthStarCard testId="plan-north-star" heading={t("northStarOfPlan")} measuresLabel={t("northStarMeasures")} star={subject.northStar} />}
+        <PlanSubject subject={subject} act={act ? t(act.key, act.values) : null} tests={tests} inReader={inReader} />
+        {inReader && subject.northStar && <aside className="mt-6 border-t border-border pt-4 text-sm text-muted-foreground">
+          <h3 className="mb-1 font-medium">{t("northStarOfPlan")}</h3>
+          <p>{subject.northStar.statement}</p>
+        </aside>}
+      </>}
 
       {subject.kind === "task_action" ? (
         <Card className="flex flex-col gap-1 p-[17px]">
