@@ -1,3 +1,4 @@
+import { ownerHandoffsByStage } from "./delivery-scope";
 import { and, desc, eq, gte, inArray, isNotNull, isNull, notInArray, or, sql } from "drizzle-orm";
 import { businessFunctions, decisions, deliverableTypes, newId, pipelineStages, pipelineTransitions, pipelines, skills, tasks, workProducts, type Database } from "@hindsightai/db";
 import { PERSON_NOTES_PAGE, type AgentStageAdd, type AgentStageRemove, type AgentStageUpdate, type PersonNote, type PersonNoteList, type PersonNotesQuery, type PipelineStagePatch, type StageDefinition, type StageDefinitionList, type TeamRuleList } from "@hindsightai/shared";
@@ -105,8 +106,12 @@ export function createTeamSetupService(deps: TeamSetupDeps) {
      */
     async listStages(p: AgentPrincipal, given: string | undefined): Promise<StageDefinitionList> {
       const businessFunctionId = await functionOfCall(p, given);
-      const stages = await stagesOf(p.companyId, await requireFunction(p.companyId, businessFunctionId));
-      return { businessFunctionId, stages: stages.map((stage) => stage.definition) };
+      const fn = await requireFunction(p.companyId, businessFunctionId);
+      const [stages, handoffs] = await Promise.all([stagesOf(p.companyId, fn), ownerHandoffsByStage(db, fn)]);
+      return { businessFunctionId, stages: stages.map(({ stageId, definition }) => {
+        const ownerHandoffFor = handoffs.get(stageId);
+        return ownerHandoffFor ? { ...definition, ownerHandoffFor } : definition;
+      }) };
     },
 
     /**

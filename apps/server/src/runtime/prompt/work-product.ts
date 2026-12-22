@@ -71,7 +71,10 @@ export function workProductSection(input: PromptInput): string[] {
       if (done.stage) lines.push(...parts(done.stage));
     }
   }
-  if (done.kind === "sends_out") lines.push("- When this task is done: it goes out. A rule may hold the done for the boss first. Then the boss approves it, and the yes sends it out.");
+  if (wp.ownerHandoff && done.kind === "sends_out" && version && wp.approved?.version === version.version) {
+    lines.push("- The boss already approved this version for manual delivery. Mark the preparation task done when the copy is ready. Flywheel then asks the boss to confirm delivery. Do not ask for approval again, send the copy or record delivery yourself.");
+  } else if (wp.ownerHandoff) lines.push("- The boss delivers the approved version. Prepare the copy for the boss. Flywheel handles approval and confirmation of delivery. No agent publishes it or sends it to an audience.");
+  else if (done.kind === "sends_out") lines.push("- When this task is done: it goes out. A rule may hold the done for the boss first. Then the boss approves it, and the yes sends it out.");
   if (done.kind === "closes") lines.push("- When this task is done: it closes.");
   if (done.kind === "choice") {
     lines.push(`- When this task is done: it does not move by itself. ${done.owner ? `${oneLine(done.owner)} chooses` : "The stage owner chooses"} the next stage: ${done.options.map(oneLine).join(" or ")}.`);

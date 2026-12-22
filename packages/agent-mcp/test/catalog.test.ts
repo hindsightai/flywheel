@@ -316,6 +316,11 @@ describe("tool catalog", () => {
     expect(get.claims).toEqual([]);
   });
 
+  it("distinguishes the reviewer note from the authorized delivery", () => {
+    const update = CATALOG.find(t => t.name === "update_task")!;
+    expect((update.input.reviewOffer as z.ZodType).description).toContain("Flywheel states what approval authorizes");
+  });
+
   it("list_documents says that each document has its size, the day of its last change and the note of that change", () => {
     const description = CATALOG.find((t) => t.name === "list_documents")!.description;
     expect(description).toContain("pipelineId");
@@ -351,7 +356,11 @@ describe("tool catalog", () => {
     const write = CATALOG.find((t) => t.name === "write_plan")!;
     expect(write.description).toContain("Only the team lead may do this.");
     // Part F: the plan has no fixed headings.
-    expect(write.description).toContain("Give body: the whole plan.");
+    expect((write.input.body as z.ZodType).description).toContain("one delivery schedule");
+    expect((write.input.body as z.ZodType).description).toContain("Catalog targets are examples");
+    expect(write.description).toContain("Missing evidence leaves a question open");
+    expect(write.description).toContain("The boss reads body verbatim in the Inbox.");
+    expect(write.description).toContain("Operating instructions live in skills and routines.");
     expect(write.description).toContain("With no rule, the plan is accepted when you write it");
     expect(write.description).not.toMatch(/seven headings|complete plan/);
     expect(z.object(write.input).safeParse({ businessFunctionId: fn, body: "# Plan" }).success).toBe(false);
@@ -1006,6 +1015,8 @@ describe("work products and their tasks", () => {
     const { calls, api } = record();
     const read = tool("read_deliverable");
     const write = tool("write_deliverable");
+    expect(write.description).toContain("requested output itself");
+    expect(write.description).toContain("upsert_document");
     await read.call(z.object(read.input).parse({}), api, env);
     await read.call(z.object(read.input).parse({ workProductId: "wp1", revision: 2 }), api, env);
     const operationId = crypto.randomUUID();
@@ -1183,16 +1194,9 @@ describe("update_task", () => {
     await expect(update.call(z.object(update.input).parse({ status: "done", resolution: "The card is ready." }), failing(held), env)).rejects.toThrow("Send out the battlecard waits for the boss.");
   });
 
-  /** Spec 2026-11-03: the wait on an outside party moved from move_task to update_task. An empty text ends it. */
-  it("sends who outside holds the work, and an empty text ends the wait", async () => {
-    const calls: { method: string; path: string; body: unknown }[] = [];
-    const api = (async (method: string, path: string, body?: unknown) => {
-      calls.push({ method, path, body });
-      return {};
-    }) as Parameters<typeof update.call>[1];
-    await update.call(z.object(update.input).parse({ taskId: "t2", waitingOn: "The printer" }), api, env);
-    await update.call(z.object(update.input).parse({ taskId: "t2", waitingOn: "" }), api, env);
-    expect(calls.map((call) => call.body)).toEqual([{ waitingOn: "The printer" }, { waitingOn: null }]);
+  it("offers only task updates permitted to the agent for external waits", () => {
+    expect(update.input).not.toHaveProperty("waitingOn");
+    expect(update.description).not.toContain("waitingOn");
     expect(update.description).toContain("To change a work product's fields, use update_work_product.");
   });
 

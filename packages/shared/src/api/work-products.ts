@@ -128,6 +128,7 @@ export const WorkProductListItem = z
     flags: z.object({
       /** An open task of it waits on a person: the same test as a task's `waitsOnPerson`. */
       waitingOnYou: z.boolean(),
+      revising: z.boolean().optional(),
       /** An open task of it is blocked. */
       blocked: z.boolean(),
       /** Why the first blocked open task is blocked. Null when no open task carries a reason. */
@@ -173,7 +174,7 @@ export const WorkProductHistoryPage = z.object({
 export type WorkProductHistoryPage = z.infer<typeof WorkProductHistoryPage>;
 
 export const WorkProductListQuery = z.object({
-  order: z.literal("dashboard").optional(),
+  order: z.enum(["dashboard", "active-first"]).optional(),
   teamId: Id.optional(),
   functionId: Id.optional(),
   typeId: Id.optional(),
@@ -288,7 +289,7 @@ export const WorkProductDetail = WorkProductListItem.extend({
     revisionId: Id, number: z.number().int().positive(), kind: z.enum(["review", "policy"]),
     decidedAt: z.iso.datetime().nullable(), reviewerName: z.string().nullable(),
   }).nullable().optional(),
-  pendingDocumentReview: z.object({ threadId: Id, taskId: Id, revisionId: Id, revisionNumber: z.number().int().positive() }).nullable().optional(),
+  pendingDocumentReview: z.object({ threadId: Id, attemptId: Id.optional(), taskId: Id, revisionId: Id, revisionNumber: z.number().int().positive() }).nullable().optional(),
   definition:z.object({version:z.number().int().positive(),fields:DeliverableFields,reason:z.string()}).optional(),
   completionEvidence: z.object({
     policyId: Id, evidenceType: z.string(), definition: EvidenceDefinition,
