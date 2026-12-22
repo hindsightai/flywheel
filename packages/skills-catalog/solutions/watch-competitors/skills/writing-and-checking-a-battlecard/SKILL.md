@@ -1,7 +1,7 @@
 ---
 name: writing-and-checking-a-battlecard
 description: "Open this when you research, write or review a battlecard. Read here which parts the card holds and in which order, how to source every claim, and what stays off the card."
-version: 5
+version: 6
 tags: [solution, sales, writing]
 ---
 
@@ -55,7 +55,7 @@ Use price only when price decides the choice. A price point is a win only for th
 
 Name each point where they are better, as plainly as the points where we win. Give the evidence in the same way, qualified by edition.
 
-A card with no losses is not finished. A seller who says we win everywhere is found out in the first call. Say what the seller does when the buyer needs the thing they do better.
+A seller who says we win everywhere is found out in the first call. Say what the seller does when the buyer needs the thing they do better.
 
 ## 5. Objections a seller will hear
 
