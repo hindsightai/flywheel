@@ -43,7 +43,7 @@ export function claudePlanWait(task: Pick<TaskListItem, "blockedReason" | "statu
  * `liveAgentIds` names the agents with a run queued or running. It is undefined until the live runs land. The team
  * has stalled only once that is known.
  */
-export function whyNothingRuns(slug: string, work: TeamWork, agents: readonly Agent[], liveAgentIds?: ReadonlySet<string>, now = Date.now()): WhyNothingRuns | null {
+export function whyNothingRuns(slug: string, work: TeamWork, agents: readonly Agent[], liveAgentIds?: ReadonlySet<string>, now = Date.now(), queuedTaskId?: string): WhyNothingRuns | null {
   const mine = agents.filter((agent) => work.team.agentIds.includes(agent.id));
   // A run that failed at setup, or an agent with an error, stops before anything else can be the reason.
   const stopped = stoppedAgents(work, agents)[0];
@@ -63,7 +63,8 @@ export function whyNothingRuns(slug: string, work: TeamWork, agents: readonly Ag
    */
   const runs = liveAgentIds !== undefined && (mine.some((agent) => agent.runtime.runningRuns > 0) || work.team.agentIds.some((id) => liveAgentIds.has(id)));
   if (liveAgentIds !== undefined && !runs && work.waitingCount === 0) {
-    const { stalled, waits } = teamCapacity(work, now);
+    const { stalled: open, waits } = teamCapacity(work, now);
+    const stalled = queuedTaskId ? open.filter(task => task.id !== queuedTaskId) : open;
     const count = stalled.length;
     const updateHref = (id: string) => companyHref(slug, `inbox?${new URLSearchParams({ team: work.team.slug, item: "compose", updateFrom: id })}`);
     if (count === 0) {
