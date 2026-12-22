@@ -49,7 +49,7 @@ export function FunctionKickoff({ receiving, members = [], idleTeam, fn, dashboa
             {request.title}
           </Link>
         ))}
-        {!!findings.length && <ul className="divide-y border-t border-border">
+        {!!findings.length && <ul className="divide-y divide-border border-t border-border">
           {findings.map(item => <li key={item.documentId}>
             <Link className="block break-words py-3 text-sm hover:underline" href={documentLink(item.taskIdentifier, item.documentId)}>{item.title}</Link>
           </li>)}
