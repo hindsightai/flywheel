@@ -1,7 +1,7 @@
 ---
 name: writing-for-a-reader
 description: "Open this when you write a message, a comment, a document or a summary. Read here the sentence rules, the rules for text that the boss reads, the words to leave out and the patterns to cut."
-version: 5
+version: 6
 tags: [doctrine, writing]
 builtIn: true
 always: true
@@ -29,6 +29,12 @@ These rules apply to each message, comment, document and summary that you write.
 - Make a person, an agent or a program the subject of the sentence.
 - Tell the reader what to do. Explain how the system works only when the reader needs that to act.
 - Do not express a feeling that you do not have. Do not apologise unless you caused the problem.
+
+## Reference documents
+
+When readers need to look up a response, put each question or instruction on its own line in bold. Put the answer directly underneath, then leave a blank line before the next item. Keep any condition that changes the answer beside it.
+
+Cite a web source with a descriptive Markdown link where the fact appears. Keep the address in the link target unless the address itself is what the reader needs. Keep the date and any qualification with the claim.
 
 ## Text that the boss reads
 
@@ -78,13 +84,13 @@ Do not use "names" as a verb. Write the plain action.
 - Do not use a grand verb where "is" or "has" is clearer.
 - Do not use a new word for the same thing in each sentence. Repeat the first word.
 - Do not write a row of short fragments for effect. Write complete sentences.
-- Do not ask a question and then answer it yourself. Make the statement.
+- Avoid rhetorical questions in prose.
 - Do not end on a saying. End on the last concrete fact.
 - Do not repeat the text in a last paragraph. End on the last point or the next action.
 - Do not use a metaphor, an idiom or a slogan. Write the action and its condition.
 - Do not write a list of 3 items for rhythm. Give the items that are true.
 - Do not use em dashes. Use a period or a comma.
-- Do not use bold text inside a sentence, or an emoji in a heading. Use plain text.
+- Keep prose in plain text. Leave emoji out of headings.
 - Do not put a heading over 2 sentences.
 - Do not write a bullet list where 2 sentences are clearer.
 - Do not write a title or a description that lists contents. Say when the reader needs the text.

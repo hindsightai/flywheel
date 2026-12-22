@@ -1,7 +1,7 @@
 ---
 name: asking-for-and-doing-a-review
 description: "Open this when your work needs a review, when you review another agent's work, or when a work product reaches your review stage. Read here what a verdict contains and how to send work back."
-version: 18
+version: 21
 tags: [doctrine, review]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -41,6 +41,10 @@ A work product reaches you when it enters your review stage. Your task of that s
 
 The work is the deliverable document. Read it with `read_deliverable`. Review the current version. Read the notes of the versions to learn what changed since the last review. Do not copy the text into a task document or a comment to review it.
 
+When a decision rests on a claim the team uses across pieces of work, read the relevant shared references. An empty reference proves nothing and grants no permission. Resolve differences against the original sources, including dates and scope. If you maintain the team's research notes, record the source and its limits there for the next reviewer. Leave approval rules to their owner.
+
+Check each recommendation that uses the claim. Keep any uncertainty beside the advice it affects. If the evidence cannot support the advice, send it back for correction. A caveat later in the document cannot fix an unsupported recommendation.
+
 Before you decide, answer every check in the Rules section that applies to this stage. Use record_review. A check you cannot answer is a failed check. Say why in its note.
 
 Mark your review done only when each check of your stage passed. When a check failed, send the work back.
@@ -48,6 +52,10 @@ Mark your review done only when each check of your stage passed. When a check fa
 Decide in the same run. Each decision carries a note.
 
 To approve it, mark your task done with `update_task` and a `resolution`. The resolution says in one sentence what you checked and why it passes. The done moves the work product to its next stage.
+
+When the boss must approve the result, include `reviewOffer` in that same update with the exact revisionId you read. The boss sees this note beside the work. Use at most two sentences. Lead with what remains uncertain and how it affects the decision, pointing to the relevant section heading. If no material limit remains, say what you verified instead. Keep the revision history and detailed checks in the internal resolution. Flywheel already explains the delivery terms. Send blocking problems back before asking for approval.
+
+Keep internal instructions out of the deliverable. Check the final copy for conflicting advice across related work, repeated caveats and directions to its own reviewer. Each material limit belongs next to the claim. Put supporting references where the reader can check them without interrupting the main answer.
 
 To send it back, move it with `move_work_product` to the earlier stage that must change it. In the note, give each change as a sentence that the owner can act on. Write the task of that stage in `task`: a title, and what its owner does this time. The section "What the task of a stage says" of the skill `handing-work-to-another-agent` gives the content of that task. The owner changes the deliverable document and writes a new version. The owner of that stage gets a new task. The send-back closes your task. Do not mark it done first: a done moves the work product on.
 

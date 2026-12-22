@@ -1,7 +1,7 @@
 ---
 name: writing-the-north-star
 description: "Open this when you lead a business function and have done enough research to say what the boss wants. Read here how to write the north star, send it to the boss and get it confirmed before you write the plan."
-version: 8
+version: 10
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task, researching-before-the-plan]
 ---
@@ -16,17 +16,17 @@ You can't skip that order. The server refuses `write_plan` and `request_plan_app
 
 ## Wait for the answers it depends on
 
-Before you write it, list what the north star depends on that only the boss knows. If you have asked the boss for one of those things and the answer hasn't come yet, wait for the answer. Propose the north star after you have read the answer.
+Keep the scope the boss gave. An additional possibility found in research or a choice about the order of work belongs in your notes. Neither needs an answer to propose the requested result.
 
-If you propose before the answer comes, the answer can make your proposal wrong. Then you have to send it again, and the boss has read a version that no longer holds.
+Only ask if the goal itself depends on a fact only the boss can supply. Use `ask_user_questions` with `stopsTheTask` set to true and wait for the answer. Propose the north star after you have read the answer.
 
-A question whose answer would change nothing in the north star doesn't hold it up.
+A nonblocking question leaves the task running. Continue with the stated scope in this run.
 
 ## What it says
 
 Write it from the document "What the boss told the team" and from what your research showed. The document holds the catalog entry the boss chose, each answer the boss gave and the note with each answer. Read all of it first.
 
-The boss may have given only a few answers. Then more of the north star comes from your research and from the answers the boss gave to your questions. Mark each part the boss did not say as your guess.
+A short brief is enough if the intended result is clear. Use research to explain how you will measure progress within that brief.
 
 It should say:
 
@@ -49,7 +49,7 @@ You have three kinds of text in front of you:
 
 Quote the boss, or write that the boss said or chose something, only for words the boss typed or picked. Never present the catalog's description of the entry as something the boss said or wants. The boss picked the entry. The boss did not write its description.
 
-When you can't find where the boss said a thing, the boss didn't say it. Write it as what a link or your research showed, or as your guess.
+Attribute research findings to their sources. A finding can help explain a goal without expanding what the boss asked for.
 
 ## Keep the result and the signs of good work apart
 

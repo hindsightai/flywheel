@@ -1,7 +1,7 @@
 ---
 name: writing-the-first-plan
-description: "Open this when you lead a business function, the boss has confirmed the north star, and you work on the \"Write the plan\" task. Read here what the first plan holds, how to write the strategy that opens it, how short to keep it, and what to set up once it is accepted."
-version: 21
+description: "Open this when you lead a business function, the boss has confirmed the north star, and you work on the \"Write the plan\" task. Read here what the first plan holds, how to present the first commitments, how short to keep it, and what to set up once it is accepted."
+version: 36
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task]
 ---
@@ -22,59 +22,31 @@ The boss reads every line. Follow the section "Text that the boss reads" of the 
 
 ## What goes in it
 
-The plan starts with the confirmed north star, then the strategy, then how the team operates.
+Research is not authorization. Compare your draft with the original request and the confirmed scope before you save it. Catalog suggestions and other possibilities you found belong in research. Add work beyond that scope only by separate agreement, never by default. No opt-out proposals or side requests inside a plan.
 
-### The north star
+The boss reads the whole proposal in the Inbox. Use about 60 words in `body` for a routine decision. State each commitment once. Start with one plain paragraph before any heading. Say what the reader will see for the first delivery and what starts work. Distinguish approval and distribution. Promise only the part your team controls.
 
-Open the plan by pointing at the north star the boss confirmed. One line does it. Don't write the north star out again, and don't reword it. The boss already agreed to those words, and a second version would drift from the first.
+Start independent work as soon as the plan is approved. Send each result for review as soon as it passes its checks. Do not count the reader’s review time toward preparing a draft. Recurring schedules govern later updates. They do not set the time to first review.
 
-If your research now says the north star is wrong, tell the boss with `propose_north_star_change`. Don't quietly plan for a different one.
+Honor dates the reader supplied. Only give a time estimate supported by measured runs, scheduled capacity or a concrete external dependency. Without a reliable estimate, say what starts now and what triggers the next message. Do not invent a deadline.
 
-### The strategy
+When will the reader hear from you again? Answer once in the opening. Use at most two more sentences. One explains who does the work and checks it. For recurring work the other says what the reader gets and when after the first delivery. If work pauses, say what must happen before work resumes.
 
-This is the part the boss decides from. They should be able to read it in a few minutes. Say:
+Put the basis for the schedule in `reason` of `write_plan`. Keep dates and data from research there. In `body`, give the commitment itself. Keep separate decisions out of this request. Include a gap only if it changes what the reader authorizes now. Only cite research if it changes a decision the reader must make. In that case, give the strongest evidence and when you will change course. Say who made the claim. Silence from another party proves nothing. Leave the rest in your research notes.
 
-- what the team is going to do
-- why you expect that to deliver the north star
-- the evidence behind it, in a line or two each, pointing at your research documents for the detail
-- which parts are still guesses, and how the first few weeks of work will settle each one
-- what the team is deliberately not going to do
+Keep material risks and permissions even if that takes more space. Name spending that needs approval and its basis. Otherwise omit the budget. Using public sources tells you nothing about the cost of agent usage. The system adds the hiring decision and delivery arrangements. Move internal queue limits, internal deadlines and detailed procedures to the routines and skills that carry them out. Read the note once as the boss before you save it.
 
-Mark every guess as a guess. The boss should never have to work out which sentences you checked and which you hoped for. For each guess, say what the first work will show and roughly when. Record each one with `propose_hypothesis` too, so the team keeps track of it. Read the open ones first with `list_hypotheses`.
+The confirmed north star is already available alongside the plan. Do not repeat it, the list of measures, or the discovery story. If the goal needs to change, ask with `propose_north_star_change` before planning against a different goal.
 
-What a strategy needs to cover depends on the kind of work. Work that out for this job. Don't force it into a fixed set of headings.
+## Work out the details before writing
 
-Check the strategy against the north star before you send it. The strategy has to aim at the result the boss wants, at full size, and meet their idea of good work on the way there. A strategy that reaches the quality and settles for a small result is wrong, and so is one that chases the result with work the boss wouldn't be proud of.
-
-### How the team operates
-
-After the strategy, say what you'll set up to carry it out:
-
-- who is on the team now, which agents you'll hire next, and what each one does
-- the steps a piece of work goes through, and who owns each step
-- what repeats on a schedule
-- which numbers the team will read, one for each step between a piece of work and the result
-- where finished work goes, and which tools the team needs
-
-Work all of this out from the strategy. Your task lists the roles, the deliveries, the numbers and the routines that your catalog entry offers. Each one is a suggestion. The skill `researching-before-the-plan` says how to treat them. The section "Who to hire" says how to choose the hires.
-
-The function may already have steps, which you can read with `list_stages`. They are a starting flow that the entry gave. Say in the plan which steps the strategy needs, including a step the flow lacks and a step it can do without.
-
-How often the team makes work, reviews it and reports is part of the strategy. Decide each one from your research, and say why that pace fits this boss.
+Check the strategy against the full result the boss asked for and their quality bar. Read existing steps with `list_stages`. Choose the work, checks, reporting pace and measures that fit this team. The catalog offers suggestions. Record the actual steps, schedules and measures in their own records. Read `list_hypotheses` and record new guesses and how to test them with `propose_hypothesis`. Never present a guess as a fact.
 
 ### Who to hire
 
-Your task lists the roles that your catalog entry offers. The list says which roles exist. Don't copy the list into the plan as the team. Work out the hires from the strategy:
+Your task lists available roles. Don't copy the list into the plan as the team. Read `list_agents`. Assign the first weeks of work to existing agents wherever possible. Hire a role now only for work of the first weeks that no agent of the team can do, or that the agent who made the work must not do. Give each hire a reason that comes from the strategy. When the first weeks need several roles, hire them, each with its own reason. When a wrong claim could reach a reader, someone other than its author must check it. Leave future hires out until needed.
 
-1. List the work of the first weeks of the strategy: what the team makes, what it checks, what goes out and what it reads afterwards.
-2. Read the agents you already have with `list_agents`. You are one of them. For each piece of that work, say which agent does it.
-3. Hire a role now only for work of the first weeks that no agent of the team can do, or that the agent who made the work must not do. A rule that no agent judges its own work is such a reason. When a wrong claim could reach a reader, give the check to an agent that didn't make the claim.
-4. Give each hire a reason that comes from the strategy: which work of the first weeks the role does, and why no agent the team has does it. A reason that repeats the job of the role is not enough. Neither is a reason that would fit any team.
-5. For each role you leave for later, say in the plan what would make you hire it: an amount of work, a result, or a step of the strategy that the team reaches.
-
-When the first weeks need several roles, hire them, each with its own reason. Before you send the plan, check that each hire would be in the plan if your task had not listed the role.
-
-Say in the plan which agents the team doesn't have yet, and why it needs each one. Give the same agents to the server in `hires` of `write_plan`, so the boss sees them on the request to accept the plan. Give only the agents you hire now. For each one, give the `roleKey` from your task when a role there fits. Otherwise give a kind of agent that `hire_agent` takes, and a name. When you hire nobody, give an empty list.
+Give only the agents you hire now. Give the same agents to the server in `hires` of `write_plan`. Use the `roleKey` from the task where one fits, otherwise a kind accepted by `hire_agent` and a name. Give an empty list when hiring nobody.
 
 ### Where the work goes
 
@@ -84,9 +56,7 @@ If the team can't read one of its numbers with a tool, first try to read it on i
 
 ## Keep it short
 
-Every agent reads the plan in every run, so every extra paragraph costs attention on every task. The server refuses a plan longer than 20,000 characters. A good first plan is far shorter than that.
-
-Detail belongs in your research documents and in the skills of each step. Point at them by title. Leave out how you found things. Leave out anything that only one task or one step needs. Keep goals, hypotheses and routines out of the plan too. They have their own records.
+Detail belongs in your research documents and in the skills of each step. The server refuses a plan longer than 20,000 characters. This is a technical limit, not a writing target.
 
 ## Rules
 
