@@ -57,3 +57,16 @@ describe("a resumed session", () => {
     expect(first.held).toHaveLength(4);
   });
 });
+
+it("sends an exact collection once with ordered references, retaining edited copies in full", () => {
+  const part = (key: string, body: string) => ({ key, title: key, source: "task" as const, body });
+  const a = part("a", "# First\nUnique detail A");
+  const b = part("b", "# Second\nUnique detail B");
+  const both = part("collection", b.body + "\n\n" + a.body);
+  const full = buildRunPrompt({ ...base, documents: [a, both, b] });
+  expect(full.prompt.match(/Unique detail A/g)).toHaveLength(1);
+  expect(full.prompt).toContain('Same text as these task documents in order: "b", "a"');
+  const edited = { ...both, body: both.body + "\nExtra note" };
+  const resumed = buildRunPrompt({ ...base, documents: [a, edited, b], held: full.held });
+  expect(resumed.prompt).toContain(edited.body);
+});
