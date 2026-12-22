@@ -47,3 +47,10 @@ it("assembles a review copy on the same task without changing the component docu
     body:"# Recovery\n\nInstructions for Recovery\n\n# Deployment\n\nInstructions for Deployment",
   });
 });
+
+it("keeps an existing top-level heading without adding a competing title", async () => {
+  const body = "# A clear title\n\nWhat changed.";
+  const api = vi.fn<ApiCall>().mockResolvedValue({...parts[0], currentRevision:{ ...parts[0]!.currentRevision, body }});
+  await run({documentParts: documentParts.slice(0, 1)}, api);
+  expect(api).toHaveBeenLastCalledWith("PUT", "/api/v1/agents/me/deliverable", { ...base, body });
+});

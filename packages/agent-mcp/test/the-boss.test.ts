@@ -20,7 +20,6 @@ const OTHER_MEANING: Record<string, readonly string[]> = {
   "hiring-an-agent/SKILL.md": ["a person who is not technical"],
   "memory-protocol/SKILL.md": ["the person who asked"],
   "researching-before-the-plan/SKILL.md": ["People who do this kind of work well"],
-  "splitting-work-into-tasks/SKILL.md": ["different people will do different parts"],
   "working-in-a-browser/SKILL.md": ["a person's sign-in to a site", "open the site as that person"],
   "writing-for-a-reader/SKILL.md": ["Make a person, an agent or a program the subject", "a person who reads only this text", "a person who knows nothing of the work of the team", "this person cannot understand", "most people miss something"],
 };

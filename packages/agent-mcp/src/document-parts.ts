@@ -3,7 +3,7 @@ import type { ApiCall } from "./client";
 import type { AgentMcpEnv } from "./env";
 
 export const documentParts = z.array(z.object({documentId:z.uuid(), revisionId:z.uuid()})).min(1).max(50);
-export const partsHelp = " Instead of body, documentParts assembles an ordered snapshot of your current task's documents for a single review. Give each documentId and its current revisionId. Each title becomes a heading. Only the selected documents appear in the snapshot.";
+export const partsHelp = " Instead of body, documentParts assembles an ordered snapshot of your current task's documents for a single review. Give each documentId and its current revisionId. A part without an opening H1 gets its title as a heading. Only the selected documents appear in the snapshot.";
 
 // Copy immutable text into the existing reviewed revision. Later edits to the
 // working documents must never change the material behind a pending approval.
@@ -25,7 +25,7 @@ export async function snapshotBody(api: ApiCall, env: AgentMcpEnv, input: {
         doc.ownerId !== env.taskId || doc.sourceTrust !== null || (destinationKey && doc.key === destinationKey))
       throw new Error("Use a trusted task document other than the review snapshot itself.");
     if (doc.currentRevision.id !== part.revisionId) throw new Error(`Reread ${doc.title} and select its current revision.`);
-    const section = "# " + doc.title.replace(/[\r\n]+/g, " ") + "\n\n" + doc.currentRevision.body;
+    const section = /^\s*#\s+\S/.test(doc.currentRevision.body) ? doc.currentRevision.body : "# " + doc.title.replace(/[\r\n]+/g, " ") + "\n\n" + doc.currentRevision.body;
     length += section.length + (sections.length ? 2 : 0);
     if (length > 500000) throw new Error("The selected documents exceed the delivery size limit.");
     sections.push(section);
