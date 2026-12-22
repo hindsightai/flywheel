@@ -23,6 +23,53 @@ describe("request conversations", () => {
   afterAll(() => ctx?.close());
   beforeEach(() => ctx.reset());
 
+  it("keeps fallback work until the same agent has returned that precise revision", async () => {
+    const company = await createCompany(ctx);
+    const agent = await hireAgent(ctx, company.id, { role: "engineer", name: "Inspector" });
+    await ctx.db.update(agents).set({ title: "Inspector" }).where(eq(agents.id, agent.id));
+    const task = await createTask(ctx, company.id, { title: "Safety checklist", assignee: { kind: "agent", id: agent.id } });
+    const team = await createTeam(ctx, company.id, { name: "Inspections", slug: "inspections" });
+    await ctx.db.update(agents).set({ teamId: team.id }).where(eq(agents.id, agent.id));
+    const run = await startRun(ctx, company.id, agent.id, task.id);
+    const auth = boundAgent(agent.apiKey.token, run.id);
+    const review = async (body: string, binding = {}) => {
+      const response = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, {
+        summary: "Inspect the checklist.", draft: { deliveryKey: newId(), subject: "Inspection", body, ...binding },
+      }, auth);
+      expect(response.status, await response.clone().text()).toBe(200);
+      return (await response.json()).requestThreadId as string;
+    };
+    const firstDoc = await ctx.services.documents.create(company.id, { ownerKind: "task", ownerId: task.id, key: "annual", title: "Annual checklist", body: "First list" }, {kind:"user",id:ctx.operator.id});
+    const threadId = await review("Ready for inspection.", {revisionId:firstDoc.currentRevisionId});
+    const base = `/api/v1/companies/${company.id}/mailbox`;
+    const path = `${base}/conversations/${threadId}`;
+    const read = async () => {
+      const detail = await (await ctx.request("GET", path)).json();
+      expect((await ctx.request("PUT", path + "/read", { messageId: detail.messages.at(-1).id })).status).toBe(204);
+      return detail;
+    };
+    const initial = await read();
+    const answer = await ctx.request("POST", path + "/reply", { expectedAttemptId: initial.currentAttemptId, deliveryKey: newId(), shownRevisionId: firstDoc.currentRevisionId,
+      body: "Please include the annual checklist.", intent: "feedback" });
+    expect(answer.status).toBe(200);
+    const messageId = (await answer.json()).messageId;
+    const started = await ctx.request("POST", `/api/v1/agents/me/request-threads/${threadId}/messages`, {
+      subject: "Inspection", body: "I will include it.", deliveryKey: newId(), beginRework: true,
+      expectedOwnerMessageId: messageId, expectedAttemptId: initial.currentAttemptId,
+    }, auth);
+    expect(started.status, await started.clone().text()).toBe(201);
+    const { reviewAlreadyReturned } = await import("../../src/repos/wakes");
+    const wake = (await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId,task.id)))
+      .find(w => w.reason === "commented" && w.payload.sentBack)!;
+    expect(wake).toBeDefined();
+    expect(await reviewAlreadyReturned(ctx.db, wake)).toBe(false);
+    const doc = await ctx.services.documents.revise(company.id, firstDoc.id, { body:"Updated list" }, {kind:"user",id:ctx.operator.id});
+    expect(await review("The annual checklist applies.", { revisionId: doc.currentRevisionId, threadId, expectedAttemptId: initial.currentAttemptId, expectedOwnerMessageId: messageId })).toBe(threadId);
+    expect(await reviewAlreadyReturned(ctx.db, wake)).toBe(true);
+    expect(await reviewAlreadyReturned(ctx.db, { ...wake, coalescedCount: 1 })).toBe(false);
+    expect(await reviewAlreadyReturned(ctx.db, { ...wake, payload: { ...wake.payload, requestThreadReplies: [{ ...(wake.payload.requestThreadReplies as object[])[0], messageId: newId() }] } })).toBe(false);
+  });
+
   it("projects the responsible turn and counts the same request once across read and delivery transitions", async () => {
     const company = await createCompany(ctx);
     const agent = await hireAgent(ctx, company.id, { role: "engineer", name: "Inspector" });
