@@ -1,3 +1,4 @@
+import { ASSIGNMENT_CHARTER, canStartDirectly } from "./single-owner";
 import { createPackageUpgradeService } from "./package-upgrades";
 import { compilePackage, SolutionInstantiate as parsePick, type PackageApplyRequest, type PackagePreviewRequest, type EffectiveDefinition } from "@hindsightai/shared";
 import { packageCatalogSkill, shippedPackage, shippedPackages } from "@hindsightai/skills-catalog";
@@ -86,6 +87,7 @@ export interface HarnessModels {
 }
 
 export interface SolutionServiceDeps {
+  singleOwner?: boolean;
   db: Database;
   log: Logger;
   teams: Pick<TeamService, "createWithin" | "setRosterWithin" | "addMembersWithin">;
@@ -613,6 +615,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     const zone = knownZone(input.timezone) ?? (await zoneOfInstaller(tx, actor));
     // What the boss chose and each answer of the Start form, checked before anything is written.
     const told = startSectionsOf(solution, input);
+    const direct = deps.singleOwner && actor.kind === "user" && input.want?.trim() && canStartDirectly(solution);
 
     let choice = input.team ?? null;
     const requestedName = input.variables.team_name?.trim();
@@ -659,7 +662,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
            */
           name: fillVariables(hire.role.name, values),
           title: fillVariables(hire.role.title, values),
-          charter: composeRoleCharter({ roleTitle: fillVariables(hire.role.title, values), roleCharter: fillRoleCharter(hire.role.charter, values), job: fillVariables(hire.role.job, values) }),
+          charter: direct ? ASSIGNMENT_CHARTER : composeRoleCharter({ roleTitle: fillVariables(hire.role.title, values), roleCharter: fillRoleCharter(hire.role.charter, values), job: fillVariables(hire.role.job, values) }),
           status: "active",
           // The entry's lead reports to the lead of the team it joins. In a new team it reports to nobody.
           reportsToAgentId: hire.role.lead ? team.leadAgentId : leadAgentId,
@@ -897,9 +900,21 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     // starts on the getting-started steps now.
     if (!owesThePerson) {
       await updateFunction(tx, companyId, businessFunctionId, { status: "running", updatedAt: new Date() });
-      await catchUpRoutines(tx, companyId, businessFunctionId);
-      const task = await deps.gettingStarted.openReadyWithin(tx, companyId, businessFunctionId);
-      if (task) taskIds.push(task.id);
+      if (direct && leadAgentId) {
+        // The user's request is the assignment. No plan acceptance, hires, recurring
+        // schedule or external delivery authorization is implied by starting it.
+        const task = await deps.tasks.createWithin(tx, companyId, {
+          title: input.name?.trim() || input.want!.trim().split("\n")[0]!.slice(0, 160),
+          description: [input.want!.trim(), input.additionalInstructions?.trim()].filter(Boolean).join("\n\n"),
+          businessFunctionId, status: "todo", priority: 0,
+          assignee: {kind: "agent", id: leadAgentId}, parentTaskId: null, dueDate: null,
+        }, actor, {fromPerson:true});
+        taskIds.push(task.id);
+      } else {
+        await catchUpRoutines(tx, companyId, businessFunctionId);
+        const task = await deps.gettingStarted.openReadyWithin(tx, companyId, businessFunctionId);
+        if (task) taskIds.push(task.id);
+      }
     }
 
     // Part 1: the first milestone. Its write never fails the install.
@@ -907,7 +922,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     log.info("solution instantiated", { companyId, solutionKey: solution.key, businessFunctionId, teamId, agents: agentIds.length, routines: routineIds.length, tasks: taskIds.length, measures: measureIds.length, skills: skillIds.length, rules: ruleIds.length });
     let introductionTaskId: string | null = null;
     const introductionLeadId = team.leadAgentId ?? leadAgentId;
-    if (actor.kind === "user" && introductionLeadId) {
+    if (!direct && actor.kind === "user" && introductionLeadId) {
       const unnamed = team.made && !input.team && solution.identity.category === ANY_WORK_CATEGORY;
       const teamName = unnamed ? null : team.name;
       const subject = await deps.tasks.createWithin(

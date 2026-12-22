@@ -2045,3 +2045,26 @@ it("returns the original catalog introduction after a retried start", async () =
   expect(second).toEqual(first);
   expect(await listCommentsForTask(ctx.db, companyId, first.introductionTaskId!)).toHaveLength(1);
 });
+
+it("starts one unstaged assignment for an open brief and leaves declared workflows alone", async () => {
+  const lab = await createTestContext({ singleOwner: true }, { databaseSuffix: "owner" });
+  try {
+    const company = await createCompany(lab);
+    const user = { kind: "user" as const, id: lab.operator.id };
+    const want = "Draft two onboarding checklists for our field technicians.";
+    const made = await lab.services.solutions.instantiate(company.id, "start-from-nothing", {
+      want, additionalInstructions: "Keep these internal.", name: "Field onboarding", variables: {},
+    }, user);
+    const rows = await lab.db.select().from(tasks).where(eq(tasks.companyId,company.id));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({assigneeId:made.agentIds[0], businessFunctionId:made.businessFunctionId,
+      workProductId:null, workProductStageId:null, title:"Field onboarding"});
+    expect(rows[0]!.description).toContain(want);
+    expect(rows[0]!.description).toContain("Keep these internal.");
+    expect(made.taskIds).toEqual([rows[0]!.id]);
+    const channel = await lab.services.solutions.instantiate(company.id, "run-a-youtube-channel", {
+      name:"Example",variables:{team_name:"Channel"},
+    },user);
+    expect(channel.introductionTaskId).toBeTruthy();
+  } finally { await lab.close(); }
+}, 90000);
