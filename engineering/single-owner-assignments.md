@@ -39,3 +39,53 @@ A separate field-operations brief produced two checklists. An owner asked why ac
 During an intermediate trial the local volume ran out of space. Flywheel retried the interrupted runs after restart. Their duration is excluded. None of these measurements establishes average latency, cost parity or verification of third-party product claims.
 
 The fresh rerun after moving the format check forward reached review in 4m49s. The initial task comment identified the account executive and the call, and the first web search looked for practitioner guidance. The run used 27 web lookups, no delegated agents and no tool errors. The four final cards ranged from 380 to 551 words excluding destination URLs. Each card and the open checks were present in the reviewed revision. The Cognee question now distinguishes a demonstration component from the licensed production offering. The Mem0 opening still combines three arguments. Treat the cards as material for internal review.
+
+## What Paperclip actually did
+
+I traced the local Paperclip checkout at `4415665d67` against COM-1, COM-2, their issue documents and the hosted adapter invocation events. The hosted commit was not independently identified. The instructions and task description below were visible in the live runs.
+
+- `server/src/onboarding-assets/first-task/skills/first-task/SKILL.md` separates a request for a plan from a request for one result. In confirmation mode the analyst proposes one self-assigned child and checks for an existing child before creating it. The onboarding worker can also execute document-only work.
+- COM-1 specified the first-task skill and confirmation mode. COM-2 had the same author and assignee. The analyst had turned the initial user request into an explicit deliverable, constraints and definition of done. The four cards and shared cheat sheet were choices in the generated issue, not a battlecard schema supplied by the product.
+- `packages/adapter-utils/src/server-utils.ts` assembles the wake and task context and suppresses a repeated issue description. The live COM-2 invocation included the actual task description, a short chief-of-staff role and six discoverable skills. Its reported prompt size was 6,817 characters. `server/src/services/heartbeat.ts` resolves saved sessions by task key. The execution started a fresh session and the revision reused it.
+- `server/src/routes/issues.ts` and `server/src/services/documents.ts` support keyed documents on a single issue with revision checks. A new issue is not required to revise a document.
+- One production issue did not mean one model run. The parent and child ran concurrently after confirmation and both reported working on the documents. The five documents first appeared within one second of each other on COM-2. A later parent wake reported verifying the saved work. Host usage recorded Claude Opus 5, whereas the local Flywheel adapter recorded Opus 5.5. Neither token accounting nor elapsed time is a controlled model comparison.
+
+### Change made after tracing COM-2
+
+The direct lead now writes a concise, self-contained assignment in the original task comment. It defines use, scope and acceptance before execution. The original request remains intact. A separate approval is unnecessary for internal drafting that the user already requested. No new authority is granted.
+
+The install transaction marks the task's creation event. On that task only, skill resolution compares the installed file digest to the shipped version before varying two defaults. The agent retains the task lifecycle and permission instructions but skips the requirement to publish a procedural checklist. The default house prose rules give way to the audience's writing conventions. Local edits and team overrides win. Other tasks keep normal instructions. The same resolved skill text is used for inline and file-based harnesses.
+
+### First comparison after tracing the source
+
+For the same open request, the lead wrote its own acceptance test and selected four standalone cards, a quick-pick sheet and separate proof notes. The first review arrived after 264 seconds with 27 web calls, no delegated agent or reported tool error. Paperclip's COM-2 was created at 19:48:18 UTC and the last of five documents was saved at 19:54:32 UTC, about 375 seconds later, or 411 seconds after the parent resumed. Earlier measurements using the comment announcing delivery include additional time. For Flywheel the clock runs through the Inbox request, not just document creation.
+
+The first draft's AWS response cited repository stars. An unrelated test with two field handoffs invented local equipment procedures. The assignment charter now asks the owner to try the work from the reader's position, replace unrelated proof with a test and avoid inventing local authority. No buyer, job, subject, format or business function selects this behavior.
+
+On the earlier team I challenged the weak AWS response in the review dialog. The owner checked the partnership, proposed testing deployment on the buyer's own stack, revised the card and references, and answered the question in the original thread. Both reviewed snapshots contain identical text for the three untouched cards. The visible revision advanced from 1 to 3 because the owner made an intermediate save. Flywheel took 167 seconds from feedback to the return message. Paperclip took 134 seconds from a similar critique of technical minutiae to a saved document. The questions and end points differ.
+
+### Repeated context on revision
+
+The resumed Flywheel prompt was 46,071 characters. Documents written by the agent during the first run had never been sent in the initial prompt. Consequently the held-content check sent both the individual texts and the complete assembled review. The prompt renderer now substitutes an ordered list of keys only when a task document is exactly reconstructible from other fresh task documents joined by double newlines. A missing section, different text or an extra note falls back to full text. Document storage, revision IDs and the user's review copy are unchanged. Replaying the seven saved task documents removed 15,639 characters. That measures input reduction only. It does not establish a latency saving.
+
+### Fresh teams with the final renderer
+
+On a new competitive team the lead chose a buyer-cue index and four standalone cards, each including sources and claims to avoid. One run used 44 web calls and no delegates or reported tool failures. The fourth card existed after 295 seconds. With edits and the index, the five documents existed after 382 seconds. The review arrived after 399 seconds. This is 24 seconds behind COM-2 creation to saved documents and 12 seconds ahead of its parent confirmation to saved documents. The previous Flywheel review took 264 seconds. These are not guarantees.
+
+For a rep looking up a buyer cue, the index and explicit warnings are strengths. The cards ask about availability in a self-hosted release, migration from a retired server, charges per message and the license for production use. For checking a fact while reading it, Paperclip's inline references are easier than the links at the bottom of Flywheel's cards. Flywheel still paired AWS adoption with community popularity. No sample can establish the truth of the claims. In particular the agent asked for confirmation of the scope of a compliance claim, and the draft was left unapproved.
+
+A new unrelated field team returned two checklists in 112 seconds. It deferred lockout to the company procedure but still assumed photography was permitted. On feedback it removed photography, private notes and explanatory sections. This is a usable internal drafting path with human review, not proof that an agent can infer an organization's policies. No recurring tracking, publication or external operations were tested.
+
+This team's reply to the same AWS and benchmark objection arrived in 126 seconds. The revised card opens with a spoken response and handles AWS by discussing the Strands integration and deployment options. The three other cards and the index were byte-identical in the two review copies. The reviewer did not approve either. The agent reported skipping a practitioner example on the initial draft. Its trace showed the practitioner lookup on revision.
+
+### Order of decisions
+
+The previous charter asked for the acceptance comment before it suggested checking a professional example. At that point the lead had already committed to a layout. The new sequence checks a supplied example or allowed practitioner reference first, then captures the concrete choice it informed in that same comment. If no example is available the lead should continue from the brief and disclose that. No extra task, approval, tool permission or mandatory network connection is added.
+
+### Trial after moving the example ahead of the brief
+
+A fresh lead consulted Klue and Gong before selecting the format. Its assignment cited the concrete choice to acknowledge the competitor, explain a limitation and pivot to the buyer's decision. All four first-review cards begin with a spoken response, then give questions, likely answers, rebuttals, and cautions. Each includes 7–10 inline source links. The index has a line and question for each competitor and cautions against unconfirmed compliance claims. The full set reached Inbox in 319 seconds from task creation with one run, 32 web lookups and no delegation. Measured without URL destinations, the cards were 436–497 words and the sheet was 361. COM-2's first cards were 565–644 words and the sheet was 694. The comparison favors Flywheel for finding something to say immediately, while COM-2 spends more time explaining the competitor's pitch. The new agent did not address AWS head-on in the first card, so this does not establish reliable objection handling across runs.
+
+The unrelated handoff trial used a published handoff method, but proposed its own safety labels, assumed a jurisdiction and asked for confirmation. It needed a correction to narrow the result to information transfer. The revised checklists use an approved communication channel and no invented status taxonomy. This experiment is unsuitable for unattended procedural authoring. It changes internal drafting and review only.
+
+The first sheet described a plain-text list as links. The actual review dialog had working heading navigation. After a request through that dialog, the lead removed the sentence and duplicate list in the same thread. I compared every table row and all four complete cards against the second review revision and opened version 2 in Chrome. This fixes the sample through feedback, not a platform guarantee of link validity.
