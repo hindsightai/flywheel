@@ -23,6 +23,7 @@ import {
   taskInteractions,
   tasks,
   workProductActivity,
+  workProductInternalReleases,
   workEvidenceTargets,
   workProductEvidence,
   workProductLookbackHistory as earlier,
@@ -62,6 +63,15 @@ export async function lookbackEvidence(
     note: tasks.noteSourceId,
   };
   const publicTask = and(isNull(tasks.conversationAgentId), isNull(mailRecipient));
+  // An assignment may release several products. Reference the producing tasks
+  // without adding sibling documents and their threads to this case.
+  const producers = await tx.selectDistinct({ id: tasks.id, identifier: tasks.identifier, title: tasks.title })
+    .from(workProductInternalReleases)
+    .innerJoin(documentRevisions, eq(documentRevisions.id, workProductInternalReleases.revisionId))
+    .innerJoin(tasks, eq(tasks.id, documentRevisions.taskId))
+    .where(and(eq(workProductInternalReleases.companyId, companyId),
+      eq(workProductInternalReleases.workProductId, workProductId), eq(documentRevisions.companyId, companyId),
+      eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, businessFunctionId), publicTask));
   const productTasks = await tx
     .select(taskFields)
     .from(tasks)
@@ -413,6 +423,9 @@ export async function lookbackEvidence(
     "Pipeline stages at closure",
     receipt.stages.map((s) => `${s.name} (${s.id}) — ${reached.has(s.id) ? "reached" : "no recorded entry"}`),
   );
+  if (producers.length) list("Assignments that produced released revisions", producers.map(
+    t => `${ref("task", t.id, `tasks/${t.id}`)} ${t.identifier} ${summary(t.title)}`,
+  ));
   list(
     "Product tasks",
     productTasks.map(
