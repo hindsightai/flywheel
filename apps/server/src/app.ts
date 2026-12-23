@@ -840,6 +840,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
    */
   const solutions = createSolutionService({
     singleOwner: config.singleOwner ?? false,
+    workProducts,
     db: deps.db,
     log: deps.log,
     teams: companyTeams,

@@ -88,6 +88,7 @@ export interface HarnessModels {
 
 export interface SolutionServiceDeps {
   singleOwner?: boolean;
+  workProducts: Pick<import("./work-products").WorkProductService, "createWithin">;
   db: Database;
   log: Logger;
   teams: Pick<TeamService, "createWithin" | "setRosterWithin" | "addMembersWithin">;
@@ -742,10 +743,15 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     const pipeline = await deps.pipelines.createPipelineWithin(
       tx,
       companyId,
-      { key: slug, name, description: fillVariables(solution.identity.oneLine, values), intakeForm: [], stages: stagesOf(solution, agentOfRole, values, skillIdOf) },
+      { key: slug, name, description: fillVariables(solution.identity.oneLine, values), intakeForm: [], stages: direct ? [
+        { key: "in-progress", name: "In progress", position: 0, description: "", ownerAgentId: leadAgentId, isTerminal: false, slaMinutes: null, skillId: null },
+        { key: "done", name: "Done", position: 1, description: "", ownerAgentId: null, isTerminal: true, slaMinutes: null, skillId: null },
+      ] : stagesOf(solution, agentOfRole, values, skillIdOf) },
       actor,
     );
-    await deps.pipelines.putTransitionsWithin(tx, companyId, pipeline.id, transitionsOf(solution, pipeline.stageIds));
+    await deps.pipelines.putTransitionsWithin(tx, companyId, pipeline.id, direct
+      ? [{ fromStageId: pipeline.stageIds.get("in-progress")!, toStageId: pipeline.stageIds.get("done")! }]
+      : transitionsOf(solution, pipeline.stageIds));
 
     const { id: businessFunctionId, guardrailIds } = await deps.businessFunctions.createWithin(tx, companyId, {
       teamId,
@@ -757,7 +763,10 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       status: "setting_up",
       pipelineId: pipeline.id,
       traits: traitsOfPreset(solution.behavesLike),
-      deliverableTypes: typesOf(solution),
+      deliverableTypes: direct ? [{
+        key: "result", label: "Result", fields: [], completedBy: "internal_assignment", isDeliverable: true,
+        deliverableMedia: null, maxBytes: null, resultAfterHours: null,
+      }] : typesOf(solution),
       // The entry gives the times and the cap. A promise that names no zone takes the zone of the person who installs.
       commitment: solution.promises ? { ...solution.promises, timezone: solution.promises.timezone ?? zone } : null,
       // An entry with no promise has no commitment, so the kept routines get the zone here.
@@ -770,7 +779,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     if (agentIds.length > 0) await tx.update(agentRows).set({ businessFunctionId }).where(and(eq(agentRows.companyId, companyId), inArray(agentRows.id, agentIds)));
     await deps.pipelines.setPipelineFunctionWithin(tx, companyId, pipeline.id, businessFunctionId);
     // The lifecycle type moves through the steps. A type declared later gets its own stages, Open and Done.
-    const lifecycleKey = lifecycleTypeKeyOf(solution);
+    const lifecycleKey = direct ? "result" : lifecycleTypeKeyOf(solution);
     if (lifecycleKey) await tx.update(typeRows).set({ pipelineId: pipeline.id }).where(and(eq(typeRows.companyId, companyId), eq(typeRows.businessFunctionId, businessFunctionId), eq(typeRows.key, lifecycleKey)));
 
     for (const setting of solution.finalEvidence ?? []) {
@@ -798,7 +807,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
      */
     // An entry that declares no type may declare a deliverable later. An entry whose types all stay inside sends nothing out.
     const sendsOut = typesOf(solution).some((type) => type.isDeliverable) || (solution.tracks === null && solution.produces.length === 0);
-    if (sendsOut && !solution.rules.some((declared) => declared.act === "send_out_deliverable")) {
+    if (!direct && sendsOut && !solution.rules.some((declared) => declared.act === "send_out_deliverable")) {
       const rule = await deps.rules.createWithin(tx, companyId, { businessFunctionId, text: DEFAULT_DELIVERABLE_HOLD, reason: null, act: "send_out_deliverable", setting: null, effect: "hold", tool: null, source: "entry", status: "active" }, actor);
       ruleIds.push(rule.id);
     }
@@ -907,12 +916,16 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       if (direct && leadAgentId) {
         // The user's request is the assignment. No plan acceptance, hires, recurring
         // schedule or external delivery authorization is implied by starting it.
-        const task = await deps.tasks.createWithin(tx, companyId, {
-          title: input.name?.trim() || input.want!.trim().split("\n")[0]!.slice(0, 160),
-          description: [input.want!.trim(), input.additionalInstructions?.trim()].filter(Boolean).join("\n\n"),
-          businessFunctionId, status: "todo", priority: 0,
-          assignee: {kind: "agent", id: leadAgentId}, parentTaskId: null, dueDate: null,
-        }, actor, { fromPerson: true, directAssignment: true });
+        const [type] = await tx.select({ id: typeRows.id }).from(typeRows).where(and(
+          eq(typeRows.companyId, companyId), eq(typeRows.businessFunctionId, businessFunctionId), eq(typeRows.pipelineId, pipeline.id),
+        ));
+        if (!type) throw new Error("Missing assignment type");
+        const title = input.name?.trim() || input.want!.trim().split("\n")[0]!.slice(0, 160);
+        const { openedTask: task } = await deps.workProducts.createWithin(tx, {
+          companyId, functionId: businessFunctionId, typeId: type.id, title, source: "person", by: actor, scheduled: null,
+          task: { title, directAssignment: true, description: [input.want!.trim(), input.additionalInstructions?.trim()].filter(Boolean).join("\n\n") },
+        });
+        if (!task) throw new Error("Missing assignment task");
         assignmentIdentifier = task.identifier;
         taskIds.push(task.id);
       } else {

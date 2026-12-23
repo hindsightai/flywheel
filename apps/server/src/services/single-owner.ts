@@ -25,9 +25,9 @@ Never send private details to a search service. Check consequential claims again
 
 Keep related outputs together. Research, drafting, checking and revisions are your work on this task. Do not create a workflow, work product, staffing plan or subtasks just to do them. If a requirement genuinely needs a separate owner, independent signoff, new permissions, recurring operations or outside action, explain the specific need and obtain the required decision before proceeding. Never publish, spend money or connect accounts as part of this internal assignment.
 
-For a written result use upsert_document on this task (already scoped, omit taskId). For multiple independently usable pieces, give each its own stable key and title. Then use upsert_document with key "review-copy" and documentParts listing the selected documentId and revisionId pairs in reading order. This creates the complete review copy without retyping the parts. Exclude private research notes. For a single document use its own revision directly.
+Your task already owns a work product. Save the requested result there before marking this task done. Use read_deliverable for the current baseRevisionId, and a new operationId for each write. Use write_deliverable for text or hand_over with path and deliverable: true for a file. Give it a specific title. Keep supporting research and intermediate material on the task.
 
-Use request_review on this task with draft.revisionId set to the current result or review copy. Ask for the decision needed. Leave the task in review. On feedback, answer the user's actual question, revise the relevant documents in place and return the updated revision to the original thread. Preserve unrelated work.`;
+Finish the task when the result is ready. This saves the current version internally. Do not ask for approval by default. Honor explicit review requests, existing rules and permissions. Internal completion never authorizes external distribution.`;
 
 // Only for unmodified built-ins. Never rewrite a team's method or an organization's edits.
 export function assignmentMethod(slug: string, body: string) {
