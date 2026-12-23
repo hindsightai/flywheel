@@ -94,6 +94,7 @@ export function summaryOf(text: string): string {
 /** Text without Markdown marks: links keep their words, and emphasis, code marks and list marks go. */
 const plain = (text: string): string =>
   text
+    .replace(/^[ \t]*(?:>[ \t]+)+/gm, "")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/[*_`~]/g, "")

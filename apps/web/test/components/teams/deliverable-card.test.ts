@@ -62,3 +62,7 @@ it("uses a compact set of measured results over source provenance, leaving a rea
   expect(summaryOf("All data comes from the log recorded by the operator." + list)).toBe("Units inspected: 250. Units accepted: 243.");
   expect(summaryOf("The batch failed the final quality check." + list)).toBe("The batch failed the final quality check.");
 });
+
+it("keeps quoted warnings readable in a plain-text preview", () => {
+  expect(summaryOf("# Brief\n\n> **Draft only.**\n> Check the numbers with your team before sharing this report.")).toBe("Draft only. Check the numbers with your team before sharing this report.");
+});
