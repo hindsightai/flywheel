@@ -620,7 +620,7 @@ export function createExecutor(deps: ExecutorDeps) {
     // The tools this agent can reach load beside them. A failure is logged and the prompt has no tools section.
     const [givenSkills, connections] = await Promise.all([
       deps.skills
-        ? deps.skills.forAgent(run.companyId, agent.id, { ...(task?.fromPerson && !task.workProductId && { personTaskId: task.id }), routineId, stageSkillId, nextStageSkillIds }).catch((err) => {
+        ? deps.skills.forAgent(run.companyId, agent.id, { ...(task?.fromPerson && { personTaskId: task.id }), routineId, stageSkillId, nextStageSkillIds }).catch((err) => {
             throw new Error(`The skills of ${agent.name} could not be read, so the run did not start: ${err instanceof Error ? err.message : String(err)}`);
           })
         : [],

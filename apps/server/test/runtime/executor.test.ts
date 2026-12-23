@@ -46,6 +46,26 @@ const latestRun = async (taskId: string) => (await (await ctx.request("GET", `/a
 const task = async (id: string) => (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${id}`)).json();
 
 describe("the size of each part of the prompt on the run", () => {
+  it("sends the reduced skill set to the harness for a direct assignment with a work product", async () => {
+    const lab = await createTestContext({ singleOwner: true }, { runtime: "manual", databaseSuffix: "direct_prompt" });
+    try {
+      const company = await createCompany(lab);
+      const made = await lab.services.solutions.instantiate(company.id, "start-from-nothing", {
+        name: "Field handoff", want: "Write a checklist for the next shift.", variables: {}, harness: { kind: "fake", model: null },
+      }, { kind: "user", id: lab.operator.id });
+      const [assignment] = await lab.db.select().from(tasks).where(eq(tasks.businessFunctionId, made.businessFunctionId));
+      expect(assignment!.workProductId).toBeTruthy();
+      expect((await lab.services.skills.forAgent(company.id, made.agentIds[0]!)).some(skill => skill.slug === "writing-for-a-reader")).toBe(true);
+      await lab.runtime.tick();
+      await lab.runtime.drain();
+      const call = lab.fakeAdapter.calls.find(c => c.env.FLYWHEEL_TASK_ID === assignment!.id)!;
+      expect(call.prompt).toContain("Write a checklist for the next shift.");
+      expect(call.prompt).not.toContain("writing-for-a-reader");
+    } finally {
+      await lab.close();
+    }
+  }, 60000);
+
   it("the event of the built prompt holds the characters of each section and of the tool definitions", async () => {
     const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
     await run();
