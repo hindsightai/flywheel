@@ -35,7 +35,17 @@ import { readingOfRequest } from "./waiting";
  * A product's creation can reserve its place on the schedule. Its first processing event counts instead.
  */
 async function firstExecution(db: Executor, fn: BusinessFunctionRow): Promise<FunctionDashboardLifecycle["startedWork"]> {
-  if (!fn.planAcceptedAt) return null;
+  if (!fn.planAcceptedAt) {
+    // A direct assignment can deliver approved work without commissioning a plan.
+    const [first] = await db.execute<{ id: string; at: string }>(sql`
+      select w.id, ir.created_at as at
+      from flywheel.work_product_internal_releases ir
+      join flywheel.work_products w on w.id = ir.work_product_id and w.company_id = ir.company_id
+      where ir.company_id = ${fn.companyId} and w.business_function_id = ${fn.id}
+      order by ir.created_at, w.id limit 1
+    `);
+    return first ? { kind: "work_product", id: first.id, at: new Date(first.at).toISOString() } : null;
+  }
   const accepted = fn.planAcceptedAt.toISOString();
   const rows = await db.execute<{ kind: "task" | "work_product"; id: string; at: string }>(sql`
     with products as (
@@ -229,6 +239,7 @@ export async function readDashboardLifecycle(db: Executor, companyId: string, id
             inArray(tasks.id, evidenceTasks),
             ne(documents.key, PLAN_DOCUMENT.key),
             ne(documents.key, ANSWERS_DOCUMENT.key),
+            assignment ? ne(documents.key, "output-manifest") : undefined,
           ),
         )
         .orderBy(documents.createdAt, documents.id)
