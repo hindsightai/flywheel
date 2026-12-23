@@ -13,7 +13,7 @@ import { useWorkingAgents } from "@/lib/api/runs";
 import { readLastTeam } from "@/lib/last-team";
 import { readRailOrigin, rememberRailOrigin } from "@/lib/rail-origin";
 import { useWorkProduct, useWorkProducts } from "@/lib/api/work-products";
-import { isPublishedWork, useTeamWork } from "@/lib/team-work";
+import { useTeamWork } from "@/lib/team-work";
 import { useCompanyMaybe } from "@/components/company-context";
 import { companyHref, functionHref, RAIL_ITEMS, TEAM_ITEMS, teamHref, teamOfPath, type NavItem } from "@/components/nav-items";
 import { RailSeparator, TeamRail } from "@/components/shell/team-rail";
@@ -51,10 +51,10 @@ export function Sidebar({ slug, runningCount = 0, drawer = false }: { slug: stri
   // The Work row of each team counts its open work products. One request for the organization, split by function.
   const openWork = useWorkProducts(company?.id ?? "", { open: true, limit: 500 }, company !== null);
   // The Published work row counts the work products of PRODUCES types that went out, split the same way.
-  const sentOut = useWorkProducts(company?.id ?? "", { published: true, limit: 500 }, company !== null);
+  const sentOut = useWorkProducts(company?.id ?? "", { library: true, limit: 500 }, company !== null);
   const teamOfFunction = useMemo(() => new Map(work.flatMap((entry) => entry.functions.map((fn) => [fn.id, entry.team.id] as const))), [work]);
   const workCounts = useMemo(() => countByTeam(openWork.data?.items ?? [], teamOfFunction), [openWork.data, teamOfFunction]);
-  const publishedCounts = useMemo(() => countByTeam((sentOut.data?.items ?? []).filter(isPublishedWork), teamOfFunction), [sentOut.data, teamOfFunction]);
+  const publishedCounts = useMemo(() => countByTeam(sentOut.data?.items ?? [], teamOfFunction), [sentOut.data, teamOfFunction]);
 
   // The team the path is inside. A function page names its function, and the rail shows the team that holds it. A work
   // product page names its work product, and a task page names its task. The function of each names the team.

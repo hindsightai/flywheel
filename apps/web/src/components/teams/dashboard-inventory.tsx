@@ -21,8 +21,9 @@ import { progressQuery } from "@/lib/api/business-functions";
 import { matchesSeries } from "@/lib/dashboard-series";
 import { renderBlockedSentence } from "@/lib/blocked-reason";
 import { formatDateTime, formatDay, formatCalendarMonthDay, formatCalendarDay, formatMeasureValue } from "@/lib/format";
+import { useArtifact } from "@/lib/api/artifacts";
 import { usePreviewMedia } from "@/components/work-products/sent-out-card";
-import { DeliverableMedia } from "./deliverable-media";
+import { DeliverableMedia, DeliverableText } from "./deliverable-media";
 import { summaryOf } from "./deliverable-card";
 import { TeamDeliverables } from "./team-deliverables";
 
@@ -223,7 +224,8 @@ function RowPreview({ item, simple, fields, rows }: { rows: readonly WorkProduct
   const status = item.stage && <DeliveryStatus item={item} fallback={item.stage.name} />;
   return (
     <div className="mt-1 space-y-1 text-xs font-normal text-muted-foreground">
-      {media && <DeliverableMedia artifact={media} autoPlayable={false} className="h-20 max-w-32" />}
+      {media && <DeliverableMedia artifact={media} autoPlayable={!!completed && simple}
+        className={completed && simple ? "mb-3 mt-3 h-auto max-h-[60dvh] w-auto max-w-full object-contain" : "h-20 max-w-32"} />}
       {simple && item.stage && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
           {completed && item.stage.isTerminal && ![delivery("completed"), tasks("done")].includes(item.stage.name) && <span className="font-medium text-foreground">{item.stage.name}</span>}
@@ -254,6 +256,31 @@ function RowPreview({ item, simple, fields, rows }: { rows: readonly WorkProduct
   );
 }
 
+/** A single finished item can use the full width of the default inventory. */
+function FinishedResult({ item }: { item: WorkProductListItem }) {
+  const company = useCompany();
+  const t = useTranslations("workProduct");
+  const dates = useTranslations("publishedWork");
+  const { data: media, isPending } = useArtifact(company.id, item.preview?.mediaArtifactId ?? null);
+  const title = item.preview?.title?.trim() || item.title;
+  const body = item.preview?.text?.trim() ?? "";
+  const text = body.startsWith(`# ${title}\n`) ? body.slice(title.length + 2).trim() : body;
+  return (
+    <article className="grid min-w-0 items-start gap-5 p-5 sm:p-7 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] md:gap-8">
+      {media ? <DeliverableMedia artifact={media} className="max-h-[62dvh] w-auto max-w-full justify-self-center object-contain" />
+        : isPending ? <Skeleton aria-busy="true" className="aspect-square w-full" /> : null}
+      <div className="min-w-0">
+        <p className="text-xs text-muted-foreground">{dates("completedOn", { date: formatDay(item.outcome!.completedAt!) })}</p>
+        <h3 className="mt-2 text-balance break-words text-xl font-semibold tracking-tight">{title}</h3>
+        {text && <DeliverableText text={text} slug={company.slug} className="mt-4 border-0 bg-transparent p-0" />}
+        <Link className="mt-5 inline-block text-sm font-medium text-info-text hover:underline" href={workProductHref(company.slug, item.id)}>
+          {t("receipt.history")}
+        </Link>
+      </div>
+    </article>
+  );
+}
+
 function InventoryTable(props: Props) {
   const t = useTranslations("progress");
   const company = useCompany();
@@ -263,6 +290,11 @@ function InventoryTable(props: Props) {
   const names = columnNames(props);
   const fields = fn.deliverableTypes.find((type) => type.id === widget.typeId)?.fields ?? [];
   const simple = props.layout.revision === 0 && !names.length && !widget.itemLabel && widget.showPreview === true;
+  const only = simple && rows.length === 1 && !paging.page && !paging.more ? rows[0] : undefined;
+  if (fn.deliverableTypes.some(type => type.id === widget.typeId && type.completedBy === "internal_assignment")
+    && only?.outcome?.status === "completed" && only.outcome.completedAt && only.preview?.mediaArtifactId && !query.isError) {
+    return <FinishedResult item={only} />;
+  }
   return (
     <div className="p-5 sm:p-7">
       <h3 className="text-balance break-words text-lg font-semibold">{widget.title}</h3>

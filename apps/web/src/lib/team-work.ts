@@ -20,6 +20,10 @@ export function indexTypes(functions: readonly BusinessFunction[]): TypeIndex {
   return index;
 }
 
+export function hasInternalResults(functions: readonly BusinessFunction[]) {
+  return functions.some(fn => fn.deliverableTypes.some(type => type.completedBy === "internal_assignment"));
+}
+
 /** Publication requires a dated outcome verified by the server. */
 export const isPublishedWork = (item: Pick<WorkProductListItem, "outcome" | "type">): boolean => item.type.isDeliverable && item.outcome?.status === "published" && !!item.outcome.completedAt;
 

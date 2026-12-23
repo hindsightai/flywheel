@@ -8,7 +8,7 @@ import { Badge, cn } from "@hindsightai/ui";
 import { Link, usePathname } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { rememberLastTeam } from "@/lib/last-team";
-import type { TeamWork } from "@/lib/team-work";
+import { hasInternalResults, type TeamWork } from "@/lib/team-work";
 import { useCompanyMaybe } from "@/components/company-context";
 import { agentsHref, catalogHref, functionHref, teamHref, TEAM_ITEMS, type TeamNavCount } from "@/components/nav-items";
 import { navRowClass, wideOnly, type RailLayout } from "@/components/shell/nav-row";
@@ -131,6 +131,7 @@ function TeamRows({
   const t = useTranslations("nav");
   const icon = layout === "icon";
   const counts: Record<TeamNavCount, number> = { work: workCount, waiting: work.waitingCount, board: work.boardCount, published: publishedCount };
+  const internal = hasInternalResults(work.functions);
   const rows = TEAM_ITEMS.filter((item) => item.id !== "teamWaiting" && (!item.needsGallery || work.showsGallery));
   // A function named after its team reads the team's words twice under the team's name. The row keeps the rest.
   // The prefix ends at a space, so team "Video" leaves "Videos weekly" whole.
@@ -143,7 +144,7 @@ function TeamRows({
           const href = teamHref(slug, work.team.slug, item.segment);
           const page = pathname === href;
           const location = !page && href === locationHref;
-          const label = t(item.id);
+          const label = t(item.id === "teamPublished" && internal ? "teamCompleted" : item.id);
           const count = item.count === null ? 0 : counts[item.count];
           const Icon = item.icon;
           return (
