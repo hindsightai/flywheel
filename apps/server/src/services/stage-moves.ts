@@ -470,6 +470,17 @@ export function createStageMoves(deps: StageMoveDeps) {
     }
     const next = last.forward[0];
     if (last.forward.length !== 1 || !next) return null;
+    if (last.type.completedBy === "internal_assignment" && isTerminal(last.graph, next) && !next.ownerAgentId) {
+      // A single production task may own several independently versioned results. Close them atomically.
+      const siblings = await tx.select().from(workProductsTable).where(and(
+        eq(workProductsTable.companyId, task.companyId), eq(workProductsTable.createdByTaskId, task.id),
+        eq(workProductsTable.typeId, last.type.id))).for("update");
+      for (const sibling of siblings) {
+        if (!sibling.externalRef?.startsWith("assignment-result:") || isOut(sibling) || sibling.stopReason) continue;
+        if (sibling.stageId !== last.stage.id || sibling.finalPolicyId) throw new ConflictError("An additional result has a different delivery process.");
+        await moveTo(tx, sibling, last.type, last.graph, next, false, by, null, task.id, null);
+      }
+    }
     return moveTo(tx, last.workProduct, last.type, last.graph, next, false, by, null, task.id, null);
   }
 

@@ -1,11 +1,11 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
-import { workProductLookbacks, finalStagePolicies, evidenceTypes, evidenceTypeVersions, accessRequests, agentSkills, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, skills, taskInteractions, tasks, teams, users, workProducts } from "@hindsightai/db";
+import { newId, workProductLookbacks, finalStagePolicies, evidenceTypes, evidenceTypeVersions, accessRequests, agentSkills, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, skills, taskInteractions, tasks, teams, users, workProducts } from "@hindsightai/db";
 import { ORDER_TO_CASH, ORGANIZATION_DEFAULT_RULES, ORGANIZATION_GUARDRAILS, RUN_A_YOUTUBE_CHANNEL, STANDARD_GUARDRAILS, Solution, WATCH_COMPETITORS, findSolution, pacingOf, teamSizeOf, type SolutionInstantiate, type SolutionInstantiated } from "@hindsightai/shared";
 import {createMailThreads} from "../../src/services/mail-threads";
 import {createMailFeedback} from "../../src/services/mail-feedback";
 import { listCommentsForTask } from "../../src/repos/task-comments";
 import { expectFactLines } from "../support/fact-lines";
-import { FIRST_TASK, createCompany } from "../support/fixtures";
+import { FIRST_TASK, boundAgent, startRun, createCompany } from "../support/fixtures";
 import { skillOfTask } from "../../src/repos/function-of-task";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
 import { confirmNorthStar, openThePlan, pilotApproved } from "../support/open-the-plan";
@@ -2097,7 +2097,21 @@ it("starts one tracked assignment for an open brief and leaves declared workflow
     const saved = await lab.db.transaction(tx => lab.services.documents.upsertWithin(tx, company.id, {
       ownerKind:"work_product", ownerId:resultId, key:"deliverable", title:"Field checklist", body:"Check the site and confirm the handoff.", summary:"Ready",
     }, actor, {taskId:rows[0]!.id,baseRevisionId:null}));
+    const key = await lab.services.keys.issueForAgent(company.id, owner!.id, "test", "standing");
+    const run = await startRun(lab, company.id, owner!.id, rows[0]!.id);
+    const headers = boundAgent(key.token, run.id);
+    const second = { additionalResult:true, title:"Return checklist", body:"Return all equipment.", note:"Ready", operationId:newId(), baseRevisionId:null };
+    const write = () => lab.request("PUT", "/api/v1/agents/me/deliverable", second, headers);
+    expect((await write()).status).toBe(200);
+    expect((await write()).status).toBe(200);
+    const products = await lab.db.select().from(workProducts).where(eq(workProducts.companyId, company.id));
+    expect(products).toHaveLength(2);
+    const sibling = products.find(w => w.id !== resultId)!;
+    expect(sibling).toMatchObject({ title:second.title, createdByTaskId:rows[0]!.id, stageId:stages[0]!.id });
     await finish();
+    expect(await lab.db.select().from(workProducts).where(eq(workProducts.id,sibling.id))).toMatchObject([
+      { stageId: stages[1]!.id, closedAt: expect.any(Date), sentOutAt:null, approvedRevisionId:expect.any(String) }
+    ]);
     const [completed] = await lab.db.select().from(workProducts).where(eq(workProducts.id,resultId));
     expect(completed).toMatchObject({stageId:stages[1]!.id,closedAt:expect.any(Date),sentOutAt:null,approvedRevisionId:saved.row.currentRevisionId});
     expect(await lab.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.workProductId,resultId))).toMatchObject([{terminalOutcome:"completed"}]);

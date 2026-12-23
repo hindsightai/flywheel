@@ -203,6 +203,7 @@ interface WritePreconditions {
 
 /** The `PUT /agents/me/deliverable` body (routes/agent-me.ts WriteDeliverableBody). */
 export interface WriteDeliverableInput extends WritePreconditions {
+  additionalResult?: boolean | undefined;
   /** Omitted: the work product of the run's task. */
   workProductId?: string | undefined;
   /** Used on the first write only. Omitted: the work product's title. */
@@ -1053,10 +1054,32 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
      */
     async writeDeliverable(p: BoundAgent, input: WriteDeliverableInput): Promise<DeliverableRead> {
       const workProduct = await workProductOfCall(p, input.workProductId);
-      const receipt = await db.transaction(tx => writeDeliverableWithin(tx, p, workProduct, input));
+      const { receipt, id } = await db.transaction(async tx => {
+        let target = workProduct;
+        if (input.additionalResult) {
+          if (!p.taskId || input.workProductId || input.baseRevisionId !== null || !input.title?.trim() || !input.operationId)
+            throw new ValidationError("Create an additional result with a title, a new operationId, null baseRevisionId and no workProductId.");
+          const task = await lockTask(tx, p.companyId, p.taskId);
+          const primary = await findWorkProduct(tx, p.companyId, workProduct.id, { lock: true });
+          if (!primary || primary.closedAt || primary.sentOutAt || primary.stopReason || primary.finalPolicyId ||
+              task?.workProductId !== primary.id || task.workProductStageId !== primary.stageId ||
+              task.assigneeKind !== "agent" || task.assigneeId !== p.agentId || task.status !== "in_progress")
+            throw new ConflictError("Only the active assignment owner can add a result.");
+          await assertItsTeam(p, primary.businessFunctionId, tx);
+          const ref = "assignment-result:" + input.operationId;
+          const [existing] = await tx.select().from(workProducts).where(and(eq(workProducts.companyId, p.companyId),
+            eq(workProducts.createdByTaskId, task.id), eq(workProducts.externalRef, ref)));
+          target = existing ?? (await deps.workProducts.createWithin(tx, {
+            companyId: p.companyId, functionId: primary.businessFunctionId, typeId: primary.typeId,
+            title: input.title, source: "agent", by: { kind: "agent", id: p.agentId, runId: p.runId },
+            createdByTaskId: task.id, externalRef: ref, task: null, scheduled: null, sharedAssignment: true,
+          })).workProduct;
+        }
+        return { receipt: await writeDeliverableWithin(tx, p, target, input), id: target.id };
+      });
       const version = await findRevisionById(db, p.companyId, receipt.revisionId);
       if (!version) throw new NotFoundError("Written revision not found");
-      return deliverableOf(p, workProduct.id, version.revisionNumber);
+      return deliverableOf(p, id, version.revisionNumber);
     },
 
     async upsertDocument(p: BoundAgent, input: UpsertDocumentInput, write: Pick<DocumentWriteOptions, "reason"> = {}): Promise<DocumentDetail> {
