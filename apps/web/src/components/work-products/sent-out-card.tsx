@@ -43,8 +43,10 @@ export function SentOutCard({ slug, item, fn, index = 0, href, children, coverTi
   const facts = newestFacts(item.latestFacts);
   const preview = item.preview;
   const media = usePreviewMedia(company.id, preview);
-  const publishedText = !href && (item.outcome?.status === "published" || item.outcome?.status === "completed") && item.outcome.revisionId && !item.type.deliverableMedia &&
+  const textPreview = !href && (item.outcome?.status === "published" || item.outcome?.status === "completed") && item.outcome.revisionId && !item.type.deliverableMedia &&
     !preview?.mediaArtifactId && preview?.text.trim();
+  // Internal results can be corrected after completion. Only a publication names a fixed edition.
+  const publishedRevision = textPreview && item.outcome?.status === "published" ? item.outcome.revisionId : null;
   const inline = item.outcome?.status === "completed" && !!preview?.mediaArtifactId;
   const excerpt = summaryOf(preview?.text ?? "");
   // The preview names the agent by name. The agents list gives its id, so the card shows its character.
@@ -53,7 +55,7 @@ export function SentOutCard({ slug, item, fn, index = 0, href, children, coverTi
   return (
     <article data-testid="sent-out-card" className="relative flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card transition-colors hover:border-foreground/30">
       {inline && media && <DeliverableMedia artifact={media} autoPlayable className="relative z-10 h-auto max-h-[65dvh] w-auto max-w-full self-center rounded-none border-0 object-contain" />}
-      {!inline && !publishedText && <div className={cn("relative h-28 overflow-hidden", TINTS[index % TINTS.length])} aria-hidden>
+      {!inline && !textPreview && <div className={cn("relative h-28 overflow-hidden", TINTS[index % TINTS.length])} aria-hidden>
         {media ? (
           <div className="absolute inset-x-5 bottom-0 top-4">
             <DeliverableMedia artifact={media} autoPlayable={false} className="h-full rounded-b-none border-b-0" />
@@ -86,8 +88,8 @@ export function SentOutCard({ slug, item, fn, index = 0, href, children, coverTi
           })}</span> : null}
         </div>
         <h3 className="line-clamp-2 min-w-0 break-words text-[14px] font-medium leading-snug text-foreground">
-          <Link href={href ?? workProductPath(slug, item.id) + (publishedText ? `?revision=${item.outcome!.revisionId}&read=1` : "")} className={inline ? "hover:underline" : "after:absolute after:inset-0 hover:underline"}>
-            {publishedText ? preview?.title?.trim() || item.title : item.title}
+          <Link href={href ?? workProductPath(slug, item.id) + (publishedRevision ? `?revision=${publishedRevision}&read=1` : "")} className={inline ? "hover:underline" : "after:absolute after:inset-0 hover:underline"}>
+            {textPreview ? preview?.title?.trim() || item.title : item.title}
           </Link>
         </h3>
         {excerpt ? (
