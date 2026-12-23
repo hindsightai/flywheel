@@ -79,6 +79,14 @@ export function preferredOpening(text: string): string {
 export function summaryOf(text: string): string {
   const opening = preferredOpening(text);
   if (opening) return opening;
+  // A list below an opening table can depend on its heading for meaning.
+  // Preview the table's own columns instead of extracting unrelated prose.
+  const start = text.trimStart().replace(/^#[ \t]+[^\n]*\n/, "").trimStart();
+  const table = /^\|([^\n]+)\r?\n\|(?:[ \t]*:?-+:?[ \t]*\|)+[ \t]*\r?\n\|/.exec(start);
+  if (table?.[1]) {
+    const labels = table[1].split(/(?<!\\)\|/).map(cell => plain(cell.replaceAll("\\|", "|"))).filter(Boolean);
+    if (labels.length) return labels.join(" · ");
+  }
   const section = /^#{2,6}[ \t]+.+$/m.exec(text);
   if (section) {
     const preamble = text.slice(0, section.index);
