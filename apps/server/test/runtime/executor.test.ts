@@ -1211,3 +1211,34 @@ describe("a run with no task", () => {
     expect(prompt).toContain("Open the Editor's fix task with my list");
   });
 });
+
+it("turns the first successful owner run into a durable assignment for one fresh continuation", async () => {
+  const lab = await createTestContext({ singleOwner: true, assignmentHandoff: true }, { runtime: "manual", databaseSuffix: "assignment_handoff" });
+  try {
+    const company = await createCompany(lab);
+    const made = await lab.services.solutions.instantiate(company.id, "start-from-nothing", {
+      name: "Inventory", want: "Estimate reorder timing. No purchases.", variables: {}, harness: { kind: "fake", model: null },
+    }, { kind: "user", id: lab.operator.id });
+    lab.fakeAdapter.behave({ sessionId: "planner" });
+    await lab.runtime.tick();
+    await lab.runtime.drain();
+    const [draft] = lab.fakeAdapter.calls;
+    expect(draft!.systemPrompt).toContain("self-contained assignment");
+    expect(draft!.prompt).toContain("No purchases.");
+    const [saved] = await lab.db.select().from(runRows).where(eq(runRows.id, draft!.runId));
+    expect(saved!.result?.assignmentBrief).toBe("Done.");
+    lab.fakeAdapter.behave({ sessionId: "writer" });
+    await lab.runtime.tick();
+    await lab.runtime.drain();
+    const writer = lab.fakeAdapter.calls[1]!;
+    expect(writer.session).toBeNull();
+    expect(writer.prompt).toContain("Done.");
+    expect(writer.prompt).toContain("No purchases.");
+    expect(writer.systemPrompt).toContain("acceptance criteria");
+    expect(writer.systemPrompt).not.toContain("propose the most useful outcome");
+    expect(writer.env.FLYWHEEL_TASK_ID).toBe(draft!.env.FLYWHEEL_TASK_ID);
+    expect(await lab.db.select().from(tasks).where(eq(tasks.businessFunctionId, made.businessFunctionId))).toHaveLength(1);
+  } finally {
+    await lab.close();
+  }
+}, 60000);
