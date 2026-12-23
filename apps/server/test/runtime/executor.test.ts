@@ -1251,3 +1251,18 @@ it("delegates content design and checks decisions against current alternatives w
   expect(EXECUTION_CHARTER).toContain("before the first save");
   expect(DRAFT_CHARTER + EXECUTION_CHARTER).not.toMatch(/battlecard|landmine|cheat sheet|Letta|Mem0|sales rep|competitor/i);
 });
+
+it("requires a usable fallback when the easy distinction disappears", async () => {
+  const { DRAFT_CHARTER, EXECUTION_CHARTER } = await import("../../src/services/single-owner");
+  expect(DRAFT_CHARTER).toContain("both options meet the obvious requirements");
+  expect(EXECUTION_CHARTER).toContain("same inputs");
+  expect(EXECUTION_CHARTER).toContain("what result would reverse");
+  expect(EXECUTION_CHARTER).toContain("primary source");
+});
+
+it("has the owner specify difficult cases before the writer sees its evidence", async () => {
+  const { DRAFT_CHARTER, EXECUTION_CHARTER } = await import("../../src/services/single-owner");
+  expect(DRAFT_CHARTER).toContain("one distinct hard case per option");
+  expect(EXECUTION_CHARTER).toContain("independent");
+  expect(EXECUTION_CHARTER).toContain("stand on its own");
+});
