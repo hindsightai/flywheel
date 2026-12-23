@@ -1242,3 +1242,12 @@ it("turns the first successful owner run into a durable assignment for one fresh
     await lab.close();
   }
 }, 60000);
+
+it("delegates content design and checks decisions against current alternatives without encoding a domain template", async () => {
+  const { DRAFT_CHARTER, EXECUTION_CHARTER } = await import("../../src/services/single-owner");
+  expect(DRAFT_CHARTER).toContain("design the deliverable");
+  expect(DRAFT_CHARTER).toContain("collection");
+  expect(EXECUTION_CHARTER).toContain("strongest current");
+  expect(EXECUTION_CHARTER).toContain("before the first save");
+  expect(DRAFT_CHARTER + EXECUTION_CHARTER).not.toMatch(/battlecard|landmine|cheat sheet|Letta|Mem0|sales rep|competitor/i);
+});
