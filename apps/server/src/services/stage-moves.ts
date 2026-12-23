@@ -69,6 +69,7 @@ interface WorkProductMoveInput {
 
 /** The title and the description an agent writes for the task of the stage it moves a work product into. */
 export interface WrittenStageTask {
+  directAssignment?: boolean;
   title: string;
   description: string;
   /** The documents that the writer attaches to the task. */
@@ -110,7 +111,7 @@ export function createStageMoves(deps: StageMoveDeps) {
       workProduct.companyId,
       { title: given.title, description: given.description, status: scheduled ? "scheduled" : "todo", priority: 0, assignee: scheduled?.assignee ?? { kind: "agent", id: stage!.ownerAgentId! }, parentTaskId: null, dueDate: null, businessFunctionId: workProduct.businessFunctionId, ...(given.documentIds ? { documentIds: given.documentIds } : {}) },
       by,
-      { workProduct: { id: workProduct.id, stageId: stage?.id ?? null }, ...(scheduled ? { silentAssign: true, startsAt: scheduled.startsAt, goalId: scheduled.goalId } : {}) },
+      { ...(given.directAssignment && by?.kind === "user" && { directAssignment: true, fromPerson: true }), workProduct: { id: workProduct.id, stageId: stage?.id ?? null }, ...(scheduled ? { silentAssign: true, startsAt: scheduled.startsAt, goalId: scheduled.goalId } : {}) },
     );
   }
 
@@ -193,13 +194,16 @@ export function createStageMoves(deps: StageMoveDeps) {
     if (refusal) throw new ConflictError(refusal);
     const evidence = await currentCompletionEvidence(tx, workProduct.companyId, workProduct);
     const at = now();
-    const changes: repo.WorkProductChanges = type.isDeliverable ? { sentOutAt: at } : { closedAt: at };
+    const internal = type.completedBy === "internal_assignment" && !workProduct.finalPolicyId;
+    if (internal && !workProduct.approvedRevisionId) throw new ConflictError("Save the result on this work product before finishing.");
+    const sendsOut = type.isDeliverable && !internal;
+    const changes: repo.WorkProductChanges = sendsOut ? { sentOutAt: at } : { closedAt: at };
     const updated = (await repo.updateWorkProduct(tx, workProduct.companyId, workProduct.id, changes)) ?? workProduct;
-    await repo.insertWorkProductActivity(tx, { companyId: workProduct.companyId, workProductId: workProduct.id, kind: type.isDeliverable ? "sent_out" : "closed", toStageId: stage.id, actor: actorOf(by), taskId, observationId: evidence?.observation?.id ?? null });
+    await repo.insertWorkProductActivity(tx, { companyId: workProduct.companyId, workProductId: workProduct.id, kind: sendsOut ? "sent_out" : "closed", toStageId: stage.id, actor: actorOf(by), taskId, observationId: evidence?.observation?.id ?? null });
     await captureLookbackWithin(tx, updated);
     await refreshWorkMemoryWithin(tx, updated.id);
     await recordResultWithin(tx, updated, taskId);
-    log.info(type.isDeliverable ? "a work product went out" : "a work product closed", { companyId: workProduct.companyId, workProductId: workProduct.id });
+    log.info(sendsOut ? "a work product went out" : "a work product closed", { companyId: workProduct.companyId, workProductId: workProduct.id });
     // Part 3: the pilot that goes out ends the pilot step, whether a rule asked the boss first or not.
     await deps.gettingStarted?.current?.pilotWentOutWithin(tx, workProduct.companyId, workProduct.id, actorOf(by) ?? SYSTEM_ACTOR);
     return { workProduct: updated, openedTask: null };

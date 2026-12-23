@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
-import { finalStagePolicies, evidenceTypes, evidenceTypeVersions, accessRequests, agentSkills, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, skills, taskInteractions, tasks, teams, users, workProducts } from "@hindsightai/db";
+import { workProductLookbacks, finalStagePolicies, evidenceTypes, evidenceTypeVersions, accessRequests, agentSkills, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, skills, taskInteractions, tasks, teams, users, workProducts } from "@hindsightai/db";
 import { ORDER_TO_CASH, ORGANIZATION_DEFAULT_RULES, ORGANIZATION_GUARDRAILS, RUN_A_YOUTUBE_CHANNEL, STANDARD_GUARDRAILS, Solution, WATCH_COMPETITORS, findSolution, pacingOf, teamSizeOf, type SolutionInstantiate, type SolutionInstantiated } from "@hindsightai/shared";
 import {createMailThreads} from "../../src/services/mail-threads";
 import {createMailFeedback} from "../../src/services/mail-feedback";
@@ -2046,7 +2046,7 @@ it("returns the original catalog introduction after a retried start", async () =
   expect(await listCommentsForTask(ctx.db, companyId, first.introductionTaskId!)).toHaveLength(1);
 });
 
-it("starts one unstaged assignment for an open brief and leaves declared workflows alone", async () => {
+it("starts one tracked assignment for an open brief and leaves declared workflows alone", async () => {
   const lab = await createTestContext({ singleOwner: true }, { databaseSuffix: "owner" });
   try {
     const company = await createCompany(lab);
@@ -2058,7 +2058,7 @@ it("starts one unstaged assignment for an open brief and leaves declared workflo
     const rows = await lab.db.select().from(tasks).where(eq(tasks.companyId,company.id));
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({assigneeId:made.agentIds[0], businessFunctionId:made.businessFunctionId,
-      workProductId:null, workProductStageId:null, title:"Field onboarding"});
+      workProductId:expect.any(String), workProductStageId:expect.any(String), title:"Field onboarding"});
     expect(rows[0]!.description).toContain(want);
     expect(rows[0]!.description).toContain("Keep these internal.");
     expect(made.taskIds).toEqual([rows[0]!.id]);
@@ -2071,7 +2071,7 @@ it("starts one unstaged assignment for an open brief and leaves declared workflo
     expect(await prose(rows[0]!.id)).toBeUndefined();
     expect(owner!.charter).toContain("propose the most useful outcome");
     expect(owner!.charter).not.toMatch(/navigate a collection|practitioner guide|design choice|prescribed format/i);
-    expect(owner!.charter).toContain("request_review");
+    expect(owner!.charter).toContain("Do not ask for approval by default");
     const taskMethod = (await skillsFor(rows[0]!.id)).find(s => s.slug === "starting-and-ending-a-task");
     expect(taskMethod?.body).toContain("Use the outcome brief");
     expect(taskMethod?.body).not.toContain("post the steps in the thread");
@@ -2085,7 +2085,24 @@ it("starts one unstaged assignment for an open brief and leaves declared workflo
     expect(made.assignmentIdentifier).toBe(rows[0]!.identifier);
     const {readDashboardLifecycle} = await import("../../src/services/function-dashboard");
     const dashboard = await readDashboardLifecycle(lab.db, company.id, made.businessFunctionId);
-    expect(dashboard.assignment).toMatchObject({identifier: rows[0]!.identifier, title:"Field onboarding"});
+    expect(dashboard.phase).toBe("ongoing");
+    const stages = await lab.db.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, made.pipelineId)).orderBy(pipelineStages.position);
+    expect(stages.map(s => [s.name,s.ownerAgentId])).toEqual([["In progress", owner!.id], ["Done", null]]);
+    expect(rows[0]!.workProductStageId).toBe(stages[0]!.id);
+    expect(made.ruleIds).toHaveLength(STANDARD_GUARDRAILS.length);
+    const resultId = rows[0]!.workProductId!;
+    const actor = { kind: "agent" as const, id: owner!.id };
+    const finish = () => lab.db.transaction(tx => lab.services.tasks.doneWithin(tx,company.id,rows[0]!.id,"Ready.",actor));
+    await expect(finish()).rejects.toThrow();
+    const saved = await lab.db.transaction(tx => lab.services.documents.upsertWithin(tx, company.id, {
+      ownerKind:"work_product", ownerId:resultId, key:"deliverable", title:"Field checklist", body:"Check the site and confirm the handoff.", summary:"Ready",
+    }, actor, {taskId:rows[0]!.id,baseRevisionId:null}));
+    await finish();
+    const [completed] = await lab.db.select().from(workProducts).where(eq(workProducts.id,resultId));
+    expect(completed).toMatchObject({stageId:stages[1]!.id,closedAt:expect.any(Date),sentOutAt:null,approvedRevisionId:saved.row.currentRevisionId});
+    expect(await lab.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.workProductId,resultId))).toMatchObject([{terminalOutcome:"completed"}]);
+    expect(await lab.db.select().from(taskInteractions).where(eq(taskInteractions.taskId,rows[0]!.id))).toHaveLength(0);
+    expect(await lab.db.select().from(tasks).where(eq(tasks.companyId,company.id))).toHaveLength(1);
     const channel = await lab.services.solutions.instantiate(company.id, "run-a-youtube-channel", {
       name:"Example",variables:{team_name:"Channel"},
     },user);

@@ -38,11 +38,12 @@ async function firstExecution(db: Executor, fn: BusinessFunctionRow): Promise<Fu
   if (!fn.planAcceptedAt) {
     // A direct assignment can deliver approved work without commissioning a plan.
     const [first] = await db.execute<{ id: string; at: string }>(sql`
-      select w.id, ir.created_at as at
-      from flywheel.work_product_internal_releases ir
-      join flywheel.work_products w on w.id = ir.work_product_id and w.company_id = ir.company_id
-      where ir.company_id = ${fn.companyId} and w.business_function_id = ${fn.id}
-      order by ir.created_at, w.id limit 1
+      select w.id, w.created_at as at from flywheel.work_products w
+      join flywheel.deliverable_types t on t.id = w.type_id
+      where w.company_id = ${fn.companyId} and w.business_function_id = ${fn.id}
+        and (t.completed_by = 'internal_assignment' or exists (
+          select 1 from flywheel.work_product_internal_releases ir where ir.work_product_id = w.id))
+      order by w.created_at, w.id limit 1
     `);
     return first ? { kind: "work_product", id: first.id, at: new Date(first.at).toISOString() } : null;
   }
