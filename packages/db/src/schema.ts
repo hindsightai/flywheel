@@ -6342,3 +6342,18 @@ export const customMcpDrafts = flywheel.table("custom_mcp_drafts", {
   stateHash: text("state_hash").unique(),
   expiresAt: tz("expires_at").notNull(),
 }, (t) => [index("custom_mcp_drafts_expiry_idx").on(t.expiresAt)]);
+
+// One immutable receipt per internally released revision. Never grants an external delivery scope.
+export const workProductInternalReleases = flywheel.table("work_product_internal_releases", {
+  companyId: companyId(),
+  workProductId: uuid("work_product_id").notNull().references(() => workProducts.id, {onDelete:"cascade"}),
+  itemKey: text("item_key").notNull(),
+  revisionId: uuid("revision_id").primaryKey().references(() => documentRevisions.id, {onDelete:"cascade"}),
+  sourceRevisionId: uuid("source_revision_id").notNull().references(() => documentRevisions.id, {onDelete:"cascade"}),
+  manifestRevisionId: uuid("manifest_revision_id").notNull().references(() => documentRevisions.id, {onDelete:"cascade"}),
+  reviewRevisionId: uuid("review_revision_id").notNull().references(() => documentRevisions.id, {onDelete:"cascade"}),
+  approvalId: uuid("approval_id").notNull().references(() => taskInteractions.id, {onDelete:"cascade"}),
+  releasedBy: uuid("released_by").notNull(),
+  createdAt: createdAt(),
+}, t => [uniqueIndex("internal_release_approval_item").on(t.approvalId,t.itemKey),
+  index("internal_release_item").on(t.companyId,t.itemKey)]);
