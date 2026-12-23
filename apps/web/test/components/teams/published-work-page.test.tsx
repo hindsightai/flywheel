@@ -67,6 +67,19 @@ describe("PublishedWorkPage", () => {
     expect(screen.getByRole("heading", { name: "1 published work product" })).toBeInTheDocument();
   });
 
+  it("opens the latest text shown in an internal result after a correction", async () => {
+    const type = deliverableType({ completedBy: "internal_assignment", deliverableMedia: null });
+    const fn = businessFunction({ deliverableTypes: [type] });
+    const card = workProductItem({
+      type,
+      outcome: { ...publishedOutcome("2026-10-29T09:00:00.000Z"), status: "completed", revisionId: workProductIds.third },
+      preview: { title: "Field report", text: "Updated finding", by: null, mediaArtifactId: null },
+    });
+    render({ functions: [fn], workProducts: [card] });
+    const link = await screen.findByRole("link", { name: "Field report" });
+    expect(link.getAttribute("href")).toMatch(new RegExp("/work/" + card.id + "$"));
+  });
+
   /** The card draws the deliverable: a small page with its type, its title and its number, then its opening lines. */
   it("links the published document once and leaves the opening and author visible", async () => {
     const card = sent("2026-10-29T09:00:00.000Z", {
