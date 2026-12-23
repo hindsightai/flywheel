@@ -2072,7 +2072,9 @@ it("starts one tracked assignment for an open brief and leaves declared workflow
     expect(owner!.charter).toContain("propose the most useful outcome");
     expect(owner!.charter).toContain("Before choosing a format for a professional deliverable, inspect one real example or practitioner guide");
     expect(owner!.charter).toContain("Before handing over, try each piece in the reader's situation");
-    expect(owner!.charter).not.toMatch(/navigate a collection|battlecard|cheat sheet|prescribed format/i);
+    expect(owner!.charter).toContain("what would change their decision");
+    expect(owner!.charter).toContain("try to use the set without opening every item");
+    expect(owner!.charter).not.toMatch(/battlecard|cheat sheet|prescribed format|sales rep|competitor/i);
     expect(owner!.charter).toContain("Do not ask for approval by default");
     const taskMethod = (await skillsFor(rows[0]!.id)).find(s => s.slug === "starting-and-ending-a-task");
     expect(taskMethod?.body).toContain("Use the outcome brief");
