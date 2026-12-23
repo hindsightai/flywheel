@@ -66,3 +66,9 @@ it("uses a compact set of measured results over source provenance, leaving a rea
 it("keeps quoted warnings readable in a plain-text preview", () => {
   expect(summaryOf("# Brief\n\n> **Draft only.**\n> Check the numbers with your team before sharing this report.")).toBe("Draft only. Check the numbers with your team before sharing this report.");
 });
+
+it("summarizes a leading table without quoting a later list out of context", () => {
+  const report = "# Site access\n\n| Site | Access | Next check |\n|---|:---|---:|\n| North | Closed | Monday |\n\n## Incorrect notices\n\n- All entrances are open for public use.";
+  expect(summaryOf(report)).toBe("Site · Access · Next check");
+  expect(summaryOf(report + "\n\n## Summary\n\nOnly the south entrance is open today.")).toBe("Only the south entrance is open today.");
+});
