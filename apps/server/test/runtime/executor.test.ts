@@ -1266,3 +1266,10 @@ it("has the owner specify difficult cases before the writer sees its evidence", 
   expect(EXECUTION_CHARTER).toContain("independent");
   expect(EXECUTION_CHARTER).toContain("stand on its own");
 });
+
+it("protects the comparison from false exclusivity and unsupported negative claims", async () => {
+  const { DRAFT_CHARTER, EXECUTION_CHARTER } = await import("../../src/services/single-owner");
+  expect(DRAFT_CHARTER).toContain("same capability");
+  expect(EXECUTION_CHARTER).toContain("counterexample");
+  expect(EXECUTION_CHARTER).toContain("supported configuration");
+});
