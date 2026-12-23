@@ -1,3 +1,4 @@
+import { verify } from "./verify";
 // Isolated operator experiment. Never run against a shared instance.
 import { createDatabase } from "@hindsightai/db";
 import postgres from "postgres";
@@ -12,6 +13,7 @@ try {
   const db = createDatabase(pg);
   if (action === "publish") console.log(await db.transaction((tx) => publish(tx, taskId, manifestId)));
   else if (action === "observe") console.log(await db.transaction((tx) => observe(tx, taskId, manifestId)));
+  else if (action === "verify") console.log(await db.transaction((tx) => verify(tx, taskId, manifestId)));
   else throw Error("Unknown action");
 } finally {
   await pg.end();
