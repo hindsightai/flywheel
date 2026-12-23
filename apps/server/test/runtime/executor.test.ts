@@ -1223,7 +1223,7 @@ it("turns the first successful owner run into a durable assignment for one fresh
     await lab.runtime.tick();
     await lab.runtime.drain();
     const [draft] = lab.fakeAdapter.calls;
-    expect(draft!.systemPrompt).toContain("self-contained assignment");
+    expect(draft!.systemPrompt).toContain("concise, self-contained assignment");
     expect(draft!.prompt).toContain("No purchases.");
     const [saved] = await lab.db.select().from(runRows).where(eq(runRows.id, draft!.runId));
     expect(saved!.result?.assignmentBrief).toBe("Done.");
