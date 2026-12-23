@@ -111,3 +111,25 @@ Counts start at the top of the document containing the table, include headings a
 Minimal 1 embedded a four-row competitor map in a positioning card. Minimal 2 mapped questions to competitors in a usage guide but omitted Letta from that table. Both still delivered all four individual cards. All four Flywheel review snapshots contained the exact five document texts. The guided cards were shorter and used inline links, while the minimal cards grouped source URLs at the end. Removing guidance did not improve these first-pass outcomes, but the navigation hint was clearly unnecessary for the capability. The unrelated minimal field handoff reused seven headings across its checklists and assumed permission for screenshots and photos. No drafts were approved for operational use.
 
 The experimental branch retains the minimal variant for inspection. The prior guided version is 47f7478f5. The evidence favors testing the single navigation sentence in isolation before deciding which guidance to ship.
+
+## Optional assignment handoff
+
+For the local Claude experiment enable both `FLYWHEEL_SINGLE_OWNER=1` and
+`FLYWHEEL_ASSIGNMENT_HANDOFF=1`. New direct assignments with the built-in owner
+charter get two sequential runs on the original task. The first Claude invocation
+has no tools or connected MCP servers. Its final text becomes the assignment.
+A failed or empty draft cannot advance the task.
+
+The first completed run stores `result.assignmentBrief`. Its session remains
+auditable on that run and is excluded from task session reuse. The existing
+continuation scheduler starts the writer, respecting cancellation, pending
+questions, reassignment and existing wakes. The writer receives the brief as
+the task description, the user's original request as context, and the normal
+delivery tools. Its run records `result.assignmentRunId`. Subsequent writer
+turns can resume the writer session. The database task description stays intact.
+
+The writer checks its own saved work against the criteria. There is no independent
+editor or extra approval. Work products, revision history, outcome measurements
+and lookbacks use their normal paths. The handoff does not add measurement sources.
+Existing completed runs without a brief, custom charters and other live adapters
+stay on their previous paths. Keep the flag enabled while a trial is in progress.
