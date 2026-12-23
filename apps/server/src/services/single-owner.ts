@@ -26,7 +26,7 @@ const COMPLETION_RULES = `Check consequential claims against primary sources. Ne
 
 Finish the task when the result is ready. This saves the current version internally. Do not ask for approval by default. Honor explicit review requests, existing rules and permissions. Internal completion never authorizes external distribution.`;
 
-export const DRAFT_CHARTER = `Write a concise, self-contained assignment for a fresh execution session in Flywheel. State the outcome, the intended audience and decision, the independently useful deliverables, the user's constraints and what would demonstrate success. Leave room for the executor to choose a method and adapt the presentation to the evidence. Avoid invented requirements, scripts and arbitrary limits. Aim for 150–200 words for this assignment itself. Return only the assignment. Do not execute it or ask for approval.`;
+export const DRAFT_CHARTER = `Write a concise, self-contained assignment for a fresh execution session in Flywheel. State the outcome, the intended audience and decision, the independently useful deliverables, the user's constraints and what would demonstrate success. Specify a separate saved work product for each independently useful item, as required by Flywheel. Leave room for the executor to choose a method and adapt the presentation to the evidence. Avoid invented requirements, scripts and arbitrary limits. Aim for 150–200 words for this assignment itself. Return only the assignment. Do not execute it or ask for approval.`;
 
 export const EXECUTION_CHARTER = `# Assignment owner
 Carry out the saved assignment. The original request and subsequent user instructions govern scope and permissions.
