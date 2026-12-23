@@ -35,10 +35,15 @@ export async function listWorkProductRows(db: Executor, companyId: string, filte
   if (filter.sentOut === true) where.push(isNotNull(workProducts.sentOutAt));
   if (filter.sentOut === false) where.push(isNull(workProducts.sentOutAt));
   const outcome = workOutcomeSql();
+  // Library membership is broader than verified external publication.
+  if (filter.library) where.push(sql`${deliverableTypes.isDeliverable} and (
+    ${outcome}->>'status' = 'published' or
+    (${deliverableTypes.completedBy} = 'internal_assignment' and ${outcome}->>'status' = 'completed'
+      and ${workProducts.approvedRevisionId} is not null))`);
   if (filter.published !== undefined) where.push(sql`(${outcome}->>'status' = 'published') = ${filter.published}`);
   // A publication is sorted by its observed date, a handoff by its send time, and other work by creation.
   const order = filter.sentOut === true ? [desc(workProducts.sentOutAt), desc(workProducts.id)] : [desc(workProducts.createdAt), desc(workProducts.id)];
-  if (filter.published) order.unshift(desc(sql`(${outcome}->>'completedAt')::timestamptz`));
+  if (filter.published || filter.library) order.unshift(desc(sql`(${outcome}->>'completedAt')::timestamptz`));
   if (filter.order === "active-first") {
     // Keep the open queue ahead of recent results, including across page boundaries.
     order.unshift(desc(openWorkSql()), desc(workProducts.updatedAt));

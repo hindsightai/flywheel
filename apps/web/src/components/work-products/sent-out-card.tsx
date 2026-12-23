@@ -43,15 +43,17 @@ export function SentOutCard({ slug, item, fn, index = 0, href, children, coverTi
   const facts = newestFacts(item.latestFacts);
   const preview = item.preview;
   const media = usePreviewMedia(company.id, preview);
-  const publishedText = !href && item.outcome?.status === "published" && item.outcome.revisionId && !item.type.deliverableMedia &&
+  const publishedText = !href && (item.outcome?.status === "published" || item.outcome?.status === "completed") && item.outcome.revisionId && !item.type.deliverableMedia &&
     !preview?.mediaArtifactId && preview?.text.trim();
+  const inline = item.outcome?.status === "completed" && !!preview?.mediaArtifactId;
   const excerpt = summaryOf(preview?.text ?? "");
   // The preview names the agent by name. The agents list gives its id, so the card shows its character.
   const agents = useAgents(company.id);
   const byAgent = preview?.by ? (agents.data ?? []).find((agent) => agent.name === preview.by) : undefined;
   return (
     <article data-testid="sent-out-card" className="relative flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card transition-colors hover:border-foreground/30">
-      {!publishedText && <div className={cn("relative h-28 overflow-hidden", TINTS[index % TINTS.length])} aria-hidden>
+      {inline && media && <DeliverableMedia artifact={media} autoPlayable className="relative z-10 h-auto max-h-[65dvh] w-auto max-w-full self-center rounded-none border-0 object-contain" />}
+      {!inline && !publishedText && <div className={cn("relative h-28 overflow-hidden", TINTS[index % TINTS.length])} aria-hidden>
         {media ? (
           <div className="absolute inset-x-5 bottom-0 top-4">
             <DeliverableMedia artifact={media} autoPlayable={false} className="h-full rounded-b-none border-b-0" />
@@ -79,12 +81,12 @@ export function SentOutCard({ slug, item, fn, index = 0, href, children, coverTi
           ) : (
             <span className="truncate text-[11px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">{item.type.label}</span>
           )}
-          {item.outcome?.completedAt ? <span className="shrink-0 text-[11px] text-muted-foreground">{t(item.outcome.publicationTimePrecision === "observed_by" ? "confirmedByDate" : "sentOutOn", {
+          {item.outcome?.completedAt ? <span className="shrink-0 text-[11px] text-muted-foreground">{t(item.outcome.status === "completed" ? "completedOn" : item.outcome.publicationTimePrecision === "observed_by" ? "confirmedByDate" : "sentOutOn", {
             date: item.outcome.publicationTimePrecision === "day" ? formatCalendarDay(item.outcome.completedAt.slice(0, 10)) : formatDay(item.outcome.completedAt),
           })}</span> : null}
         </div>
         <h3 className="line-clamp-2 min-w-0 break-words text-[14px] font-medium leading-snug text-foreground">
-          <Link href={href ?? workProductPath(slug, item.id) + (publishedText ? `?revision=${item.outcome!.revisionId}&read=1` : "")} className="after:absolute after:inset-0 hover:underline">
+          <Link href={href ?? workProductPath(slug, item.id) + (publishedText ? `?revision=${item.outcome!.revisionId}&read=1` : "")} className={inline ? "hover:underline" : "after:absolute after:inset-0 hover:underline"}>
             {publishedText ? preview?.title?.trim() || item.title : item.title}
           </Link>
         </h3>

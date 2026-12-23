@@ -844,6 +844,22 @@ describe("TeamDashboard with a gallery in the saved layout", () => {
     expect(screen.getByText(/Completed/)).toBeVisible();
   });
 
+  it("offers the completed attachment directly when it has no visual preview", async () => {
+    const attachment = videoArtifact();
+    attachment.asset = { ...attachment.asset!, contentType: "application/pdf" };
+    const sample = sentFord();
+    const fn = businessFunction({ deliverableTypes: [deliverableType({ id: sample.type.id, completedBy: "internal_assignment" })] });
+    const item = { ...sample, outcome: { ...sample.outcome!, status: "completed" as const, completedAt: sample.createdAt },
+      preview: { title: "Final report", text: "", by: null, mediaArtifactId: attachment.id } };
+    const layout = layoutFixture();
+    layout.revision = 0;
+    layout.definition.widgets = [{ id: "results", kind: "inventory", title: "Results", typeId: item.type.id, view: "table", filter: "all", columns: [], pageSize: 10, showPreview: true }];
+    layout.definition.sections = [{ id: "work", kind: "widgets", widgetIds: ["results"] }];
+    mockFetch(routes({ functions: [fn], workProducts: [item], artifacts: [attachment] }));
+    renderWithProviders(<FunctionDashboardWidgets fn={fn} layout={layout} teamSlug="operations" />, { company: company() });
+    expect(await screen.findByRole("link", { name: attachment.title })).toHaveAttribute("href", attachment.asset.url);
+  });
+
   it("updates an issue preview inside its table when its latest revision gains a cover image", async () => {
     const fn = businessFunction({solutionKey:"", name:"Newsletter"});
     const issue = openLego({title:"Collect newsletter sources",preview:{title:"December issue",text:"A December update",by:null,mediaArtifactId:null}});
