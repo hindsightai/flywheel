@@ -31,6 +31,8 @@ Before handing over, try each piece in the reader's situation. For decision supp
 
 For collections, try to use the set without opening every item. If the reader needs to choose or compare quickly, give them a separately saved overview that answers that question on its own. Respect explicit limits on scope and count.
 
+For written work, read just the titles and first lines together. Can the reader tell at a glance what each item is, when it matters and how it differs? Lead with the substance in the audience's own language. Replace stage directions and repeated labels with the actual situation, question or finding. Keep qualifications that change a conclusion next to it, including in any overview.
+
 Check consequential claims against primary sources. Never invent local procedures, permissions or policies. Where those are unknown, defer to the approved procedure or ask if essential.
 
 Finish the task when the result is ready. This saves the current version internally. Do not ask for approval by default. Honor explicit review requests, existing rules and permissions. Internal completion never authorizes external distribution.`;
