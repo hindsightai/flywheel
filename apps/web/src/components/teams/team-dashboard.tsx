@@ -18,7 +18,7 @@ import { PageContainer, PageHeader, READING_COLUMN } from "@/components/app-shel
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
-import { companyHref, teamHref } from "@/components/nav-items";
+import { companyHref, planHref, teamHref } from "@/components/nav-items";
 import { NextAction, waitingRows } from "@/components/teams/next-action";
 import { teamIsWorking } from "@/components/shell/rail-switcher";
 import { claudePlanWait, whyNothingRuns, WhyNothingRunsBar } from "@/components/teams/why-nothing-runs";
@@ -230,6 +230,12 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
           </Tabs>
         ) : dashboard}
 
+        {fn && lifecycle.data?.plan.status === "optional" && lifecycle.data.plan.documentId &&
+          (lifecycle.data.delivery || lifecycle.data.phase === "ongoing") && (
+            <Link className="self-start text-sm font-medium text-info-text hover:underline" href={planHref(company.slug, fn.slug)}>
+              {t("kickoff.readPlan")}
+            </Link>
+          )}
         {fn && lifecycle.data?.phase === "ongoing" && layout.data?.definition.showStrategy &&
           <details className="border-t border-border pt-3">
             <summary className="cursor-pointer text-sm font-medium text-muted-foreground">{t("strategyDetails")}</summary>

@@ -104,6 +104,7 @@ export function PlanState({ plan, changes }: { plan: BusinessFunctionPlan; chang
       </p>
     );
   }
+  if (plan.optionalPlanning) return null;
   if (plan.acceptedAt) {
     const older = plan.acceptedRevisionNumber !== null && current !== null && plan.acceptedRevisionNumber !== current;
     if (!older) {
@@ -211,7 +212,7 @@ export function PlanBlock({ fn, label = true }: { fn: BusinessFunction; label?: 
         ) : null}
         {plan.data && !plan.data.document ? (
           <p data-testid="plan-none" className="text-[13px] text-muted-foreground">
-            {t("writing")}
+            {t(plan.data.optionalPlanning ? "optionalEmpty" : "writing")}
           </p>
         ) : null}
         {plan.data?.document ? (

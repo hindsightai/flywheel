@@ -75,13 +75,13 @@ export function PlanPage({ functionSlug }: { functionSlug: string }) {
 
       <header className="flex flex-col gap-1">
         <h2 className="text-[20px] font-semibold text-foreground">{t("pageHeading", { name: fn.name })}</h2>
-        <p className="text-[13px] text-muted-foreground">{t("pageNote")}</p>
+        {(!plan.data.optionalPlanning || plan.data.document) && <p className="text-[13px] text-muted-foreground">{t("pageNote")}</p>}
       </header>
 
       {plan.data.document ? (
         <PlanDocument plan={plan.data} documentId={plan.data.document.id} fn={fn} lead={team?.team.leadAgentId ? { id: team.team.leadAgentId, name: team.team.leadAgentName } : null} />
       ) : (
-        <EmptyState icon={FileText} title={t("writing")} description={t("writingDetail")} />
+        <EmptyState icon={FileText} title={t(plan.data.optionalPlanning ? "optionalEmpty" : "writing")} description={t(plan.data.optionalPlanning ? "optionalDetail" : "writingDetail")} />
       )}
     </PageContainer>
   );
@@ -138,7 +138,7 @@ function PlanDocument({ plan, documentId, fn, lead }: { plan: BusinessFunctionPl
             {t.rich("changeSent", {
               lead: sent.lead,
               task: (chunks) => (
-                <Link href={`/c/${company.slug}/tasks/${sent.identifier}`} className="font-medium text-primary hover:underline">
+                <Link key={sent.identifier} href={`/c/${company.slug}/tasks/${sent.identifier}`} className="font-medium text-primary hover:underline">
                   {chunks}
                 </Link>
               ),
