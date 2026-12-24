@@ -1,11 +1,10 @@
-import { appliedEffect, visibleReport } from "./feedback-decision-evidence";
-import { shareableNote } from "./feedback-decision-scope";
-import { and, eq, lte, sql } from "drizzle-orm";
+import { appliedEffect } from "./feedback-decision-evidence";
+import { and, eq, getTableColumns, gt, isNull, lte, sql } from "drizzle-orm";
 import { feedbackDecisions as bindings, type Database } from "@hindsightai/db";
 import type { FeedbackDecisionReport } from "@hindsightai/shared";
 import { findCompanyById } from "../repos/companies";
 import type { Logger } from "../log";
-import { appendReport, feedbackTags, latestReport } from "./feedback-decisions";
+import { appendReport, currentGuidance, feedbackTags, latestReport } from "./feedback-decisions";
 import { ValidationError } from "../errors";
 import type { PersonNotes } from "./person-notes";
 import type { TeamBanks } from "./team-banks";
@@ -13,13 +12,12 @@ import type { TeamBanks } from "./team-banks";
 function content(report: FeedbackDecisionReport) {
   return [
     "Feedback from " + report.speaker + " (" + report.at + ")",
-    report.quote,
     "Original: " + report.sourceId,
     ...report.entries.map((e) =>
       [
         "## " + (e.operation === "remove" ? "Removed: " : "") + e.change,
         e.scope + " · " + e.status,
-        "Decided by " + e.decidedBy + " (" + e.decidingId + "): " + e.decisionQuote,
+        "Decided by " + e.decidedBy + " (" + e.decidingId + ")",
         "Reason: " + e.reason,
         "Applied by: " + (e.appliedBy ?? e.status),
         "Change entry: " + e.entryId,
@@ -30,6 +28,25 @@ function content(report: FeedbackDecisionReport) {
     ),
   ].join("\n\n");
 }
+/** Operator repair. Never replay the message, edit or approval. Dry run by default. */
+export async function repairFeedbackDelivery(db: Database, notes: PersonNotes,
+  scope: { companyId: string; teamId: string; functionId: string }, apply = false) {
+  const gap = and(eq(bindings.companyId, scope.companyId), eq(bindings.teamId, scope.teamId),
+    eq(bindings.functionId, scope.functionId), gt(bindings.revision, bindings.delivered), isNull(bindings.nextDelivery));
+  const ids: string[] = [];
+  for (const b of await db.select().from(bindings).where(gap)) {
+    const report = await latestReport(db, b);
+    if (!report || !await currentGuidance(db, notes, b, report)) continue;
+    if (apply) {
+      const updated = await db.update(bindings).set({ nextDelivery: new Date() })
+        .where(and(gap, eq(bindings.id, b.id), eq(bindings.revision, b.revision))).returning({ id: bindings.id });
+      if (!updated.length) continue;
+    }
+    ids.push(b.id);
+  }
+  return ids;
+}
+
 export function createFeedbackDelivery(db: Database, notes: PersonNotes, banks: TeamBanks, log: Logger) {
   const shutdown = new AbortController();
   let background: Promise<void> | undefined;
@@ -50,17 +67,19 @@ export function createFeedbackDelivery(db: Database, notes: PersonNotes, banks: 
             sql`select pg_try_advisory_xact_lock(hashtextextended(${"feedback-delivery:" + id},0)) as locked`,
           );
           if (!lock[0]?.locked) return 0;
+          // A reversal can invalidate delivery without changing the original audit revision.
+          const columns = { ...getTableColumns(bindings), version: sql<string>`xmin::text` };
           const [b] = await tx
-            .select()
+            .select(columns)
             .from(bindings)
             .where(and(eq(bindings.id, id), lte(bindings.nextDelivery, now)));
           if (!b) return 0;
-          const report = await latestReport(tx, b);
-          if (!report) return 0;
+          const original = await latestReport(tx, b);
+          if (!original) return 0;
           let changed = false;
-          for (const entry of report.entries.filter((e) => e.status === "pending")) {
+          for (const entry of original.entries.filter((e) => e.status === "pending")) {
             try {
-              const verified = await appliedEffect(tx, b, entry, new Date(report.at), true);
+              const verified = await appliedEffect(tx, b, entry, new Date(original.at), true);
               if (verified.status !== "pending") {
                 Object.assign(entry, verified);
                 changed = true;
@@ -77,26 +96,37 @@ export function createFeedbackDelivery(db: Database, notes: PersonNotes, banks: 
             const settled = await db.transaction(async (writer) => {
               const [current] = await writer.select().from(bindings).where(eq(bindings.id, id)).for("update");
               if (current?.revision !== b.revision) return null;
-              return appendReport(writer, current, report);
+              await appendReport(writer, current, original);
+              return (await writer.select(columns).from(bindings).where(eq(bindings.id, id)))[0]!;
             });
             if (settled === null) return 0;
-            b.revision = settled;
+            Object.assign(b, settled);
           }
-          const stillPending = report.entries.some((e) => e.status === "pending");
-          const key = and(eq(bindings.id, b.id), eq(bindings.revision, b.revision));
+          const stillPending = original.entries.some((e) => e.status === "pending");
+          const key = and(eq(bindings.id, b.id), eq(bindings.revision, b.revision), sql`xmin::text = ${b.version}`);
           const later = new Date(now.getTime() + 60_000);
           try {
-            const note = await notes.readNoteWithin(tx, { companyId: b.companyId, sourceId: b.sourceId });
-            const eligible = b.revision > b.delivered && report.entries.some((e) => e.status === "applied" && e.scope === "ongoing");
-            if (!eligible || !note || !(await shareableNote(tx, note)) || !(await visibleReport(tx, b, report))) {
-              await tx
-                .update(bindings)
-                .set({ nextDelivery: stillPending ? later : null })
-                .where(key);
+            const report = await currentGuidance(tx, notes, b, original);
+            const nextDelivery = stillPending ? later : null;
+            if (report && b.delivered === b.revision) {
+              await tx.update(bindings).set({ nextDelivery }).where(key);
+              return 0;
+            }
+            // Pending-only proposals have never been indexed. An applied entry might have
+            // reached the bank even if the acknowledgement was lost.
+            const withdraw = b.delivered > 0 || original.entries.some(e => e.scope === "ongoing" && e.status === "applied");
+            if (!report && !withdraw) {
+              await tx.update(bindings).set({ nextDelivery }).where(key);
               return 0;
             }
             const company = await findCompanyById(tx, b.companyId);
-            const target = company && (await banks.ofTeamId(company, b.teamId));
+            const target = company && (report ? await banks.ofTeamId(company, b.teamId) : await banks.existing(company, b.teamId));
+            if (!report) {
+              if (target) await target.hindsight.removeDocument({ bankId: target.bankId, documentId: "feedback_decision:" + id }, shutdown.signal);
+              log.info("Feedback excluded from team memory", { decisionId: id, reason: "no_current_visible_guidance" });
+              await tx.update(bindings).set({ delivered: 0, nextDelivery }).where(key);
+              return 0;
+            }
             if (!target) throw new Error("Team bank unavailable");
             await target.hindsight.retainDocument(
               {
@@ -107,7 +137,7 @@ export function createFeedbackDelivery(db: Database, notes: PersonNotes, banks: 
                 tags: feedbackTags(
                   b.teamId,
                   b.functionId,
-                  report.entries.filter((e) => e.scope === "ongoing" && e.status === "applied").flatMap((e) => e.stageIds),
+                  report.entries.flatMap((e) => e.stageIds),
                 ),
                 metadata: {
                   decision_id: id,
@@ -133,14 +163,7 @@ export function createFeedbackDelivery(db: Database, notes: PersonNotes, banks: 
             await tx.update(bindings).set({ nextDelivery: later }).where(key);
             return 0;
           }
-          // If capture advanced while we wrote, keep the new revision scheduled.
-          await tx
-            .update(bindings)
-            .set({
-              delivered: b.revision,
-              nextDelivery: sql`case when ${bindings.revision} = ${b.revision} then ${stillPending ? later.toISOString() : null}::timestamptz else ${bindings.nextDelivery} end`,
-            })
-            .where(eq(bindings.id, id));
+          await tx.update(bindings).set({ delivered: b.revision, nextDelivery: stillPending ? later : null }).where(key);
           return 1;
         })
         .catch(async (error) => {

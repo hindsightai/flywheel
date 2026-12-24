@@ -1,3 +1,4 @@
+import { repairFeedbackDelivery } from "../../src/services/feedback-decision-delivery";
 import { businessFunctions, newId, taskComments, rules } from "@hindsightai/db";
 import { RoutineCreate } from "@hindsightai/shared";
 import { startRun } from "../support/fixtures";
@@ -245,6 +246,7 @@ it("links a reversal to one change while preserving the sibling instruction and 
     effect: { kind: "revision" as const, id: firstId },
   };
   const old = await service.record(p, { ...input, changes: [...input.changes, leadEntry] });
+  expect(await service.deliverPending()).toBe(1);
   const id = newId();
   const request = "Skip the reason next time.";
   await t.ctx.db
@@ -262,6 +264,11 @@ it("links a reversal to one change while preserving the sibling instruction and 
   };
   const update = { sourceId: "comment:" + id, expectedRevision: 0, changes: [change] };
   const current = await service.record(p, update);
+  expect(await service.deliverPending()).toBe(2);
+  const prior = [...t.ctx.hindsight.documents.values()].flatMap(bank => [...bank.values()])
+    .find(doc => doc.documentId === "feedback_decision:" + old.decisionId);
+  expect(prior?.content).toContain(input.changes[0]!.change);
+  expect(JSON.stringify(prior)).not.toContain(leadEntry.entryId);
   expect((await service.source(p, current.decisionId, 1)).entries[0]).toMatchObject({ supersedes: change.supersedes, status: "applied" });
   expect((await service.source(p, old.decisionId, 1)).entries.map((e) => e.entryId)).toEqual([
     input.changes[0]!.entryId,
@@ -652,4 +659,63 @@ it.each(["applied", "refused", "unapplied"] as const)("settles a pre-upgrade pen
   }
   expect(await service.record(p, original)).toEqual({ decisionId, revision: 1 });
   expect(await service.record(p, update)).toEqual({ decisionId, revision: 2 });
+});
+
+it.each([
+  ["subject", "Include deadlines in the subject of future staff updates."],
+  ["direct", "Reconcile returns before counting inventory."],
+])("learns an applied instruction from a %s conversation without indexing a local sibling", async (kind, change) => {
+  const { tasks, inboxSubjects } = await import("@hindsightai/db");
+  const local = "Fix the typo on this one.";
+  const { p, input, service, ruleId } = await example(change + " " + local);
+  await t.ctx.db.update(tasks).set({
+    conversationAgentId: p.agentId, conversationUserId: kind === "direct" ? t.ctx.operator.id : null,
+    teamId: null, businessFunctionId: null,
+  }).where(eq(tasks.id, p.taskId));
+  if (kind === "subject") await t.ctx.db.insert(inboxSubjects).values({
+    taskId: p.taskId, companyId: p.companyId, userId: t.ctx.operator.id, origin: newId(),
+  });
+  await t.ctx.db.update(rules).set({ text: change }).where(eq(rules.id, ruleId));
+  await t.ctx.services.rules.accept(t.companyId, ruleId, t.by());
+  const ongoing = { ...input.changes[0]!, change, decisionQuote: change };
+  const sibling = { ...ongoing, entryId: newId(), scope: "local" as const, decisionQuote: local, reason: local };
+  const saved = await service.record(p, { ...input, changes: [ongoing, sibling] });
+  expect(await service.deliverPending()).toBe(1);
+  const docs = [...t.ctx.hindsight.documents.values()].flatMap((bank) => [...bank.values()]);
+  expect(docs).toHaveLength(1);
+  expect(docs[0]!.content).toContain(change);
+  expect(JSON.stringify(docs)).not.toContain(local);
+  expect(JSON.stringify(docs)).not.toContain(sibling.entryId);
+  expect((await service.source(p, saved.decisionId, 1)).entries).toHaveLength(2);
+});
+
+it("repairs a missed delivery once without replaying the change, then withdraws a fully replaced decision", async () => {
+  const { feedbackDecisions, documentRevisions, documents } = await import("@hindsightai/db");
+  const { p, input, service, ruleId } = await example();
+  await t.ctx.services.rules.accept(t.companyId, ruleId, t.by());
+  const old = await service.record(p, input);
+  const where = eq(feedbackDecisions.id, old.decisionId);
+  const [binding] = await t.ctx.db.update(feedbackDecisions).set({ nextDelivery: null }).where(where).returning();
+  const scope = { companyId: p.companyId, teamId: binding!.teamId, functionId: t.functionId };
+  expect(await repairFeedbackDelivery(t.ctx.db, t.ctx.services.personNotes, { ...scope, teamId: newId() })).toEqual([]);
+  expect(await repairFeedbackDelivery(t.ctx.db, t.ctx.services.personNotes, scope)).toEqual([old.decisionId]);
+  expect(await service.deliverPending()).toBe(0);
+  expect(await repairFeedbackDelivery(t.ctx.db, t.ctx.services.personNotes, scope, true)).toEqual([old.decisionId]);
+  expect(await repairFeedbackDelivery(t.ctx.db, t.ctx.services.personNotes, scope, true)).toEqual([]);
+  expect(await service.deliverPending()).toBe(1);
+  const documentId = newId(), id = newId(), commentId = newId();
+  const change = "Send only the link.";
+  await t.ctx.db.insert(taskComments).values({ id: commentId, companyId: p.companyId, taskId: p.taskId, authorKind: "user", authorId: t.ctx.operator.id, body: change });
+  await t.ctx.db.insert(documents).values({ id: documentId, companyId: p.companyId, ownerKind: "task", ownerId: p.taskId, key: "instructions", title: "Instructions" });
+  await t.ctx.db.insert(documentRevisions).values({ id, documentId, companyId: p.companyId, taskId: p.taskId, revisionNumber: 1, body: change });
+  await service.record(p, { sourceId: "comment:" + commentId, expectedRevision: 0, changes: [{
+    ...input.changes[0]!, entryId: newId(), change, decisionQuote: change, effect: { kind: "revision", id },
+    supersedes: { decisionId: old.decisionId, entryId: input.changes[0]!.entryId },
+  }] });
+  expect(await service.deliverPending()).toBe(1);
+  const docs = [...t.ctx.hindsight.documents.values()].flatMap(bank => [...bank.values()]);
+  expect(docs).toHaveLength(1);
+  expect(docs[0]?.content).toContain(change);
+  expect(await repairFeedbackDelivery(t.ctx.db, t.ctx.services.personNotes, scope)).toEqual([]);
+  expect((await service.source(p, old.decisionId, 1)).entries[0]?.change).toBe(input.changes[0]!.change);
 });
