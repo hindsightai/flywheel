@@ -28,6 +28,7 @@ import { deliveryDocument, directionHash, REVIEW, type ReviewRecord } from "../s
 import { DELIVERY_REVIEWER, DELIVERY_OWNER, ASSIGNMENT_CHARTER, DRAFT_CHARTER, EXECUTION_CHARTER, REVIEW_CHARTER, REVIEW_HANDOFF } from "../services/single-owner";
 import { assignmentPhase, findRunById, listOpenRuntimeFaults, listPastDeadline, listRecentRunsForTask, recordRuntimeFault, updateRun, type RunRow } from "../repos/runs";
 import { deleteSession, findSession, lastSessionRecordOf, upsertSession } from "../repos/sessions";
+import { assignmentReplies } from "../repos/assignment-replies";
 import { listCommentsForTask } from "../repos/task-comments";
 import { listDoneBlockersForTask, reviewsAwaitingRevision } from "../repos/task-relations";
 import { findRoutineOfRun, findTask, lockTask, isAgentCapacityWait, listChildren, listTasksBlockedByCodes, openConnectTasksOf, type TaskRow } from "../repos/tasks";
@@ -508,7 +509,9 @@ export function createExecutor(deps: ExecutorDeps) {
     const wakeComments = [];
     const thread = [];
     for (const c of comments) {
-      const entry = { author: await label(c.authorKind, c.authorId), body: deps.trust.bodyForAgent(c.body, c.sourceTrust ?? null, run.agentId), createdAt: c.createdAt.toISOString() };
+      const results = c.deliveredWork?.map(work => ({ title: work.title, workProductId: work.workProductId, revisionId: work.revisionId }));
+      const body = deps.trust.bodyForAgent(c.body, c.sourceTrust ?? null, run.agentId);
+      const entry = { author: await label(c.authorKind, c.authorId), body: results ? body + "\n" + JSON.stringify(results) : body, createdAt: c.createdAt.toISOString() };
       if (wakeIds.has(c.id)) wakeComments.push(entry);
       else thread.push(entry);
     }
@@ -708,6 +711,11 @@ export function createExecutor(deps: ExecutorDeps) {
     const phase = task && !task.workProductId && !task.conversationAgentId
       ? await assignmentPhase(db, run.companyId, task.id, false)
       : task && legacy ? await assignmentPhase(db, run.companyId, task.id) : null;
+    if (task && (phase?.kind === "owner" || phase?.kind === "deliveryReview")) {
+      for (const reply of await assignmentReplies(db, run.companyId, task.id, agent.id)) {
+        thread.push({ author: await label("user", reply.userId), body: reply.body, createdAt: reply.createdAt.toISOString() });
+      }
+    }
     const deliveryCharter = phase?.kind === "owner" ? DELIVERY_OWNER : phase?.kind === "deliveryReview" ? DELIVERY_REVIEWER : null;
     const charter = deliveryCharter
       ? [deliveryCharter, agent.charter !== ASSIGNMENT_CHARTER && agent.charter].filter(Boolean).join("\n")

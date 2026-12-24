@@ -1,9 +1,10 @@
 import { it, expect } from "vitest";
 import { createDefaultInstallContext } from "../support/harness";
 import { createCompany, boundAgent, startRun, finishRun } from "../support/fixtures";
-import { businessFunctions, tasks, workProducts, newId, workProductLookbacks } from "@hindsightai/db";
+import { agentWakeupRequests, businessFunctions, tasks, workProducts, newId, workProductLookbacks } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { readDashboardLifecycle } from "../../src/services/function-dashboard";
+import { assignmentReplies } from "../../src/repos/assignment-replies";
 import { priorFindings } from "../../src/services/assignment-delivery";
 import { lookbackEvidence } from "../../src/services/lookback-evidence";
 import { assignmentPhase } from "../../src/repos/runs";
@@ -416,7 +417,23 @@ it("uses reviewed delivery for Claude but preserves onboarding on an unsupported
         { kind: "user", id: lab.operator.id },
       );
       if (kind === "claude_local") {
-        expect(made.introductionTaskId).toBeNull();
+        expect(made.introductionTaskId).toBeTruthy();
+        const mailbox = "/api/v1/companies/" + id + "/mailbox/threads";
+        const thread = mailbox + "/" + made.introductionTaskId;
+        const status = async () => (await lab.db.select().from(tasks).where(eq(tasks.id, made.taskIds[0]!)))[0]?.status;
+        const hold = { body: "Let’s discuss first.", deliveryKey: newId(), assignmentAction: "pause" };
+        expect((await lab.request("POST", thread, hold)).status).toBe(200);
+        expect(await status()).toBe("blocked");
+        expect((await lab.request("POST", thread, hold)).status).toBe(200);
+        const summary = (await (await lab.request("GET", mailbox)).json()).items.find((t: {id:string}) => t.id === made.introductionTaskId);
+        expect(summary.assignmentState).toBe("paused");
+        expect((await lab.request("POST", thread, { body: "Go ahead.", deliveryKey: newId(), assignmentAction: "resume" })).status).toBe(200);
+        expect(await status()).toBe("todo");
+        const mailWakes = await lab.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, made.introductionTaskId!));
+        expect(mailWakes).toHaveLength(1);
+        const replies = await assignmentReplies(lab.db, id, made.taskIds[0]!, made.agentIds[0]!);
+        expect(replies.map(r => r.body)).toEqual([hold.body, "Go ahead."]);
+        expect(await assignmentReplies(lab.db, id, made.taskIds[0]!, newId())).toEqual([]);
         expect(await assignmentPhase(lab.db, id, made.taskIds[0]!, false)).toEqual({ kind: "owner" });
       } else {
         expect(made.introductionTaskId).toBeTruthy();

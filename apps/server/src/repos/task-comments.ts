@@ -14,6 +14,7 @@ export function toTaskComment(row: CommentRow): TaskComment {
     author: toActor(row.authorKind, row.authorId),
     body: row.body,
     ...(row.sharedDocument && { sharedDocument: row.sharedDocument }),
+    ...(row.deliveredWork && { deliveredWork: row.deliveredWork }),
     sourceTrust: row.sourceTrust ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),

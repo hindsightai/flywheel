@@ -36,6 +36,7 @@ export type Mailbox = z.infer<typeof Mailbox>;
 
 export const MailThread = z.object({
   introductionFor: z.uuid().nullable(),
+  assignmentState: z.enum(["working", "paused"]).optional(),
   id: z.uuid(),
   subject: z.string(),
   agentId: z.uuid(),
@@ -48,7 +49,7 @@ export const MailThread = z.object({
 });
 export type MailThread = z.infer<typeof MailThread>;
 export const MailThreadList = z.object({ items: z.array(MailThread) });
-export const MailReply = z.object({ deliveryKey: z.uuid(), body: z.string().trim().min(1).max(10000) });
+export const MailReply = z.object({ assignmentAction: z.enum(["pause", "resume"]).optional(), deliveryKey: z.uuid(), body: z.string().trim().min(1).max(10000) });
 export const MailCompose = MailReply.extend({ agentId: z.uuid(), subject: z.string().trim().min(1).max(160) });
 
 export const FeedbackItem = z.object({

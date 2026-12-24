@@ -2,7 +2,8 @@ import { and, asc, count, desc, eq, gte, inArray, lt, lte, sql, type SQL } from 
 import { agentActionAudit, agentWakeupRequests, agents, documentRevisions, documents, runs, taskActivity, tasks, type Executor } from "@hindsightai/db";
 import type { Run, RunMarks, RunStatus, RuntimeFault } from "@hindsightai/shared";
 import type { AgentRow } from "./agents";
-import type { TaskRow } from "./tasks";
+import { findTask, type TaskRow } from "./tasks";
+import { directionHash } from "./assignment-replies";
 
 export type RunRow = typeof runs.$inferSelect;
 export type NewRunRow = typeof runs.$inferInsert;
@@ -323,8 +324,13 @@ export async function assignmentPhase(db: Executor, companyId: string, taskId: s
     const [review]=await db.select({body:documentRevisions.body}).from(documents)
       .innerJoin(documentRevisions,eq(documentRevisions.id,documents.currentRevisionId))
       .where(and(eq(documents.companyId,companyId),eq(documents.ownerKind,"task"),eq(documents.ownerId,taskId),eq(documents.key,"assignment-review-v1")));
-    const status=review && JSON.parse(review.body).status;
-    return status==="reviewing" || status==="accepted" ? {kind:"deliveryReview"} as const : {kind:"owner"} as const;
+    const record = review && JSON.parse(review.body);
+    if (record?.status === "reviewing" || record?.status === "accepted") {
+      const task = await findTask(db, companyId, taskId);
+      if (task && (task.status === "done" || record.direction === await directionHash(db, task)))
+        return { kind: "deliveryReview" } as const;
+    }
+    return { kind: "owner" } as const;
   }
   if (!legacy) return null;
   const [first] = await db.select({ id: runs.id, result: runs.result }).from(runs)

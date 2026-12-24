@@ -747,7 +747,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // answer, and a second query would let the sidebar's count disagree with the page under it.
   const waiting = createWaitingService({ db: deps.db });
   const legacyMailbox = createMailboxService(deps.db, inbox, waiting, browsers);
-  const mail = createMailThreads(deps.db, tasks, wakes);
+  const mail = createMailThreads(deps.db, tasks, wakes, runs);
   const requestThreadReads = createRequestThreadReads(deps.db);
   const requestThreadMutations = createRequestThreadService(deps.db, wakes, interactions, feedbackRouter, accessRequests.reuseVerifiedAccessWithin, teamBanks);
   const reconcileRequests = createRequestThreadReconciler({ db: deps.db, mailbox: legacyMailbox, interactions, wakes, log: deps.log });

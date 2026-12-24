@@ -175,13 +175,17 @@ const LEFT_EMPTY = "The boss left this empty.";
  * Prefer the explicit assignment when present. Never concatenate notes or connection answers. */
 function welcomeWork(input: Pick<PickInput, "want" | "additionalInstructions">, functionName: string): string {
   const brief = input.want?.trim() || input.additionalInstructions?.trim();
-  const assignment = brief?.replace(/\s+/gu, " ");
-  if (!assignment) return `I’ll put together a plan for your ${functionName}.`;
+  if (!brief) return `I’ll put together a plan for your ${functionName}.`;
+  return `I’ll start with your brief: “${briefExcerpt(brief)}”\n\nI’ll research what’s involved and draft a plan.`;
+}
+
+function briefExcerpt(brief: string) {
+  const assignment = brief.replace(/\s+/gu, " ");
   const chars = Array.from(assignment);
   const excerpt = chars.length <= 240 ? assignment : chars.slice(0, 239).join("").replace(/\s+\S*$/u, "") + "…";
   // This appears in a Markdown message attributed to the lead. Keep user-supplied links and formatting literal.
   const quote = excerpt.replace(/[\\`*_{}[\]()<>~|]/gu, "\\$&");
-  return `I’ll start with your brief: “${quote}”\n\nI’ll research what’s involved and draft a plan.`;
+  return quote;
 }
 
 /** The heading of the entry the boss picked, in "What the boss told the team". */
@@ -927,10 +931,12 @@ export function createSolutionService(deps: SolutionServiceDeps) {
      * the function, so it is in the prompt of every run.
      */
 
+    let assignmentId: string | undefined;
     let assignmentIdentifier: string | undefined;
     const taskIds: string[] = [];
-    const work = startingWork(solution, values);
-    // Part 1: only what blocks is owed. A recommended tool and an ask that does not block are asked, and hold nothing.
+    // Direct owners can request optional access when the work actually needs it.
+    // Keep blocking prerequisites and the declared workflow's onboarding unchanged.
+    const work = startingWork(solution, values).filter(item => !direct || !deps.assignmentDelivery || !item.optional);
     const owesThePerson = work.some((item) => !item.optional);
     taskIds.push(...await writeStartingItems(tx,companyId,businessFunctionId,work,actor));
 
@@ -950,6 +956,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
           businessFunctionId, teamId, status: "todo", priority: 0, assignee: { kind: "agent", id: leadAgentId },
           parentTaskId: null, dueDate: null,
         }, actor, { directAssignment: true, fromPerson: true, assignmentMode: "delivery-v1" });
+        assignmentId = task.id;
         assignmentIdentifier = task.identifier;
         taskIds.push(task.id);
       } else if (direct && leadAgentId) {
@@ -978,16 +985,16 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     await reach(tx, log, companyId, businessFunctionId, "installed", { solutionKey: solution.key });
     log.info("solution instantiated", { companyId, solutionKey: solution.key, businessFunctionId, teamId, agents: agentIds.length, routines: routineIds.length, tasks: taskIds.length, measures: measureIds.length, skills: skillIds.length, rules: ruleIds.length });
     let introductionTaskId: string | null = null;
-    const introductionLeadId = team.leadAgentId ?? leadAgentId;
-    if (!direct && actor.kind === "user" && introductionLeadId) {
+    const introductionLeadId = assignmentId ? leadAgentId : team.leadAgentId ?? leadAgentId;
+    if ((!direct || assignmentId) && actor.kind === "user" && introductionLeadId) {
       const unnamed = team.made && !input.team && solution.identity.category === ANY_WORK_CATEGORY;
       const teamName = unnamed ? null : team.name;
       const subject = await deps.tasks.createWithin(
         tx,
         companyId,
         {
-          title: teamName ? "Getting started with " + teamName : "Getting started",
-          description: "",
+          title: assignmentId ? name.slice(0, 160) : teamName ? "Getting started with " + teamName : "Getting started",
+          description: assignmentId ? `Private conversation about assignment ${assignmentIdentifier}. Discuss the request here. Respect the assignment’s pause state. Handle feedback on the delivered revisions here without repeating the delivery or asking for approval.` : "",
           status: "in_review",
           priority: 0,
           assignee: { kind: "agent", id: introductionLeadId },
@@ -998,7 +1005,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         { mailSubject: true, silentAssign: true, createdBy: SYSTEM_ACTOR },
       );
       introductionTaskId = subject.id;
-      await tx.insert(inboxSubjects).values({ taskId: subject.id, companyId, userId: actor.id, origin: businessFunctionId });
+      await tx.insert(inboxSubjects).values({ taskId: subject.id, companyId, userId: actor.id, origin: assignmentId ?? businessFunctionId, assignmentId: assignmentId ?? null });
       await tx.update(taskRows).set({ conversationAgentId: introductionLeadId, conversationState: "answered" }).where(eq(taskRows.id, subject.id));
       await insertComment(tx, {
         id: newId(),
@@ -1006,7 +1013,12 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         taskId: subject.id,
         authorKind: "agent",
         authorId: introductionLeadId,
-        body: [
+        body: assignmentId ? [
+          "I’m your team lead. I’ll get started and handle the details.",
+          "> " + briefExcerpt((input.want?.trim() || input.additionalInstructions?.trim() || solution.identity.oneLine).split(/(?<=[.!?])\s/u)[0]!),
+          "I’ll send the work here and ask before publishing anything outside Flywheel.",
+          "Want to talk first? Reply here to pause the work.",
+        ].join("\n\n") : [
           welcomeWork(input, solution.identity.functionName),
           "You don’t need to reply now. I’ll send a message to your inbox when I need your input.",
         ].join("\n\n"),

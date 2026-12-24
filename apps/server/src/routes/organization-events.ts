@@ -56,6 +56,7 @@ export function organizationEventRoutes(deps: { bus: OrganizationEventBus; princ
      * everybody, because there is no task to be left out of.
      */
     const forYou = async ({ event, audience }: PublishedEvent): Promise<boolean> => {
+      if (audience.silent) return false;
       const taskId = audience.taskId;
       if (!taskId) return true;
       const actedHere = (event.type === "task.comment_posted" && event.author.id === reader.id) || (event.type === "request.settled" && event.by.id === reader.id);

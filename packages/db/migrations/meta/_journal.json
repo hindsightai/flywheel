@@ -1597,6 +1597,13 @@
       "when": 1798049758613,
       "tag": "0227_internal_releases",
       "breakpoints": true
+    },
+    {
+      "idx": 228,
+      "version": "7",
+      "when": 1798136158613,
+      "tag": "0228_assignment_mail",
+      "breakpoints": true
     }
   ]
 }

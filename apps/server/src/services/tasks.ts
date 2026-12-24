@@ -3,7 +3,7 @@ import { deliveryDocument, deliveryInventory, inspectDelivery, REVIEW, type Revi
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { taskRequiresReview, withdrawReviewsForTask } from "../repos/request-reviews";
-import { agentWakeupRequests, decisions, taskNamespaces, workProductLookbacks, newId, runs, taskActivity, taskComments, tasks as taskRows, type Database, type Executor, type Tx } from "@hindsightai/db";
+import { documentRevisions, inboxSubjects, requestReviewObligations, taskRelations, agentWakeupRequests, decisions, taskNamespaces, workProductLookbacks, newId, runs, taskActivity, taskComments, tasks as taskRows, type Database, type Executor, type Tx } from "@hindsightai/db";
 import { and, desc, eq, gte, isNull, inArray, notExists, notInArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type {
@@ -566,7 +566,36 @@ export function createTaskService(deps: TaskServiceDeps) {
           if(hash.digest("hex")!==item.file.sha256) throw new Error("File changed");
         } catch {throw new ConflictError("Restore the reviewed file for "+item.key);}
       }
+      const [subject] = await tx.select().from(inboxSubjects).where(and(
+        eq(inboxSubjects.companyId, companyId), eq(inboxSubjects.assignmentId, closed.id),
+      ));
+      if (subject && (await relations.listOpenBlockersForTask(tx, companyId, closed.id)).some(b => b.id === subject.taskId))
+        throw new ConflictError("The requester paused this assignment.");
       await deps.moves.afterTaskDoneWithin(tx,closed,actor);
+      if (subject && closed.assigneeId) {
+        const deliveredWork = [];
+        for (const item of inventory.items) {
+          if (item.stopped || !item.revisionId) continue;
+          const [reviewed] = await tx.select({ id: requestReviewObligations.threadId }).from(requestReviewObligations)
+            .where(and(eq(requestReviewObligations.companyId, companyId),
+              eq(requestReviewObligations.workProductId, item.workProductId),
+              eq(requestReviewObligations.revisionId, item.revisionId),
+              inArray(requestReviewObligations.status, ["ready", "approved", "revising"])));
+          if (reviewed) continue;
+          const [revision] = await tx.select({ mediaArtifactId: documentRevisions.mediaArtifactId })
+            .from(documentRevisions).where(eq(documentRevisions.id, item.revisionId));
+          deliveredWork.push({ title: item.title, workProductId: item.workProductId,
+            revisionId: item.revisionId, mediaArtifactId: revision?.mediaArtifactId ?? null });
+        }
+        if (deliveredWork.length) {
+          const title = deliveredWork.length === 1 ? deliveredWork[0]!.title : `${deliveredWork.length} results`;
+          await tx.update(taskRows).set({ title: ("Ready · " + title).slice(0, 160), updatedAt: new Date() })
+            .where(eq(taskRows.id, subject.taskId));
+          await comments.insertComment(tx, { id: newId(), companyId, taskId: subject.taskId,
+            authorKind: "agent", authorId: closed.assigneeId, deliveredWork,
+            body: "Your work is ready. Reply here with anything you’d like me to change." });
+        }
+      }
       return false;
     }
     if (!closed.workProductId) return false;
@@ -1494,6 +1523,25 @@ export function createTaskService(deps: TaskServiceDeps) {
     assertExternalWait,
     assertNoDependencyCycle,
     addBlockerWithin,
+
+    async discussAssignment(tx: Executor, companyId: string, taskId: string, threadId: string, actor: RequestActor, action: "pause" | "resume") {
+      const task = await repo.lockTask(tx, companyId, taskId);
+      if (!task || isClosed(task.status)) throw new ConflictError("Work has finished. Refresh to reply with feedback.");
+      const [hold] = await tx.select().from(taskRelations).where(and(eq(taskRelations.companyId, companyId),
+        eq(taskRelations.taskId, threadId), eq(taskRelations.relatedTaskId, taskId), eq(taskRelations.kind, "blocks")));
+      if (action === "pause") {
+        if (hold) return;
+        if (!["todo", "in_progress"].includes(task.status) || task.blockedReasonCode)
+          throw new ConflictError("The assignment is already waiting. Refresh to see its status.");
+        await addBlockerWithin(tx, companyId, threadId, taskId, actor);
+        await deps.blockers.block(tx, { companyId, taskId, cause: "dependency", params: { blocker: "your conversation with the lead" } });
+        await blockStatus(tx, companyId, taskId, actor);
+      } else {
+        if (!hold) throw new ConflictError("This discussion has already ended. Refresh to reply.");
+        await removeRelationWithin(tx, companyId, hold.id, actor);
+        await restateDependency(tx, companyId, taskId, actor, "discussion:" + hold.id);
+      }
+    },
 
     /** A review can release only the author task its own open task directly blocks. */
     async requestChangesWithin(tx: Executor, companyId: string, reviewId: string, authorId: string, instructions: string, actor: { kind: "agent"; id: string; runId: string }): Promise<{ task: Task; failedRuleKeys: string[] }> {
