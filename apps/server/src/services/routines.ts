@@ -1,5 +1,6 @@
+import { PLAN_ROUTINE_KEY } from "./kept-routines";
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, type SQL } from "drizzle-orm";
-import { agents, businessFunctions, newId, routineRevisions, routineRuns, routineSkills, routineTriggers, routines, runs, skills, taskComments, tasks, type Database, type Executor } from "@hindsightai/db";
+import { agents, goals, businessFunctions, newId, routineRevisions, routineRuns, routineSkills, routineTriggers, routines, runs, skills, taskComments, tasks, type Database, type Executor } from "@hindsightai/db";
 import type {
   Actor,
   Routine,
@@ -525,23 +526,31 @@ export function createRoutineService(deps: RoutineServiceDeps) {
      */
     let plannedRoutineId: string | null = null;
     if (row.businessFunctionId) {
-      const [fn] = await db.select({ name: businessFunctions.name, status: businessFunctions.status, planAcceptedAt: businessFunctions.planAcceptedAt, kickoffPath: businessFunctions.kickoffPath, solutionKey: businessFunctions.solutionKey }).from(businessFunctions).where(eq(businessFunctions.id, row.businessFunctionId)).limit(1);
+      const [fn] = await db.select({ name: businessFunctions.name, status: businessFunctions.status, optionalPlanning: businessFunctions.optionalPlanning, planAcceptedAt: businessFunctions.planAcceptedAt, kickoffPath: businessFunctions.kickoffPath, solutionKey: businessFunctions.solutionKey }).from(businessFunctions).where(eq(businessFunctions.id, row.businessFunctionId)).limit(1);
       if (fn && fn.status === "setting_up") {
         return toRun(await record("skipped", `${fn.name} is still setting up. It runs once the work it waits on is done.`, null), row.name, null);
       }
-      // Part 9, Task 9.4: the work starts when the plan is accepted. A function made by hand starts accepted.
-      if (fn && fn.planAcceptedAt === null) {
+      if (!fn || fn.status !== "running") {
+        return toRun(await record("skipped", "The business function is not running.", null), row.name, null);
+      }
+      if (fn.optionalPlanning && options.trigger === "schedule" && row.keptKey === PLAN_ROUTINE_KEY) {
+        const [goal] = await db.select({ id: goals.id }).from(goals).where(and(
+          eq(goals.companyId, companyId), eq(goals.businessFunctionId, row.businessFunctionId), eq(goals.status, "active"),
+        )).limit(1);
+        if (!goal) return toRun(await record("skipped", "No active goals to schedule.", null), row.name, null);
+      }
+      if (!fn.optionalPlanning && fn.planAcceptedAt === null) {
         return toRun(await record("skipped", ROUTINE_WAITS_FOR_PLAN(fn.name), null), row.name, null);
       }
       // Retain the commission on the task even if the routine and its run history are later deleted.
-      if (fn?.planAcceptedAt && !row.keptKey) plannedRoutineId = row.id;
+      if (!row.keptKey) plannedRoutineId = row.id;
       // Plan 2026-12-01: an entry with a pilot starts its routines when the boss approves the pilot.
-      if (fn && (await pilotPendingWithin(db, companyId, row.businessFunctionId, fn))) {
+      if (await pilotPendingWithin(db, companyId, row.businessFunctionId, fn)) {
         return toRun(await record("skipped", ROUTINE_WAITS_FOR_PILOT(fn.name), null), row.name, null);
       }
       // Task 9.4: the install writes a routine for each role. The lead hires its owner after the plan is accepted.
       // A routine of a function made by hand may have no owner, as before.
-      if (fn && fn.solutionKey !== "" && !row.agentId) {
+      if (fn.solutionKey !== "" && !row.agentId) {
         return toRun(await record("skipped", ROUTINE_HAS_NO_OWNER, null), row.name, null);
       }
     }
@@ -792,8 +801,10 @@ export function createRoutineService(deps: RoutineServiceDeps) {
         }
         if (input.onMissed !== undefined) changes.onMissed = input.onMissed;
         if (input.skipWhenQuiet !== undefined) changes.skipWhenQuiet = input.skipWhenQuiet;
-        const clock = input.schedule ? await editTrigger(tx, before, null, { schedule: input.schedule }) : null;
-        if (clock && !clock.receipt && !skillIds && Object.keys(changes).length === 0) return { before, after: before };
+        const clock = input.schedule || input.scheduleEnabled !== undefined
+          ? await editTrigger(tx, before, null, { schedule: input.schedule, enabled: input.scheduleEnabled })
+          : null;
+        if (clock && !clock.receipt && input.scheduleEnabled === undefined && !skillIds && Object.keys(changes).length === 0) return { before, after: before };
         const [updated] = await tx.update(routines).set({ ...changes, updatedAt: now() }).where(eq(routines.id, routineId)).returning();
         if (!updated) throw new NotFoundError("Routine not found", { routineId });
         if (skillIds) await putSkills(tx, routineId, skillIds);

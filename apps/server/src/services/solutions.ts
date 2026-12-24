@@ -372,8 +372,7 @@ export function teamSlugFor(functionSlug: string): string {
  * What it writes, in order:
  *
  * 1. The team, with no members yet. A function needs a team and a hire needs no team.
- * 2. The lead, on the model and effort the solution declares. Task 9.4: the lead hires the rest after the person
- *    accepts the plan, with hire_agent and the role key.
+ * 2. The lead, on the model and effort the solution declares. Reviewed assignments begin with one owner.
  * 3. The team's lead and its membership, now that the ids exist, and the lead's skills. Every SKILLS line is
  *    installed; a role's agent gets its skills when the lead hires it.
  * 4. The pipeline, its lead's stages owned by the lead, and the transitions between them. A stage of another role
@@ -382,9 +381,7 @@ export function teamSlugFor(functionSlug: string): string {
  * 6. The pipeline's own link back to the function.
  * 7. The standard guardrails and the organization guardrails, which the function writes, then the entry's own rules.
  * 8. One measure per REPORTS line, and one KPI that reads each measure. No facts: something has to read one.
- * 9. The routines, one per repeating piece of work. The lead owns its own. A routine of another role has no
- *    owner until the lead hires that role, and no routine runs before the plan is accepted. A routine that
- *    reads numbers names their keys and the page they are read on, so its task says what to post.
+ * 9. Routines with their declared owners. Assignment installs leave catalog schedules off until enabled.
  * 10. The documents, owned by the pipeline, each with the template the solution ships. No plan: the lead writes it.
  * 11. One task per setup question and per connection. Each carries a request, so a person owes it.
  */
@@ -502,8 +499,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
    * Only a job that blocks holds the start. A connect task never does: the team does the work that needs no
    * account first, and the lead asks for the account when a task needs it.
    *
-   * Part 9, Task 9.4: the install gives no agent a task. The work starts when the plan is accepted, and the
-   * lead files the first task of each process, written for its subject.
+   * A direct install opens the assignment once prerequisites are clear. Other installs run the declared path.
    */
   function startingWork(solution: Solution, values: Record<string, string>): StartingItem[] {
     const { jobs, connections } = solution.startingWork;
@@ -790,7 +786,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       // The entry gives the times and the cap. A promise that names no zone takes the zone of the person who installs.
       commitment: solution.promises ? { ...solution.promises, timezone: solution.promises.timezone ?? zone } : null,
       // An entry with no promise has no commitment, so the kept routines get the zone here.
-    }, actor, { awaitsPlan: true, leadAgentId, timeZone: solution.promises?.timezone ?? zone });
+    }, actor, { planning: direct ? "optional" : "required", leadAgentId, timeZone: solution.promises?.timezone ?? zone });
     // PRD 4.12 and 8: the entry's settings, where its kind of work differs from the defaults. The person can change each one.
     // Media parity, Task B2: the grant. Each later hire of one of these roles gets code access from it.
     await tx.update(functionRows).set({ codeAccessRoles: codeAccessRolesOf(solution) }).where(and(eq(functionRows.companyId, companyId), eq(functionRows.id, businessFunctionId)));
@@ -876,7 +872,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
           skipWhenQuiet: false,
           // The skills step above installed the solution's skills on the team, so each slug resolves.
           skills: routine.skills,
-          trigger: { kind: "schedule", schedule: { kind: "cron", expression: routine.cron, timeZone: routine.timezone ?? zone }, enabled: runs },
+          // A one-off request permits manual runs. Recurrence needs an explicit schedule.
+          trigger: { kind: "schedule", schedule: { kind: "cron", expression: routine.cron, timeZone: routine.timezone ?? zone }, enabled: runs && !direct },
         },
         // B16: the catalog entry wrote the routine, so the product signs it. The progress route leaves it out.
         SYSTEM_ACTOR,

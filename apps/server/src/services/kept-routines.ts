@@ -23,9 +23,11 @@ export interface KeptRoutine {
   instructions: string;
 }
 
+export const PLAN_ROUTINE_KEY = "plan-the-schedule";
+
 export const KEPT_ROUTINES: readonly KeptRoutine[] = [
   {
-    key: "plan-the-schedule",
+    key: PLAN_ROUTINE_KEY,
     name: "Plan the schedule",
     cron: "0 7 * * *",
     skills: ["planning-the-schedule-of-a-goal"],

@@ -220,6 +220,8 @@ const RoutinePatchShape = z
     documentIds: AttachedDocumentIds.optional(),
     /** A new clock for the routine's one schedule trigger. A routine with no schedule trigger, or with two, is refused. */
     schedule: RoutineSchedule.optional(),
+    /** Explicit opt-in for the single schedule. Independent of manual and public triggers. */
+    scheduleEnabled: z.boolean().optional(),
     /** The sentence that goes on the revision this patch writes. An agent must give it: it is the reason for the change. */
     summary: z.string().max(500).optional(),
     /** PRD 4.11: the hypothesis, goal or test the change names as its reason. */
