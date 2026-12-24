@@ -2,7 +2,7 @@ import type { DeliveryAction } from "@hindsightai/shared";
 import { documents } from "@hindsightai/db";
 import { findCompanyById } from "../repos/companies";
 import { assignmentPhase } from "../repos/runs";
-import { REVIEW, directionHash, inspectDelivery, type ReviewRecord, SPEC, PREFIX, digest, deliveryInventory, deliveryDocument, type SpecRecord } from "./assignment-delivery";
+import { priorFindings, REVIEW, directionHash, inspectDelivery, type ReviewRecord, SPEC, PREFIX, digest, deliveryInventory, deliveryDocument, type SpecRecord } from "./assignment-delivery";
 import { productBaselines } from "../repos/owner-decision-baselines";
 import { notifyOrganization } from "../repos/organization-notify";
 import { findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
@@ -595,7 +595,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
           if(outcome.kind==="refused") throw new ConflictError("Could not start the next session: "+outcome.reason);
         };
         if(input.action==="read_delivery"){
-          if(!input.key) return {...inventory,review:previous??null};
+          if(!input.key) return {...inventory,review:previous??null,priorFindings:await priorFindings(tx,p.companyId,functionId)};
           const item=inventory.items.find(i=>i.key===input.key);
           const revision=item?.revisionId && await findRevisionById(tx,p.companyId,item.revisionId);
           if(!item || !revision) throw new ConflictError("No saved item with that key.");

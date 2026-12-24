@@ -33,6 +33,7 @@ import {
 } from "@hindsightai/db";
 import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { PREFIX, REVIEW, type ReviewRecord } from "./assignment-delivery";
 import { mailRecipient } from "../repos/mail-recipient";
 import { lookbackThreadScope } from "./lookback-thread-scope";
 import { lookbackToolFailures } from "./lookback-run-evidence";
@@ -49,7 +50,7 @@ export async function lookbackEvidence(
 ): Promise<{ facts: Fact[]; sourceRefs: string[]; sourceLinks: Record<string, string> }> {
   const { companyId, workProductId, businessFunctionId } = receipt;
   const [work] = await tx
-    .select({ title: workProducts.title, stopReason: workProducts.stopReason, policyId: workProducts.finalPolicyId, approved: workProducts.approvedRevisionId })
+    .select({ origin: workProducts.createdByTaskId, externalRef: workProducts.externalRef, title: workProducts.title, stopReason: workProducts.stopReason, policyId: workProducts.finalPolicyId, approved: workProducts.approvedRevisionId })
     .from(workProducts)
     .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, workProductId)));
   if (!work) throw new Error("Lookback work product is missing");
@@ -423,6 +424,26 @@ export async function lookbackEvidence(
     "Pipeline stages at closure",
     receipt.stages.map((s) => `${s.name} (${s.id}) — ${reached.has(s.id) ? "reached" : "no recorded entry"}`),
   );
+  if (work.origin && work.externalRef?.startsWith(PREFIX)) {
+    // Use the historical revision at closure. Later edits cannot rewrite this case.
+    const [record] = await tx.select({ body: documentRevisions.body, identifier: tasks.identifier })
+      .from(tasks).innerJoin(documents, and(eq(documents.ownerId, tasks.id), eq(documents.ownerKind, "task"),
+        eq(documents.companyId, companyId), eq(documents.key, REVIEW)))
+      .innerJoin(documentRevisions, eq(documentRevisions.documentId, documents.id))
+      .where(and(eq(tasks.id, work.origin), eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, businessFunctionId),
+        publicTask, sql`${documentRevisions.createdAt} <= ${receipt.closedAt.toISOString()}`))
+      .orderBy(desc(documentRevisions.createdAt), desc(documentRevisions.id)).limit(1);
+    if (record) {
+      const review = JSON.parse(record.body) as ReviewRecord;
+      const entry = review.inventory.find(i => i.workProductId === workProductId);
+      if (entry && review.status === "accepted") list("Assignment delivery", [
+        ref("task", work.origin, "tasks/" + work.origin) + " " + record.identifier,
+        review.inventory.length + " verified results. This result: " + entry.key + ", revision " + entry.revisionId,
+        "Reviewer assessment: " + summary(review.assessment ?? null),
+        "Delivery is not evidence of business impact. Check measured outcomes separately.",
+      ]);
+    }
+  }
   if (producers.length) list("Assignments that produced released revisions", producers.map(
     t => `${ref("task", t.id, `tasks/${t.id}`)} ${t.identifier} ${summary(t.title)}`,
   ));
