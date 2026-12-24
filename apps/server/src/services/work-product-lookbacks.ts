@@ -1,3 +1,4 @@
+import { productDecisionRefs } from "./feedback-decisions";
 import { completedOutcome, workOutcomeSql } from "../repos/work-outcomes";
 import { currentAccount } from "./terminal-work-account";
 import {
@@ -274,6 +275,11 @@ export async function dispatchPendingLookbacks(db: Database, service: DispatchTa
             await service.reassignWithin(savepoint, receipt.companyId, taskId, { kind: "agent", id: context.lead }, "lookback_lead_changed");
           } else {
             const { facts } = await lookbackEvidence(savepoint, receipt);
+            const decisions = await productDecisionRefs(savepoint, receipt);
+            if (decisions.length) facts.push(["Feedback on this work", [
+              "Use read_feedback_decision to compare the change with observed results. Identify missing evidence. Count each change once.",
+              ...decisions,
+            ]]);
             const account = await currentAccount(savepoint, receipt.companyId, receipt.workProductId, receipt.teamId);
             facts.push(["Current finished-work account", JSON.stringify(account)]);
             const task = await service.openTriggered(savepoint, {

@@ -719,3 +719,62 @@ it("repairs a missed delivery once without replaying the change, then withdraws 
   expect(await repairFeedbackDelivery(t.ctx.db, t.ctx.services.personNotes, scope)).toEqual([]);
   expect((await service.source(p, old.decisionId, 1)).entries[0]?.change).toBe(input.changes[0]!.change);
 });
+
+it.each([
+  ["Put due dates in staff email subjects.", "Put due dates only in the body of staff emails."],
+  ["Count returned items before reconciling stock.", "Quarantine returns until after stock reconciliation."],
+])(
+  "carries a current method edit to an independent assignment before any lookback or delivery: %s", async (change, reversal) => {
+    const { documentRevisions, documents, deliverableTypes, tasks } = await import("@hindsightai/db");
+    const { p, input, service } = await example(change + " Background for the lead only.");
+    const [type] = await t.ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.id, t.articleTypeId));
+    const documentId = newId(), id = newId();
+    await t.ctx.db.insert(documents).values({ id: documentId, companyId: p.companyId, ownerKind: "pipeline",
+      ownerId: type!.pipelineId!, key: "method", title: "Working method" });
+    await t.ctx.db.insert(documentRevisions).values({ id, documentId, companyId: p.companyId, revisionNumber: 1, taskId: p.taskId, body: change });
+    await t.ctx.db.update(documents).set({ currentRevisionId: id }).where(eq(documents.id, documentId));
+    const [original] = await t.ctx.db.select().from(tasks).where(eq(tasks.id, p.taskId));
+    const first = await service.record(p, { ...input, changes: [{ ...input.changes[0]!, stageIds: [original!.workProductStageId!], change, decisionQuote: change, effect: { kind: "revision", id } }] });
+    const { openedTask } = await t.anArticle("Another assignment");
+    const [task] = await t.ctx.db.select().from(tasks).where(eq(tasks.id, openedTask!.id));
+    const { methodChanges } = await import("../../src/services/feedback-decisions");
+    const read = (agentId: string) => methodChanges(t.ctx.db, task!, agentId, t.functionId);
+    expect(await read(t.writer.id)).toEqual([change]);
+    expect(await read(t.editor.id)).toEqual([]);
+    const noStage = { ...task!, workProductStageId: null, workProductId: null };
+    expect(await methodChanges(t.ctx.db, noStage, t.writer.id, t.functionId)).toEqual(["Draft: " + change]);
+    expect(await methodChanges(t.ctx.db, { ...task!, workProductStageId: newId() }, t.writer.id, t.functionId)).toEqual([]);
+    await t.ctx.db.update(businessFunctions).set({ leadAgentId: t.editor.id }).where(eq(businessFunctions.id, t.functionId));
+    expect(await read(t.writer.id)).toEqual([change]);
+    await t.ctx.db.update(businessFunctions).set({ leadAgentId: t.writer.id }).where(eq(businessFunctions.id, t.functionId));
+    const commentId = newId(), next = newId();
+    await t.ctx.db.insert(taskComments).values({ id: commentId, taskId: p.taskId, companyId: p.companyId,
+      authorId: t.ctx.operator.id, authorKind: "user", body: reversal });
+    await t.ctx.db.insert(documentRevisions).values({ id: next, documentId, companyId: p.companyId, revisionNumber: 2, taskId: p.taskId, body: reversal });
+    await t.ctx.db.update(documents).set({ currentRevisionId: next }).where(eq(documents.id, documentId));
+    await service.record(p, { sourceId: "comment:" + commentId, expectedRevision: 0, changes: [{
+      ...input.changes[0]!, entryId: newId(), change: reversal, decisionQuote: reversal,
+      effect: { kind: "revision", id: next }, supersedes: { decisionId: first.decisionId, entryId: input.changes[0]!.entryId },
+    }] });
+    expect(await read(t.writer.id)).toEqual([reversal]);
+    await t.ctx.db.update(documents).set({ currentRevisionId: null }).where(eq(documents.id, documentId));
+    expect(await read(t.writer.id)).toEqual([]);
+  });
+
+it("gives the lookback a local decision citation even when the team bank is offline", async () => {
+  const { p, input, service, ruleId } = await example();
+  const { tasks, workProductLookbacks } = await import("@hindsightai/db");
+  const { dispatchPendingLookbacks } = await import("../../src/services/work-product-lookbacks");
+  await t.ctx.services.rules.accept(t.companyId, ruleId, t.by());
+  const saved = await service.record(p, input);
+  await t.ctx.db.update(businessFunctions).set({ lookbacksEnabled: true }).where(eq(businessFunctions.id, t.functionId));
+  const [task] = await t.ctx.db.select().from(tasks).where(eq(tasks.id, p.taskId));
+  t.ctx.hindsight.setUnreachable("offline");
+  await t.ctx.db.transaction(tx => t.ctx.services.stageMoves.stopWithin(tx, {
+    companyId: p.companyId, workProductId: task!.workProductId!, reason: "Stopped before sending", by: t.by(), taskId: null,
+  }));
+  await dispatchPendingLookbacks(t.ctx.db, t.ctx.services.tasks, t.ctx.services.skills);
+  const [receipt] = await t.ctx.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.workProductId, task!.workProductId!));
+  const [review] = await t.ctx.db.select().from(tasks).where(eq(tasks.id, receipt!.leadTaskId!));
+  expect(review!.description).toContain("feedback_decision:" + saved.decisionId + ":1");
+});

@@ -36,6 +36,32 @@ async function review(title: string, observation?: string, existingStages?: Awai
   return { client, headers, workProduct, openedTask, stages, taskId, team: team! };
 }
 
+it("opens an older finding beyond the recent preview through the assigned work reader", async () => {
+  const active = await review("New assignment");
+  try {
+    const lesson = "Reconcile returns before inventory counts.";
+    let earlier = "";
+    for (let i = 0; i < 4; i++) {
+      const prior = await review("Report " + i, "Checked evidence", active.stages);
+      try {
+        const result = await prior.client.callTool({ name: "flywheel_complete_lookback", arguments: {
+          disposition: "finding", findings: [{ report: i ? "Other findings" : "Background. ".repeat(160) + lesson,
+            sourceRefs: ["task:" + prior.openedTask!.id], stageIds: [] }],
+        } });
+        expect(result.isError).toBeFalsy();
+        await t.ctx.services.workMemoryDelivery.deliverPending();
+        if (!i) earlier = prior.workProduct.id;
+      } finally { await prior.client.close(); }
+    }
+    const { priorFindings } = await import("../../src/services/assignment-delivery");
+    expect(JSON.stringify(await priorFindings(t.ctx.db, t.companyId, t.functionId))).not.toContain(lesson);
+    const found = await active.client.callTool({ name: "flywheel_find_similar_work", arguments: { description: "Inventory reconciliation" } });
+    expect(JSON.stringify(found.content)).toContain(earlier);
+    const opened = await active.client.callTool({ name: "flywheel_read_similar_work", arguments: { workProductId: earlier } });
+    expect(JSON.stringify(opened.content)).toContain(lesson);
+  } finally { await active.client.close(); }
+});
+
 it("requires all selected stages and keeps the function and team scope when the lead widens the search", async () => {
   const { client, stages, team, headers } = await review("Conflicting approvals");
   try {

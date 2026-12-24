@@ -30,6 +30,10 @@ export function functionSection(input: PromptInput): string[] {
   if (typeof fn.wipCap === "number") lines.push(`- Waiting to go out: ${fn.waitingToGoOut ?? 0} of ${fn.wipCap}.`);
   for (const measure of fn.measures ?? []) lines.push(`- Measure: ${JSON.stringify(measure.name)}, key ${JSON.stringify(measure.key)}${measure.origin ? `, read on ${measure.origin}` : ""}.`);
   for (const d of input.functionDocuments ?? []) lines.push(documentLine(d));
+  if (input.methodChanges?.length) {
+    lines.push("Current team methods take precedence over historical findings. Existing approval and publishing rules still apply.");
+    for (const change of input.methodChanges) lines.push("- " + JSON.stringify(oneLine(change)));
+  }
   return lines;
 }
 
