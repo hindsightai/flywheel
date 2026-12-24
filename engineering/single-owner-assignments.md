@@ -1,6 +1,6 @@
 # One assignment, one owner
 
-The experimental server starts with `FLYWHEEL_SINGLE_OWNER=1`. With the switch off, new teams use the existing install flow. No migration or backfill is needed. Turning it off does not undo an existing assignment, its charter or its permissions.
+New eligible briefs default to [reviewed assignment delivery](assignment-delivery-design.md#eligibility-and-release-decision). This document describes the earlier single-owner path, available with `FLYWHEEL_ASSIGNMENT_DELIVERY=0`. The master switch is `FLYWHEEL_SINGLE_OWNER`. With the switch off, new teams use the existing install flow. No migration or backfill is needed. Turning it off does not undo an existing assignment, its charter or its permissions.
 
 ## What changes at install
 
@@ -114,7 +114,7 @@ The experimental branch retains the minimal variant for inspection. The prior gu
 
 ## Optional assignment handoff
 
-For the local Claude experiment enable both `FLYWHEEL_SINGLE_OWNER=1` and
+For the older local Claude experiment set `FLYWHEEL_ASSIGNMENT_DELIVERY=0`, `FLYWHEEL_SINGLE_OWNER=1` and
 `FLYWHEEL_ASSIGNMENT_HANDOFF=1`. New direct assignments with the built-in owner
 charter get two sequential runs on the original task. The first Claude invocation
 has no tools or connected MCP servers. Its final text becomes the assignment.

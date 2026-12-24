@@ -1,6 +1,6 @@
 # Can one assignment maintain several independently published items?
 
-Local experiment only. Use a disposable migrated PostgreSQL database named ownerlab on localhost, the server with FLYWHEEL_SINGLE_OWNER=1 and an authenticated local harness. Set FLYWHEEL_DATABASE_URL for the commands below. Never use real distribution targets. No release endpoint or automatic release hook is installed.
+Local experiment only. Use a disposable migrated PostgreSQL database named ownerlab on localhost, the server with FLYWHEEL_SINGLE_OWNER=1, FLYWHEEL_ASSIGNMENT_DELIVERY=0 and an authenticated local harness. Set FLYWHEEL_DATABASE_URL for the commands below. Never use real distribution targets. No release endpoint or automatic release hook is installed.
 
 ## Procedure
 

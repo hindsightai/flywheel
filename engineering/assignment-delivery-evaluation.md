@@ -15,7 +15,7 @@ Run deterministic fixtures first. Start with one live isolated assignment only a
 
 ## Experimental branch results, December 24
 
-**Decision. Keep enrollment off by default.** The service and UI paths work in the tested fixtures. The live comparison remains open. No paid run was started for this implementation.
+**Initial decision before the live trial. Keep enrollment off by default.** The service and UI paths work in the tested fixtures. The live comparison remains open. No paid run was started for this implementation.
 
 | Check | Observed result |
 |---|---|
@@ -38,4 +38,8 @@ On the branch, 939 tests passed across 34 server suites, 182 across seven MCP su
 - No new measurement was inferred from completion. Existing per-product lookbacks can cost extra runs. Measure them separately from production and compare to the matched control before considering rollout.
 - Run the exact-input pair first under an approved cost limit. Preserve the original request and access. Do not give the owner the evaluation fixtures or scoring criteria. Follow the release gates in the linked plan.
 
-To opt in on an isolated branch server, set both `FLYWHEEL_SINGLE_OWNER=1` and `FLYWHEEL_ASSIGNMENT_DELIVERY=1`. Only eligible new requests enroll. Disable the latter to stop enrollment. Drain marked work before reverting the server. No database migration is required.
+## Live follow-up and default decision
+
+On December 24, the exact 662-byte control request produced four separately accessible cards. Production took 426 seconds and two sessions on one task, with $3.25 of estimated subscription usage. The four lookbacks took the total to $5.32. All returned no finding. The reviewer corrected factual claims but accepted a single-competitor framing and omitted the cross-competitor reference. This trial did not pass the complete quality benchmark.
+
+The product owner accepted these limitations and chose reviewed delivery as the default for eligible new briefs. See [eligibility and rollback](assignment-delivery-design.md#eligibility-and-release-decision). No existing work is converted. Drain marked assignments before reverting binaries.
