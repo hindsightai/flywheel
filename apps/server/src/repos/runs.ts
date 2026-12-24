@@ -324,5 +324,11 @@ export async function assignmentPhase(db: Executor, companyId: string, taskId: s
     .orderBy(asc(runs.createdAt), asc(runs.id)).limit(1);
   if (!first) return { kind: "draft" } as const;
   const brief = first.result?.assignmentBrief;
-  return typeof brief === "string" && brief.trim() ? { kind: "execute", brief, runId: first.id } as const : null;
+  if (typeof brief !== "string" || !brief.trim()) return null;
+  const [handoff] = await db.select({ id: runs.id }).from(runs)
+    .where(and(eq(runs.companyId, companyId), eq(runs.taskId, taskId), eq(runs.status, "completed"),
+      sql`${runs.result}->>'assignmentRunId' = ${first.id} and ${runs.result}->>'readyForReview' = 'true'`)).limit(1);
+  return handoff
+    ? { kind: "review", runId: first.id } as const
+    : { kind: "execute", brief, runId: first.id } as const;
 }

@@ -1227,14 +1227,24 @@ it("turns the first successful owner run into a durable assignment for one fresh
     expect(draft!.prompt).toContain("No purchases.");
     const [saved] = await lab.db.select().from(runRows).where(eq(runRows.id, draft!.runId));
     expect(saved!.result?.assignmentBrief).toBe("Done.");
-    lab.fakeAdapter.behave({ sessionId: "writer" });
+    lab.fakeAdapter.behave({ sessionId: "writer", summary: "READY_FOR_REVIEW" });
     await lab.runtime.tick();
     await lab.runtime.drain();
     const writer = lab.fakeAdapter.calls[1]!;
     expect(writer.session).toBeNull();
     expect(writer.prompt).toContain("Done.");
     expect(writer.prompt).toContain("No purchases.");
-    for (const call of [draft!, writer]) {
+    lab.fakeAdapter.behave({ sessionId: "reviewer" });
+    await lab.runtime.tick();
+    await lab.runtime.drain();
+    const reviewer = lab.fakeAdapter.calls[2]!;
+    expect(reviewer.session).toBeNull();
+    expect(reviewer.env.FLYWHEEL_TASK_ID).toBe(writer.env.FLYWHEEL_TASK_ID);
+    expect(reviewer.prompt).toContain("No purchases.");
+    expect(reviewer.prompt).not.toContain("Done.");
+    expect(reviewer.systemPrompt).toContain("original request");
+    expect(reviewer.systemPrompt).not.toContain("READY_FOR_REVIEW");
+    for (const call of [draft!, writer, reviewer]) {
       expect(call.systemPrompt + "\n" + call.prompt).not.toMatch(
         /standalone comparison|reusable question|hard case per option|strongest current alternative|two independent differences|under pressure|separately saved overview|practitioner guide|what result would reverse/i,
       );
