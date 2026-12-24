@@ -381,6 +381,7 @@ export interface OutcomeOfRun {
 
 /** The plan as a run reads it. */
 export interface PlanOfRun {
+  optionalPlanning?: boolean;
   body: string;
   businessFunctionId: string;
   /** The name of the function whose plan this is. A team can run two functions, so the prompt names the one. */

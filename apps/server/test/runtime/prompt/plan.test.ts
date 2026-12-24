@@ -88,3 +88,13 @@ describe("the plan in the prompt", () => {
     expect(buildRunPrompt({ ...base, task: null, wakeReason: "timer", plan }).prompt).toContain('## Plan\n- You lead "SEO content". businessFunctionId 01a1-fn.');
   });
 });
+
+it("keeps optional planning out of the way until the lead records a strategy", () => {
+  const plan = { optionalPlanning: true, body: "", byLead: true, acceptedAt: null, businessFunctionId: "fn", functionName: "Team" };
+  const empty = buildRunPrompt({ ...base, plan }).prompt;
+  expect(empty).not.toContain("Plan: not accepted");
+  expect(empty).not.toContain("The plan has no text yet");
+  const next = buildRunPrompt({ ...base, plan: { ...plan, body: "Prioritize repeat users.", byLead: false } }).prompt;
+  expect(next).toContain("Prioritize repeat users.");
+  expect(next).not.toContain("Plan: not accepted");
+});

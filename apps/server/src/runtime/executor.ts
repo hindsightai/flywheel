@@ -450,7 +450,7 @@ export function createExecutor(deps: ExecutorDeps) {
     const rev = d?.currentRevisionId ? await findRevisionById(db, companyId, d.currentRevisionId) : null;
     const fn = await findFunction(db, companyId, functionId);
     if (!fn) return null;
-    return { body: d && rev ? deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, agentId) : "", businessFunctionId: functionId, functionName: fn.name, byLead: (await leadOfPipeline(db, companyId, pipelineId)) === agentId, acceptedAt: fn.planAcceptedAt ? fn.planAcceptedAt.toISOString().slice(0, 10) : null };
+    return { optionalPlanning: fn.optionalPlanning, body: d && rev ? deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, agentId) : "", businessFunctionId: functionId, functionName: fn.name, byLead: (await leadOfPipeline(db, companyId, pipelineId)) === agentId, acceptedAt: fn.planAcceptedAt ? fn.planAcceptedAt.toISOString().slice(0, 10) : null };
   }
 
   /**

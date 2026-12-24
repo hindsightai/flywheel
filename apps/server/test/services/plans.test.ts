@@ -177,7 +177,7 @@ describe("one plan decision across tasks", () => {
   });
 });
 
-describe("no plan before the boss confirms the north star", () => {
+describe("plan documents are independent of North Star review", () => {
   const propose = (team: Awaited<ReturnType<typeof aTeamFromNothing>>, statement = "Sellers win more deals against the three rivals.") =>
     ctx.request("POST", "/api/v1/agents/me/north-star/changes", { businessFunctionId: team.made.businessFunctionId, statement, body: "For sellers on a call.", measureKeys: ["cards-read"], reason: "The boss asked for battlecards that sellers use." }, team.auth);
   const refusal = async (res: Response) => {
@@ -195,20 +195,20 @@ describe("no plan before the boss confirms the north star", () => {
   };
   const proposals = async () => (await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, companyId))).filter((row) => (row.payload as { effect?: { kind: string } }).effect?.kind === "change_north_star");
 
-  it("refuses write_plan and request_plan_approval for a function with no north star, and says to propose one", async () => {
+  it("saves through both doors and keeps the configured approval gate", async () => {
     const team = await aTeamWithNoNorthStar();
-    expect(await refusal(await team.writePlan({ body: aPlan(), reason: "Fitted to the brief." }))).toBe(NORTH_STAR_FIRST);
+    expect((await team.writePlan({ body: aPlan(), reason: "Fitted to the brief." })).status).toBe(200);
     expect(await refusal(await team.requestApproval())).toBe(NORTH_STAR_FIRST);
-    // The other door to the plan is refused too, and the function still has no plan.
+    // Both paths update the same versioned document.
     const viaDocument = await team.writeDocument("plan", "Plan", aPlan());
-    expect(await refusal(viaDocument)).toBe(NORTH_STAR_FIRST);
-    expect((await team.plan()).document).toBeNull();
+    expect(viaDocument.status).toBe(200);
+    expect((await team.plan()).document).toBeTruthy();
   });
 
   it("says the proposal waits on the boss while it is pending, and takes the plan after the boss approves", async () => {
     const team = await aTeamWithNoNorthStar();
     expect((await propose(team)).status).toBe(202);
-    expect(await refusal(await team.writePlan({ body: aPlan(), reason: "Fitted to the brief." }))).toBe(NORTH_STAR_WAITS);
+    expect((await team.writePlan({ body: aPlan(), reason: "Fitted to the brief." })).status).toBe(200);
     expect(await refusal(await team.requestApproval())).toBe(NORTH_STAR_WAITS);
     const [proposal] = await proposals();
     await ctx.services.interactions.accept(companyId, proposal!.id, {}, by());
@@ -221,9 +221,10 @@ describe("no plan before the boss confirms the north star", () => {
     expect((await propose(team)).status).toBe(202);
     const [proposal] = await proposals();
     await ctx.services.interactions.requestChange(companyId, proposal!.id, { note: "Name the three rivals." }, by());
-    expect(await refusal(await team.writePlan({ body: aPlan(), reason: "Fitted to the brief." }))).toBe(NORTH_STAR_SENT_BACK);
+    expect((await team.writePlan({ body: aPlan(), reason: "Fitted to the brief." })).status).toBe(200);
+    expect(await refusal(await team.requestApproval())).toBe(NORTH_STAR_SENT_BACK);
     expect((await propose(team, "Sellers win more deals against Mem0, Zep and Letta.")).status).toBe(202);
-    expect(await refusal(await team.writePlan({ body: aPlan(), reason: "Fitted to the brief." }))).toBe(NORTH_STAR_WAITS);
+    expect((await team.writePlan({ body: aPlan(), reason: "Fitted to the brief." })).status).toBe(200);
   });
 
   it("takes the plan when the boss set the north star on the settings form", async () => {
@@ -233,12 +234,12 @@ describe("no plan before the boss confirms the north star", () => {
     expect((await team.writePlan({ body: aPlan(), reason: "Fitted to the brief." })).status).toBe(200);
   });
 
-  it("refuses a revision of an accepted plan while the function has no north star", async () => {
+  it("allows revising an accepted plan after its north star ends", async () => {
     const team = await aTeamFromNothing();
     expect((await team.writePlan({ body: aPlan(), reason: "Fitted to the brief." })).status).toBe(200);
     await ctx.services.interactions.accept(companyId, (await (await team.requestApproval()).json()).id, {}, by());
     await ctx.db.update(northStars).set({ status: "ended" }).where(eq(northStars.businessFunctionId, team.made.businessFunctionId));
-    expect(await refusal(await team.writePlan({ body: aPlan("Changed."), reason: "The boss asked." }))).toBe(NORTH_STAR_FIRST);
+    expect((await team.writePlan({ body: aPlan("Changed."), reason: "The boss asked." })).status).toBe(200);
   });
 });
 

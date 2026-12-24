@@ -13,7 +13,7 @@ import type { WorkProductRow } from "../repos/work-products";
 
 interface DeliveryPolicy { policyId: string; definition: EvidenceDefinition; evidenceType: string }
 
-async function resolveScope(db: Executor, companyId: string, teamId: string, planRevisionId: string, policy: DeliveryPolicy): Promise<DeliveryScope | null> {
+async function resolveScope(db: Executor, companyId: string, teamId: string, planRevisionId: string | null, policy: DeliveryPolicy): Promise<DeliveryScope | null> {
   const declaration = policy.definition.delivery;
   if (!declaration && !verifiesAfterHandoff(policy.definition)) return null;
   const operation = declaration?.operation ?? "manual_handoff";
@@ -112,6 +112,9 @@ export async function deliveryScopeForProduct(db: Executor, work: WorkProductRow
   const [fn] = await db.select().from(businessFunctions).where(and(eq(businessFunctions.companyId, work.companyId), eq(businessFunctions.id, work.businessFunctionId))).for("share");
   const policy = await deliveryPolicyForProduct(db, work);
   if (!policy || !fn) return null;
+  if (fn.optionalPlanning && policy.definition.delivery) {
+    return resolveScope(db, work.companyId, fn.teamId, null, policy);
+  }
   if (policy.definition.delivery && !fn.planAcceptedRevisionId) throw new ConflictError("Accept the delivery plan before authorizing this operation.");
   if (!fn.planAcceptedRevisionId || (!policy.definition.delivery && !fn.planDeliveryScopes?.some(s => s.policyId === policy!.policyId))) return null;
   return resolveScope(db, work.companyId, fn.teamId, fn.planAcceptedRevisionId, policy);
@@ -150,6 +153,7 @@ export async function assertDeliveryMaterial(db: Executor, work: WorkProductRow,
 /** A policy may grant the exact operation accepted with the plan. Changed scope needs a new owner decision. */
 export async function requiresScopedDeliveryReceipt(db: Executor, work: WorkProductRow, scope: DeliveryScope) {
   if (scope.operation === "manual_handoff") return false;
+  if (scope.planRevisionId === null) return true;
   const [row] = await db.select({ definition: evidenceTypeVersions.definition, accepted: businessFunctions.planDeliveryScopes })
     .from(finalStagePolicies).innerJoin(evidenceTypeVersions, eq(evidenceTypeVersions.id, finalStagePolicies.evidenceVersionId))
     .innerJoin(businessFunctions, eq(businessFunctions.id, work.businessFunctionId))
