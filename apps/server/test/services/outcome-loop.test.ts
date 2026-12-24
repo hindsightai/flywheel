@@ -527,6 +527,16 @@ describe("the outcome loop on the database", () => {
     const endedReview = (id: string, hours: number) => ctx.db.update(tasks).set({ status: "done", createdAt: new Date(Date.now() - hours * HOUR_MS) }).where(eq(tasks.id, id));
     const check = () => ctx.services.outcomeLoop.reviewStrategies(new Date());
 
+    it("reviews a measured assignment without plan acceptance and coalesces repeated ticks", async () => {
+      await withNorthStar();
+      await ctx.db.update(businessFunctions).set({
+        optionalPlanning: true, planAcceptedAt: null, createdAt: new Date(Date.now() - 85 * HOUR_MS),
+      }).where(eq(businessFunctions.id, functionId));
+      expect(await check()).toBe(1);
+      await check();
+      expect(await strategyTasks()).toHaveLength(1);
+    });
+
     it("opens one task for the lead with the wake strategy_review 84 hours after the plan was accepted, and the next one 84 hours after that review", async () => {
       await withNorthStar();
       await planAccepted(83);

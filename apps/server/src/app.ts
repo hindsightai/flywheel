@@ -190,7 +190,7 @@ import { createFeedbackRouter, type NoteRouter } from "./services/feedback-route
 import { createReviewService } from "./services/reviews";
 import { createHoldNow, type HeldCallCheck } from "./services/rule-release";
 import { createApprovalEffects, type RequestEffectsSeam } from "./services/approval-effects";
-import { createKeptRoutines, keptRoutineOf, type KeptRoutineHook } from "./services/kept-routines";
+import { createKeptRoutines, keptRoutineOf, PLAN_ROUTINE_KEY, type KeptRoutineHook } from "./services/kept-routines";
 import { createRoutineService, type RoutineService } from "./services/routines";
 import { createGitRunner, createSkillGit, type SkillGit } from "./services/skill-git";
 import { allSolutionSkills, shippedSkills, type CatalogSkill } from "@hindsightai/skills-catalog";
@@ -225,7 +225,7 @@ import { createInteractionService, type HeldCallSeam, type SetupAnswerSeam } fro
 import { createPlanService } from "./services/plans";
 import { createHeldActService } from "./services/held-acts";
 import { createScheduleService } from "./services/schedule";
-import { createOutcomeLoop, PLAN_ROUTINE_KEY, reasonWords, type PlanHook } from "./services/outcome-loop";
+import { createOutcomeLoop, reasonWords, type PlanHook } from "./services/outcome-loop";
 import { createNorthStarService } from "./services/north-stars";
 import { createHypothesisService } from "./services/hypotheses";
 import { createGoalService } from "./services/goals";
