@@ -1,5 +1,7 @@
 # Assignment delivery implementation plan
 
+The opt-in rollout below is historical. See the [current defaults and rollback switches](assignment-delivery-design.md#eligibility-and-release-decision) for new catalog installations and open briefs.
+
 > **For agentic workers:** Use superpowers:executing-plans to implement this plan task by task. Steps use checkbox syntax for tracking.
 
 **Goal** Give the recipient independently useful, verified results from one assignment while retaining visible progress, outcome measurement and learning.
