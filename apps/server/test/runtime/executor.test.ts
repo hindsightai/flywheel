@@ -1234,7 +1234,12 @@ it("turns the first successful owner run into a durable assignment for one fresh
     expect(writer.session).toBeNull();
     expect(writer.prompt).toContain("Done.");
     expect(writer.prompt).toContain("No purchases.");
-    expect(writer.systemPrompt).toContain("acceptance criteria");
+    for (const call of [draft!, writer]) {
+      expect(call.systemPrompt + "\n" + call.prompt).not.toMatch(
+        /standalone comparison|reusable question|hard case per option|strongest current alternative|two independent differences|under pressure|separately saved overview|practitioner guide|what result would reverse/i,
+      );
+    }
+    expect(writer.systemPrompt).toContain("write_deliverable");
     expect(writer.systemPrompt).not.toContain("propose the most useful outcome");
     expect(writer.env.FLYWHEEL_TASK_ID).toBe(draft!.env.FLYWHEEL_TASK_ID);
     expect(await lab.db.select().from(tasks).where(eq(tasks.businessFunctionId, made.businessFunctionId))).toHaveLength(1);
@@ -1242,34 +1247,3 @@ it("turns the first successful owner run into a durable assignment for one fresh
     await lab.close();
   }
 }, 60000);
-
-it("delegates content design and checks decisions against current alternatives without encoding a domain template", async () => {
-  const { DRAFT_CHARTER, EXECUTION_CHARTER } = await import("../../src/services/single-owner");
-  expect(DRAFT_CHARTER).toContain("design the deliverable");
-  expect(DRAFT_CHARTER).toContain("collection");
-  expect(EXECUTION_CHARTER).toContain("strongest current");
-  expect(EXECUTION_CHARTER).toContain("before the first save");
-  expect(DRAFT_CHARTER + EXECUTION_CHARTER).not.toMatch(/battlecard|landmine|cheat sheet|Letta|Mem0|sales rep|competitor/i);
-});
-
-it("requires a usable fallback when the easy distinction disappears", async () => {
-  const { DRAFT_CHARTER, EXECUTION_CHARTER } = await import("../../src/services/single-owner");
-  expect(DRAFT_CHARTER).toContain("both options meet the obvious requirements");
-  expect(EXECUTION_CHARTER).toContain("same inputs");
-  expect(EXECUTION_CHARTER).toContain("what result would reverse");
-  expect(EXECUTION_CHARTER).toContain("primary source");
-});
-
-it("has the owner specify difficult cases before the writer sees its evidence", async () => {
-  const { DRAFT_CHARTER, EXECUTION_CHARTER } = await import("../../src/services/single-owner");
-  expect(DRAFT_CHARTER).toContain("one distinct hard case per option");
-  expect(EXECUTION_CHARTER).toContain("independent");
-  expect(EXECUTION_CHARTER).toContain("stand on its own");
-});
-
-it("protects the comparison from false exclusivity and unsupported negative claims", async () => {
-  const { DRAFT_CHARTER, EXECUTION_CHARTER } = await import("../../src/services/single-owner");
-  expect(DRAFT_CHARTER).toContain("same capability");
-  expect(EXECUTION_CHARTER).toContain("counterexample");
-  expect(EXECUTION_CHARTER).toContain("supported configuration");
-});
