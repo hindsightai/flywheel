@@ -1232,7 +1232,11 @@ it("turns the first successful owner run into a durable assignment for one fresh
     await lab.runtime.drain();
     const writer = lab.fakeAdapter.calls[1]!;
     expect(writer.session).toBeNull();
-    expect(writer.prompt).toContain("Done.");
+    const taskText = writer.prompt.split("## Your task")[1]!;
+    expect(taskText).toContain("Description:\n```\nEstimate reorder timing. No purchases.\n```");
+    expect(taskText).toContain("## Agent proposal");
+    expect(taskText.indexOf("No purchases.")).toBeLessThan(taskText.indexOf("## Agent proposal"));
+    expect(taskText.split("## Agent proposal")[1]).toContain("Done.");
     expect(writer.prompt).toContain("No purchases.");
     lab.fakeAdapter.behave({ sessionId: "reviewer" });
     await lab.runtime.tick();

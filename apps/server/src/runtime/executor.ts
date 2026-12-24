@@ -757,13 +757,8 @@ export function createExecutor(deps: ExecutorDeps) {
       teamRuntimeFaults: await teamRuntimeFaultsFor(run.companyId, agent.id),
     };
     // `skillsDir` is the directory of this run's skill files, or null when the prompt carries the bodies.
-    if (phase?.kind === "execute" && input.task) {
-      const original = input.task.description;
-      input.task.description = phase.brief;
-      if (!input.documents.some(doc => doc.source === "answers" && doc.body.includes(original))) {
-        input.task.description += "\n\nOriginal request:\n" + original;
-      }
-    }
+    // Keep the task description paired with its actual author, including on resume.
+    if (phase?.kind === "execute" && input.task) input.task.agentProposal = phase.brief;
     const rendered = buildRunPrompt(input);
     if (phase?.kind === "draft" && input.task) {
       rendered.systemPrompt = DRAFT_CHARTER;

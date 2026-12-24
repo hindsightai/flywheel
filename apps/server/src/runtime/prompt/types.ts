@@ -87,6 +87,7 @@ export interface PromptInput {
     identifier: string;
     title: string;
     description: string;
+    agentProposal?: string;
     status: TaskStatus;
     priority: number;
     parent: { identifier: string; title: string } | null;
