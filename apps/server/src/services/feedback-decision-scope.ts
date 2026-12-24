@@ -159,13 +159,25 @@ export async function allowedDocument(tx: Executor, b: Pick<Binding, "companyId"
   }
 }
 
-export async function shareableNote(tx: Executor, note: ReadNote) {
+/** The recipient determines who replies. Only a verified participant's note can inform this team. */
+export async function shareableNote(tx: Executor, note: ReadNote, binding?: Binding) {
+  if (binding && (note.teamId !== binding.teamId || note.companyId !== binding.companyId ||
+      note.businessFunctionId !== binding.functionId || note.sourceId !== binding.sourceId)) return false;
   if (note.taskId) {
     const [task] = await tx
-      .select({ id: tasks.id })
+      .select({ owner: tasks.conversationAgentId, recipient: mailRecipient, assignee: tasks.assigneeId,
+        kind: tasks.assigneeKind, team: tasks.teamId, fn: tasks.businessFunctionId })
       .from(tasks)
-      .where(and(eq(tasks.companyId, note.companyId), eq(tasks.id, note.taskId), isNull(tasks.conversationAgentId), isNull(mailRecipient)));
-    if (!task) return false;
+      .where(and(eq(tasks.companyId, note.companyId), eq(tasks.id, note.taskId)));
+    if (!task || (task.team && task.team !== note.teamId) || (task.fn && task.fn !== note.businessFunctionId)) return false;
+    if (task.owner || task.recipient) {
+      if (!task.owner || task.kind !== "agent" || task.owner !== task.assignee || task.recipient !== note.personId ||
+          (note.inboxThreadId && note.inboxOwnerAgentId !== task.owner)) return false;
+      const [owner] = await tx.select({ id: agents.id }).from(agents)
+        .where(and(eq(agents.companyId, note.companyId), eq(agents.id, task.owner), eq(agents.teamId, note.teamId),
+          or(isNull(agents.businessFunctionId), eq(agents.businessFunctionId, note.businessFunctionId))));
+      if (!owner) return false;
+    }
   }
   if (note.interactionId) {
     const [hidden] = await tx
@@ -213,7 +225,14 @@ export async function shareableNote(tx: Executor, note: ReadNote) {
           eq(requestThreads.companyId, note.companyId),
           eq(requestThreadMessages.id, note.sourceId.slice(6)),
           eq(requestThreads.teamId, note.teamId),
-          isNull(requestThreads.recipientUserId),
+          or(isNull(requestThreads.recipientUserId), and(
+            eq(requestThreads.recipientUserId, note.personId),
+            inArray(requestThreads.readCapability, ["company:read", "tasks:write"]),
+            inArray(requestThreads.ownerAgentId, tx.select({ id: agents.id }).from(agents)
+              .where(and(eq(agents.companyId, note.companyId), eq(agents.teamId, note.teamId),
+                or(isNull(agents.businessFunctionId), eq(agents.businessFunctionId, note.businessFunctionId))))),
+            sql`not exists (select 1 from ${requestThreadAttempts} where ${requestThreadAttempts.threadId} = ${requestThreads.id})`,
+          )),
           inArray(requestThreads.readCapability, ["company:read", "decisions:answer", "approvals:decide", "tasks:write"]),
         ),
       );

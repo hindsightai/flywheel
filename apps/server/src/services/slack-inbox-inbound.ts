@@ -115,7 +115,7 @@ export async function routeSlackInboxReply(
       } else {
         const input = MailReply.safeParse(common);
         if (!input.success) throw new ConflictError("Unusable reply");
-        await commands.replyToMailWithin(commandTx, company.id, actor.userId, mirror.sourceId, input.data);
+        await commands.replyToMailWithin(commandTx, company.id, actor.userId, mirror.sourceId, input.data, afterCommit);
       }
     });
     return "accepted";

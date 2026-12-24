@@ -87,8 +87,13 @@ function notesOn(db: Executor) {
     if (task.assigneeKind !== "agent" || !task.assigneeId) return null;
     const agent = await findAgent(db, companyId, task.assigneeId);
     if (agent?.businessFunctionId) return findFunction(db, companyId, agent.businessFunctionId);
-    const [led] = await db.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.leadAgentId, task.assigneeId))).limit(1);
-    return led ? findFunction(db, companyId, led.id) : null;
+    const led = await db.select().from(businessFunctions)
+      .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.leadAgentId, task.assigneeId))).limit(2);
+    if (led.length) return led.length === 1 ? led[0]! : null;
+    if (!agent?.teamId) return null;
+    const candidates = await db.select().from(businessFunctions)
+      .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, agent.teamId))).limit(2);
+    return candidates.length === 1 ? candidates[0]! : null;
   }
 
   /**

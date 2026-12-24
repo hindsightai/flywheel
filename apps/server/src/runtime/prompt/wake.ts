@@ -95,6 +95,9 @@ export function wakeSection(input: PromptInput): string[] {
   const capacityAvailable = typeof payload.capacityFunctionId === "string";
   lines.push("", "## Why you run", (input.wakeReason === "continuation" && capacityAvailable ? "The function has finished-work capacity again." : null) ?? confirmedPlanGoal ?? filedWords ?? carryOn ?? blockedForTheLead ?? answeredAfterDone ?? accountAnswered ?? (Array.isArray(payload.legacyRequests) && payload.legacyRequests.length ? "An inbox request needs an explanation from its owner." : WAKE_FACTS[input.wakeReason]));
   if (input.wake) lines.push(`- Asked by ${input.wake.by ? JSON.stringify(input.wake.by) : "the server"} at ${input.wake.at}.`);
+  if (input.privateTurns?.length || payload.requestThreadReplies) {
+    lines.push("Apply one-off corrections to this work only. For lasting feedback, the lead updates the shared method and records the verified change. Keep explicitly confidential material out of shared work, memory and lookbacks.");
+  }
   if (payload.legacyRequests || payload.requestThreadReplies || payload.requestThread) {
     lines.push("Write to the person who will read this conversation. Answer their latest question first. For a correction, say what you changed or will change. When you initiate, explain what deserves their judgment and what their choice authorizes. With an attachment, single out the part needing judgment and leave the rest for them to see. If the button already asks for approval, describe its consequence once. A missing reading means you do not know yet. A reservation, intention or edit to one item proves only that fact. Claim a new default only when a saved instruction confirms it.");
   }
@@ -104,7 +107,7 @@ export function wakeSection(input: PromptInput): string[] {
   if (recoveringTurn && !payload.savedReplyResult) lines.push("There is no saved run summary. Use any recorded evidence or tell the boss what you could not verify.");
   if (recoveringTurn) lines.push("This run is only to deliver the missing answer. Read the recorded result of the work and reply with it. Do not perform the business operation again.");
   if (input.privateTurns) {
-    lines.push("This is private mail. Use reply_to_message with the turnId to answer the boss. Answer their question first. Keep working notes on the task. When your authored review request delivers the work requested in this turn, wait for the review. Do not send another summary. State the result and anything still needed from them. For comparisons, report the observed difference. Unless the evidence isolates a cause, keep attribution tentative throughout, including the first sentence. Do not present a projection as an achieved result. Keep a shorter window separate from the regular series when recording totals.");
+    lines.push("You own the reply. Use reply_to_message with the turnId to answer the boss. Answer their question first. Keep working notes on the task. When your authored review request delivers the work requested in this turn, wait for the review. Do not send another summary. State the result and anything still needed from them. For comparisons, report the observed difference. Unless the evidence isolates a cause, keep attribution tentative throughout, including the first sentence. Do not present a projection as an achieved result. Keep a shorter window separate from the regular series when recording totals.");
     for (const turn of input.privateTurns) lines.push(`Unanswered turnId ${turn.id}`, fence(turn.body));
     if (!input.privateTurns.length) lines.push("There is no unanswered message. A routine check with nothing new can finish silently.");
   }
