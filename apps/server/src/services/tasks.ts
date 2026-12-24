@@ -50,7 +50,7 @@ import { findCheckout, toTaskCheckout } from "../repos/checkouts";
 import { findCompanyById, lockCompany, setCompanyNextTaskNumber } from "../repos/companies";
 import { countRevisionsForRun, deleteDocumentsByOwner } from "../repos/documents";
 import { approvePendingOnTask, listInteractionsForTask, personOwesOnTask, toTaskInteraction, withdrawPendingForTask, type InteractionRow } from "../repos/interactions";
-import { countNoProgressContinuations } from "../repos/runs";
+import { assignmentPhase, countNoProgressContinuations } from "../repos/runs";
 import { insertActivity, listActivityForRun, listActivityForTask, toTaskActivity, type ActivityRow } from "../repos/task-activity";
 import * as comments from "../repos/task-comments";
 import * as relations from "../repos/task-relations";
@@ -545,6 +545,8 @@ export function createTaskService(deps: TaskServiceDeps) {
    * done task wakes nobody, and the payload names the work product and the stages it can go to.
    */
   async function afterWorkProductTaskDone(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor): Promise<boolean> {
+    if (!closed.workProductId && await assignmentPhase(tx, companyId, closed.id, false))
+      throw new ConflictError("Delivery review is required before closing.");
     if (!closed.workProductId) return false;
     const move = await deps.moves.afterTaskDoneWithin(tx, closed, actor);
     if (move) return move.openedTask?.assignee?.kind === "agent" && move.workProduct.stageId !== closed.workProductStageId;
@@ -1042,7 +1044,7 @@ export function createTaskService(deps: TaskServiceDeps) {
    *
    * `extra.waitsForStage` marks a task that an agent wrote for the next stage of its work product.
    */
-  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { blockedByTaskIds?: string[]; mailSubject?: boolean; teamBrowserSignIn?: boolean; routineRunId?: string; plannedRoutineId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null };   startsAt?: Date; goalId?: string | null; resultOfWorkProductId?: string; resultOffsetHours?: number; openedWith?: WakeReason; directAssignment?: boolean; fromPerson?: boolean; noteSourceId?: string; ruleId?: string; waitsForStage?: boolean } = {}): Promise<Task & { reused?: true }> {
+  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { blockedByTaskIds?: string[]; mailSubject?: boolean; teamBrowserSignIn?: boolean; routineRunId?: string; plannedRoutineId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null };   startsAt?: Date; goalId?: string | null; resultOfWorkProductId?: string; resultOffsetHours?: number; openedWith?: WakeReason; directAssignment?: boolean; assignmentMode?: "delivery-v1"; fromPerson?: boolean; noteSourceId?: string; ruleId?: string; waitsForStage?: boolean } = {}): Promise<Task & { reused?: true }> {
     // Spec 2026-11-03: a task has no type. The work product carries the type, the fields and the stage.
     if (input.deliverableTypeId) {
       throw new ValidationError("A task has no deliverable type. Create the deliverable with create_work_product.", { field: "deliverableTypeId" });
@@ -1133,6 +1135,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     await record(tx, companyId, id, actor, {
       kind: "created",
       data: { identifier, status: input.status, priority: input.priority, assignee: assigneeActor,
+        ...(extra.assignmentMode && { assignmentMode: extra.assignmentMode }),
         ...(extra.directAssignment && { directAssignment: true }),
         ...(extra.teamBrowserSignIn ? { teamBrowserSignIn: true } : {}),
         ...(extra.mailSubject && actor?.kind === "user" ? { mailSubjectHash: createHash("sha256").update(input.title).digest("hex") } : {}),

@@ -87,6 +87,7 @@ export interface HarnessModels {
 }
 
 export interface SolutionServiceDeps {
+  assignmentDelivery?: boolean;
   singleOwner?: boolean;
   workProducts: Pick<import("./work-products").WorkProductService, "createWithin">;
   db: Database;
@@ -913,7 +914,16 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     // starts on the getting-started steps now.
     if (!owesThePerson) {
       await updateFunction(tx, companyId, businessFunctionId, { status: "running", updatedAt: new Date() });
-      if (direct && leadAgentId) {
+      if (direct && leadAgentId && deps.assignmentDelivery && (harness.kind === "claude_local" || harness.kind === "fake")) {
+        const task = await deps.tasks.createWithin(tx, companyId, {
+          title: input.name?.trim() || input.want!.trim().split("\n")[0]!.slice(0, 160),
+          description: [input.want!.trim(), input.additionalInstructions?.trim()].filter(Boolean).join("\n\n"),
+          businessFunctionId, teamId, status: "todo", priority: 0, assignee: { kind: "agent", id: leadAgentId },
+          parentTaskId: null, dueDate: null,
+        }, actor, { directAssignment: true, fromPerson: true, assignmentMode: "delivery-v1" });
+        assignmentIdentifier = task.identifier;
+        taskIds.push(task.id);
+      } else if (direct && leadAgentId) {
         // The user's request is the assignment. No plan acceptance, hires, recurring
         // schedule or external delivery authorization is implied by starting it.
         const [type] = await tx.select({ id: typeRows.id }).from(typeRows).where(and(
