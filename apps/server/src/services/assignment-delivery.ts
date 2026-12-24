@@ -1,5 +1,5 @@
-import { deliverableTypes, businessFunctions, documentRevisions, workProductLookbacks, tasks } from "@hindsightai/db";
-import { desc, inArray, notInArray, isNull, or } from "drizzle-orm";
+import { agents, routines, routineTriggers, teams, deliverableTypes, businessFunctions, documentRevisions, workProductLookbacks, tasks } from "@hindsightai/db";
+import { isNotNull, ne, desc, inArray, notInArray, isNull, or } from "drizzle-orm";
 import { directionHash } from "../repos/assignment-replies";
 export { directionHash } from "../repos/assignment-replies";
 import { mailRecipient } from "../repos/mail-recipient";
@@ -92,9 +92,36 @@ export interface ReviewRecord {
   reads: Record<string, string>;
 }
 
+// Check live state at submission, acceptance and closure. A charter or proposed schedule is not execution.
+async function verifyOperations(tx: Executor, task: TaskRow, spec: DeliverySpecV1) {
+  if (!spec.agentIds?.length && !spec.routineIds?.length) return;
+  const [team] = await tx.select({ id: teams.id, lead: teams.leadAgentId }).from(businessFunctions)
+    .innerJoin(teams, and(eq(teams.id, businessFunctions.teamId), eq(teams.companyId, task.companyId)))
+    .where(and(eq(businessFunctions.companyId, task.companyId), eq(businessFunctions.id, task.businessFunctionId!)));
+  if (!team) throw new ConflictError("No team for this function.");
+  const active = and(eq(agents.companyId, task.companyId), eq(agents.teamId, team.id), eq(agents.status, "active"), isNull(agents.pausedAt));
+  if (spec.agentIds?.length) {
+    const staff = await tx.select({ id: agents.id }).from(agents).where(and(active,
+      inArray(agents.id, spec.agentIds), team.lead ? ne(agents.id, team.lead) : undefined,
+      task.assigneeId ? ne(agents.id, task.assigneeId) : undefined));
+    if (staff.length !== spec.agentIds.length) throw new ConflictError("Supply distinct active team members other than the lead.");
+  }
+  if (spec.routineIds?.length) {
+    const scheduled = await tx.select({ id: routines.id }).from(routines)
+      .innerJoin(agents, and(eq(agents.id, routines.agentId), active))
+      .innerJoin(routineTriggers, and(eq(routineTriggers.routineId, routines.id), eq(routineTriggers.companyId, task.companyId),
+        eq(routineTriggers.enabled, true), eq(routineTriggers.kind, "schedule"), isNotNull(routineTriggers.nextDueAt)))
+      .where(and(eq(routines.companyId, task.companyId), eq(routines.businessFunctionId, task.businessFunctionId!),
+        inArray(routines.id, spec.routineIds), isNull(routines.keptKey), eq(routines.enabled, true)));
+    if (new Set(scheduled.map(r => r.id)).size !== spec.routineIds.length)
+      throw new ConflictError("Each routine needs a live schedule and an active owner on this team.");
+  }
+}
+
 export async function inspectDelivery(tx: Executor, task: TaskRow, inventory: Awaited<ReturnType<typeof deliveryInventory>>) {
   const { spec, items, revisionId } = inventory;
   if (!spec || !revisionId) throw new ConflictError("Missing delivery specification.");
+  await verifyOperations(tx, task, spec);
   if (inventory.untracked.length) throw new ConflictError("Resolve untracked assignment results before review.");
   for (const output of spec.outputs) {
     const found = items.filter((i) => i.key === output.key);

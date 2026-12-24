@@ -1,7 +1,7 @@
 import { it, expect } from "vitest";
 import { createDefaultInstallContext } from "../support/harness";
 import { createCompany, boundAgent, startRun, finishRun } from "../support/fixtures";
-import { agentWakeupRequests, businessFunctions, tasks, workProducts, newId, workProductLookbacks } from "@hindsightai/db";
+import { agents, routines, routineTriggers, agentWakeupRequests, businessFunctions, tasks, workProducts, newId, workProductLookbacks } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { readDashboardLifecycle } from "../../src/services/function-dashboard";
 import { assignmentReplies } from "../../src/repos/assignment-replies";
@@ -82,7 +82,7 @@ it("starts one task with zero products and resumes without a draft after flag ro
     expect((await dashboard()).delivery?.phase).toBe("reviewing");
     const approve = {
       action: "record_delivery_review",
-      decision: "accept",
+      decision: "accept", requirements: ["outputs"],
       assessment: "Both open independently with actionable field information.",
     };
     expect((await send(approve)).status).toBe(409);
@@ -94,6 +94,8 @@ it("starts one task with zero products and resumes without a draft after flag ro
     expect((await read("map")).body).toBe("Enter north.");
     expect((await send(approve, reviewer.id)).status).toBe(409);
     await read("checklist");
+    expect((await send({ ...approve, requirements: ["outputs", "team"] }, reviewer.id)).status).toBe(409);
+    expect((await send({ ...approve, requirements: undefined }, reviewer.id)).status).toBe(409);
     expect((await call(approve, reviewer.id)).status).toBe("accepted");
     await lab.db.update(tasks).set({ description: "Also include the south entrance." }).where(eq(tasks.id, task!.id));
     await expect(finish()).rejects.toThrow(/delivery changed/i);
@@ -170,7 +172,7 @@ it("hands a saved article to a fresh reviewer through the real wake queue and st
       const run = lab.fakeAdapter.calls.filter((c) => c.env.FLYWHEEL_TASK_ID === made.taskIds[0])[n - 1]!;
       expect(run.env.FLYWHEEL_DELIVERY_RUN).toBe("1");
       expect(run.prompt).toContain("Write an article about the river crossing.");
-      expect(run.systemPrompt + " " + run.prompt).toContain(n % 2 ? "Deliver the original request" : "Evaluate the saved results");
+      expect(run.systemPrompt + " " + run.prompt).toContain(n % 2 ? "Own the requested outcome" : "Identify all requirements independently");
       if (n > 1) expect(run.session).toBeNull();
       return async (body: Record<string, unknown>) => {
         const r = await lab.request(
@@ -270,7 +272,7 @@ it("reads the stored file even after the author changes the workspace copy", asy
     const reviewer = await startRun(lab, id, agentId, taskId);
     const read = await call({ action: "read_delivery", key: "manual" }, reviewer.id);
     expect(await readFile(read.path, "utf8")).toBe("<h1>Manual</h1>");
-    await call({ action: "record_delivery_review", decision: "accept", assessment: "The stored file opens." }, reviewer.id);
+    await call({ action: "record_delivery_review", decision: "accept", requirements: ["outputs"], assessment: "The stored file opens." }, reviewer.id);
     await lab.db.transaction((tx) => lab.services.tasks.doneWithin(tx, id, taskId, "Ready", { kind: "agent", id: agentId }));
     expect((await lab.services.workProducts.list(id, { library: true, limit: 10 })).items.map((i) => i.id)).toEqual([result.workProductId]);
   } finally {
@@ -387,7 +389,7 @@ it("keeps peer revisions, sources and history separate across simulated teams", 
         const result = await lab.services.workProducts.get(id, read.workProductId);
         expect(result.assignment?.sources).toEqual([{ id: source.id, title: "Sources" }]);
       }
-      await call({ action: "record_delivery_review", decision: "accept", assessment: "Checked the fixture." }, reviewer.id);
+      await call({ action: "record_delivery_review", decision: "accept", requirements: ["outputs"], assessment: "Checked the fixture." }, reviewer.id);
       await lab.db.transaction((tx) => lab.services.tasks.doneWithin(tx, id, taskId, "Ready", { kind: "agent", id: agentId }));
       await finishRun(lab, reviewer.id);
       expect((await lab.services.workProducts.list(id, { library: true, limit: 50 })).items.map((i) => i.id).sort()).toEqual(
@@ -440,6 +442,107 @@ it("uses reviewed delivery for Claude but preserves onboarding on an unsupported
         expect(made.assignmentIdentifier).toBeFalsy();
       }
     }
+  } finally {
+    await lab.close();
+  }
+}, 60000);
+
+it("keeps a recurring service active without manufacturing work products", async () => {
+  const lab = await createDefaultInstallContext({}, { databaseSuffix: "service" });
+  try {
+    const { id } = await createCompany(lab);
+    const made = await lab.services.solutions.instantiate(
+      id,
+      "start-from-nothing",
+      { name: "Inventory", want: "Run a weekly inventory reconciliation.", variables: {} },
+      { kind: "user", id: lab.operator.id },
+    );
+    const agentId = made.agentIds[0]!,
+      taskId = made.taskIds[0]!;
+    const [lead] = await lab.db.select().from(agents).where(eq(agents.id, agentId));
+    expect(lead!.permissions.revokedClaims).not.toContain("delegation:agents:create");
+    const key = await lab.services.keys.issueForAgent(id, agentId, "test", "standing");
+    const owner = await startRun(lab, id, agentId, taskId);
+    const send = (body: Record<string, unknown>, run = owner.id) =>
+      lab.request("POST", "/api/v1/agents/me/assignment-delivery", body, boundAgent(key.token, run));
+    const hire = await lab.request(
+      "POST",
+      "/api/v1/agents/me/hires",
+      { role: "general", name: "Auditor", taskId, rationale: "Own inventory audits." },
+      boundAgent(key.token, owner.id),
+    );
+    expect(hire.status, await hire.clone().text()).toBe(201);
+    const auditor = (await hire.json()).agent;
+    expect((await lab.db.select().from(agents).where(eq(agents.id, auditor.id)))[0]?.teamId).toBe(made.teamId);
+    const routineId = newId();
+    const spec = {
+      version: 1,
+      outcome: "Reconcile inventory weekly",
+      recipient: "Ops",
+      intendedUse: "Stock control",
+      outputs: [],
+      agentIds: [auditor.id],
+      routineIds: [routineId],
+    };
+    const setup = { action: "set_delivery_spec", spec, operationId: newId(), baseRevisionId: null, reason: "Ongoing" };
+    expect((await send({ ...setup, spec: { ...spec, agentIds: [], routineIds: [] } })).status).toBe(400);
+    const res = await send(setup);
+    expect(res.status, await res.clone().text()).toBe(200);
+    const request = { action: "request_delivery_review" };
+    expect((await send(request)).status).toBe(409);
+    await lab.db
+      .insert(routines)
+      .values({
+        id: routineId,
+        companyId: id,
+        businessFunctionId: made.businessFunctionId,
+        agentId: auditor.id,
+        name: "Stock check",
+        taskTitle: "Weekly check",
+        instructions: "Reconcile stock",
+      });
+    expect((await send(request)).status).toBe(409);
+    await lab.db
+      .insert(routineTriggers)
+      .values({
+        id: newId(),
+        companyId: id,
+        routineId,
+        kind: "schedule",
+        schedule: { kind: "cron", expression: "0 9 * * 1", timeZone: "UTC" },
+        nextDueAt: new Date(Date.now() + 86400000),
+      });
+    expect((await send(request)).status).toBe(200);
+    await finishRun(lab, owner.id);
+    const reviewer = await startRun(lab, id, agentId, taskId);
+    const review = (requirements: string[]) =>
+      send({ action: "record_delivery_review", decision: "accept", requirements, assessment: "Checked weekly operation." }, reviewer.id);
+    expect((await review(["routine"])).status).toBe(409);
+    const current = await send({ action: "read_delivery" }, reviewer.id);
+    expect(
+      (
+        await send(
+          { ...setup, operationId: newId(), baseRevisionId: (await current.json()).revisionId, spec: { ...spec, agentIds: [] } },
+          reviewer.id,
+        )
+      ).status,
+    ).toBe(409);
+    expect((await review(["routine"])).status).toBe(409);
+    expect((await review(["team", "routine"])).status).toBe(200);
+    const finish = () => lab.db.transaction((tx) => lab.services.tasks.doneWithin(tx, id, taskId, "Ready", { kind: "agent", id: agentId }));
+    await lab.db.update(agents).set({ teamId: null }).where(eq(agents.id, auditor.id));
+    await expect(finish()).rejects.toThrow(/team members/i);
+    await lab.db.update(agents).set({ teamId: made.teamId }).where(eq(agents.id, auditor.id));
+    await lab.db.update(routines).set({ enabled: false }).where(eq(routines.id, routineId));
+    await expect(finish()).rejects.toThrow(/routine/i);
+    await lab.db.update(routines).set({ enabled: true }).where(eq(routines.id, routineId));
+    await finish();
+    expect(await readDashboardLifecycle(lab.db, id, made.businessFunctionId)).toMatchObject({
+      phase: "ongoing",
+      startedWork: { kind: "task", id: taskId },
+    });
+    expect((await lab.services.routines.runNow(id, routineId, { kind: "user", id: lab.operator.id })).outcome).toBe("materialised");
+    expect(await lab.db.select().from(workProducts).where(eq(workProducts.companyId, id))).toEqual([]);
   } finally {
     await lab.close();
   }

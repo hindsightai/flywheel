@@ -25,7 +25,7 @@ import { webToolAccessOfAgent } from "../services/web-tools";
 import { agentWaitsOnPerson, findOpenApproveForEffect, listInteractionsForTask, listRequestsAskedFromTask, toTaskInteraction } from "../repos/interactions";
 import { keyOfRule, listActiveRules, stageKeyOf } from "../repos/rules";
 import { deliveryDocument, directionHash, REVIEW, type ReviewRecord } from "../services/assignment-delivery";
-import { DELIVERY_REVIEWER, DELIVERY_OWNER, ASSIGNMENT_CHARTER } from "../services/single-owner";
+import { DELIVERY_REVIEWER, DELIVERY_OWNER, ASSIGNMENT_CHARTER, LEGACY_ASSIGNMENT_CHARTER } from "../services/single-owner";
 import { assignmentPhase, findRunById, listOpenRuntimeFaults, listPastDeadline, listRecentRunsForTask, recordRuntimeFault, updateRun, type RunRow } from "../repos/runs";
 import { deleteSession, findSession, lastSessionRecordOf, upsertSession } from "../repos/sessions";
 import { assignmentReplies } from "../repos/assignment-replies";
@@ -708,7 +708,7 @@ export function createExecutor(deps: ExecutorDeps) {
     }
     const deliveryCharter = phase?.kind === "owner" ? DELIVERY_OWNER : phase?.kind === "deliveryReview" ? DELIVERY_REVIEWER : null;
     const charter = deliveryCharter
-      ? [deliveryCharter, agent.charter !== ASSIGNMENT_CHARTER && agent.charter].filter(Boolean).join("\n")
+      ? [deliveryCharter, agent.charter !== ASSIGNMENT_CHARTER && agent.charter !== LEGACY_ASSIGNMENT_CHARTER && agent.charter].filter(Boolean).join("\n")
       : agent.charter;
     const input: PromptInput = {
       ...(task?.conversationAgentId === agent.id && comments.some(c => c.mailKind === "question" || c.mailKind === "reviewed_question") ? {

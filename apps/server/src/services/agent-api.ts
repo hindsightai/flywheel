@@ -676,8 +676,11 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
           if (outcome.kind === "refused") throw new ConflictError("Could not start the next session: " + outcome.reason);
         };
         if (input.action === "read_delivery") {
-          if (!input.key)
+          if (!input.key) {
+            if (previous?.status === "reviewing" && previous.ownerRun !== p.runId && previous.reviewerRun !== p.runId && !inventory.items.some(item => !item.stopped))
+              await persist({ ...previous, reviewerRun: p.runId, reads: {} });
             return { ...inventory, review: previous ?? null, priorFindings: await priorFindings(tx, p.companyId, functionId) };
+          }
           const item = inventory.items.find((i) => i.key === input.key);
           const revision = item?.revisionId && (await findRevisionById(tx, p.companyId, item.revisionId));
           if (!item || !revision) throw new ConflictError("No saved item with that key.");
@@ -724,6 +727,11 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
             return result;
           }
           const info = await inspectDelivery(tx, task, inventory);
+          const required = input.requirements;
+          if (!required?.length || required.includes("team") !== !!inventory.spec?.agentIds?.length ||
+              required.includes("routine") !== !!inventory.spec?.routineIds?.length ||
+              required.includes("outputs") !== !!info.inventory.length)
+            throw new ConflictError("Compare the original request with the results, actual team and active routines. Request changes for any unmet requirement.");
           if (previous.reviewerRun !== p.runId || info.inventory.some((i) => previous.reads[i.key] !== i.revisionId))
             throw new ConflictError("Read each current result using read_delivery with its key before accepting.");
           return persist({ ...previous, ...info, status: "accepted", assessment: input.assessment });
@@ -738,6 +746,10 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
             return { revisionId: prior.revisionId };
           }
           if ((prior?.revisionId ?? null) !== record.baseRevisionId) throw new ConflictError("Reread the current delivery specification.");
+          if (previous?.status === "reviewing" && prior &&
+              (digest(prior.value.spec.agentIds ?? []) !== digest(record.spec.agentIds ?? []) ||
+               digest(prior.value.spec.routineIds ?? []) !== digest(record.spec.routineIds ?? [])))
+            throw new ConflictError("Request changes from the owner to revise staffing or scheduled responsibilities.");
           for (const output of record.spec.outputs)
             for (const id of output.sourceRevisionIds) {
               const [source] = await tx
