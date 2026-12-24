@@ -1,7 +1,7 @@
 "use client";
 
 import { AssignmentDelivery } from "./assignment-delivery";
-import { useDashboardLifecycle } from "@/lib/api/business-functions";
+import { useActiveDeliveries } from "@/lib/api/business-functions";
 import { DeliveryStatus } from "@/components/work-products/delivery-status";
 import { useMemo, useState } from "react";
 import { LayoutGrid } from "lucide-react";
@@ -64,12 +64,16 @@ export function WorkBoardPage({ teamSlug }: { teamSlug: string }) {
   const outcome = selectedOutcome === "stopped" || selectedOutcome === "completed" ? selectedOutcome : "all";
   const pipelines = usePipelines(company.id, !history);
   const scopedFunction = teamFunctions.find(fn => fn.id === requestedFunction);
-  const selectedFunction=scopedFunction??teamFunctions.find(fn=>fn.deliverableTypes.some(t=>t.id===typeId))??(teamFunctions.length===1?teamFunctions[0]:undefined);
-  const delivery=useDashboardLifecycle(company.id,!history && selectedFunction?.deliverableTypes.some(t=>t.completedBy==="internal_assignment") ? selectedFunction.id : undefined).data?.delivery;
+  const candidates = scopedFunction ? [scopedFunction] : teamFunctions;
+  const deliveries = useActiveDeliveries(company.id, history ? [] : candidates
+    .filter(fn => fn.deliverableTypes.some(t => t.completedBy === "internal_assignment" && (!typeId || t.id === typeId)))
+    .map(fn => fn.id));
   const scopedType = scopedFunction?.deliverableTypes.find(type => type.id === typeId);
   const open = useWorkProducts(company.id, { teamId, functionId: scopedFunction?.id, typeId: scopedType?.id, open: true, limit: ACTIVE_LIMIT }, !history && teamId !== undefined);
   const [filter, setFilter] = useState<WorkFilter>("all");
-  const items = open.data?.items ?? EMPTY_ITEMS;
+  const linked = new Set(deliveries.flatMap(d => d.outputs.map(o => o.workProductId)));
+  const results = open.data?.items ?? EMPTY_ITEMS;
+  const items = linked.size ? results.filter(item => !linked.has(item.id)) : results;
   const tabs = useMemo(() => workTabs(teamFunctions, pipelines.data?.items ?? [], history ? undefined : items), [teamFunctions, pipelines.data, history, items]);
 
   const header = <PageHeader title={t("title")} crumbs={team ? [{ label: team.name }] : undefined} />;
@@ -129,8 +133,8 @@ export function WorkBoardPage({ teamSlug }: { teamSlug: string }) {
         </nav>
       </header>
 
-      {!history && delivery && <AssignmentDelivery slug={company.slug} delivery={delivery} />}
-      {!history && delivery && items.every(item=>delivery.outputs.some(o=>o.workProductId===item.id)) ? null : chosen === null ? (
+      {deliveries.map(delivery => <AssignmentDelivery key={delivery.identifier} slug={company.slug} delivery={delivery} />)}
+      {deliveries.length > 0 && items.length === 0 ? null : chosen === null ? (
         <EmptyState icon={LayoutGrid} title={t(firstDeclared ? "noActiveWork" : "noTypes")} description={t(firstDeclared ? "noActiveDetail" : "noTypesDetail")} />
       ) : single ? board : (
         <Tabs value={chosen.type.id} onValueChange={(id) => router.push(boardHref(path, history, id, outcome), { scroll: false })}>
