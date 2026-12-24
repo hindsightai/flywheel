@@ -759,6 +759,16 @@ export function createExecutor(deps: ExecutorDeps) {
     // `skillsDir` is the directory of this run's skill files, or null when the prompt carries the bodies.
     // Keep the task description paired with its actual author, including on resume.
     if (phase?.kind === "execute" && input.task) input.task.agentProposal = phase.brief;
+    // A direct brief is also copied into the function's answers when installed.
+    // Reference only an identical final section. Keep edited answers and extra context intact.
+    if (phase && input.task?.description.trim()) {
+      const duplicate = "\n\n## What the boss wants\n" + input.task.description;
+      input.documents = input.documents.map(doc =>
+        doc.source === "answers" && doc.body.trimEnd().endsWith(duplicate)
+          ? { ...doc, body: doc.body.trimEnd().slice(0, -duplicate.length) +
+              "\n\n## What the boss wants\nSame as the task description above." }
+          : doc);
+    }
     const rendered = buildRunPrompt(input);
     if (phase?.kind === "draft" && input.task) {
       rendered.systemPrompt = DRAFT_CHARTER;
