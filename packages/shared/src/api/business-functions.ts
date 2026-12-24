@@ -311,7 +311,7 @@ export const FunctionDashboardLifecycle = z.object({
   findings: z.array(z.object({ documentId: Id, title: z.string(), taskIdentifier: z.string() })),
   plan: z.object({
     excerpt: z.string().optional(),
-    documentId: Id.nullable(), taskIdentifier: z.string().nullable(), status: z.enum(["preparing", "draft", "awaiting_approval", "accepted"]), acceptedAt: z.iso.datetime().nullable(),
+    documentId: Id.nullable(), taskIdentifier: z.string().nullable(), status: z.enum(["preparing", "draft", "awaiting_approval", "accepted", "optional"]), acceptedAt: z.iso.datetime().nullable(),
   }),
   requests: z.array(z.object({ id: Id, title: z.string(), verb: z.enum(["answer", "approve"]), taskIdentifier: z.string(), inboxItem: z.string() })),
   startedWork: z.object({ kind: z.enum(["task", "work_product"]), id: Id, at: z.iso.datetime() }).nullable(),

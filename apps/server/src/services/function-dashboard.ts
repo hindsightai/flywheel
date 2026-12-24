@@ -312,7 +312,7 @@ export async function readDashboardLifecycle(db: Executor, companyId: string, id
       documentId: doc?.id ?? null,
       taskIdentifier: approval,
       acceptedAt: fn.planAcceptedAt?.toISOString() ?? null,
-      status: fn.planAcceptedAt ? "accepted" : approval ? "awaiting_approval" : doc ? "draft" : "preparing",
+      status: fn.optionalPlanning ? "optional" : fn.planAcceptedAt ? "accepted" : approval ? "awaiting_approval" : doc ? "draft" : "preparing",
     },
     requests: pending.requests,
   };
