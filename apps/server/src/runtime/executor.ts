@@ -708,12 +708,16 @@ export function createExecutor(deps: ExecutorDeps) {
     const phase = task && !task.workProductId && !task.conversationAgentId
       ? await assignmentPhase(db, run.companyId, task.id, false)
       : task && legacy ? await assignmentPhase(db, run.companyId, task.id) : null;
+    const deliveryCharter = phase?.kind === "owner" ? DELIVERY_OWNER : phase?.kind === "deliveryReview" ? DELIVERY_REVIEWER : null;
+    const charter = deliveryCharter
+      ? [deliveryCharter, agent.charter !== ASSIGNMENT_CHARTER && agent.charter].filter(Boolean).join("\n")
+      : phase?.kind === "review" ? REVIEW_CHARTER : phase ? EXECUTION_CHARTER : agent.charter;
     const input: PromptInput = {
       ...(task?.conversationAgentId === agent.id && comments.some(c => c.mailKind === "question" || c.mailKind === "reviewed_question") ? {
         privateTurns: comments.filter(c => c.mailKind === "question" && !comments.some(reply => reply.replyTo === c.id && reply.mailKind === "final" && reply.sourceTrust?.state !== "quarantined"))
           .map(c => ({ id: c.id, body: deps.trust.bodyForAgent(c.body, c.sourceTrust ?? null, agent.id) })),
       } : {}),
-      agent: { name: agent.name, slug: agent.slug, title: agent.title, charter: phase?.kind === "owner" || phase?.kind === "deliveryReview" ? (phase.kind==="owner"?DELIVERY_OWNER:DELIVERY_REVIEWER) + (agent.charter === ASSIGNMENT_CHARTER ? "" : "\n"+(agent.charter ?? "")) : phase?.kind === "review" ? REVIEW_CHARTER : phase ? EXECUTION_CHARTER : agent.charter },
+      agent: { name: agent.name, slug: agent.slug, title: agent.title, charter },
       company: { name: company.name },
       task: task
         ? {

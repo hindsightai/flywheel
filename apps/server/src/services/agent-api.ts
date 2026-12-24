@@ -555,158 +555,275 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     return stamp ? { sourceTrust: stamp } : {};
   }
 
-  async function copyResultFile(p:BoundAgent, assetId:string, filename:string|null, expectedHash?:string) {
-      const dir = ensureAgentWorkDir({ instanceDir: deps.config.instanceDir, companyId: p.companyId, taskId: p.taskId });
-      const canonicalDir = join(await realpath(dirname(dir)), basename(dir));
-      if (await realpath(dir) !== canonicalDir) throw new ForbiddenError("The task workspace must be a directory of its own.");
-      const name = basename(filename ?? "file").replace(/[^a-zA-Z0-9_.-]/g, "_").slice(-160);
-      const path = join(dir, `handoff-${randomUUID()}-${name}`);
-      const output = await open(path, "wx", 0o600);
-      try {
-        const opened = process.platform === "linux" ? `/proc/self/fd/${output.fd}` : path;
-        if (await realpath(opened) !== join(canonicalDir, basename(path))) throw new ForbiddenError("The copy must stay in the current task workspace.");
-        const { stream } = await deps.attachments.openContent(assetId);
-        const hash = createHash("sha256");
-        async function* verifiedBytes() {
-          for await(const bytes of Readable.fromWeb(stream as Parameters<typeof Readable.fromWeb>[0])) {
-            hash.update(bytes);
-            yield bytes;
-          }
+  async function copyResultFile(p: BoundAgent, assetId: string, filename: string | null, expectedHash?: string) {
+    const dir = ensureAgentWorkDir({ instanceDir: deps.config.instanceDir, companyId: p.companyId, taskId: p.taskId });
+    const canonicalDir = join(await realpath(dirname(dir)), basename(dir));
+    if ((await realpath(dir)) !== canonicalDir) throw new ForbiddenError("The task workspace must be a directory of its own.");
+    const name = basename(filename ?? "file")
+      .replace(/[^a-zA-Z0-9_.-]/g, "_")
+      .slice(-160);
+    const path = join(dir, `handoff-${randomUUID()}-${name}`);
+    const output = await open(path, "wx", 0o600);
+    try {
+      const opened = process.platform === "linux" ? `/proc/self/fd/${output.fd}` : path;
+      if ((await realpath(opened)) !== join(canonicalDir, basename(path)))
+        throw new ForbiddenError("The copy must stay in the current task workspace.");
+      const { stream } = await deps.attachments.openContent(assetId);
+      const hash = createHash("sha256");
+      async function* verifiedBytes() {
+        for await (const bytes of Readable.fromWeb(stream as Parameters<typeof Readable.fromWeb>[0])) {
+          hash.update(bytes);
+          yield bytes;
         }
-        await output.writeFile(verifiedBytes());
-        if(expectedHash && hash.digest("hex") !== expectedHash) throw new ConflictError("The saved file changed.");
-      } catch (err) {
-        await rm(path, { force: true });
-        throw err;
-      } finally {
-        await output.close();
       }
-      return { path };
+      await output.writeFile(verifiedBytes());
+      if (expectedHash && hash.digest("hex") !== expectedHash) throw new ConflictError("The saved file changed.");
+    } catch (err) {
+      await rm(path, { force: true });
+      throw err;
+    } finally {
+      await output.close();
+    }
+    return { path };
   }
 
-  async function assignmentDelivery(p:BoundAgent,input:DeliveryAction) {
-    const taskId=p.taskId;
-    if(!taskId || !await assignmentPhase(db,p.companyId,taskId,false)) throw new ConflictError("This task does not use assignment delivery.");
-    const original=await findTask(db,p.companyId,taskId);
-    if(!original?.businessFunctionId || original.assigneeId!==p.agentId) throw new ForbiddenError("Only the assignment owner can deliver.");
-    const functionId=original.businessFunctionId;
-    const by={kind:"agent" as const,id:p.agentId,runId:p.runId};
-    const company=await findCompanyById(db,p.companyId);
-    const prepare=async(path:string)=>{
-      const full=resolveHandoverPath({instanceDir:deps.config.instanceDir,companyId:p.companyId,taskId,path});
-      if(!full) throw new ValidationError("Choose a file in this assignment's workspace.");
-      const bytes=await readHandoverBytes(deps.config.instanceDir,p,full);
-      if(!bytes) throw new NotFoundError("No file at that path");
-      const filename=basename(full);
-      const contentType=CONTENT_TYPE_BY_EXTENSION[filename.split(".").pop()!.toLowerCase()]??"application/octet-stream";
-      const type=await typeOfNewWorkProduct(p,{functionId});
-      if(type.deliverableMedia && type.deliverableMedia!=="file" && !contentType.startsWith(type.deliverableMedia+"/"))
+  async function assignmentDelivery(p: BoundAgent, input: DeliveryAction) {
+    const taskId = p.taskId;
+    if (!taskId || !(await assignmentPhase(db, p.companyId, taskId, false)))
+      throw new ConflictError("This task does not use assignment delivery.");
+    const original = await findTask(db, p.companyId, taskId);
+    if (!original?.businessFunctionId || original.assigneeId !== p.agentId)
+      throw new ForbiddenError("Only the assignment owner can deliver.");
+    const functionId = original.businessFunctionId;
+    const by = { kind: "agent" as const, id: p.agentId, runId: p.runId };
+    const company = await findCompanyById(db, p.companyId);
+    const prepare = async (path: string) => {
+      const full = resolveHandoverPath({ instanceDir: deps.config.instanceDir, companyId: p.companyId, taskId, path });
+      if (!full) throw new ValidationError("Choose a file in this assignment's workspace.");
+      const bytes = await readHandoverBytes(deps.config.instanceDir, p, full);
+      if (!bytes) throw new NotFoundError("No file at that path");
+      const filename = basename(full);
+      const contentType = CONTENT_TYPE_BY_EXTENSION[filename.split(".").pop()!.toLowerCase()] ?? "application/octet-stream";
+      const type = await typeOfNewWorkProduct(p, { functionId });
+      if (type.deliverableMedia && type.deliverableMedia !== "file" && !contentType.startsWith(type.deliverableMedia + "/"))
         throw new ValidationError("Wrong file type for this assignment.");
-      const staged=await deps.attachments.stageUpload(p.companyId,{filename,bytes,contentType,by,as:"deliverable",deliverableTypeId:type.id});
-      return {...staged,path,kind:artifactKindFor(contentType),namesHash:type.fields.some(f=>f.name==="sha256")};
+      const staged = await deps.attachments.stageUpload(p.companyId, {
+        filename,
+        bytes,
+        contentType,
+        by,
+        as: "deliverable",
+        deliverableTypeId: type.id,
+      });
+      return { ...staged, path, kind: artifactKindFor(contentType), namesHash: type.fields.some((f) => f.name === "sha256") };
     };
-    const file=input.action==="save_work_product" && input.path ? await prepare(input.path):null;
+    const file = input.action === "save_work_product" && input.path ? await prepare(input.path) : null;
     try {
-      return await db.transaction(async tx=>{
-        await findFunctionForUpdate(tx,p.companyId,functionId,"no key update");
-        const task=await lockTask(tx,p.companyId,taskId);
-        if(!task || task.assigneeKind!=="agent" || task.assigneeId!==p.agentId || task.businessFunctionId!==functionId || task.status!=="in_progress")
+      return await db.transaction(async (tx) => {
+        await findFunctionForUpdate(tx, p.companyId, functionId, "no key update");
+        const task = await lockTask(tx, p.companyId, taskId);
+        if (
+          !task ||
+          task.assigneeKind !== "agent" ||
+          task.assigneeId !== p.agentId ||
+          task.businessFunctionId !== functionId ||
+          task.status !== "in_progress"
+        )
           throw new ConflictError("Only the active assignment owner can deliver.");
-        await assertItsTeam(p,functionId,tx);
-        const inventory=await deliveryInventory(tx,task);
-        const previous=(await deliveryDocument<ReviewRecord>(tx,task,REVIEW))?.value;
-        const persist=async (review:ReviewRecord)=>{
-          await deps.documents.upsertWithin(tx,p.companyId,{ownerKind:"task",ownerId:taskId,key:REVIEW,
-            title:"Delivery review",body:JSON.stringify(review),summary:review.assessment??"Review requested"},by,{taskId,deliveryRecord:true});
-          return {generation:review.generation,status:review.status};
+        await assertItsTeam(p, functionId, tx);
+        const inventory = await deliveryInventory(tx, task);
+        const previous = (await deliveryDocument<ReviewRecord>(tx, task, REVIEW))?.value;
+        const persist = async (review: ReviewRecord) => {
+          await deps.documents.upsertWithin(
+            tx,
+            p.companyId,
+            {
+              ownerKind: "task",
+              ownerId: taskId,
+              key: REVIEW,
+              title: "Delivery review",
+              body: JSON.stringify(review),
+              summary: review.assessment ?? "Review requested",
+            },
+            by,
+            { taskId, deliveryRecord: true },
+          );
+          return { generation: review.generation, status: review.status };
         };
-        const wake=async (detail:string)=>{
-          const outcome=await deps.wakes.enqueue(tx,{companyId:p.companyId,agentId:p.agentId,taskId,
-            reason:"scheduled",detail,forceFreshSession:true,requestedBy:by,payload:{note:"Inspect read_delivery before continuing."}});
-          if(outcome.kind==="refused") throw new ConflictError("Could not start the next session: "+outcome.reason);
+        const wake = async (detail: string) => {
+          const outcome = await deps.wakes.enqueue(tx, {
+            companyId: p.companyId,
+            agentId: p.agentId,
+            taskId,
+            reason: "scheduled",
+            detail,
+            forceFreshSession: true,
+            requestedBy: by,
+            payload: { note: "Inspect read_delivery before continuing." },
+          });
+          if (outcome.kind === "refused") throw new ConflictError("Could not start the next session: " + outcome.reason);
         };
-        if(input.action==="read_delivery"){
-          if(!input.key) return {...inventory,review:previous??null,priorFindings:await priorFindings(tx,p.companyId,functionId)};
-          const item=inventory.items.find(i=>i.key===input.key);
-          const revision=item?.revisionId && await findRevisionById(tx,p.companyId,item.revisionId);
-          if(!item || !revision) throw new ConflictError("No saved item with that key.");
-          const copy=item.file?await copyResultFile(p,item.file.assetId,item.file.filename,item.file.sha256):null;
-          if(previous?.status==="reviewing" && previous.ownerRun!==p.runId){
-            const reads=previous.reviewerRun===p.runId?previous.reads:{};
-            await persist({...previous,reviewerRun:p.runId,reads:{...reads,[item.key]:revision.id}});
+        if (input.action === "read_delivery") {
+          if (!input.key)
+            return { ...inventory, review: previous ?? null, priorFindings: await priorFindings(tx, p.companyId, functionId) };
+          const item = inventory.items.find((i) => i.key === input.key);
+          const revision = item?.revisionId && (await findRevisionById(tx, p.companyId, item.revisionId));
+          if (!item || !revision) throw new ConflictError("No saved item with that key.");
+          const copy = item.file ? await copyResultFile(p, item.file.assetId, item.file.filename, item.file.sha256) : null;
+          if (previous?.status === "reviewing" && previous.ownerRun !== p.runId) {
+            const reads = previous.reviewerRun === p.runId ? previous.reads : {};
+            await persist({ ...previous, reviewerRun: p.runId, reads: { ...reads, [item.key]: revision.id } });
           }
-          return {...item,body:revision.body,path:copy?.path??null};
+          return { ...item, body: revision.body, path: copy?.path ?? null };
         }
-        if(input.action==="request_delivery_review"){
-          const info=await inspectDelivery(tx,task,inventory);
-          if(previous?.status==="reviewing" && previous.snapshot===info.snapshot)
-            return {generation:previous.generation,status:previous.status};
-          if(previous?.status==="unresolved" && previous.direction===info.direction)
+        if (input.action === "request_delivery_review") {
+          const info = await inspectDelivery(tx, task, inventory);
+          if (previous?.status === "reviewing" && previous.snapshot === info.snapshot)
+            return { generation: previous.generation, status: previous.status };
+          if (previous?.status === "unresolved" && previous.direction === info.direction)
             throw new ConflictError("Unresolved delivery. Record the gap and wait for guidance.");
-          const generation=(previous?.generation??0)+1;
-          const result=await persist({...info,status:"reviewing",generation,ownerRun:p.runId,
-            corrections:previous?.direction===info.direction?previous.corrections:0,reads:{}});
-          await wake("delivery-review:"+taskId+":"+generation);
+          const generation = (previous?.generation ?? 0) + 1;
+          const result = await persist({
+            ...info,
+            status: "reviewing",
+            generation,
+            ownerRun: p.runId,
+            corrections: previous?.direction === info.direction ? previous.corrections : 0,
+            reads: {},
+          });
+          await wake("delivery-review:" + taskId + ":" + generation);
           return result;
         }
-        if(input.action==="record_delivery_review"){
-          if(!previous || previous.ownerRun===p.runId || previous.status!=="reviewing")
+        if (input.action === "record_delivery_review") {
+          if (!previous || previous.ownerRun === p.runId || previous.status !== "reviewing")
             throw new ConflictError("A fresh review session is required.");
-          const direction=await directionHash(tx,task);
-          if(previous.direction!==direction) throw new ConflictError("User direction changed. Reread and request a fresh review.");
-          if(input.decision==="changes"){
-            const corrections=previous.corrections+1;
-            const result=await persist({...previous,reviewerRun:p.runId,assessment:input.assessment,
-              status:corrections>1?"unresolved":"changes",corrections});
-            if(corrections===1) await wake("delivery-correction:"+taskId+":"+previous.generation);
+          const direction = await directionHash(tx, task);
+          if (previous.direction !== direction) throw new ConflictError("User direction changed. Reread and request a fresh review.");
+          if (input.decision === "changes") {
+            const corrections = previous.corrections + 1;
+            const result = await persist({
+              ...previous,
+              reviewerRun: p.runId,
+              assessment: input.assessment,
+              status: corrections > 1 ? "unresolved" : "changes",
+              corrections,
+            });
+            if (corrections === 1) await wake("delivery-correction:" + taskId + ":" + previous.generation);
             return result;
           }
-          const info=await inspectDelivery(tx,task,inventory);
-          if(previous.reviewerRun!==p.runId || info.inventory.some(i=>previous.reads[i.key]!==i.revisionId))
+          const info = await inspectDelivery(tx, task, inventory);
+          if (previous.reviewerRun !== p.runId || info.inventory.some((i) => previous.reads[i.key] !== i.revisionId))
             throw new ConflictError("Read each current result using read_delivery with its key before accepting.");
-          return persist({...previous,...info,status:"accepted",assessment:input.assessment});
+          return persist({ ...previous, ...info, status: "accepted", assessment: input.assessment });
         }
-        if(previous?.status==="reviewing" && previous.ownerRun===p.runId)
+        if (previous?.status === "reviewing" && previous.ownerRun === p.runId)
           throw new ConflictError("The reviewer owns this delivery now.");
 
-        const setSpec=async(record:SpecRecord)=>{
-          const prior=await deliveryDocument<SpecRecord>(tx,task,SPEC);
-          if(prior?.value.operationId===record.operationId){
-            if(digest(prior.value)!==digest(record)) throw new ConflictError("Operation ID reused.");
-            return {revisionId:prior.revisionId};
+        const setSpec = async (record: SpecRecord) => {
+          const prior = await deliveryDocument<SpecRecord>(tx, task, SPEC);
+          if (prior?.value.operationId === record.operationId) {
+            if (digest(prior.value) !== digest(record)) throw new ConflictError("Operation ID reused.");
+            return { revisionId: prior.revisionId };
           }
-          if((prior?.revisionId??null)!==record.baseRevisionId) throw new ConflictError("Reread the current delivery specification.");
-          for(const output of record.spec.outputs) for(const id of output.sourceRevisionIds){
-            const [source]=await tx.select({id:documents.id}).from(documents).innerJoin(documentRevisions,eq(documents.id,documentRevisions.documentId))
-              .where(and(eq(documentRevisions.id,id),eq(documents.currentRevisionId,id),eq(documents.companyId,p.companyId),eq(documents.ownerKind,"task"),eq(documents.ownerId,taskId),ne(documents.key,REVIEW),ne(documents.key,SPEC)));
-            if(!source) throw new ConflictError("Use a source revision from this task.");
-          }
-          const {row}=await deps.documents.upsertWithin(tx,p.companyId,{ownerKind:"task",ownerId:taskId,key:SPEC,
-            title:"Delivery specification",body:JSON.stringify(record),summary:record.reason},by,{taskId,deliveryRecord:true});
-          return {revisionId:row.currentRevisionId};
+          if ((prior?.revisionId ?? null) !== record.baseRevisionId) throw new ConflictError("Reread the current delivery specification.");
+          for (const output of record.spec.outputs)
+            for (const id of output.sourceRevisionIds) {
+              const [source] = await tx
+                .select({ id: documents.id })
+                .from(documents)
+                .innerJoin(documentRevisions, eq(documents.id, documentRevisions.documentId))
+                .where(
+                  and(
+                    eq(documentRevisions.id, id),
+                    eq(documents.currentRevisionId, id),
+                    eq(documents.companyId, p.companyId),
+                    eq(documents.ownerKind, "task"),
+                    eq(documents.ownerId, taskId),
+                    ne(documents.key, REVIEW),
+                    ne(documents.key, SPEC),
+                  ),
+                );
+              if (!source) throw new ConflictError("Use a source revision from this task.");
+            }
+          const { row } = await deps.documents.upsertWithin(
+            tx,
+            p.companyId,
+            {
+              ownerKind: "task",
+              ownerId: taskId,
+              key: SPEC,
+              title: "Delivery specification",
+              body: JSON.stringify(record),
+              summary: record.reason,
+            },
+            by,
+            { taskId, deliveryRecord: true },
+          );
+          return { revisionId: row.currentRevisionId };
         };
-        if(input.action==="set_delivery_spec"){
-          const {action,...record}=input;
+        if (input.action === "set_delivery_spec") {
+          const { action, ...record } = input;
           return setSpec(record);
         }
-        const spec=inventory.spec??input.initialSpec;
-        const expected=spec?.outputs.find(o=>o.key===input.key);
-        if(!expected || input.title!==expected.title) throw new ConflictError("Declare the output key and title in set_delivery_spec first.");
-        if(!inventory.spec && input.initialSpec) await setSpec({spec:input.initialSpec,baseRevisionId:null,operationId:input.operationId,reason:"Initial delivery"});
-        const [type]=await tx.select().from(deliverableTypes).where(and(eq(deliverableTypes.companyId,p.companyId),eq(deliverableTypes.businessFunctionId,functionId)));
-        if(!type || type.completedBy!=="internal_assignment") throw new ConflictError("This assignment requires a configured workflow.");
-        const ref=PREFIX+input.key;
-        const [prior]=await tx.select().from(workProducts).where(and(eq(workProducts.companyId,p.companyId),eq(workProducts.createdByTaskId,taskId),eq(workProducts.externalRef,ref)));
-        if(prior && (prior.closedAt || prior.stopReason || prior.finalPolicyId)) throw new ConflictError("This work product is no longer editable here.");
-        const target=prior??(await deps.workProducts.createWithin(tx,{companyId:p.companyId,functionId,typeId:type.id,title:input.title,
-          source:"agent",by,createdByTaskId:taskId,externalRef:ref,sharedAssignment:true,task:null,scheduled:null})).workProduct;
-        if(target.finalPolicyId) throw new ConflictError("Use the configured review workflow.");
-        const receipt=await writeDeliverableWithin(tx,p,target,{...input,body:input.body??input.description},file?{file,title:input.title,taskId}:undefined);
-        if(prior && prior.title!==input.title) await tx.update(workProducts).set({title:input.title})
-          .where(and(eq(workProducts.companyId,p.companyId),eq(workProducts.id,target.id)));
-        return {key:input.key,workProductId:target.id,revisionId:receipt.revisionId,status:"in_progress",url:"/c/"+company!.slug+"/work/"+target.id};
+        const spec = inventory.spec ?? input.initialSpec;
+        const expected = spec?.outputs.find((o) => o.key === input.key);
+        if (!expected || input.title !== expected.title)
+          throw new ConflictError("Declare the output key and title in set_delivery_spec first.");
+        if (!inventory.spec && input.initialSpec)
+          await setSpec({ spec: input.initialSpec, baseRevisionId: null, operationId: input.operationId, reason: "Initial delivery" });
+        const [type] = await tx
+          .select()
+          .from(deliverableTypes)
+          .where(and(eq(deliverableTypes.companyId, p.companyId), eq(deliverableTypes.businessFunctionId, functionId)));
+        if (!type || type.completedBy !== "internal_assignment") throw new ConflictError("This assignment requires a configured workflow.");
+        const ref = PREFIX + input.key;
+        const [prior] = await tx
+          .select()
+          .from(workProducts)
+          .where(and(eq(workProducts.companyId, p.companyId), eq(workProducts.createdByTaskId, taskId), eq(workProducts.externalRef, ref)));
+        if (prior && (prior.closedAt || prior.stopReason || prior.finalPolicyId))
+          throw new ConflictError("This work product is no longer editable here.");
+        const target =
+          prior ??
+          (
+            await deps.workProducts.createWithin(tx, {
+              companyId: p.companyId,
+              functionId,
+              typeId: type.id,
+              title: input.title,
+              source: "agent",
+              by,
+              createdByTaskId: taskId,
+              externalRef: ref,
+              sharedAssignment: true,
+              task: null,
+              scheduled: null,
+            })
+          ).workProduct;
+        if (target.finalPolicyId) throw new ConflictError("Use the configured review workflow.");
+        const receipt = await writeDeliverableWithin(
+          tx,
+          p,
+          target,
+          { ...input, body: input.body ?? input.description },
+          file ? { file, title: input.title, taskId } : undefined,
+        );
+        if (prior && prior.title !== input.title)
+          await tx
+            .update(workProducts)
+            .set({ title: input.title })
+            .where(and(eq(workProducts.companyId, p.companyId), eq(workProducts.id, target.id)));
+        return {
+          key: input.key,
+          workProductId: target.id,
+          revisionId: receipt.revisionId,
+          status: "in_progress",
+          url: "/c/" + company!.slug + "/work/" + target.id,
+        };
       });
-    } finally {await file?.discardUnused();}
+    } finally {
+      await file?.discardUnused();
+    }
   }
 
   return {

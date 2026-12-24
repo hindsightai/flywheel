@@ -12,216 +12,376 @@ import { tmpdir } from "node:os";
 import { ensureAgentWorkDir } from "../../src/runtime/workdir";
 
 it("starts one task with zero products and resumes without a draft after flag rollback", async () => {
- const lab = await createTestContext({singleOwner:true,assignmentDelivery:true},{databaseSuffix:"delivery"});
- try {
-  const {id} = await createCompany(lab);
-  const made = await lab.services.solutions.instantiate(id,"start-from-nothing",{
-    name:"Field kit",want:"Give visiting technicians a map and a separate checklist.",variables:{}
-  },{kind:"user",id:lab.operator.id});
-  const [task] = await lab.db.select().from(tasks).where(eq(tasks.id,made.taskIds[0]!));
-  expect(task!.workProductId).toBeNull();
-  expect(await lab.db.select().from(workProducts).where(eq(workProducts.companyId,id))).toEqual([]);
-  expect(await assignmentPhase(lab.db,id,task!.id)).toMatchObject({kind:"owner"});
-  const dashboard=()=>readDashboardLifecycle(lab.db,id,made.businessFunctionId);
-  expect((await dashboard()).delivery).toMatchObject({identifier:task!.identifier,outputs:[],phase:"queued"});
-  const by = {kind:"agent" as const,id:made.agentIds[0]!};
-  const finish = () => lab.db.transaction(tx=>lab.services.tasks.doneWithin(tx,id,task!.id,"Ready",by));
-  await expect(finish()).rejects.toThrow(/delivery/i);
-  const key = await lab.services.keys.issueForAgent(id,by.id,"test","standing");
-  const owner = await startRun(lab,id,by.id,task!.id);
-  const send = (body:Record<string,unknown>,run=owner.id) => lab.request("POST","/api/v1/agents/me/assignment-delivery",body,boundAgent(key.token,run));
-  const call = async (body:Record<string,unknown>,run=owner.id) => {
-    const res=await send(body,run);
-    expect(res.status,await res.clone().text()).toBe(200);
-    return res.json();
-  };
-  const outputs=["map","checklist"].map(key=>({key,title:key,purpose:"Carry "+key,completionCriteria:["Opens separately"]}));
-  const spec={version:1,recipient:"Technician",outcome:"Find site",intendedUse:"On arrival",outputs};
-  const setup={action:"set_delivery_spec",spec,operationId:newId(),baseRevisionId:null,reason:"Initial"};
-  expect((await send({...setup,spec:{...spec,outputs:[outputs[0],outputs[0]]}})).status).toBe(400);
-  const plan=await call(setup);
-  expect((await call(setup)).revisionId).toBe(plan.revisionId);
-  const save={action:"save_work_product",key:"map",title:"map",operationId:newId(),baseRevisionId:null,note:"Ready",body:"Enter north."};
-  const [a,b]=await Promise.all([call(save),call(save)]);
-  expect(a.revisionId).toBe(b.revisionId);
-  await expect(lab.services.workProducts.move(id,a.workProductId,{stageKey:"done"},by)).rejects.toThrow(/finish the assignment/i);
-  expect((await send({...save,body:"Changed"})).status).toBe(409);
-  expect((await send({...save,operationId:newId()})).status).toBe(409);
-  expect((await send({...save,key:"extra",operationId:newId()})).status).toBe(409);
-  expect((await dashboard()).delivery?.outputs.map(o=>o.workProductId)).toEqual([a.workProductId,null]);
-  const handoff={action:"request_delivery_review"};
-  expect((await send(handoff)).status).toBe(409);
-  const other=await call({...save,key:"checklist",title:"checklist",body:"Bring boots.",operationId:newId()});
-  expect(other.workProductId).not.toBe(a.workProductId);
-  expect((await call({action:"read_delivery"})).items).toHaveLength(2);
-  const requested=await call(handoff);
-  expect((await call(handoff)).generation).toBe(requested.generation);
-  expect((await dashboard()).delivery?.phase).toBe("reviewing");
-  const approve={action:"record_delivery_review",decision:"accept",assessment:"Both open independently with actionable field information."};
-  expect((await send(approve)).status).toBe(409);
-  await finishRun(lab,owner.id);
-  const reviewer = await startRun(lab,id,by.id,task!.id);
-  expect(await assignmentPhase(lab.db,id,task!.id)).toMatchObject({kind:"deliveryReview"});
-  expect((await send(approve,reviewer.id)).status).toBe(409);
-  const read=(key:string)=>call({action:"read_delivery",key},reviewer.id);
-  expect((await read("map")).body).toBe("Enter north.");
-  expect((await send(approve,reviewer.id)).status).toBe(409);
-  await read("checklist");
-  expect((await call(approve,reviewer.id)).status).toBe("accepted");
-  await lab.db.update(tasks).set({description:"Also include the south entrance."}).where(eq(tasks.id,task!.id));
-  await expect(finish()).rejects.toThrow(/delivery changed/i);
-  await lab.db.update(tasks).set({description:task!.description}).where(eq(tasks.id,task!.id));
-  const [last]=await lab.db.select().from(workProducts).where(eq(workProducts.id,other.workProductId));
-  await lab.db.update(workProducts).set({stageId:null}).where(eq(workProducts.id,other.workProductId));
-  await expect(finish()).rejects.toThrow(/workflow changed/i);
-  expect((await lab.services.workProducts.list(id,{library:true,limit:10})).items).toHaveLength(0);
-  expect(await lab.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.companyId,id))).toHaveLength(0);
-  await lab.db.update(workProducts).set({stageId:last!.stageId}).where(eq(workProducts.id,other.workProductId));
-  await finish();
-  expect((await dashboard()).delivery).toBeUndefined();
-  const published=await lab.services.workProducts.list(id,{library:true,limit:10});
-  expect(published.items.map(i=>i.id).sort()).toEqual([a.workProductId,other.workProductId].sort());
-  expect((await lab.services.tasks.get(id,task!.id)).results?.map(i=>i.id).sort()).toEqual([a.workProductId,other.workProductId].sort());
-  expect((await lab.services.workProducts.get(id,a.workProductId)).assignment?.identifier).toBe(task!.identifier);  const cases=await lab.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.companyId,id));
-  expect(cases).toHaveLength(2);
-  for(const receipt of cases) {
-    const evidence=await lookbackEvidence(lab.db,receipt);
-    expect(evidence.sourceRefs).toContain("task:"+task!.id);
-    expect(JSON.stringify(evidence.facts)).toContain("2 verified results");
-    expect(JSON.stringify(evidence.facts)).toContain(approve.assessment);
+  const lab = await createTestContext({ singleOwner: true, assignmentDelivery: true }, { databaseSuffix: "delivery" });
+  try {
+    const { id } = await createCompany(lab);
+    const made = await lab.services.solutions.instantiate(
+      id,
+      "start-from-nothing",
+      {
+        name: "Field kit",
+        want: "Give visiting technicians a map and a separate checklist.",
+        variables: {},
+      },
+      { kind: "user", id: lab.operator.id },
+    );
+    const [task] = await lab.db.select().from(tasks).where(eq(tasks.id, made.taskIds[0]!));
+    expect(task!.workProductId).toBeNull();
+    expect(await lab.db.select().from(workProducts).where(eq(workProducts.companyId, id))).toEqual([]);
+    expect(await assignmentPhase(lab.db, id, task!.id)).toMatchObject({ kind: "owner" });
+    const dashboard = () => readDashboardLifecycle(lab.db, id, made.businessFunctionId);
+    expect((await dashboard()).delivery).toMatchObject({ identifier: task!.identifier, outputs: [], phase: "queued" });
+    const by = { kind: "agent" as const, id: made.agentIds[0]! };
+    const finish = () => lab.db.transaction((tx) => lab.services.tasks.doneWithin(tx, id, task!.id, "Ready", by));
+    await expect(finish()).rejects.toThrow(/delivery/i);
+    const key = await lab.services.keys.issueForAgent(id, by.id, "test", "standing");
+    const owner = await startRun(lab, id, by.id, task!.id);
+    const send = (body: Record<string, unknown>, run = owner.id) =>
+      lab.request("POST", "/api/v1/agents/me/assignment-delivery", body, boundAgent(key.token, run));
+    const call = async (body: Record<string, unknown>, run = owner.id) => {
+      const res = await send(body, run);
+      expect(res.status, await res.clone().text()).toBe(200);
+      return res.json();
+    };
+    const outputs = ["map", "checklist"].map((key) => ({
+      key,
+      title: key,
+      purpose: "Carry " + key,
+      completionCriteria: ["Opens separately"],
+    }));
+    const spec = { version: 1, recipient: "Technician", outcome: "Find site", intendedUse: "On arrival", outputs };
+    const setup = { action: "set_delivery_spec", spec, operationId: newId(), baseRevisionId: null, reason: "Initial" };
+    expect((await send({ ...setup, spec: { ...spec, outputs: [outputs[0], outputs[0]] } })).status).toBe(400);
+    const plan = await call(setup);
+    expect((await call(setup)).revisionId).toBe(plan.revisionId);
+    const save = {
+      action: "save_work_product",
+      key: "map",
+      title: "map",
+      operationId: newId(),
+      baseRevisionId: null,
+      note: "Ready",
+      body: "Enter north.",
+    };
+    const [a, b] = await Promise.all([call(save), call(save)]);
+    expect(a.revisionId).toBe(b.revisionId);
+    await expect(lab.services.workProducts.move(id, a.workProductId, { stageKey: "done" }, by)).rejects.toThrow(/finish the assignment/i);
+    expect((await send({ ...save, body: "Changed" })).status).toBe(409);
+    expect((await send({ ...save, operationId: newId() })).status).toBe(409);
+    expect((await send({ ...save, key: "extra", operationId: newId() })).status).toBe(409);
+    expect((await dashboard()).delivery?.outputs.map((o) => o.workProductId)).toEqual([a.workProductId, null]);
+    const handoff = { action: "request_delivery_review" };
+    expect((await send(handoff)).status).toBe(409);
+    const other = await call({ ...save, key: "checklist", title: "checklist", body: "Bring boots.", operationId: newId() });
+    expect(other.workProductId).not.toBe(a.workProductId);
+    expect((await call({ action: "read_delivery" })).items).toHaveLength(2);
+    const requested = await call(handoff);
+    expect((await call(handoff)).generation).toBe(requested.generation);
+    expect((await dashboard()).delivery?.phase).toBe("reviewing");
+    const approve = {
+      action: "record_delivery_review",
+      decision: "accept",
+      assessment: "Both open independently with actionable field information.",
+    };
+    expect((await send(approve)).status).toBe(409);
+    await finishRun(lab, owner.id);
+    const reviewer = await startRun(lab, id, by.id, task!.id);
+    expect(await assignmentPhase(lab.db, id, task!.id)).toMatchObject({ kind: "deliveryReview" });
+    expect((await send(approve, reviewer.id)).status).toBe(409);
+    const read = (key: string) => call({ action: "read_delivery", key }, reviewer.id);
+    expect((await read("map")).body).toBe("Enter north.");
+    expect((await send(approve, reviewer.id)).status).toBe(409);
+    await read("checklist");
+    expect((await call(approve, reviewer.id)).status).toBe("accepted");
+    await lab.db.update(tasks).set({ description: "Also include the south entrance." }).where(eq(tasks.id, task!.id));
+    await expect(finish()).rejects.toThrow(/delivery changed/i);
+    await lab.db.update(tasks).set({ description: task!.description }).where(eq(tasks.id, task!.id));
+    const [last] = await lab.db.select().from(workProducts).where(eq(workProducts.id, other.workProductId));
+    await lab.db.update(workProducts).set({ stageId: null }).where(eq(workProducts.id, other.workProductId));
+    await expect(finish()).rejects.toThrow(/workflow changed/i);
+    expect((await lab.services.workProducts.list(id, { library: true, limit: 10 })).items).toHaveLength(0);
+    expect(await lab.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.companyId, id))).toHaveLength(0);
+    await lab.db.update(workProducts).set({ stageId: last!.stageId }).where(eq(workProducts.id, other.workProductId));
+    await finish();
+    expect((await dashboard()).delivery).toBeUndefined();
+    const published = await lab.services.workProducts.list(id, { library: true, limit: 10 });
+    expect(published.items.map((i) => i.id).sort()).toEqual([a.workProductId, other.workProductId].sort());
+    expect((await lab.services.tasks.get(id, task!.id)).results?.map((i) => i.id).sort()).toEqual(
+      [a.workProductId, other.workProductId].sort(),
+    );
+    expect((await lab.services.workProducts.get(id, a.workProductId)).assignment?.identifier).toBe(task!.identifier);
+    const cases = await lab.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.companyId, id));
+    expect(cases).toHaveLength(2);
+    for (const receipt of cases) {
+      const evidence = await lookbackEvidence(lab.db, receipt);
+      expect(evidence.sourceRefs).toContain("task:" + task!.id);
+      expect(JSON.stringify(evidence.facts)).toContain("2 verified results");
+      expect(JSON.stringify(evidence.facts)).toContain(approve.assessment);
+    }
+    expect(await finish()).toBe(false);
+  } finally {
+    await lab.close();
   }
-  expect(await finish()).toBe(false);
- } finally {await lab.close();}
-},60000);
+}, 60000);
 
 it("hands a saved article to a fresh reviewer through the real wake queue and stops after a bounded correction", async () => {
- const lab=await createTestContext({singleOwner:true,assignmentDelivery:true},{runtime:"manual",databaseSuffix:"delivery_queue"});
- try {
-  const {id}=await createCompany(lab);
-  const made=await lab.services.solutions.instantiate(id,"start-from-nothing",{
-    name:"Journal",want:"Write an article about the river crossing.",variables:{},harness:{kind:"fake",model:null},
-  },{kind:"user",id:lab.operator.id});
-  lab.fakeAdapter.behave({sleepMs:60000,noComment:true});
-  const start=async(n:number)=>{
-    await lab.runtime.tick();
-    await expect.poll(()=>lab.fakeAdapter.calls.filter(c=>c.env.FLYWHEEL_TASK_ID===made.taskIds[0]).length,{timeout:3000}).toBe(n);
-    const run=lab.fakeAdapter.calls.filter(c=>c.env.FLYWHEEL_TASK_ID===made.taskIds[0])[n-1]!;
-    expect(run.env.FLYWHEEL_DELIVERY_RUN).toBe("1");
-    expect(run.prompt).toContain("Write an article about the river crossing.");
-    expect(run.systemPrompt+" "+run.prompt).toContain(n%2?"Deliver the original request":"Evaluate the saved results");
-    if(n>1) expect(run.session).toBeNull();
-    return async(body:Record<string,unknown>)=>{
-      const r=await lab.request("POST","/api/v1/agents/me/assignment-delivery",body,boundAgent(run.env.FLYWHEEL_API_KEY!,run.runId));
-      expect(r.status,await r.clone().text()).toBe(200);
-      return r.json();
+  const lab = await createTestContext(
+    { singleOwner: true, assignmentDelivery: true },
+    { runtime: "manual", databaseSuffix: "delivery_queue" },
+  );
+  try {
+    const { id } = await createCompany(lab);
+    const made = await lab.services.solutions.instantiate(
+      id,
+      "start-from-nothing",
+      {
+        name: "Journal",
+        want: "Write an article about the river crossing.",
+        variables: {},
+        harness: { kind: "fake", model: null },
+      },
+      { kind: "user", id: lab.operator.id },
+    );
+    lab.fakeAdapter.behave({ sleepMs: 60000, noComment: true });
+    const start = async (n: number) => {
+      await lab.runtime.tick();
+      await expect
+        .poll(() => lab.fakeAdapter.calls.filter((c) => c.env.FLYWHEEL_TASK_ID === made.taskIds[0]).length, { timeout: 3000 })
+        .toBe(n);
+      const run = lab.fakeAdapter.calls.filter((c) => c.env.FLYWHEEL_TASK_ID === made.taskIds[0])[n - 1]!;
+      expect(run.env.FLYWHEEL_DELIVERY_RUN).toBe("1");
+      expect(run.prompt).toContain("Write an article about the river crossing.");
+      expect(run.systemPrompt + " " + run.prompt).toContain(n % 2 ? "Deliver the original request" : "Evaluate the saved results");
+      if (n > 1) expect(run.session).toBeNull();
+      return async (body: Record<string, unknown>) => {
+        const r = await lab.request(
+          "POST",
+          "/api/v1/agents/me/assignment-delivery",
+          body,
+          boundAgent(run.env.FLYWHEEL_API_KEY!, run.runId),
+        );
+        expect(r.status, await r.clone().text()).toBe(200);
+        return r.json();
+      };
     };
-  };
-  const end=async()=>{await lab.fakeAdapter.releaseAll();await lab.runtime.drain()};
-  let revision=null;
-  for(let i=0;i<2;i++){
-    const owner=await start(i*2+1);
-    const article=await owner({action:"save_work_product",operationId:newId(),baseRevisionId:revision,key:"article",title:"Crossing",note:"Draft",
-      body:i?"Cross at the bridge by the pier.":"Cross at the bridge.",initialSpec:{version:1,recipient:"Visitor",outcome:"Reach shore",intendedUse:"Route planning",
-      outputs:[{key:"article",title:"Crossing",purpose:"Walk safely",completionCriteria:["Directions"]}]}});
-    revision=article.revisionId;
-    await owner({action:"request_delivery_review"});
-    await end();
-    const review=await start(i*2+2);
-    await review({action:"read_delivery",key:"article"});
-    expect((await review({action:"record_delivery_review",decision:"changes",assessment:"Missing access hours."})).status).toBe(i?"unresolved":"changes");
-    await end();
+    const end = async () => {
+      await lab.fakeAdapter.releaseAll();
+      await lab.runtime.drain();
+    };
+    let revision = null;
+    for (let i = 0; i < 2; i++) {
+      const owner = await start(i * 2 + 1);
+      const article = await owner({
+        action: "save_work_product",
+        operationId: newId(),
+        baseRevisionId: revision,
+        key: "article",
+        title: "Crossing",
+        note: "Draft",
+        body: i ? "Cross at the bridge by the pier." : "Cross at the bridge.",
+        initialSpec: {
+          version: 1,
+          recipient: "Visitor",
+          outcome: "Reach shore",
+          intendedUse: "Route planning",
+          outputs: [{ key: "article", title: "Crossing", purpose: "Walk safely", completionCriteria: ["Directions"] }],
+        },
+      });
+      revision = article.revisionId;
+      await owner({ action: "request_delivery_review" });
+      await end();
+      const review = await start(i * 2 + 2);
+      await review({ action: "read_delivery", key: "article" });
+      expect((await review({ action: "record_delivery_review", decision: "changes", assessment: "Missing access hours." })).status).toBe(
+        i ? "unresolved" : "changes",
+      );
+      await end();
+    }
+    await lab.runtime.tick(new Date(Date.now() + 60000));
+    expect(lab.fakeAdapter.calls.filter((c) => c.env.FLYWHEEL_TASK_ID === made.taskIds[0])).toHaveLength(4);
+  } finally {
+    await lab.fakeAdapter.releaseAll();
+    await lab.close();
   }
-  await lab.runtime.tick(new Date(Date.now()+60000));
-  expect(lab.fakeAdapter.calls.filter(c=>c.env.FLYWHEEL_TASK_ID===made.taskIds[0])).toHaveLength(4);
- }finally{await lab.fakeAdapter.releaseAll();await lab.close()}
-},60000);
+}, 60000);
 
-
-it("reads the stored file even after the author changes the workspace copy",async()=>{
- const instanceDir=await mkdtemp(join(tmpdir(),"delivery-"));
- const lab=await createTestContext({singleOwner:true,assignmentDelivery:true,instanceDir},{runtime:"manual",databaseSuffix:"delivery_file"});
- try {
-  const {id}=await createCompany(lab);
-  const made=await lab.services.solutions.instantiate(id,"start-from-nothing",{name:"Field manual",want:"Deliver a downloadable field manual.",variables:{}},{kind:"user",id:lab.operator.id});
-  const taskId=made.taskIds[0]!,agentId=made.agentIds[0]!;
-  const dir=ensureAgentWorkDir({instanceDir,companyId:id,taskId});
-  const key=await lab.services.keys.issueForAgent(id,agentId,"test","standing");
-  const owner=await startRun(lab,id,agentId,taskId);
-  const call=async(body:Record<string,unknown>,run=owner.id)=>{
-    const res=await lab.request("POST","/api/v1/agents/me/assignment-delivery",body,boundAgent(key.token,run));
-    expect(res.status,await res.clone().text()).toBe(200);
-    return res.json();
-  };
-  await writeFile(join(dir,"manual.html"),"<h1>Manual</h1>");
-  const save={action:"save_work_product",operationId:newId(),baseRevisionId:null,key:"manual",title:"Manual",note:"Instructions",path:"manual.html",
-   initialSpec:{version:1,recipient:"Visitor",outcome:"Safe arrival",intendedUse:"Read offline",outputs:[{key:"manual",title:"Manual",purpose:"Directions",completionCriteria:["Opens offline"]}]}};
-  const result=await call(save);
-  expect((await call(save)).revisionId).toBe(result.revisionId);
-  await call({action:"request_delivery_review"});
-  await finishRun(lab,owner.id);
-  await writeFile(join(dir,"manual.html"),"Different data");
-  const reviewer=await startRun(lab,id,agentId,taskId);
-  const read=await call({action:"read_delivery",key:"manual"},reviewer.id);
-  expect(await readFile(read.path,"utf8")).toBe("<h1>Manual</h1>");
-  await call({action:"record_delivery_review",decision:"accept",assessment:"The stored file opens."},reviewer.id);
-  await lab.db.transaction(tx=>lab.services.tasks.doneWithin(tx,id,taskId,"Ready",{kind:"agent",id:agentId}));
-  expect((await lab.services.workProducts.list(id,{library:true,limit:10})).items.map(i=>i.id)).toEqual([result.workProductId]);
- }finally{await lab.close();await rm(instanceDir,{recursive:true,force:true})}
-},60000);
+it("reads the stored file even after the author changes the workspace copy", async () => {
+  const instanceDir = await mkdtemp(join(tmpdir(), "delivery-"));
+  const lab = await createTestContext(
+    { singleOwner: true, assignmentDelivery: true, instanceDir },
+    { runtime: "manual", databaseSuffix: "delivery_file" },
+  );
+  try {
+    const { id } = await createCompany(lab);
+    const made = await lab.services.solutions.instantiate(
+      id,
+      "start-from-nothing",
+      { name: "Field manual", want: "Deliver a downloadable field manual.", variables: {} },
+      { kind: "user", id: lab.operator.id },
+    );
+    const taskId = made.taskIds[0]!,
+      agentId = made.agentIds[0]!;
+    const dir = ensureAgentWorkDir({ instanceDir, companyId: id, taskId });
+    const key = await lab.services.keys.issueForAgent(id, agentId, "test", "standing");
+    const owner = await startRun(lab, id, agentId, taskId);
+    const call = async (body: Record<string, unknown>, run = owner.id) => {
+      const res = await lab.request("POST", "/api/v1/agents/me/assignment-delivery", body, boundAgent(key.token, run));
+      expect(res.status, await res.clone().text()).toBe(200);
+      return res.json();
+    };
+    await writeFile(join(dir, "manual.html"), "<h1>Manual</h1>");
+    const save = {
+      action: "save_work_product",
+      operationId: newId(),
+      baseRevisionId: null,
+      key: "manual",
+      title: "Manual",
+      note: "Instructions",
+      path: "manual.html",
+      initialSpec: {
+        version: 1,
+        recipient: "Visitor",
+        outcome: "Safe arrival",
+        intendedUse: "Read offline",
+        outputs: [{ key: "manual", title: "Manual", purpose: "Directions", completionCriteria: ["Opens offline"] }],
+      },
+    };
+    const result = await call(save);
+    expect((await call(save)).revisionId).toBe(result.revisionId);
+    await call({ action: "request_delivery_review" });
+    await finishRun(lab, owner.id);
+    await writeFile(join(dir, "manual.html"), "Different data");
+    const reviewer = await startRun(lab, id, agentId, taskId);
+    const read = await call({ action: "read_delivery", key: "manual" }, reviewer.id);
+    expect(await readFile(read.path, "utf8")).toBe("<h1>Manual</h1>");
+    await call({ action: "record_delivery_review", decision: "accept", assessment: "The stored file opens." }, reviewer.id);
+    await lab.db.transaction((tx) => lab.services.tasks.doneWithin(tx, id, taskId, "Ready", { kind: "agent", id: agentId }));
+    expect((await lab.services.workProducts.list(id, { library: true, limit: 10 })).items.map((i) => i.id)).toEqual([result.workProductId]);
+  } finally {
+    await lab.close();
+    await rm(instanceDir, { recursive: true, force: true });
+  }
+}, 60000);
 
 // Fixtures exercise boundaries and provenance. Their prose is never sent to a live agent.
-it("keeps peer revisions, sources and history separate across simulated teams",async()=>{
- const lab=await createTestContext({singleOwner:true,assignmentDelivery:true},{runtime:"manual",databaseSuffix:"delivery_scenarios"});
- try {
-  const {id}=await createCompany(lab);
-  const cases=[
-    {name:"Competitive research",want:"Separate references for the four vendors.",keys:["alpha","beta","gamma","delta"],evidence:"Mock product manuals",updates:["Comparison with cited alternative","Corrected pricing caveat"]},
-    {name:"SEO",want:"Rank the site changes.",keys:["priority"],evidence:"Mock search export",updates:["Fix missing redirects before title edits."]},
-    {name:"Finance",want:"Reconcile spending.",keys:["forecast","variance"],evidence:"Mock ledger",updates:["Budget 30, spent 40. Variance 10."]},
-    {name:"Operations",want:"Report each incident with verification.",keys:["event-1","event-2"],evidence:"Mock PagerDuty alerts and probe logs",updates:["Alert received","Mitigation applied","Probe failed; still unavailable","Recovered, probe passed"]},
-  ];
-  const all:string[]=[];
-  for(const scenario of cases){
-   const user={kind:"user" as const,id:lab.operator.id};
-   const made=await lab.services.solutions.instantiate(id,"start-from-nothing",{name:scenario.name,want:scenario.want,variables:{},team:{kind:"new",name:scenario.name}},user);
-   const taskId=made.taskIds[0]!,agentId=made.agentIds[0]!;
-   expect(made.taskIds).toHaveLength(1);
-   const source=await lab.services.documents.create(id,{ownerKind:"task",ownerId:taskId,title:"Sources",key:"sources",body:scenario.evidence},user);
-   const key=await lab.services.keys.issueForAgent(id,agentId,"test","standing");
-   const owner=await startRun(lab,id,agentId,taskId);
-   const call=async(body:Record<string,unknown>,run=owner.id)=>{
-     const res=await lab.request("POST","/api/v1/agents/me/assignment-delivery",body,boundAgent(key.token,run));
-     expect(res.status,await res.clone().text()).toBe(200);
-     return res.json();
-   };
-   expect((await call({action:"read_delivery"})).items).toEqual([]);
-   const outputs=scenario.keys.map(key=>({key,title:key,purpose:scenario.want,completionCriteria:["Verifiable"],sourceRevisionIds:[source.currentRevision.id]}));
-   await call({action:"set_delivery_spec",operationId:newId(),baseRevisionId:null,reason:"Scope",spec:{version:1,recipient:"Operator",outcome:scenario.want,intendedUse:"Decide",outputs}});
-   for(const output of outputs){
-     let base=null,product=null;
-     for(const body of scenario.updates){
-       const saved=await call({action:"save_work_product",key:output.key,title:output.title,operationId:newId(),baseRevisionId:base,note:"Observation",body});
-       if(product)expect(saved.workProductId).toBe(product);
-       expect(saved.revisionId).not.toBe(base);
-       base=saved.revisionId;product=saved.workProductId;
-       expect((await readDashboardLifecycle(lab.db,id,made.businessFunctionId)).delivery?.outputs.find(o=>o.key===output.key)?.workProductId).toBe(product);
-     }
-     expect(all).not.toContain(product);
-     all.push(product!);
-   }
-   await call({action:"request_delivery_review"});
-   await finishRun(lab,owner.id);
-   const reviewer=await startRun(lab,id,agentId,taskId);
-   for(const output of outputs){
-     const read=await call({action:"read_delivery",key:output.key},reviewer.id);
-     expect(read.body).toBe(scenario.updates.at(-1));
-     const result=await lab.services.workProducts.get(id,read.workProductId);
-     expect(result.assignment?.sources).toEqual([{id:source.id,title:"Sources"}]);
-   }
-   await call({action:"record_delivery_review",decision:"accept",assessment:"Checked the fixture."},reviewer.id);
-   await lab.db.transaction(tx=>lab.services.tasks.doneWithin(tx,id,taskId,"Ready",{kind:"agent",id:agentId}));
-   await finishRun(lab,reviewer.id);
-   expect((await lab.services.workProducts.list(id,{library:true,limit:50})).items.map(i=>i.id).sort()).toEqual([...all].sort());
+it("keeps peer revisions, sources and history separate across simulated teams", async () => {
+  const lab = await createTestContext(
+    { singleOwner: true, assignmentDelivery: true },
+    { runtime: "manual", databaseSuffix: "delivery_scenarios" },
+  );
+  try {
+    const { id } = await createCompany(lab);
+    const cases = [
+      {
+        name: "Competitive research",
+        want: "Separate references for the four vendors.",
+        keys: ["alpha", "beta", "gamma", "delta"],
+        evidence: "Mock product manuals",
+        updates: ["Comparison with cited alternative", "Corrected pricing caveat"],
+      },
+      {
+        name: "SEO",
+        want: "Rank the site changes.",
+        keys: ["priority"],
+        evidence: "Mock search export",
+        updates: ["Fix missing redirects before title edits."],
+      },
+      {
+        name: "Finance",
+        want: "Reconcile spending.",
+        keys: ["forecast", "variance"],
+        evidence: "Mock ledger",
+        updates: ["Budget 30, spent 40. Variance 10."],
+      },
+      {
+        name: "Operations",
+        want: "Report each incident with verification.",
+        keys: ["event-1", "event-2"],
+        evidence: "Mock PagerDuty alerts and probe logs",
+        updates: ["Alert received", "Mitigation applied", "Probe failed; still unavailable", "Recovered, probe passed"],
+      },
+    ];
+    const all: string[] = [];
+    for (const scenario of cases) {
+      const user = { kind: "user" as const, id: lab.operator.id };
+      const made = await lab.services.solutions.instantiate(
+        id,
+        "start-from-nothing",
+        { name: scenario.name, want: scenario.want, variables: {}, team: { kind: "new", name: scenario.name } },
+        user,
+      );
+      const taskId = made.taskIds[0]!,
+        agentId = made.agentIds[0]!;
+      expect(made.taskIds).toHaveLength(1);
+      const source = await lab.services.documents.create(
+        id,
+        { ownerKind: "task", ownerId: taskId, title: "Sources", key: "sources", body: scenario.evidence },
+        user,
+      );
+      const key = await lab.services.keys.issueForAgent(id, agentId, "test", "standing");
+      const owner = await startRun(lab, id, agentId, taskId);
+      const call = async (body: Record<string, unknown>, run = owner.id) => {
+        const res = await lab.request("POST", "/api/v1/agents/me/assignment-delivery", body, boundAgent(key.token, run));
+        expect(res.status, await res.clone().text()).toBe(200);
+        return res.json();
+      };
+      expect((await call({ action: "read_delivery" })).items).toEqual([]);
+      const outputs = scenario.keys.map((key) => ({
+        key,
+        title: key,
+        purpose: scenario.want,
+        completionCriteria: ["Verifiable"],
+        sourceRevisionIds: [source.currentRevision.id],
+      }));
+      await call({
+        action: "set_delivery_spec",
+        operationId: newId(),
+        baseRevisionId: null,
+        reason: "Scope",
+        spec: { version: 1, recipient: "Operator", outcome: scenario.want, intendedUse: "Decide", outputs },
+      });
+      for (const output of outputs) {
+        let base = null,
+          product = null;
+        for (const body of scenario.updates) {
+          const saved = await call({
+            action: "save_work_product",
+            key: output.key,
+            title: output.title,
+            operationId: newId(),
+            baseRevisionId: base,
+            note: "Observation",
+            body,
+          });
+          if (product) expect(saved.workProductId).toBe(product);
+          expect(saved.revisionId).not.toBe(base);
+          base = saved.revisionId;
+          product = saved.workProductId;
+          expect(
+            (await readDashboardLifecycle(lab.db, id, made.businessFunctionId)).delivery?.outputs.find((o) => o.key === output.key)
+              ?.workProductId,
+          ).toBe(product);
+        }
+        expect(all).not.toContain(product);
+        all.push(product!);
+      }
+      await call({ action: "request_delivery_review" });
+      await finishRun(lab, owner.id);
+      const reviewer = await startRun(lab, id, agentId, taskId);
+      for (const output of outputs) {
+        const read = await call({ action: "read_delivery", key: output.key }, reviewer.id);
+        expect(read.body).toBe(scenario.updates.at(-1));
+        const result = await lab.services.workProducts.get(id, read.workProductId);
+        expect(result.assignment?.sources).toEqual([{ id: source.id, title: "Sources" }]);
+      }
+      await call({ action: "record_delivery_review", decision: "accept", assessment: "Checked the fixture." }, reviewer.id);
+      await lab.db.transaction((tx) => lab.services.tasks.doneWithin(tx, id, taskId, "Ready", { kind: "agent", id: agentId }));
+      await finishRun(lab, reviewer.id);
+      expect((await lab.services.workProducts.list(id, { library: true, limit: 50 })).items.map((i) => i.id).sort()).toEqual(
+        [...all].sort(),
+      );
+    }
+  } finally {
+    await lab.close();
   }
- }finally{await lab.close()}
-},60000);
+}, 60000);

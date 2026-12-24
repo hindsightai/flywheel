@@ -1659,5 +1659,9 @@ describe("the tools of the team setup", () => {
 
 it("keeps assignment tools out of unmarked runs", () => {
   expect(toolsFor({claims:[]}).map(t=>t.name)).not.toContain("save_work_product");
-  expect(toolsFor({claims:[],assignmentDelivery:true}).map(t=>t.name)).toContain("save_work_product");
+  const names = toolsFor({claims:[],assignmentDelivery:true}).map(t=>t.name);
+  expect(names).toContain("save_work_product");
+  expect(names).not.toContain("write_deliverable");
+  expect(names).not.toContain("create_work_product");
+  expect(names).not.toContain("hand_over");
 });
