@@ -3,6 +3,7 @@ import { createTestContext } from "../support/harness";
 import { createCompany, boundAgent, startRun, finishRun } from "../support/fixtures";
 import { tasks, workProducts, newId, workProductLookbacks } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
+import { readDashboardLifecycle } from "../../src/services/function-dashboard";
 import { assignmentPhase } from "../../src/repos/runs";
 
 it("starts one task with zero products and resumes without a draft after flag rollback", async () => {
@@ -16,6 +17,8 @@ it("starts one task with zero products and resumes without a draft after flag ro
   expect(task!.workProductId).toBeNull();
   expect(await lab.db.select().from(workProducts).where(eq(workProducts.companyId,id))).toEqual([]);
   expect(await assignmentPhase(lab.db,id,task!.id)).toMatchObject({kind:"owner"});
+  const dashboard=()=>readDashboardLifecycle(lab.db,id,made.businessFunctionId);
+  expect((await dashboard()).delivery).toMatchObject({identifier:task!.identifier,outputs:[],phase:"queued"});
   const by = {kind:"agent" as const,id:made.agentIds[0]!};
   const finish = () => lab.db.transaction(tx=>lab.services.tasks.doneWithin(tx,id,task!.id,"Ready",by));
   await expect(finish()).rejects.toThrow(/delivery/i);
@@ -39,6 +42,7 @@ it("starts one task with zero products and resumes without a draft after flag ro
   expect((await send({...save,body:"Changed"})).status).toBe(409);
   expect((await send({...save,operationId:newId()})).status).toBe(409);
   expect((await send({...save,key:"extra",operationId:newId()})).status).toBe(409);
+  expect((await dashboard()).delivery?.outputs.map(o=>o.workProductId)).toEqual([a.workProductId,null]);
   const handoff={action:"request_delivery_review"};
   expect((await send(handoff)).status).toBe(409);
   const other=await call({...save,key:"checklist",title:"checklist",body:"Bring boots.",operationId:newId()});
@@ -46,6 +50,7 @@ it("starts one task with zero products and resumes without a draft after flag ro
   expect((await call({action:"read_delivery"})).items).toHaveLength(2);
   const requested=await call(handoff);
   expect((await call(handoff)).generation).toBe(requested.generation);
+  expect((await dashboard()).delivery?.phase).toBe("reviewing");
   const approve={action:"record_delivery_review",decision:"accept",assessment:"Both open independently with actionable field information."};
   expect((await send(approve)).status).toBe(409);
   await finishRun(lab,owner.id);
@@ -58,9 +63,11 @@ it("starts one task with zero products and resumes without a draft after flag ro
   await read("checklist");
   expect((await call(approve,reviewer.id)).status).toBe("accepted");
   await finish();
+  expect((await dashboard()).delivery).toBeUndefined();
   const published=await lab.services.workProducts.list(id,{library:true,limit:10});
   expect(published.items.map(i=>i.id).sort()).toEqual([a.workProductId,other.workProductId].sort());
-  expect(await lab.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.companyId,id))).toHaveLength(2);
+  expect((await lab.services.tasks.get(id,task!.id)).results?.map(i=>i.id).sort()).toEqual([a.workProductId,other.workProductId].sort());
+  expect((await lab.services.workProducts.get(id,a.workProductId)).assignment?.identifier).toBe(task!.identifier);  expect(await lab.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.companyId,id))).toHaveLength(2);
   expect(await finish()).toBe(false);
  } finally {await lab.close();}
 },60000);

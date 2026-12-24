@@ -1,5 +1,7 @@
 "use client";
 
+import { AssignmentDelivery } from "./assignment-delivery";
+import { useDashboardLifecycle } from "@/lib/api/business-functions";
 import { DeliveryStatus } from "@/components/work-products/delivery-status";
 import { useMemo, useState } from "react";
 import { LayoutGrid } from "lucide-react";
@@ -62,6 +64,8 @@ export function WorkBoardPage({ teamSlug }: { teamSlug: string }) {
   const outcome = selectedOutcome === "stopped" || selectedOutcome === "completed" ? selectedOutcome : "all";
   const pipelines = usePipelines(company.id, !history);
   const scopedFunction = teamFunctions.find(fn => fn.id === requestedFunction);
+  const selectedFunction=scopedFunction??teamFunctions.find(fn=>fn.deliverableTypes.some(t=>t.id===typeId))??(teamFunctions.length===1?teamFunctions[0]:undefined);
+  const delivery=useDashboardLifecycle(company.id,!history && selectedFunction?.deliverableTypes.some(t=>t.completedBy==="internal_assignment") ? selectedFunction.id : undefined).data?.delivery;
   const scopedType = scopedFunction?.deliverableTypes.find(type => type.id === typeId);
   const open = useWorkProducts(company.id, { teamId, functionId: scopedFunction?.id, typeId: scopedType?.id, open: true, limit: ACTIVE_LIMIT }, !history && teamId !== undefined);
   const [filter, setFilter] = useState<WorkFilter>("all");
@@ -125,7 +129,8 @@ export function WorkBoardPage({ teamSlug }: { teamSlug: string }) {
         </nav>
       </header>
 
-      {chosen === null ? (
+      {!history && delivery && <AssignmentDelivery slug={company.slug} delivery={delivery} />}
+      {!history && delivery && items.every(item=>delivery.outputs.some(o=>o.workProductId===item.id)) ? null : chosen === null ? (
         <EmptyState icon={LayoutGrid} title={t(firstDeclared ? "noActiveWork" : "noTypes")} description={t(firstDeclared ? "noActiveDetail" : "noTypesDetail")} />
       ) : single ? board : (
         <Tabs value={chosen.type.id} onValueChange={(id) => router.push(boardHref(path, history, id, outcome), { scroll: false })}>

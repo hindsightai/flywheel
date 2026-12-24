@@ -1,3 +1,4 @@
+import { resultOrigin } from "./assignment-delivery";
 import { leadMayRecordPublication, ownerPublicationReport } from "./owner-publication-report";
 import { productBaselines } from "../repos/owner-decision-baselines";
 import { assertProtectedSelection } from "./owner-review-view";
@@ -221,6 +222,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     const stageRef = (stageId: string | null) => (stageId ? { id: stageId, name: names.get(stageId) ?? "" } : null);
     return {
       ...item,
+      assignment: await resultOrigin(tx, row.workProduct),
       definition: await effectiveDefinition(tx,companyId,row.workProduct.typeId,row.workProduct.definitionVersion),
       stages,
       transitions,

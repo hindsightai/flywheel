@@ -286,6 +286,7 @@ export type AgentDeliverableRead = z.infer<typeof AgentDeliverableRead>;
 
 
 export const WorkProductDetail = WorkProductListItem.extend({
+  assignment: z.object({identifier:z.string(),sources:z.array(z.object({id:Id,title:z.string()}))}).optional(),
   deliveryDecision: z.object({
     revisionId: Id, number: z.number().int().positive(), kind: z.enum(["review", "policy"]),
     decidedAt: z.iso.datetime().nullable(), reviewerName: z.string().nullable(),

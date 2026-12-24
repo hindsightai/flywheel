@@ -63,6 +63,7 @@ const taskHref = (slug: string, identifier: string): string => `/c/${slug}/tasks
  */
 export function WorkProductPage({ workProductId, initialRevisionId, readPublished }: { readPublished?: boolean; workProductId: string; initialRevisionId?: string | undefined }) {
   const company = useCompany();
+  const delivery = useTranslations("assignmentDelivery");
   const t = useTranslations("workProduct");
   const query = useWorkProduct(company.id, workProductId);
   const candidate = query.data;
@@ -95,6 +96,15 @@ export function WorkProductPage({ workProductId, initialRevisionId, readPublishe
   }
 
   const item = query.data;
+  const origin = item.assignment;
+  const provenance = origin && (
+    <div className="flex flex-wrap gap-4 text-sm text-info-text">
+      <Link className="hover:underline" href={taskHref(company.slug, origin.identifier)}>{delivery("task")} · {origin.identifier}</Link>
+      {!initialRevisionId && origin.sources.map(source => (
+        <Link key={source.id} className="hover:underline" href={taskHref(company.slug, origin.identifier) + "?document=" + source.id}>{source.title}</Link>
+      ))}
+    </div>
+  );
   const team = work.find((candidate) => candidate.functions.some((fn) => fn.id === item.function.id));
   const declared = team?.functions.find((fn) => fn.id === item.function.id)?.deliverableTypes.find((type) => type.id === item.type.id)?.fields ?? [];
   const workHref = team ? teamHref(company.slug, team.team.slug, "work") : undefined;
@@ -108,6 +118,7 @@ export function WorkProductPage({ workProductId, initialRevisionId, readPublishe
   if (initialRevisionId && !item.deliverable?.revisions.some(version => version.id === initialRevisionId)) {
     return <PageContainer>
       <PageHeader title={t("work")} titleHref={workHref} />
+      {provenance}
       <p role="status">{t("receipt.unavailable")}</p>
       <Link className="text-primary underline" href={`/c/${company.slug}/work/${item.id}`}>{t("receipt.latest")}</Link>
     </PageContainer>;
@@ -119,6 +130,7 @@ export function WorkProductPage({ workProductId, initialRevisionId, readPublishe
     const { title, body } = item.deliverable;
     return <PageContainer>
       <PageHeader title={t("work")} titleHref={workHref} />
+      {provenance}
       <article className="mx-auto w-full max-w-[72ch] space-y-6 break-words pb-12">
         <Link className="text-sm text-primary underline" href={`/c/${company.slug}/work/${item.id}?revision=${initialRevisionId}`}>{t("receipt.history")}</Link>
         {!/^#\s+/.test(body.trimStart()) && <h1 className="text-3xl font-semibold">{title}</h1>}
@@ -131,6 +143,7 @@ export function WorkProductPage({ workProductId, initialRevisionId, readPublishe
     return (
       <PageContainer>
         <PageHeader title={t("work")} titleHref={workHref} crumbs={[{ label: item.type.label }]} />
+      {provenance}
         <div className="mx-auto flex w-full max-w-4xl flex-col gap-5">
           {item.workingNow?.task.title.trim() !== item.title.trim() && (
             <h2 className="break-words text-2xl font-semibold">{item.title}</h2>
@@ -156,6 +169,7 @@ export function WorkProductPage({ workProductId, initialRevisionId, readPublishe
   return (
     <PageContainer>
       <PageHeader title={t("work")} titleHref={workHref} crumbs={[{ label: item.type.label, ...(workHref ? { href: workHref } : {}) }]} />
+      {provenance}
       <div className={cn("flex w-full flex-col gap-4", item.deliverable && "mx-auto max-w-4xl")}>
         {item.deliverable ? (
           <div className="flex items-center gap-3">

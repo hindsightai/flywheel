@@ -1,4 +1,16 @@
 {
+  "assignmentDelivery": {
+    "working": "In progress",
+    "reviewing": "Checking the results",
+    "changes": "Revising the work",
+    "unresolved": "Review found an unresolved issue",
+    "accepted": "Review complete",
+    "blocked": "Blocked",
+    "queued": "Queued",
+    "planned": "Planned",
+    "open": "Open draft",
+    "task": "View task"
+  },
   "slackInboxAlerts": {
     "title": "Slack inbox alerts for {company}",
     "description": "Get new inbox messages in a Slack DM. Reply to questions there and open approvals in Flywheel.",
