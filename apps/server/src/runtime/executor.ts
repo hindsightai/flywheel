@@ -24,7 +24,7 @@ import { slotOfTask } from "../services/connect-tasks";
 import { webToolAccessOfAgent } from "../services/web-tools";
 import { agentWaitsOnPerson, findOpenApproveForEffect, listInteractionsForTask, listRequestsAskedFromTask, toTaskInteraction } from "../repos/interactions";
 import { keyOfRule, listActiveRules, stageKeyOf } from "../repos/rules";
-import { ASSIGNMENT_CHARTER, DRAFT_CHARTER, EXECUTION_CHARTER } from "../services/single-owner";
+import { ASSIGNMENT_CHARTER, DRAFT_CHARTER, EXECUTION_CHARTER, REVIEW_CHARTER, REVIEW_HANDOFF } from "../services/single-owner";
 import { assignmentPhase, findRunById, listOpenRuntimeFaults, listPastDeadline, listRecentRunsForTask, recordRuntimeFault, updateRun, type RunRow } from "../repos/runs";
 import { deleteSession, findSession, lastSessionRecordOf, upsertSession } from "../repos/sessions";
 import { listCommentsForTask } from "../repos/task-comments";
@@ -408,10 +408,12 @@ export function createExecutor(deps: ExecutorDeps) {
       const promptHeld = executed.result.compacted === true ? [] : resumedIt && resumeBuilt ? resumeBuilt.held : built.held;
       const drafting = built.phase?.kind === "draft";
       const brief = drafting ? executed.summary?.trim() : undefined;
+      const readyForReview = built.phase?.kind === "execute" && executed.summary?.trim() === REVIEW_HANDOFF;
       const finished = drafting && !brief && !executed.failureCode
         ? failed("adapter_failed", "The owner returned an empty assignment.")
         : { ...executed, result: { ...executed.result, systemPromptHash, promptHeld,
             ...(brief ? { assignmentBrief: brief } : {}),
+            ...(readyForReview ? { readyForReview: true } : {}),
             ...(built.phase?.kind === "execute" ? { assignmentRunId: built.phase.runId } : {}) } };
       // A run the limit ended is no cancel. It fails with `deadline`, and `limitHit` tells the retry rule to stop.
       const result: FinalizeResult = limitHit ? { ...finished, failureCode: "deadline", failureMessage: `The run passed the limit of its role: ${role.timeoutSec} seconds.`, retryNotBefore: null, result: { ...finished.result, limitHit: true } } : finished;
@@ -706,7 +708,7 @@ export function createExecutor(deps: ExecutorDeps) {
         privateTurns: comments.filter(c => c.mailKind === "question" && !comments.some(reply => reply.replyTo === c.id && reply.mailKind === "final" && reply.sourceTrust?.state !== "quarantined"))
           .map(c => ({ id: c.id, body: deps.trust.bodyForAgent(c.body, c.sourceTrust ?? null, agent.id) })),
       } : {}),
-      agent: { name: agent.name, slug: agent.slug, title: agent.title, charter: phase ? EXECUTION_CHARTER : agent.charter },
+      agent: { name: agent.name, slug: agent.slug, title: agent.title, charter: phase?.kind === "review" ? REVIEW_CHARTER : phase ? EXECUTION_CHARTER : agent.charter },
       company: { name: company.name },
       task: task
         ? {
@@ -795,11 +797,13 @@ export function createExecutor(deps: ExecutorDeps) {
     const effects = await countEffects(deps, runId, run.taskId, run.companyId);
     // A person asking for a change clears the wait, so a run that ignores that request still gets a continuation.
     const drafted = failureCode === null && typeof result.result.assignmentBrief === "string";
-    const decided = drafted ? "advanced" : decideOutcome(effects, task?.status ?? null, failureCode !== null);
+    const reviewing = failureCode === null && result.result.readyForReview === true;
+    const normal = decideOutcome(effects, task?.status ?? null, failureCode !== null);
+    const decided = drafted || (reviewing && normal === "no_progress") ? "advanced" : normal;
     const outcome = (run.marks.browserCapacityWaitId || isAgentCapacityWait(task)) && failureCode === null && task?.status !== "done" && task?.status !== "cancelled" ? "blocked" : decided;
     // Retain the drafting session on its run for audit, never as the task's resumable session.
-    if (drafted && run.taskId) await deleteSession(db, agent.id, run.taskId);
-    if (!drafted && result.sessionId && run.taskId && harness) {
+    if ((drafted || reviewing) && run.taskId) await deleteSession(db, agent.id, run.taskId);
+    if (!drafted && !reviewing && result.sessionId && run.taskId && harness) {
       // The directory the run used. The sweep and the orphan path do not know it, so they keep the stored one.
       const cwd = typeof harness.config.cwd === "string" ? harness.config.cwd : ((await findSession(db, agent.id, run.taskId))?.cwd ?? null);
       await upsertSession(db, { agentId: agent.id, taskId: run.taskId, companyId: run.companyId, harness: harness.kind, sessionId: result.sessionId, cwd });
