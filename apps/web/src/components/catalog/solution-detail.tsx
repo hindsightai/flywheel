@@ -36,10 +36,12 @@ const H2 = "text-xl font-semibold tracking-tight text-foreground";
  *
  * Outcome and workflow alongside the build form; secondary details expand in place.
  */
-export function SolutionDetail({ organizationSlug, solutionKey }: { organizationSlug: string; solutionKey: string }) {
+export function SolutionDetail({ organizationSlug, solutionKey: routeKey }: { organizationSlug: string; solutionKey: string }) {
   const t = useTranslations("catalog");
   const locale = useLocale();
   const router = useRouter();
+  // Next preserves encoded slashes inside a single segment. The API client encodes the key once.
+  const solutionKey = routeKey.replace(/%2f/i, "/");
   const solution = useSolution(solutionKey);
   const organizations = useCompanies();
   // The organization in the path. Reading "the first one" answered about the wrong organization.
