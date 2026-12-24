@@ -777,13 +777,17 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
           const { action, ...record } = input;
           return setSpec(record);
         }
+        const type = await assignmentType(tx, p.companyId, functionId);
+        if (!file && type.deliverableMedia) {
+          const media = type.deliverableMedia;
+          throw new ValidationError("This assignment requires " + (media === "file" ? "a file" : (media === "video" ? "a " : "an ") + media + " file") + ". Save it using path.");
+        }
         const spec = inventory.spec ?? input.initialSpec;
         const expected = spec?.outputs.find((o) => o.key === input.key);
         if (!expected || input.title !== expected.title)
           throw new ConflictError("Declare the output key and title in set_delivery_spec first.");
         if (!inventory.spec && input.initialSpec)
           await setSpec({ spec: input.initialSpec, baseRevisionId: null, operationId: input.operationId, reason: "Initial delivery" });
-        const type = await assignmentType(tx, p.companyId, functionId);
         const ref = PREFIX + input.key;
         const [prior] = await tx
           .select()

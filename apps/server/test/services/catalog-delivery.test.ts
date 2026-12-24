@@ -1,7 +1,11 @@
+import { mkdtemp, copyFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ensureAgentWorkDir } from "../../src/runtime/workdir";
 import { expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { SOLUTIONS } from "@hindsightai/shared";
-import { businessFunctions, deliverableTypes, tasks, newId, pipelineStages, workProductLookbacks, workProducts } from "@hindsightai/db";
+import { assets, businessFunctions, deliverableTypes, tasks, newId, pipelineStages, workProductLookbacks, workProducts } from "@hindsightai/db";
 import { createDefaultInstallContext } from "../support/harness";
 import { createCompany, boundAgent, startRun, finishRun } from "../support/fixtures";
 import { deliveryAuthorization } from "../../src/services/rule-holds";
@@ -9,25 +13,41 @@ import { assignmentPhase } from "../../src/repos/runs";
 import { readDashboardLifecycle } from "../../src/services/function-dashboard";
 
 it("starts every catalog entry with one reviewed assignment and preserves original delivery requirements", async () => {
-  const lab = await createDefaultInstallContext({}, { runtime: "manual", databaseSuffix: "catalog_delivery" });
+  const instanceDir = await mkdtemp(join(tmpdir(), "catalog-results-"));
+  const lab = await createDefaultInstallContext({ instanceDir }, { runtime: "manual", databaseSuffix: "catalog_delivery" });
   try {
+    const channel = lab.services.solutions.get("run-a-youtube-channel");
+    expect(channel.assignmentMedia).toBe("video");
+    expect(channel.startingWork.connections).toEqual([]);
+    expect(channel.roles).toMatchObject([{ codeAccess: true }]);
+    expect(lab.services.solutions.list().filter(item => item.name === channel.identity.name)).toHaveLength(1);
     // Keep hidden compatibility entries covered alongside separately published pilot packages.
     const entries = new Set([...Object.keys(SOLUTIONS), ...lab.services.solutions.list().map(item => item.key)]);
     for (const entry of entries) {
       const solution = lab.services.solutions.get(entry);
       const { id } = await createCompany(lab, { name: entry, slug: entry });
-      const want = solution.startingWork.asksWhatToDo ? "Prepare an equipment list." : "";
+      const previousForm = entry === "run-a-youtube-channel";
+      const want = previousForm ? "I want to make education videos about AI concepts." : solution.startingWork.asksWhatToDo ? "Prepare an equipment list." : "";
       const ask = solution.startingWork.asks.find((item) => !item.shownWhen);
       const option = ask?.field.kind === "choice" ? ask.field.options[0] : null;
       const answer = option?.key ?? "https://example.org";
-      const result = await lab.request("POST", "/api/v1/companies/" + id + "/solutions/" + entry + "/instantiate", {
+      const input = {
         name: "",
         variables: {},
-        want,
+        want: previousForm ? "" : want,
         answers: ask ? { [ask.key]: answer } : {},
-        additionalInstructions: "Internal use only.",
+        additionalInstructions: previousForm ? want : "Internal use only.",
         team: { kind: "new", name: "Department" },
-      });
+      };
+      // Exercise the browser preview/apply path as well as the old direct install link.
+      const previewRequest = { companyId: id, releaseId: "hindsight/run-a-youtube-channel" };
+      const result = entry === channel.key
+        ? await lab.request("POST", "/api/v1/solutions/apply", {
+            ...previewRequest,
+            previewDigest: (await lab.services.solutions.previewPackage(previewRequest)).digest,
+            requestKey: "channel-preview", input,
+          })
+        : await lab.request("POST", "/api/v1/companies/" + id + "/solutions/" + entry + "/instantiate", input);
       expect(result.status, entry + " " + (await result.clone().text())).toBe(201);
       const made = await result.json();
       expect(made.introductionTaskId, entry).toBeNull();
@@ -36,7 +56,8 @@ it("starts every catalog entry with one reviewed assignment and preserves origin
       expect(assigned, entry).toHaveLength(1);
       const task = assigned[0]!;
       expect(task.identifier, entry).toBe(made.assignmentIdentifier);
-      expect(task.description).toContain("Internal use only.");
+      if (previousForm) expect(task.description).toBe(want);
+      else expect(task.description).toContain("Internal use only.");
       if (ask) expect(task.description).toContain(option?.label ?? answer);
       expect(task.description).toContain(want || solution.identity.oneLine);
       expect(await assignmentPhase(lab.db, id, task.id, false)).toEqual({ kind: "owner" });
@@ -57,14 +78,13 @@ it("starts every catalog entry with one reviewed assignment and preserves origin
         return r.json();
       };
       const owner = await startRun(lab, id, agentId, task.id);
-      const saved = await call(owner.id, {
+      const save = {
         action: "save_work_product",
         operationId: newId(),
         baseRevisionId: null,
         key: "reference",
         title: "Reference",
         note: "First version",
-        body: "An internal reference.",
         initialSpec: {
           version: 1,
           recipient: "Operator",
@@ -72,10 +92,31 @@ it("starts every catalog entry with one reviewed assignment and preserves origin
           outcome: "Verify",
           outputs: [{ key: "reference", title: "Reference", purpose: "Decide", completionCriteria: ["Readable"] }],
         },
-      });
+      };
+      let content: Record<string, string> = { body: "An internal reference." };
+      if (solution.assignmentMedia) {
+        expect(internal[0]?.deliverableMedia).toBe(solution.assignmentMedia);
+        const res = await lab.request("POST", "/api/v1/agents/me/assignment-delivery", { ...save, ...content }, boundAgent(token.token, owner.id));
+        expect(await res.text()).toContain("requires a video file");
+        const dir = ensureAgentWorkDir({ instanceDir, companyId: id, taskId: task.id });
+        await copyFile(new URL("../../../web/e2e/fixtures/inbox-original.mp4", import.meta.url), join(dir, "cut.mp4"));
+        content = { path: "cut.mp4" };
+      }
+      const saved = await call(owner.id, { ...save, ...content });
       expect((await readDashboardLifecycle(lab.db, id, made.businessFunctionId)).delivery?.outputs).toMatchObject([
         { key: "reference", workProductId: saved.workProductId },
       ]);
+      if (solution.assignmentMedia) {
+        const inventory = await call(owner.id, { action: "read_delivery" });
+        const file = inventory.items[0].file;
+        // A revision changed outside save_work_product must still fail the review boundary.
+        await lab.db.update(assets).set({ contentType: "text/plain" }).where(eq(assets.id, file.assetId));
+        const refused = await lab.request("POST", "/api/v1/agents/me/assignment-delivery",
+          { action: "request_delivery_review" }, boundAgent(token.token, owner.id));
+        expect(refused.status).toBe(409);
+        expect(await refused.text()).toContain("unreadable result");
+        await lab.db.update(assets).set({ contentType: "video/mp4" }).where(eq(assets.id, file.assetId));
+      }
       await call(owner.id, { action: "request_delivery_review" });
       await finishRun(lab, owner.id);
       const reviewer = await startRun(lab, id, agentId, task.id);
@@ -104,5 +145,6 @@ it("starts every catalog entry with one reviewed assignment and preserves origin
     }
   } finally {
     await lab.close();
+    await rm(instanceDir, { recursive: true, force: true });
   }
 }, 120000);

@@ -729,6 +729,7 @@ export const Solution = z
      * for an entry that has none.
      */
     knowledge: Slug.nullable().default(null),
+    assignmentMedia: DeliverableMedia.optional(),
     startingWork: SolutionStartingWork,
     /** The measures the entry suggests for the north star. Null: it suggests none. No install sets a north star. */
     northStar: SolutionNorthStar.nullable().default(null),

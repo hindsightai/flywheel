@@ -18,6 +18,20 @@ export function shippedPackage(key: string) {
   return matches.sort((first, second) => second.manifest.version.localeCompare(first.manifest.version, "en", { numeric: true }))[0];
 }
 
+// Trusted catalog aliases for new assignment installs only. Pinned releases retain their original identity.
+const assignmentDefaults = new Map([
+  ["hindsight/run-a-youtube-channel", "pilot/video-production"],
+]);
+
+export function assignmentPackage(key: string) {
+  const base = shippedPackage(key);
+  const target = base && !key.includes("@") && assignmentDefaults.get(base.manifest.id);
+  if (!target) return base;
+  const release = shippedPackage(target);
+  if (!release) throw new Error("Missing assignment package " + target);
+  return release;
+}
+
 export function packageCatalogSkill(source: PackageSkillSource): CatalogSkill {
   const main = source.files.find(file => file.path === "SKILL.md");
   if (!main) throw new Error("Missing SKILL.md in " + source.sourceId);

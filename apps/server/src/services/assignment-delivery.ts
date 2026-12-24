@@ -1,9 +1,9 @@
-import { businessFunctions, documentRevisions, workProductLookbacks, tasks } from "@hindsightai/db";
+import { deliverableTypes, businessFunctions, documentRevisions, workProductLookbacks, tasks } from "@hindsightai/db";
 import { desc, inArray, notInArray, isNull, or } from "drizzle-orm";
 import { mailRecipient } from "../repos/mail-recipient";
 import { assignmentPhase } from "../repos/runs";
 import { createHash } from "node:crypto";
-import { and, eq, asc } from "drizzle-orm";
+import { and, eq, asc, sql } from "drizzle-orm";
 import { documents, taskComments, workProducts, artifacts, assets, type Executor } from "@hindsightai/db";
 import type { DeliverySpecV1 } from "@hindsightai/shared";
 import { ConflictError } from "../errors";
@@ -32,37 +32,44 @@ export async function deliveryInventory(tx: Executor, task: TaskRow, lock = fals
   const record = await deliveryDocument<SpecRecord>(tx, task, SPEC);
   const spec = record?.value.spec;
   const query = tx
-    .select()
+    .select({
+      product: workProducts,
+      // Only lock the work products. A nullable join cannot be locked FOR UPDATE.
+      requiredMedia: sql<string | null>`(select dt.deliverable_media from ${deliverableTypes} dt where dt.id = ${workProducts.typeId})`,
+    })
     .from(workProducts)
     .where(and(eq(workProducts.companyId, task.companyId), eq(workProducts.createdByTaskId, task.id)))
     .orderBy(asc(workProducts.id));
   const products = await (lock ? query.for("update") : query);
   const items = [];
-  for (const product of products) {
+  for (const { product, requiredMedia } of products) {
     if (!product.externalRef?.startsWith(PREFIX)) continue;
     const key = product.externalRef.slice(PREFIX.length);
     const doc = await findDocumentByOwnerKey(tx, task.companyId, "work_product", product.id, "deliverable");
     const rev = doc?.currentRevisionId ? await findRevisionById(tx, task.companyId, doc.currentRevisionId) : null;
-    const [file] = rev?.mediaArtifactId
+    const [asset] = rev?.mediaArtifactId
       ? await tx
-          .select({ assetId: assets.id, sha256: assets.sha256, filename: assets.originalFilename })
+          .select({ assetId: assets.id, sha256: assets.sha256, filename: assets.originalFilename, contentType: assets.contentType })
           .from(artifacts)
           .innerJoin(assets, eq(assets.id, artifacts.assetId))
           .where(and(eq(artifacts.id, rev.mediaArtifactId), eq(artifacts.workProductId, product.id), eq(assets.companyId, task.companyId)))
       : [];
+    // Preserve the existing inventory shape: accepted reviews hash these exact fields.
+    const file = asset && { assetId: asset.assetId, sha256: asset.sha256, filename: asset.filename };
+    const matches = !requiredMedia || (!!asset && (requiredMedia === "file" || asset.contentType.startsWith(requiredMedia + "/")));
     items.push({
       key,
       title: product.title,
       workProductId: product.id,
       revisionId: rev?.id ?? null,
       file: file ?? null,
-      readable: !!rev && (rev.mediaArtifactId ? !!file : !!rev.body.trim()),
+      readable: matches && !!rev && (rev.mediaArtifactId ? !!file : !!rev.body.trim()),
       stopped: !!product.stopReason,
       closed: !!product.closedAt,
     });
   }
   return {
-    untracked: products.filter((p) => !p.stopReason && !p.externalRef?.startsWith(PREFIX)).map((p) => p.id),
+    untracked: products.filter(({ product }) => !product.stopReason && !product.externalRef?.startsWith(PREFIX)).map(({ product }) => product.id),
     spec: spec ?? null,
     revisionId: record?.revisionId ?? null,
     items,

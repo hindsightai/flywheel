@@ -7,9 +7,9 @@ tags: [solution, video]
 
 # Produce the finished cut
 
-Own the entire cut on this assignment. Read the brief, the audience and any prior findings. If a topic is given, start production. Ask only for a missing decision that would materially change the work. Choose the treatment yourself. Check factual claims against reliable sources. Keep source notes on the task.
+Own the entire cut on this assignment. Read the brief, the audience and any prior findings. A subject area is enough to make the first video. Pick one useful example and make one short for a general audience unless directed otherwise. Decide the angle, format and tone yourself. Let the first cut invite feedback. Defer channel strategy, hosting access and publication decisions until they are needed. Check factual claims against reliable sources. Keep source notes on the task.
 
-Design one visual explanation around a concrete question. Start in motion. Show the mechanism or change that answers it, then hold the payoff long enough to see it. Use original artwork, legible type, consistent framing and natural acceleration. Build in the workspace with available local tools. Test a representative frame before rendering the full sequence. Respect the requested audio and rights. Do not obtain music or invent narration when a track is unavailable.
+Design one visual explanation around a concrete question. Start in motion. Show the mechanism or change that answers it, then hold the payoff long enough to see it. Use original artwork, legible type, consistent framing and natural acceleration. Build in the workspace with available local tools. Test a representative frame before rendering the full sequence. Respect the requested audio and rights. Use supplied audio or connected Sound narration unless silence was requested. Check the workspace for a sound-ready file and follow its instructions when present. Without an audio source, use self-contained captions and identify the silent cut at delivery. Never fetch music or synthesize a substitute locally. Verify audible, synchronized playback when using audio.
 
 ## Deliver and check
 
