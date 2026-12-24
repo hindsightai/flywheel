@@ -15,7 +15,7 @@ import { requireIndependentReviewTask, resolveReviewScope } from "./product-revi
 import type { RequiredResearchSource, DirectionAccount, RequestEffect, RequestMessageDraft, ReviewScope } from "@hindsightai/shared";
 import { tasks, taskComments, agentWakeupRequests, artifacts, assets, runs, deliverableTypes, documentWriteOperations, documentRevisions, newId, workProductCommissions, workProducts, type Database, type Executor } from "@hindsightai/db";
 import { checkpointBeforeReview, checkpointOwedWithin } from "./getting-started";
-import { and, asc, eq, inArray, lte, notExists, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, lte, ne, notExists, sql } from "drizzle-orm";
 import { WORK_PRODUCT_DELIVERABLE_KEY, type AgentDeliverableRead } from "@hindsightai/shared";
 import type { Actor, AgentInbox, AgentMe, Artifact, AttachedCount, TaskAttachment, DocumentDetail, DocumentEdited, DocumentOwnerKind, QueuedComment, QueuedCommentCreate, Task, TaskCheckout, TaskComment, TaskDetail, WakeupResult, WorkProductDetail, WorkProductList } from "@hindsightai/shared";
 import type { AgentPrincipal, RequestActor } from "../auth/current-actor";
@@ -555,6 +555,35 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     return stamp ? { sourceTrust: stamp } : {};
   }
 
+  async function copyResultFile(p:BoundAgent, assetId:string, filename:string|null, expectedHash?:string) {
+      const dir = ensureAgentWorkDir({ instanceDir: deps.config.instanceDir, companyId: p.companyId, taskId: p.taskId });
+      const canonicalDir = join(await realpath(dirname(dir)), basename(dir));
+      if (await realpath(dir) !== canonicalDir) throw new ForbiddenError("The task workspace must be a directory of its own.");
+      const name = basename(filename ?? "file").replace(/[^a-zA-Z0-9_.-]/g, "_").slice(-160);
+      const path = join(dir, `handoff-${randomUUID()}-${name}`);
+      const output = await open(path, "wx", 0o600);
+      try {
+        const opened = process.platform === "linux" ? `/proc/self/fd/${output.fd}` : path;
+        if (await realpath(opened) !== join(canonicalDir, basename(path))) throw new ForbiddenError("The copy must stay in the current task workspace.");
+        const { stream } = await deps.attachments.openContent(assetId);
+        const hash = createHash("sha256");
+        async function* verifiedBytes() {
+          for await(const bytes of Readable.fromWeb(stream as Parameters<typeof Readable.fromWeb>[0])) {
+            hash.update(bytes);
+            yield bytes;
+          }
+        }
+        await output.writeFile(verifiedBytes());
+        if(expectedHash && hash.digest("hex") !== expectedHash) throw new ConflictError("The saved file changed.");
+      } catch (err) {
+        await rm(path, { force: true });
+        throw err;
+      } finally {
+        await output.close();
+      }
+      return { path };
+  }
+
   async function assignmentDelivery(p:BoundAgent,input:DeliveryAction) {
     const taskId=p.taskId;
     if(!taskId || !await assignmentPhase(db,p.companyId,taskId,false)) throw new ConflictError("This task does not use assignment delivery.");
@@ -601,11 +630,12 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
           const item=inventory.items.find(i=>i.key===input.key);
           const revision=item?.revisionId && await findRevisionById(tx,p.companyId,item.revisionId);
           if(!item || !revision) throw new ConflictError("No saved item with that key.");
+          const copy=item.file?await copyResultFile(p,item.file.assetId,item.file.filename,item.file.sha256):null;
           if(previous?.status==="reviewing" && previous.ownerRun!==p.runId){
             const reads=previous.reviewerRun===p.runId?previous.reads:{};
             await persist({...previous,reviewerRun:p.runId,reads:{...reads,[item.key]:revision.id}});
           }
-          return {...item,body:revision.body};
+          return {...item,body:revision.body,path:copy?.path??null};
         }
         if(input.action==="request_delivery_review"){
           const info=await inspectDelivery(tx,task,inventory);
@@ -648,7 +678,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
           if((prior?.revisionId??null)!==record.baseRevisionId) throw new ConflictError("Reread the current delivery specification.");
           for(const output of record.spec.outputs) for(const id of output.sourceRevisionIds){
             const [source]=await tx.select({id:documents.id}).from(documents).innerJoin(documentRevisions,eq(documents.id,documentRevisions.documentId))
-              .where(and(eq(documentRevisions.id,id),eq(documents.companyId,p.companyId),eq(documents.ownerKind,"task"),eq(documents.ownerId,taskId)));
+              .where(and(eq(documentRevisions.id,id),eq(documents.currentRevisionId,id),eq(documents.companyId,p.companyId),eq(documents.ownerKind,"task"),eq(documents.ownerId,taskId),ne(documents.key,REVIEW),ne(documents.key,SPEC)));
             if(!source) throw new ConflictError("Use a source revision from this task.");
           }
           const {row}=await deps.documents.upsertWithin(tx,p.companyId,{ownerKind:"task",ownerId:taskId,key:SPEC,
@@ -1027,24 +1057,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       if (!attachmentId) return { items };
       const attachment = items.find(item => item.id === attachmentId);
       if (!attachment) throw new NotFoundError("File not attached to that task");
-      const dir = ensureAgentWorkDir({ instanceDir: deps.config.instanceDir, companyId: p.companyId, taskId: p.taskId });
-      const canonicalDir = join(await realpath(dirname(dir)), basename(dir));
-      if (await realpath(dir) !== canonicalDir) throw new ForbiddenError("The task workspace must be a directory of its own.");
-      const name = basename(attachment.asset.filename ?? "file").replace(/[^a-zA-Z0-9_.-]/g, "_").slice(-160);
-      const path = join(dir, `handoff-${randomUUID()}-${name}`);
-      const output = await open(path, "wx", 0o600);
-      try {
-        const opened = process.platform === "linux" ? `/proc/self/fd/${output.fd}` : path;
-        if (await realpath(opened) !== join(canonicalDir, basename(path))) throw new ForbiddenError("The copy must stay in the current task workspace.");
-        const { stream } = await deps.attachments.openContent(attachment.asset.id);
-        await output.writeFile(Readable.fromWeb(stream as Parameters<typeof Readable.fromWeb>[0]));
-      } catch (err) {
-        await rm(path, { force: true });
-        throw err;
-      } finally {
-        await output.close();
-      }
-      return { path };
+      return copyResultFile(p, attachment.asset.id, attachment.asset.filename);
     },
 
     /**

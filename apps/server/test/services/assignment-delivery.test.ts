@@ -6,6 +6,10 @@ import { eq } from "drizzle-orm";
 import { readDashboardLifecycle } from "../../src/services/function-dashboard";
 import { lookbackEvidence } from "../../src/services/lookback-evidence";
 import { assignmentPhase } from "../../src/repos/runs";
+import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { ensureAgentWorkDir } from "../../src/runtime/workdir";
 
 it("starts one task with zero products and resumes without a draft after flag rollback", async () => {
  const lab = await createTestContext({singleOwner:true,assignmentDelivery:true},{databaseSuffix:"delivery"});
@@ -64,6 +68,15 @@ it("starts one task with zero products and resumes without a draft after flag ro
   expect((await send(approve,reviewer.id)).status).toBe(409);
   await read("checklist");
   expect((await call(approve,reviewer.id)).status).toBe("accepted");
+  await lab.db.update(tasks).set({description:"Also include the south entrance."}).where(eq(tasks.id,task!.id));
+  await expect(finish()).rejects.toThrow(/delivery changed/i);
+  await lab.db.update(tasks).set({description:task!.description}).where(eq(tasks.id,task!.id));
+  const [last]=await lab.db.select().from(workProducts).where(eq(workProducts.id,other.workProductId));
+  await lab.db.update(workProducts).set({stageId:null}).where(eq(workProducts.id,other.workProductId));
+  await expect(finish()).rejects.toThrow(/workflow changed/i);
+  expect((await lab.services.workProducts.list(id,{library:true,limit:10})).items).toHaveLength(0);
+  expect(await lab.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.companyId,id))).toHaveLength(0);
+  await lab.db.update(workProducts).set({stageId:last!.stageId}).where(eq(workProducts.id,other.workProductId));
   await finish();
   expect((await dashboard()).delivery).toBeUndefined();
   const published=await lab.services.workProducts.list(id,{library:true,limit:10});
@@ -121,4 +134,94 @@ it("hands a saved article to a fresh reviewer through the real wake queue and st
   await lab.runtime.tick(new Date(Date.now()+60000));
   expect(lab.fakeAdapter.calls.filter(c=>c.env.FLYWHEEL_TASK_ID===made.taskIds[0])).toHaveLength(4);
  }finally{await lab.fakeAdapter.releaseAll();await lab.close()}
+},60000);
+
+
+it("reads the stored file even after the author changes the workspace copy",async()=>{
+ const instanceDir=await mkdtemp(join(tmpdir(),"delivery-"));
+ const lab=await createTestContext({singleOwner:true,assignmentDelivery:true,instanceDir},{runtime:"manual",databaseSuffix:"delivery_file"});
+ try {
+  const {id}=await createCompany(lab);
+  const made=await lab.services.solutions.instantiate(id,"start-from-nothing",{name:"Field manual",want:"Deliver a downloadable field manual.",variables:{}},{kind:"user",id:lab.operator.id});
+  const taskId=made.taskIds[0]!,agentId=made.agentIds[0]!;
+  const dir=ensureAgentWorkDir({instanceDir,companyId:id,taskId});
+  const key=await lab.services.keys.issueForAgent(id,agentId,"test","standing");
+  const owner=await startRun(lab,id,agentId,taskId);
+  const call=async(body:Record<string,unknown>,run=owner.id)=>{
+    const res=await lab.request("POST","/api/v1/agents/me/assignment-delivery",body,boundAgent(key.token,run));
+    expect(res.status,await res.clone().text()).toBe(200);
+    return res.json();
+  };
+  await writeFile(join(dir,"manual.html"),"<h1>Manual</h1>");
+  const save={action:"save_work_product",operationId:newId(),baseRevisionId:null,key:"manual",title:"Manual",note:"Instructions",path:"manual.html",
+   initialSpec:{version:1,recipient:"Visitor",outcome:"Safe arrival",intendedUse:"Read offline",outputs:[{key:"manual",title:"Manual",purpose:"Directions",completionCriteria:["Opens offline"]}]}};
+  const result=await call(save);
+  expect((await call(save)).revisionId).toBe(result.revisionId);
+  await call({action:"request_delivery_review"});
+  await finishRun(lab,owner.id);
+  await writeFile(join(dir,"manual.html"),"Different data");
+  const reviewer=await startRun(lab,id,agentId,taskId);
+  const read=await call({action:"read_delivery",key:"manual"},reviewer.id);
+  expect(await readFile(read.path,"utf8")).toBe("<h1>Manual</h1>");
+  await call({action:"record_delivery_review",decision:"accept",assessment:"The stored file opens."},reviewer.id);
+  await lab.db.transaction(tx=>lab.services.tasks.doneWithin(tx,id,taskId,"Ready",{kind:"agent",id:agentId}));
+  expect((await lab.services.workProducts.list(id,{library:true,limit:10})).items.map(i=>i.id)).toEqual([result.workProductId]);
+ }finally{await lab.close();await rm(instanceDir,{recursive:true,force:true})}
+},60000);
+
+// Fixtures exercise boundaries and provenance. Their prose is never sent to a live agent.
+it("keeps peer revisions, sources and history separate across simulated teams",async()=>{
+ const lab=await createTestContext({singleOwner:true,assignmentDelivery:true},{runtime:"manual",databaseSuffix:"delivery_scenarios"});
+ try {
+  const {id}=await createCompany(lab);
+  const cases=[
+    {name:"Competitive research",want:"Separate references for the four vendors.",keys:["alpha","beta","gamma","delta"],evidence:"Mock product manuals",updates:["Comparison with cited alternative","Corrected pricing caveat"]},
+    {name:"SEO",want:"Rank the site changes.",keys:["priority"],evidence:"Mock search export",updates:["Fix missing redirects before title edits."]},
+    {name:"Finance",want:"Reconcile spending.",keys:["forecast","variance"],evidence:"Mock ledger",updates:["Budget 30, spent 40. Variance 10."]},
+    {name:"Operations",want:"Report each incident with verification.",keys:["event-1","event-2"],evidence:"Mock PagerDuty alerts and probe logs",updates:["Alert received","Mitigation applied","Probe failed; still unavailable","Recovered, probe passed"]},
+  ];
+  const all:string[]=[];
+  for(const scenario of cases){
+   const user={kind:"user" as const,id:lab.operator.id};
+   const made=await lab.services.solutions.instantiate(id,"start-from-nothing",{name:scenario.name,want:scenario.want,variables:{},team:{kind:"new",name:scenario.name}},user);
+   const taskId=made.taskIds[0]!,agentId=made.agentIds[0]!;
+   expect(made.taskIds).toHaveLength(1);
+   const source=await lab.services.documents.create(id,{ownerKind:"task",ownerId:taskId,title:"Sources",key:"sources",body:scenario.evidence},user);
+   const key=await lab.services.keys.issueForAgent(id,agentId,"test","standing");
+   const owner=await startRun(lab,id,agentId,taskId);
+   const call=async(body:Record<string,unknown>,run=owner.id)=>{
+     const res=await lab.request("POST","/api/v1/agents/me/assignment-delivery",body,boundAgent(key.token,run));
+     expect(res.status,await res.clone().text()).toBe(200);
+     return res.json();
+   };
+   expect((await call({action:"read_delivery"})).items).toEqual([]);
+   const outputs=scenario.keys.map(key=>({key,title:key,purpose:scenario.want,completionCriteria:["Verifiable"],sourceRevisionIds:[source.currentRevision.id]}));
+   await call({action:"set_delivery_spec",operationId:newId(),baseRevisionId:null,reason:"Scope",spec:{version:1,recipient:"Operator",outcome:scenario.want,intendedUse:"Decide",outputs}});
+   for(const output of outputs){
+     let base=null,product=null;
+     for(const body of scenario.updates){
+       const saved=await call({action:"save_work_product",key:output.key,title:output.title,operationId:newId(),baseRevisionId:base,note:"Observation",body});
+       if(product)expect(saved.workProductId).toBe(product);
+       expect(saved.revisionId).not.toBe(base);
+       base=saved.revisionId;product=saved.workProductId;
+       expect((await readDashboardLifecycle(lab.db,id,made.businessFunctionId)).delivery?.outputs.find(o=>o.key===output.key)?.workProductId).toBe(product);
+     }
+     expect(all).not.toContain(product);
+     all.push(product!);
+   }
+   await call({action:"request_delivery_review"});
+   await finishRun(lab,owner.id);
+   const reviewer=await startRun(lab,id,agentId,taskId);
+   for(const output of outputs){
+     const read=await call({action:"read_delivery",key:output.key},reviewer.id);
+     expect(read.body).toBe(scenario.updates.at(-1));
+     const result=await lab.services.workProducts.get(id,read.workProductId);
+     expect(result.assignment?.sources).toEqual([{id:source.id,title:"Sources"}]);
+   }
+   await call({action:"record_delivery_review",decision:"accept",assessment:"Checked the fixture."},reviewer.id);
+   await lab.db.transaction(tx=>lab.services.tasks.doneWithin(tx,id,taskId,"Ready",{kind:"agent",id:agentId}));
+   await finishRun(lab,reviewer.id);
+   expect((await lab.services.workProducts.list(id,{library:true,limit:50})).items.map(i=>i.id).sort()).toEqual([...all].sort());
+  }
+ }finally{await lab.close()}
 },60000);
