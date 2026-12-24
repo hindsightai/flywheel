@@ -81,6 +81,9 @@
     "carry": "This comment stays open for the next review."
   },
   "mailbox": {
+    "pauseForDiscussion": "Pause work while we talk",
+    "resumeWithReply": "Resume work with this reply",
+    "assignmentPaused": "Work is paused. Reply when you’re ready to continue.",
     "linkedReviewChanged": "This review has closed or the requested version has changed.",
     "openApprovedVersion": "Open approved version {number}",
     "openConversation": "Open current conversation",
