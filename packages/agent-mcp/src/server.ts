@@ -13,8 +13,11 @@ export const TOOL_PREFIX = "flywheel_";
  * every call, and an agent that sees it uses it. The Editor asked for GitHub with `request_access`, was refused for a
  * missing claim, and spent its run on the refusal.
  */
+const replacedByDelivery = new Set(["write_deliverable", "create_work_product", "hand_over", "move_work_product"]);
 export const toolsFor = (env: Pick<AgentMcpEnv, "claims"|"assignmentDelivery">, options: { includeStubs?: boolean } = {}) => {
-  const tools = (options.includeStubs ? CATALOG : liveTools()).filter(t=>env.assignmentDelivery || !Object.hasOwn(deliveryInputs,t.name));
+  const tools = (options.includeStubs ? CATALOG : liveTools()).filter(tool =>
+    env.assignmentDelivery ? !replacedByDelivery.has(tool.name) : !Object.hasOwn(deliveryInputs, tool.name)
+  );
   const held = env.claims ?? null;
   return held === null ? tools : tools.filter((tool) => tool.claims.every((claim) => held.includes(claim)));
 };
