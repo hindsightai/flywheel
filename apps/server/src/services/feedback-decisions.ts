@@ -83,9 +83,27 @@ export async function feedbackCitation(
   if (!b) return null;
   const note = await notes.readNoteWithin(tx, { companyId: b.companyId, sourceId: b.sourceId });
   const report = await latestReport(tx, b, Number(number));
-  if (!note || !report || !(await shareableNote(tx, note)) || !(await visibleReport(tx, b, report))) return null;
+  if (!note || !report || !(await shareableNote(tx, note, b)) || !(await visibleReport(tx, b, report))) return null;
   return `/api/v1/agents/me/feedback-decisions/${id}/${number}`;
 }
+/** Keep the full source and sibling decisions in the audit trail only. */
+export async function currentGuidance(tx: Executor, notes: PersonNotes, b: Binding, report: FeedbackDecisionReport) {
+  const applied = report.entries.filter(e => e.scope === "ongoing" && e.status === "applied");
+  if (!applied.length) return null;
+  const note = await notes.readNoteWithin(tx, { companyId: b.companyId, sourceId: b.sourceId });
+  if (!note || note.personId !== report.personId || !(await shareableNote(tx, note, b))) return null;
+  const replaced = await tx.execute<{ id: string }>(sql`
+    select entry->'supersedes'->>'entryId' as id
+    from ${bindings} b join ${revisions} r on r.decision_id=b.id and r.number=b.revision
+    cross join lateral jsonb_array_elements(r.content->'entries') entry
+    where b.company_id=${b.companyId} and b.team_id=${b.teamId} and b.function_id=${b.functionId}
+      and entry->>'scope'='ongoing' and entry->>'status'='applied'
+      and entry->'supersedes'->>'decisionId'=${b.id}`);
+  const entries = applied.filter(e => !replaced.some(r => r.id === e.entryId));
+  const filtered = { ...report, quote: "", entries };
+  return entries.length && await visibleReport(tx, b, filtered) ? filtered : null;
+}
+
 export async function appendReport(tx: Executor, b: Binding, report: FeedbackDecisionReport) {
   const number = b.revision + 1;
   report.decidedAt = new Date().toISOString();
@@ -95,6 +113,12 @@ export async function appendReport(tx: Executor, b: Binding, report: FeedbackDec
     .update(bindings)
     .set({ revision: number, nextDelivery: queued || b.delivered > 0 ? new Date() : null })
     .where(eq(bindings.id, b.id));
+  // An applied reversal changes the earlier document even though its audit revision stays immutable.
+  const previous = new Set(report.entries.flatMap(e =>
+    e.status === "applied" && e.scope === "ongoing" && e.supersedes ? [e.supersedes.decisionId] : []));
+  if (previous.size) await tx.update(bindings).set({ delivered: 0, nextDelivery: new Date() })
+    .where(and(eq(bindings.companyId, b.companyId), eq(bindings.teamId, b.teamId),
+      eq(bindings.functionId, b.functionId), inArray(bindings.id, [...previous])));
   return number;
 }
 
@@ -308,7 +332,7 @@ export function createFeedbackDecisionStore(db: Database, notes: PersonNotes, ba
       .where(and(eq(bindings.id, id), eq(bindings.companyId, p.companyId), eq(bindings.teamId, team), eq(bindings.functionId, fn)));
     if (b) {
       const note = await notes.readNote({ companyId: b.companyId, sourceId: b.sourceId });
-      if (note && (b.taskId === task.id || (await shareableNote(db, note)))) {
+      if (note && (b.taskId === task.id || (await shareableNote(db, note, b)))) {
         const r = await latestReport(db, b, revision);
         if (r && (await visibleReport(db, b, r))) return r;
       }
@@ -370,10 +394,9 @@ export function createFeedbackDecisionStore(db: Database, notes: PersonNotes, ba
         .from(bindings)
         .where(and(eq(bindings.id, id), eq(bindings.companyId, p.companyId), eq(bindings.functionId, fn), eq(bindings.teamId, team)));
       if (!b?.delivered || b.revision !== b.delivered || versions.get(id) !== b.delivered) continue;
-      const note = await notes.readNote({ companyId: p.companyId, sourceId: b.sourceId });
-      if (!note || !(await shareableNote(db, note))) continue;
-      const report = await latestReport(db, b, b.delivered);
-      if (report && (await visibleReport(db, b, report)))
+      const latest = await latestReport(db, b);
+      const report = latest && await currentGuidance(db, notes, b, latest);
+      if (report)
         references.push({
           decisionId: id,
           revision: b.delivered,
