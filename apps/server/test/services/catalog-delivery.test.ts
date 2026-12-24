@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { eq } from "drizzle-orm";
-import { businessFunctions, deliverableTypes, tasks, newId, pipelineStages, workProductLookbacks, workProducts } from "@hindsightai/db";
 import { SOLUTIONS } from "@hindsightai/shared";
+import { businessFunctions, deliverableTypes, tasks, newId, pipelineStages, workProductLookbacks, workProducts } from "@hindsightai/db";
 import { createDefaultInstallContext } from "../support/harness";
 import { createCompany, boundAgent, startRun, finishRun } from "../support/fixtures";
 import { deliveryAuthorization } from "../../src/services/rule-holds";
@@ -11,7 +11,10 @@ import { readDashboardLifecycle } from "../../src/services/function-dashboard";
 it("starts every catalog entry with one reviewed assignment and preserves original delivery requirements", async () => {
   const lab = await createDefaultInstallContext({}, { runtime: "manual", databaseSuffix: "catalog_delivery" });
   try {
-    for (const [entry, solution] of Object.entries(SOLUTIONS)) {
+    // Keep hidden compatibility entries covered alongside separately published pilot packages.
+    const entries = new Set([...Object.keys(SOLUTIONS), ...lab.services.solutions.list().map(item => item.key)]);
+    for (const entry of entries) {
+      const solution = lab.services.solutions.get(entry);
       const { id } = await createCompany(lab, { name: entry, slug: entry });
       const want = solution.startingWork.asksWhatToDo ? "Prepare an equipment list." : "";
       const ask = solution.startingWork.asks.find((item) => !item.shownWhen);

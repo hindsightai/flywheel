@@ -1,0 +1,6 @@
+apiVersion: catalog.hindsight/v1
+id: pilot/video-production
+version: 1.0.1
+definition: definitions/team.yaml
+skills:
+  producing-a-video: skills/producing-a-video

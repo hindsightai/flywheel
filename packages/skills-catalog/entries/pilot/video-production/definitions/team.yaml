@@ -1,0 +1,414 @@
+key: video-production
+identity:
+  name: Produce a video (pilot)
+  functionName: Video production
+  oneLine: Produce a finished video for the requested audience. Deliver a playable MP4 for internal review. Use
+    the local production skill and inspect the rendered file.
+  forWho: For a channel owner who wants a finished cut before deciding whether to publish it. The Producer runs
+    code locally to render and check the video.
+  category: marketing
+  icon: video
+  variables:
+    - team_name
+dashboard:
+  kind: sections
+  width: wide
+  sections:
+    - id: finished
+      kind: widgets
+      widgetIds:
+        - cuts
+    - id: performance
+      kind: tabs
+      title: Channel performance
+      defaultTab: overview
+      tabs:
+        - id: overview
+          label: Channel overview
+          layout: primary-aside
+          asideTitle: Latest readings
+          widgetIds:
+            - daily
+            - supporting
+        - id: published
+          label: Published videos
+          layout: stack
+          widgetIds:
+            - published
+    - id: work
+      kind: widgets
+      widgetIds:
+        - gallery
+  widgets:
+    - kind: inventory
+      id: cuts
+      title: Finished cuts
+      typeKey: result
+      view: cards
+      filter: all
+      pageSize: 12
+      previewOnly: true
+    - kind: trend
+      id: daily
+      title: Daily views
+      metricKey: channel-daily-views
+      chart: bar
+      periodDays: 30
+      periodOptions:
+        - 7
+        - 30
+    - kind: latest
+      id: supporting
+      metricKeys: supporting
+    - kind: inventory
+      id: published
+      title: Published videos
+      typeKey: short-video
+      view: table
+      filter: published
+      pageSize: 10
+      metrics: latest-per-item
+      description: Latest available readings per video. A dash means no reading has been recorded.
+      itemLabel: Video
+      emptyText: No published videos yet.
+    - kind: inventory
+      id: gallery
+      title: Release queue
+      typeKey: short-video
+      view: cards
+      filter: all
+      pageSize: 12
+      previewOnly: true
+finalEvidence:
+  - typeKey: short-video
+    stageKey: upload
+    key: upload-check
+    definition:
+      fields:
+        - name: channelId
+          kind: text
+          required: true
+        - name: videoId
+          kind: text
+          required: true
+        - name: visibility
+          kind: text
+          required: true
+          choices:
+            - private
+            - unlisted
+            - scheduled
+            - public
+        - name: scheduledFor
+          kind: datetime
+          description: The release time and timezone shown in YouTube Studio when visibility is Scheduled. For a private
+            upload, omit this field even if Flywheel has booked a publishing slot.
+          allowedWhen:
+            field: visibility
+            value: scheduled
+      identityFields:
+        - channelId
+        - videoId
+      exclusiveIdentity:
+        namespace: youtube-video
+        fields:
+          - videoId
+      acceptedValues:
+        visibility: public
+      reporter: stage_owner
+      requiredWhen:
+        - field: visibility
+          value: scheduled
+          valueField: scheduledFor
+      requiredBindings:
+        - channelId
+      nextCheckField: scheduledFor
+      publicLink:
+        origin: https://www.youtube.com
+        path: /watch
+        queryParameter: v
+        identityField: videoId
+      browserOrigin: https://studio.youtube.com
+      requireApproval: true
+similarWork:
+  typeKey: short-video
+  mode: all
+  captureStopped: true
+  commitmentDecisionKey: concept
+  terminals:
+    - stageKey: upload
+      outcome: published
+      evidence: accepted_observation
+tracks:
+  key: short-video
+  label: Video
+  fields:
+    - name: title
+      kind: text
+      required: true
+      identity: false
+      choice: false
+    - name: duration-seconds
+      kind: number
+      required: true
+      identity: false
+      choice: true
+    - name: resolution
+      kind: text
+      required: true
+      identity: false
+      choice: false
+    - name: file
+      kind: file
+      required: false
+      identity: false
+      choice: false
+    - name: sha256
+      kind: text
+      required: false
+      identity: false
+      choice: false
+    - name: hook
+      kind: text
+      required: false
+      identity: false
+      choice: true
+    - name: topic
+      kind: text
+      required: true
+      identity: false
+      choice: true
+    - name: thumbnail-style
+      kind: text
+      required: false
+      identity: false
+      choice: true
+    - name: slot
+      kind: text
+      required: false
+      identity: false
+      choice: false
+    - name: narrator-voice
+      kind: text
+      required: false
+      identity: false
+      choice: true
+    - name: look
+      kind: text
+      required: false
+      identity: false
+      choice: true
+    - name: music
+      kind: text
+      required: false
+      identity: false
+      choice: true
+    - name: story-format
+      kind: text
+      required: false
+      identity: false
+      choice: true
+    - name: editor-model
+      kind: text
+      required: false
+      identity: false
+      choice: true
+  completedBy: null
+  deliverableMedia: video
+  maxBytes: null
+  resultAfterHours: null
+produces:
+  - key: short-video
+    label: Video
+    fields: []
+    completedBy: publish
+    deliverableMedia: video
+    maxBytes: null
+    resultAfterHours: 168
+    resultReadsAtHours:
+      - 24
+      - 72
+      - 168
+behavesLike: artifact
+steps:
+  - key: build
+    name: Build
+    description: Prepare the exact cut for release approval.
+    ownerRole: producer
+    next:
+      - upload
+    skill: producing-a-video
+    review:
+      material: revision
+      decisionScope: exact_material
+      authorizationLabel: Approve cut for upload
+      ownerView:
+        primary: asset
+  - key: upload
+    name: Upload
+    description: Upload only the approved revision to the authorized channel and verify the resulting video ID and
+      visibility.
+    ownerRole: producer
+    next: []
+    skill: producing-a-video
+promises: null
+outputs: []
+firstOutputWithin: ""
+reports:
+  - name: Video views
+    meaning:
+      question: How many views has this video accumulated?
+      subject: work_product
+      reading: cumulative_snapshot
+      workProductTypeKey: short-video
+    calculation:
+      kind: latest
+    comparisons:
+      - key: first-week-video-views
+        name: Median first-week video views
+        calculation:
+          kind: checkpoint_median
+          checkpointHours: 168
+          toleranceHours: 24
+    source: browser
+    from: YouTube Studio
+    origin: https://studio.youtube.com
+    does: Agents will read lifetime views for each published video.
+    readAt: null
+    unit: count
+    better: higher
+  - name: Average percentage viewed
+    meaning:
+      question: What average percentage of this video did viewers watch?
+      subject: work_product
+      reading: cumulative_snapshot
+      workProductTypeKey: short-video
+    calculation:
+      kind: latest
+    source: browser
+    from: YouTube Studio
+    origin: https://studio.youtube.com
+    does: Agents will check how much of each video viewers watch.
+    readAt: null
+    unit: percent
+    better: higher
+  - name: Video likes
+    meaning:
+      question: How many likes does this video have?
+      subject: work_product
+      reading: cumulative_snapshot
+      workProductTypeKey: short-video
+    calculation:
+      kind: latest
+    source: browser
+    from: YouTube Studio
+    origin: https://studio.youtube.com
+    does: Agents will read the likes on each video.
+    readAt: null
+    unit: count
+    better: higher
+  - name: Video comments
+    meaning:
+      question: How many comments does this video have?
+      subject: work_product
+      reading: cumulative_snapshot
+      workProductTypeKey: short-video
+    calculation:
+      kind: latest
+    source: browser
+    from: YouTube Studio
+    origin: https://studio.youtube.com
+    does: Agents will read the comments on each video.
+    readAt: null
+    unit: count
+    better: higher
+  - name: Channel daily views
+    meaning:
+      question: How many views did the channel receive on this reporting day?
+      subject: function
+      reading: period_total
+    timezone: America/Los_Angeles
+    calculation:
+      kind: latest
+      overview: true
+    source: browser
+    from: YouTube Studio
+    origin: https://studio.youtube.com
+    does: Agents will read total views for each completed channel reporting day.
+    readAt: null
+    unit: count
+    better: higher
+rules:
+  - text: Hold every video for my approval before it goes out.
+    act: send_out_deliverable
+roles:
+  - key: producer
+    name: Producer
+    title: Producer
+    role: pm
+    count: 1
+    models:
+      - opus
+    effort: high
+    lead: true
+    canHire: false
+    job: Research, write, render and verify each cut. Learn from published results.
+    why: ""
+    charter: Own the finished cut. Follow producing-a-video. Use local tools for production. Keep external
+      releases separate and require approval for the exact cut.
+    toolsDenied:
+      - EnterWorktree
+      - ExitWorktree
+      - ListAgents
+      - NotebookEdit
+      - RemoteTrigger
+      - ReportFindings
+      - SendMessage
+      - TaskStop
+      - Workflow
+      - ScheduleWakeup
+    codeAccess: true
+skills:
+  - slug: producing-a-video
+    roles:
+      - producer
+routines:
+  - key: results-review
+    name: Results review
+    cron: 0 13 * * 1
+    timezone: null
+    ownerRole: producer
+    instruction: Compare verified first-week results with comparable releases. Record one evidence-backed change
+      to test on the next cut. With no readings, skip the comparison.
+    skills:
+      - learning-from-results
+    enabled: true
+  - key: studio-reading
+    name: Studio reading
+    cron: 0 8 * * *
+    timezone: null
+    ownerRole: producer
+    instruction: For authorized, published videos only, collect the declared Studio metrics. Preserve the actual
+      observation times. Skip if no published videos or authorized connection exist.
+    skills: []
+    enabled: true
+suggestedRoutines: []
+documents: []
+knowledge: producing-a-video
+startingWork:
+  asksWhatToDo: true
+  asks: []
+  jobs: []
+  connections: []
+northStar:
+  measures:
+    - key: video-views
+      definition: The lifetime views of one published video as shown in Studio.
+    - key: average-percentage-viewed
+      definition: The average share of a video that a viewer watches, in percent, as YouTube Studio counts it.
+deliveries: []
+pacing:
+  planAheadDays: 7
+  trendDays: 14
+  decisionWindowDays: 14
+gettingStarted: []
