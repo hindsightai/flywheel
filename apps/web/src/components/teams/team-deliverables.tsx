@@ -1,6 +1,7 @@
 "use client";
 
 import { documentReviewHref } from "@/lib/document-review-href";
+import { useId } from "react";
 import { FileText } from "lucide-react";
 import { useWorkProduct } from "@/lib/api/work-products";
 import { summaryOf } from "./deliverable-card";
@@ -45,12 +46,13 @@ function publishedHref(item: WorkProductListItem, cardLink: CardLink) {
  */
 export function TeamDeliverables({ slug, companyId, items, allHref, title, fields, emptyText, cardLink }: { slug: string; companyId: string; items: readonly WorkProductListItem[]; allHref: string; cardLink?: CardLink; title?: string; fields?: ((item: WorkProductListItem) => React.ReactNode) | undefined; emptyText?: string | undefined }) {
   const t = useTranslations("teams.deliverables");
+  const headingId = useId();
   if (items.length === 0) return emptyText ? <p className="text-sm text-muted-foreground">{emptyText}</p> : null;
   return (
-    <section data-testid="team-deliverables" aria-labelledby="team-deliverables-title" className="flex min-w-0 flex-col gap-3">
+    <section data-testid="team-deliverables" aria-labelledby={headingId} className="flex min-w-0 flex-col gap-3">
       <div className="flex items-baseline justify-between gap-3">
-        <SectionLabel id="team-deliverables-title">{title ?? t("title")}</SectionLabel>
-        <Link href={allHref} className="text-[12px] font-medium text-muted-foreground hover:text-foreground hover:underline">
+        <SectionLabel id={headingId}>{title ?? t("title")}</SectionLabel>
+        <Link href={allHref} aria-describedby={headingId} className="text-[12px] font-medium text-muted-foreground hover:text-foreground hover:underline">
           {t("all")}
         </Link>
       </div>

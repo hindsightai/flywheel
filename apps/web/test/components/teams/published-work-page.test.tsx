@@ -69,7 +69,7 @@ describe("PublishedWorkPage", () => {
 
   it("opens the latest text shown in an internal result after a correction", async () => {
     const type = deliverableType({ completedBy: "internal_assignment", deliverableMedia: null });
-    const fn = businessFunction({ deliverableTypes: [type] });
+    const fn = businessFunction({ deliverableTypes: [type, deliverableType({ ...longType, businessFunctionId: businessFunction().id })] });
     const card = workProductItem({
       type,
       outcome: { ...publishedOutcome("2026-10-29T09:00:00.000Z"), status: "completed", revisionId: workProductIds.third },
@@ -78,6 +78,7 @@ describe("PublishedWorkPage", () => {
     render({ functions: [fn], workProducts: [card] });
     const link = await screen.findByRole("link", { name: "Field report" });
     expect(link).toHaveAttribute("href", "/c/acme/work/" + card.id + "?read=1");
+    expect(screen.queryByRole("tablist")).toBeNull();
   });
 
   /** The card draws the deliverable: a small page with its type, its title and its number, then its opening lines. */
