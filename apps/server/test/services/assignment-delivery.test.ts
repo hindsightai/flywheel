@@ -1,5 +1,5 @@
 import { it, expect } from "vitest";
-import { createTestContext } from "../support/harness";
+import { createDefaultInstallContext } from "../support/harness";
 import { createCompany, boundAgent, startRun, finishRun } from "../support/fixtures";
 import { businessFunctions, tasks, workProducts, newId, workProductLookbacks } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { ensureAgentWorkDir } from "../../src/runtime/workdir";
 
 it("starts one task with zero products and resumes without a draft after flag rollback", async () => {
-  const lab = await createTestContext({ singleOwner: true, assignmentDelivery: true }, { databaseSuffix: "delivery" });
+  const lab = await createDefaultInstallContext({}, { databaseSuffix: "delivery" });
   try {
     const { id } = await createCompany(lab);
     const made = await lab.services.solutions.instantiate(
@@ -146,10 +146,7 @@ it("starts one task with zero products and resumes without a draft after flag ro
 }, 60000);
 
 it("hands a saved article to a fresh reviewer through the real wake queue and stops after a bounded correction", async () => {
-  const lab = await createTestContext(
-    { singleOwner: true, assignmentDelivery: true },
-    { runtime: "manual", databaseSuffix: "delivery_queue" },
-  );
+  const lab = await createDefaultInstallContext({}, { runtime: "manual", databaseSuffix: "delivery_queue" });
   try {
     const { id } = await createCompany(lab);
     const made = await lab.services.solutions.instantiate(
@@ -228,10 +225,7 @@ it("hands a saved article to a fresh reviewer through the real wake queue and st
 
 it("reads the stored file even after the author changes the workspace copy", async () => {
   const instanceDir = await mkdtemp(join(tmpdir(), "delivery-"));
-  const lab = await createTestContext(
-    { singleOwner: true, assignmentDelivery: true, instanceDir },
-    { runtime: "manual", databaseSuffix: "delivery_file" },
-  );
+  const lab = await createDefaultInstallContext({ instanceDir }, { runtime: "manual", databaseSuffix: "delivery_file" });
   try {
     const { id } = await createCompany(lab);
     const made = await lab.services.solutions.instantiate(
@@ -286,10 +280,7 @@ it("reads the stored file even after the author changes the workspace copy", asy
 
 // Fixtures exercise boundaries and provenance. Their prose is never sent to a live agent.
 it("keeps peer revisions, sources and history separate across simulated teams", async () => {
-  const lab = await createTestContext(
-    { singleOwner: true, assignmentDelivery: true },
-    { runtime: "manual", databaseSuffix: "delivery_scenarios" },
-  );
+  const lab = await createDefaultInstallContext({}, { runtime: "manual", databaseSuffix: "delivery_scenarios" });
   try {
     const { id } = await createCompany(lab);
     const cases = [
@@ -401,6 +392,36 @@ it("keeps peer revisions, sources and history separate across simulated teams", 
       expect((await lab.services.workProducts.list(id, { library: true, limit: 50 })).items.map((i) => i.id).sort()).toEqual(
         [...all].sort(),
       );
+    }
+  } finally {
+    await lab.close();
+  }
+}, 60000);
+
+it("uses reviewed delivery for Claude but preserves onboarding on an unsupported harness", async () => {
+  const lab = await createDefaultInstallContext({}, { runtime: "manual", databaseSuffix: "delivery_default" });
+  try {
+    const { id } = await createCompany(lab);
+    for (const kind of ["claude_local", "codex_local"] as const) {
+      const made = await lab.services.solutions.instantiate(
+        id,
+        "start-from-nothing",
+        {
+          name: "Reference notes",
+          want: "Prepare the shift notes.",
+          variables: {},
+          team: { kind: "new", name: kind },
+          harness: { kind, model: null },
+        },
+        { kind: "user", id: lab.operator.id },
+      );
+      if (kind === "claude_local") {
+        expect(made.introductionTaskId).toBeNull();
+        expect(await assignmentPhase(lab.db, id, made.taskIds[0]!, false)).toEqual({ kind: "owner" });
+      } else {
+        expect(made.introductionTaskId).toBeTruthy();
+        expect(made.assignmentIdentifier).toBeFalsy();
+      }
     }
   } finally {
     await lab.close();

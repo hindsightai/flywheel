@@ -137,7 +137,7 @@ export function createStageMoves(deps: StageMoveDeps) {
    *
    * A PRODUCES type is sent out and reaches `first_published`. A TRACKS type is closed.
    */
-  async function enter(tx: Executor, workProduct: repo.WorkProductRow, type: DeliverableTypeRow, graph: Graph, stage: repo.StageRow, by: RequestActor | null, taskId: string | null, given: WrittenStageTask | null, moving = false): Promise<WorkProductOutcome> {
+  async function enter(tx: Executor, workProduct: repo.WorkProductRow, type: DeliverableTypeRow, graph: Graph, stage: repo.StageRow, by: RequestActor | null, taskId: string | null, given: WrittenStageTask | null, moving = false, reviewedRevision?: string): Promise<WorkProductOutcome> {
     /*
      * A last stage with an owner is work: its owner gets the task, and the work product goes out when that task is done.
      * On 2026-11-19 the Upload stage of a video belonged to the Publisher. Entering it marked the video published,
@@ -146,7 +146,13 @@ export function createStageMoves(deps: StageMoveDeps) {
     // The revision selected for delivery carries the decision or policy that authorized it.
     if (isTerminal(graph, stage)) {
       await assertSignOffMedia(tx, workProduct.companyId, workProduct.id, taskId ?? undefined);
-      if (type.isDeliverable && (moving || taskId || !stage.ownerAgentId)) {
+      if (reviewedRevision) {
+        // Internal review selects the exact stored revision. It grants no authority to send it.
+        if (type.completedBy !== "internal_assignment" || workProduct.finalPolicyId || stage.ownerAgentId ||
+            await reads.currentDeliverableRevisionId(tx, workProduct.companyId, workProduct.id) !== reviewedRevision)
+          throw new ConflictError("Internal review no longer matches this result.");
+        await tx.update(workProductsTable).set({ approvedRevisionId: reviewedRevision, deliveryAuthorization: null }).where(eq(workProductsTable.id, workProduct.id));
+      } else if (type.isDeliverable && (moving || taskId || !stage.ownerAgentId)) {
         const selected = await deliveryAuthorization(tx, workProduct);
         await tx.update(workProductsTable).set({ approvedRevisionId: selected.revisionId, deliveryAuthorization: selected }).where(eq(workProductsTable.id, workProduct.id));
       }
@@ -156,7 +162,7 @@ export function createStageMoves(deps: StageMoveDeps) {
       if (!stage.ownerAgentId) {
         const gate = await currentCompletionEvidence(tx, entered.companyId, entered);
         if (gate && !gate.accepted && !verifiesAfterHandoff(gate.definition)) return { workProduct: entered, openedTask: null };
-        return goOut(tx, entered, type, stage, by, taskId);
+        return goOut(tx, entered, type, stage, by, taskId, reviewedRevision);
       }
     }
     const written = (await repo.openTasksOf(tx, workProduct.companyId, workProduct.id)).find((task) => task.workProductStageId === stage.id && waitsForStage(task));
@@ -180,9 +186,9 @@ export function createStageMoves(deps: StageMoveDeps) {
   }
 
   /** The work product is out. A PRODUCES type is sent out and reaches `first_published`. A TRACKS type is closed. */
-  async function goOut(tx: Executor, workProduct: repo.WorkProductRow, type: DeliverableTypeRow, stage: repo.StageRow, by: RequestActor | null, taskId: string | null): Promise<WorkProductOutcome> {
+  async function goOut(tx: Executor, workProduct: repo.WorkProductRow, type: DeliverableTypeRow, stage: repo.StageRow, by: RequestActor | null, taskId: string | null, reviewedRevision?: string): Promise<WorkProductOutcome> {
     await assertOwnerRelease(tx, workProduct);
-    if (type.isDeliverable) {
+    if (type.isDeliverable && !reviewedRevision) {
       const selected = await deliveryAuthorization(tx, workProduct);
       if (workProduct.approvedRevisionId && workProduct.approvedRevisionId !== selected.revisionId) {
         const [call] = await tx.select({ id: toolInvocations.id }).from(toolInvocations).where(eq(toolInvocations.deliveryWorkProductId, workProduct.id)).limit(1);
@@ -304,13 +310,13 @@ export function createStageMoves(deps: StageMoveDeps) {
    * Every move goes through here, so every move recounts the count measures of the function. The readings
    * commit with the move. A count that fails does not fail the move.
    */
-  async function moveTo(tx: Executor, workProduct: repo.WorkProductRow, type: DeliverableTypeRow, graph: Graph, to: repo.StageRow, backward: boolean, by: RequestActor | null, note: string | null, taskId: string | null, given: WrittenStageTask | null): Promise<WorkProductOutcome> {
+  async function moveTo(tx: Executor, workProduct: repo.WorkProductRow, type: DeliverableTypeRow, graph: Graph, to: repo.StageRow, backward: boolean, by: RequestActor | null, note: string | null, taskId: string | null, given: WrittenStageTask | null, reviewedRevision?: string): Promise<WorkProductOutcome> {
     if (!backward) await assertOwnerRelease(tx, workProduct);
     const moved = await repo.updateWorkProduct(tx, workProduct.companyId, workProduct.id, { stageId: to.id, enteredStageAt: now(), finalPolicyId: null });
     if (!moved) throw new NotFoundError("Work product not found", { workProductId: workProduct.id });
     await repo.insertWorkProductActivity(tx, { companyId: workProduct.companyId, workProductId: workProduct.id, kind: backward ? "sent_back" : "moved", fromStageId: workProduct.stageId, toStageId: to.id, actor: actorOf(by), taskId, note });
     await refreshWorkMemoryWithin(tx, moved.id);
-    const outcome = await enter(tx, moved, type, graph, to, by, taskId, given, true);
+    const outcome = await enter(tx, moved, type, graph, to, by, taskId, given, true, reviewedRevision);
     await cancelWrittenOutOfReach(tx, outcome.workProduct, graph, to, by);
     await recountFunctionWithin(tx, log, workProduct.companyId, workProduct.businessFunctionId);
     return outcome;
@@ -466,7 +472,7 @@ export function createStageMoves(deps: StageMoveDeps) {
       if(review?.status!=="accepted") throw new ConflictError("Missing delivery review.");
       for(const result of review.inventory){
         const work=await repo.findWorkProduct(tx,task.companyId,result.workProductId,{lock:true});
-        if(!work || work.createdByTaskId!==task.id || work.externalRef!==PREFIX+result.key ||
+        if(!result.revisionId || !work || work.createdByTaskId!==task.id || work.externalRef!==PREFIX+result.key ||
             isOut(work) || work.stopReason || work.finalPolicyId || work.businessFunctionId!==closed.businessFunctionId)
           throw new ConflictError("Delivery state changed for "+result.key);
         const type=await typeOf(tx,task.companyId,work.typeId);
@@ -478,8 +484,7 @@ export function createStageMoves(deps: StageMoveDeps) {
         const end=next[0];
         if(next.length!==1 || !end || end.ownerAgentId || !isTerminal(graph,end))
           throw new ConflictError("This result needs a stage task: "+result.key);
-        await deliveryAuthorization(tx,work);
-        const outcome=await moveTo(tx,work,type,graph,end,false,by,null,task.id,null);
+        const outcome=await moveTo(tx,work,type,graph,end,false,by,null,task.id,null,result.revisionId);
         if(!outcome.workProduct.closedAt || outcome.workProduct.sentOutAt || outcome.workProduct.approvedRevisionId!==result.revisionId)
           throw new ConflictError("Could not close reviewed revision of "+result.key);
       }

@@ -2047,7 +2047,7 @@ it("returns the original catalog introduction after a retried start", async () =
 });
 
 it("starts one tracked assignment for an open brief and leaves declared workflows alone", async () => {
-  const lab = await createTestContext({ singleOwner: true }, { databaseSuffix: "owner" });
+  const lab = await createTestContext({ singleOwner: true, assignmentDelivery: false }, { databaseSuffix: "owner" });
   try {
     const company = await createCompany(lab);
     const user = { kind: "user" as const, id: lab.operator.id };
@@ -2141,7 +2141,7 @@ it("saves separate inbox results on the team without dispatching more production
   const instanceDir = root + "/alias";
   await mkdir(root + "/actual");
   await symlink(root + "/actual", instanceDir);
-  const lab = await createTestContext({ singleOwner: true, instanceDir }, { databaseSuffix: "inboxresults" });
+  const lab = await createTestContext({ singleOwner: true, assignmentDelivery: false, instanceDir }, { databaseSuffix: "inboxresults" });
   try {
     const company = await createCompany(lab);
     const made = await lab.services.solutions.instantiate(
