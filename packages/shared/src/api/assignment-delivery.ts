@@ -14,13 +14,17 @@ export const DeliverySpecV1 = z.object({
 export type DeliverySpecV1 = z.infer<typeof DeliverySpecV1>;
 const write = { operationId:z.uuid(), baseRevisionId:z.uuid().nullable() };
 export const deliveryInputs = {
-  read_delivery: {},
+  read_delivery: {key:key.optional()},
+  request_delivery_review:{},
+  record_delivery_review:{decision:z.enum(["accept","changes"]),assessment:text},
   set_delivery_spec: { ...write, spec:DeliverySpecV1, reason:text.max(500) },
   save_work_product: { ...write, key, title, note:text.max(500), body:z.string().trim().min(1).max(500000).optional(),
     path:text.max(1024).optional(), description:text.optional(), initialSpec:DeliverySpecV1.optional() },
 };
 export const DeliveryAction = z.discriminatedUnion("action", [
-  z.object({action:z.literal("read_delivery")}),
+  z.object({action:z.literal("read_delivery"),...deliveryInputs.read_delivery}),
+  z.object({action:z.literal("request_delivery_review")}),
+  z.object({action:z.literal("record_delivery_review"),...deliveryInputs.record_delivery_review}),
   z.object({action:z.literal("set_delivery_spec"),...deliveryInputs.set_delivery_spec}),
   z.object({action:z.literal("save_work_product"),...deliveryInputs.save_work_product})
     .refine(i => !!i.path !== !!i.body, "Choose either body or path"),

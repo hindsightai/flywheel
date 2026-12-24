@@ -2,7 +2,7 @@ import type { DeliveryAction } from "@hindsightai/shared";
 import { documents } from "@hindsightai/db";
 import { findCompanyById } from "../repos/companies";
 import { assignmentPhase } from "../repos/runs";
-import { SPEC, PREFIX, digest, deliveryInventory, deliveryDocument, type SpecRecord } from "./assignment-delivery";
+import { REVIEW, directionHash, inspectDelivery, type ReviewRecord, SPEC, PREFIX, digest, deliveryInventory, deliveryDocument, type SpecRecord } from "./assignment-delivery";
 import { productBaselines } from "../repos/owner-decision-baselines";
 import { notifyOrganization } from "../repos/organization-notify";
 import { findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
@@ -583,7 +583,60 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
           throw new ConflictError("Only the active assignment owner can deliver.");
         await assertItsTeam(p,functionId,tx);
         const inventory=await deliveryInventory(tx,task);
-        if(input.action==="read_delivery") return inventory;
+        const previous=(await deliveryDocument<ReviewRecord>(tx,task,REVIEW))?.value;
+        const persist=async (review:ReviewRecord)=>{
+          await deps.documents.upsertWithin(tx,p.companyId,{ownerKind:"task",ownerId:taskId,key:REVIEW,
+            title:"Delivery review",body:JSON.stringify(review),summary:review.assessment??"Review requested"},by,{taskId,deliveryRecord:true});
+          return {generation:review.generation,status:review.status};
+        };
+        const wake=async (detail:string)=>{
+          const outcome=await deps.wakes.enqueue(tx,{companyId:p.companyId,agentId:p.agentId,taskId,
+            reason:"scheduled",detail,forceFreshSession:true,requestedBy:by,payload:{note:"Inspect read_delivery before continuing."}});
+          if(outcome.kind==="refused") throw new ConflictError("Could not start the next session: "+outcome.reason);
+        };
+        if(input.action==="read_delivery"){
+          if(!input.key) return {...inventory,review:previous??null};
+          const item=inventory.items.find(i=>i.key===input.key);
+          const revision=item?.revisionId && await findRevisionById(tx,p.companyId,item.revisionId);
+          if(!item || !revision) throw new ConflictError("No saved item with that key.");
+          if(previous?.status==="reviewing" && previous.ownerRun!==p.runId){
+            const reads=previous.reviewerRun===p.runId?previous.reads:{};
+            await persist({...previous,reviewerRun:p.runId,reads:{...reads,[item.key]:revision.id}});
+          }
+          return {...item,body:revision.body};
+        }
+        if(input.action==="request_delivery_review"){
+          const info=await inspectDelivery(tx,task,inventory);
+          if(previous?.status==="reviewing" && previous.snapshot===info.snapshot)
+            return {generation:previous.generation,status:previous.status};
+          if(previous?.status==="unresolved" && previous.direction===info.direction)
+            throw new ConflictError("Unresolved delivery. Record the gap and wait for guidance.");
+          const generation=(previous?.generation??0)+1;
+          const result=await persist({...info,status:"reviewing",generation,ownerRun:p.runId,
+            corrections:previous?.direction===info.direction?previous.corrections:0,reads:{}});
+          await wake("delivery-review:"+taskId+":"+generation);
+          return result;
+        }
+        if(input.action==="record_delivery_review"){
+          if(!previous || previous.ownerRun===p.runId || previous.status!=="reviewing")
+            throw new ConflictError("A fresh review session is required.");
+          const direction=await directionHash(tx,task);
+          if(previous.direction!==direction) throw new ConflictError("User direction changed. Reread and request a fresh review.");
+          if(input.decision==="changes"){
+            const corrections=previous.corrections+1;
+            const result=await persist({...previous,reviewerRun:p.runId,assessment:input.assessment,
+              status:corrections>1?"unresolved":"changes",corrections});
+            if(corrections===1) await wake("delivery-correction:"+taskId+":"+previous.generation);
+            return result;
+          }
+          const info=await inspectDelivery(tx,task,inventory);
+          if(previous.reviewerRun!==p.runId || info.inventory.some(i=>previous.reads[i.key]!==i.revisionId))
+            throw new ConflictError("Read each current result using read_delivery with its key before accepting.");
+          return persist({...previous,...info,status:"accepted",assessment:input.assessment});
+        }
+        if(previous?.status==="reviewing" && previous.ownerRun===p.runId)
+          throw new ConflictError("The reviewer owns this delivery now.");
+
         const setSpec=async(record:SpecRecord)=>{
           const prior=await deliveryDocument<SpecRecord>(tx,task,SPEC);
           if(prior?.value.operationId===record.operationId){

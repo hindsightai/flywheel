@@ -1,6 +1,6 @@
 import { it, expect } from "vitest";
 import { createTestContext } from "../support/harness";
-import { createCompany, boundAgent, startRun } from "../support/fixtures";
+import { createCompany, boundAgent, startRun, finishRun } from "../support/fixtures";
 import { tasks, workProducts, newId } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { assignmentPhase } from "../../src/repos/runs";
@@ -39,8 +39,23 @@ it("starts one task with zero products and resumes without a draft after flag ro
   expect((await send({...save,body:"Changed"})).status).toBe(409);
   expect((await send({...save,operationId:newId()})).status).toBe(409);
   expect((await send({...save,key:"extra",operationId:newId()})).status).toBe(409);
+  const handoff={action:"request_delivery_review"};
+  expect((await send(handoff)).status).toBe(409);
   const other=await call({...save,key:"checklist",title:"checklist",body:"Bring boots.",operationId:newId()});
   expect(other.workProductId).not.toBe(a.workProductId);
   expect((await call({action:"read_delivery"})).items).toHaveLength(2);
+  const requested=await call(handoff);
+  expect((await call(handoff)).generation).toBe(requested.generation);
+  const approve={action:"record_delivery_review",decision:"accept",assessment:"Both open independently with actionable field information."};
+  expect((await send(approve)).status).toBe(409);
+  await finishRun(lab,owner.id);
+  const reviewer = await startRun(lab,id,by.id,task!.id);
+  expect(await assignmentPhase(lab.db,id,task!.id)).toMatchObject({kind:"deliveryReview"});
+  expect((await send(approve,reviewer.id)).status).toBe(409);
+  const read=(key:string)=>call({action:"read_delivery",key},reviewer.id);
+  expect((await read("map")).body).toBe("Enter north.");
+  expect((await send(approve,reviewer.id)).status).toBe(409);
+  await read("checklist");
+  expect((await call(approve,reviewer.id)).status).toBe("accepted");
  } finally {await lab.close();}
 },60000);

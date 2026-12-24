@@ -319,7 +319,13 @@ export async function assignmentPhase(db: Executor, companyId: string, taskId: s
     .where(and(eq(taskActivity.companyId, companyId), eq(taskActivity.taskId, taskId),
       eq(taskActivity.kind, "created"), sql`${taskActivity.data}->>'directAssignment' = 'true'`)).limit(1);
   if (!direct) return null;
-  if (direct.data?.assignmentMode === "delivery-v1") return {kind:"owner"} as const;
+  if (direct.data?.assignmentMode === "delivery-v1") {
+    const [review]=await db.select({body:documentRevisions.body}).from(documents)
+      .innerJoin(documentRevisions,eq(documentRevisions.id,documents.currentRevisionId))
+      .where(and(eq(documents.companyId,companyId),eq(documents.ownerKind,"task"),eq(documents.ownerId,taskId),eq(documents.key,"assignment-review-v1")));
+    const status=review && JSON.parse(review.body).status;
+    return status==="reviewing" || status==="accepted" ? {kind:"deliveryReview"} as const : {kind:"owner"} as const;
+  }
   if (!legacy) return null;
   const [first] = await db.select({ id: runs.id, result: runs.result }).from(runs)
     .where(and(eq(runs.companyId, companyId), eq(runs.taskId, taskId), eq(runs.status, "completed")))
