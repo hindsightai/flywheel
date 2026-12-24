@@ -1246,6 +1246,10 @@ it("turns the first successful owner run into a durable assignment for one fresh
     expect(reviewer.env.FLYWHEEL_TASK_ID).toBe(writer.env.FLYWHEEL_TASK_ID);
     expect(reviewer.prompt).toContain("No purchases.");
     expect(reviewer.prompt).not.toContain("Done.");
+    for (const call of [writer, reviewer]) {
+      expect(call.prompt.split("Estimate reorder timing. No purchases.")).toHaveLength(2);
+      expect(call.prompt).toContain("What the boss chose");
+    }
     expect(reviewer.systemPrompt).toContain("original request");
     expect(reviewer.systemPrompt).not.toContain("READY_FOR_REVIEW");
     for (const call of [draft!, writer, reviewer]) {
