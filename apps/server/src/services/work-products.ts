@@ -27,7 +27,7 @@ import * as reads from "../repos/work-product-reads";
 import * as repo from "../repos/work-products";
 import { identityFieldOf, validateTaskFields } from "./deliverable-fields";
 import { hoursAfterSentOut, isEarly, type ReadingWorkProduct } from "./measure-value";
-import { graphOf } from "./stage-graph";
+import { graphOf, typeOf } from "./stage-graph";
 import { pilotGateWithin, recordPilotWithin } from "./getting-started";
 import { actorOf, type ScheduledStart, type StageMoves, type WorkProductOutcome, type WrittenStageTask } from "./stage-moves";
 
@@ -368,6 +368,17 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     });
   }
 
+  function inboxDestination(graph: repo.StageGraph | null, by: RequestActor | null) {
+    const first = graph?.stages[0];
+    if (!graph || !first || by?.kind !== "agent" || first.ownerAgentId !== by.id)
+      throw new ConflictError("Only the first stage owner can save an inbox result directly.");
+    const next = repo.forwardOf(graph, first.id);
+    const end = next[0];
+    if (next.length !== 1 || !end || end.ownerAgentId || !repo.isTerminal(graph, end))
+      throw new ConflictError("This work requires its normal stage tasks.");
+    return { from: first.id, to: end.id };
+  }
+
   const service = {
     confirmPublication(companyId: string, id: string, input: ConfirmPublication, actor: RequestActor) {
       return recordPublication(companyId, id, { kind: "operator", actor, input });
@@ -492,6 +503,16 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       validateTaskFields((type.fields as DeliverableField[] | null) ?? [], fields, true);
     },
 
+    /** An inbox thread has no production task to finish. Use the normal delivery checks on first save. */
+    async finishInboxResultWithin(tx: Executor, row: repo.WorkProductRow, by: RequestActor) {
+      const type = await typeOf(tx, row.companyId, row.typeId);
+      const end = inboxDestination(await graphOf(tx, type), by);
+      if (type.completedBy !== "internal_assignment" || row.finalPolicyId || row.stageId !== end.from)
+        throw new ConflictError("This work requires its normal stage tasks.");
+      await deps.moves.moveWithin(tx, { companyId: row.companyId, workProductId: row.id,
+        toStageId: end.to, by, taskId: row.createdByTaskId });
+    },
+
     /**
      * A new work product. Its fields are checked against its type. It starts in the first stage of the
      * type. The owner of that stage gets the task that the creator wrote.
@@ -513,6 +534,8 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       // The item on the schedule is the first task, so a scheduled create needs the task for every type.
       if (input.sharedAssignment && (type.completedBy !== "internal_assignment" || !input.createdByTaskId || input.scheduled || task || !first?.ownerAgentId))
         throw new ValidationError("Only a direct assignment can share its production task.");
+      const inbox = input.sharedAssignment && input.externalRef?.startsWith("inbox-result:");
+      if (inbox) inboxDestination(graph, input.by);
       if (!input.sharedAssignment && (first?.ownerAgentId || input.scheduled) && !(task?.title && task.description)) throw new ValidationError(`The server created no work product. The call gave no title and description of the task of ${first?.name ?? type.label}.`, { field: "task", ...(first ? { stage: first.name } : {}) });
       if (!first?.ownerAgentId && !input.scheduled && task) throw new ValidationError(`${type.label} has no first stage with an owner, so it takes no task.`, { field: "task" });
       const by = actorOf(input.by);
@@ -547,6 +570,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
         createdByTaskId: input.createdByTaskId ?? null,
       });
       workProduct.finalPolicyId = await pinCurrentEvidencePolicy(tx,input.companyId,workProduct);
+      if (inbox && workProduct.finalPolicyId) throw new ConflictError("This work requires its normal stage tasks.");
       if (input.commitmentApprovalId) await tx.insert(workProductCommissions)
         .values({companyId:input.companyId,workProductId:workProduct.id,approvalId:input.commitmentApprovalId});
       if (pilotRow) await recordPilotWithin(tx, pilotRow, workProduct.id);

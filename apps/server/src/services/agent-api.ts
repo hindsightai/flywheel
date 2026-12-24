@@ -85,7 +85,7 @@ export interface AgentApiServiceDeps {
   /** Task 3.15: a review is a request to approve, and a block that needs the person is a request to answer. */
   requests: Pick<InteractionService, "requestFromAgent" | "ask">;
   /** Spec 2026-11-03: an agent creates, moves, reads and edits work products through its own door. */
-  workProducts: Pick<WorkProductService, "createWithin" | "openWithIdentity" | "list" | "get" | "patch">;
+  workProducts: Pick<WorkProductService, "createWithin" | "finishInboxResultWithin" | "openWithIdentity" | "list" | "get" | "patch">;
   moves: Pick<StageMoves, "moveWithin" | "stopWithin" | "afterStop">;
   /** Plan Part F, Task F2: a failed check of a send-back is counted after the commit. */
   reviews?: Pick<ReviewService, "afterFailures"> | undefined;
@@ -431,6 +431,9 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     if (artifact && !file) await tx.insert(artifacts).values({ ...artifact, kind: "document", documentId: row.id });
     const receipt = { documentId: row.id, revisionId: row.currentRevisionId!, agentId: p.agentId, operationId: input.operationId, fingerprint, artifactId };
     await tx.insert(documentWriteOperations).values(receipt);
+    if (!currentRevisionId && locked.externalRef?.startsWith("inbox-result:") && locked.createdByTaskId === p.taskId) {
+      await deps.workProducts.finishInboxResultWithin(tx, locked, {kind:"agent", id:p.agentId, runId:p.runId});
+    }
     await notifyOrganization(tx, { source: "revision", companyId: p.companyId, id: receipt.revisionId });
     return receipt;
   }
@@ -939,7 +942,10 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         if (open) return { id: open, reused: true };
         assertCapacityWaitEnded(task);
         try {
-          const created = await deps.workProducts.createWithin(tx, { companyId: p.companyId, functionId: type.businessFunctionId, typeId: type.id, title: input.title, fields: input.fields, source: "agent", by: actor, createdByTaskId: p.taskId, commitmentApprovalId, task: input.task ?? null, scheduled: null });
+          const inbox = !input.task && type.completedBy === "internal_assignment" && task?.conversationAgentId === p.agentId && !task.workProductId;
+          const created = await deps.workProducts.createWithin(tx, {
+            ...(inbox && { sharedAssignment: true, externalRef: "inbox-result:" + newId() }),
+            companyId: p.companyId, functionId: type.businessFunctionId, typeId: type.id, title: input.title, fields: input.fields, source: "agent", by: actor, createdByTaskId: p.taskId, commitmentApprovalId, task: input.task ?? null, scheduled: null });
           return { id: created.workProduct.id, reused: false };
         } catch (error) {
           if (!(error instanceof WorkProductCapacityError)) throw error;
@@ -1053,24 +1059,27 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
      * stage owner and an agent with an open task of the work product write it. The note says what changed.
      */
     async writeDeliverable(p: BoundAgent, input: WriteDeliverableInput): Promise<DeliverableRead> {
-      const workProduct = await workProductOfCall(p, input.workProductId);
+      const explicit = input.additionalResult ? null : await workProductOfCall(p, input.workProductId);
       const { receipt, id } = await db.transaction(async tx => {
-        let target = workProduct;
-        if (input.additionalResult) {
+        let target = explicit;
+        if (!target) {
           if (!p.taskId || input.workProductId || input.baseRevisionId !== null || !input.title?.trim() || !input.operationId)
             throw new ValidationError("Create an additional result with a title, a new operationId, null baseRevisionId and no workProductId.");
           const task = await lockTask(tx, p.companyId, p.taskId);
-          const primary = await findWorkProduct(tx, p.companyId, workProduct.id, { lock: true });
-          if (!primary || primary.closedAt || primary.sentOutAt || primary.stopReason || primary.finalPolicyId ||
-              task?.workProductId !== primary.id || task.workProductStageId !== primary.stageId ||
-              task.assigneeKind !== "agent" || task.assigneeId !== p.agentId || task.status !== "in_progress")
+          if (!task) throw new NotFoundError("Task not found");
+          const inbox = !task.workProductId && task.conversationAgentId === p.agentId;
+          const primary = task.workProductId && await findWorkProduct(tx, p.companyId, task.workProductId, { lock: true });
+          if (!inbox && (!primary || primary.closedAt || primary.sentOutAt || primary.stopReason || primary.finalPolicyId ||
+              task.workProductStageId !== primary.stageId || task.assigneeKind !== "agent" ||
+              task.assigneeId !== p.agentId || task.status !== "in_progress"))
             throw new ConflictError("Only the active assignment owner can add a result.");
-          await assertItsTeam(p, primary.businessFunctionId, tx);
-          const ref = "assignment-result:" + input.operationId;
+          const basis = primary ? {businessFunctionId:primary.businessFunctionId, id:primary.typeId} : await typeOfNewWorkProduct(p, {});
+          await assertItsTeam(p, basis.businessFunctionId, tx);
+          const ref = (inbox ? "inbox-result:" : "assignment-result:") + input.operationId;
           const [existing] = await tx.select().from(workProducts).where(and(eq(workProducts.companyId, p.companyId),
             eq(workProducts.createdByTaskId, task.id), eq(workProducts.externalRef, ref)));
           target = existing ?? (await deps.workProducts.createWithin(tx, {
-            companyId: p.companyId, functionId: primary.businessFunctionId, typeId: primary.typeId,
+            companyId: p.companyId, functionId: basis.businessFunctionId, typeId: basis.id,
             title: input.title, source: "agent", by: { kind: "agent", id: p.agentId, runId: p.runId },
             createdByTaskId: task.id, externalRef: ref, task: null, scheduled: null, sharedAssignment: true,
           })).workProduct;

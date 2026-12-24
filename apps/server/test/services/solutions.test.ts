@@ -2133,3 +2133,109 @@ it("checks single-owner eligibility by declarations, including the number of lea
   expect(canStartDirectly({ ...custom, roles: [{ ...lead, count: 2, models: [...lead.models, ...lead.models] }] })).toBe(false);
   expect(canStartDirectly({ ...custom, reports: RUN_A_YOUTUBE_CHANNEL.reports })).toBe(false);
 });
+
+it("saves separate inbox results on the team without dispatching more production tasks", async () => {
+  const { mkdir, writeFile, realpath, rm, symlink, mkdtemp } = await import("node:fs/promises");
+  const { agentWorkDir } = await import("../../src/runtime/workdir");
+  const root = await mkdtemp((await import("node:os")).tmpdir() + "/inbox-results-");
+  const instanceDir = root + "/alias";
+  await mkdir(root + "/actual");
+  await symlink(root + "/actual", instanceDir);
+  const lab = await createTestContext({ singleOwner: true, instanceDir }, { databaseSuffix: "inboxresults" });
+  try {
+    const company = await createCompany(lab);
+    const made = await lab.services.solutions.instantiate(
+      company.id,
+      "start-from-nothing",
+      {
+        want: "Prepare a field kit for new technicians.",
+        name: "Field onboarding",
+        variables: {},
+      },
+      { kind: "user", id: lab.operator.id },
+    );
+    const agentId = made.agentIds[0]!;
+    const { id: taskId } = await lab.services.mail.compose(company.id, lab.operator.id, {
+      agentId,
+      subject: "Extra references",
+      body: "Save a checklist and a printable map.",
+      deliveryKey: newId(),
+    });
+    const [mail] = await lab.db.select().from(tasks).where(eq(tasks.id, taskId));
+    const [initial] = await lab.db.select().from(tasks).where(eq(tasks.id, made.taskIds[0]!));
+    expect.soft(mail!.issuingNamespaceId).toBe(initial!.issuingNamespaceId);
+    expect(mail!.workProductId).toBeNull();
+    const key = await lab.services.keys.issueForAgent(company.id, agentId, "test", "standing");
+    const headers = boundAgent(key.token, (await startRun(lab, company.id, agentId, taskId)).id);
+    const extra = {
+      additionalResult: true,
+      title: "Safety checklist",
+      body: "Bring boots.",
+      note: "Ready",
+      operationId: newId(),
+      baseRevisionId: null,
+    };
+    const write = () => lab.request("PUT", "/api/v1/agents/me/deliverable", extra, headers);
+    const response = await write();
+    expect.soft(response.status, await response.clone().text()).toBe(200);
+    const created = await lab.request(
+      "POST",
+      "/api/v1/agents/me/work-products",
+      {
+        functionId: made.businessFunctionId,
+        title: "Site map",
+        fields: {},
+      },
+      headers,
+    );
+    expect(created.status, await created.clone().text()).toBe(201);
+    const workProductId = (await created.json()).id;
+    const dir = agentWorkDir({ instanceDir, companyId: company.id, taskId });
+    await mkdir(dir, { recursive: true });
+    try {
+      await writeFile(dir + "/map.html", "<!doctype html><h1>Site map</h1>");
+      const upload = await lab.request(
+        "POST",
+        "/api/v1/agents/me/artifacts",
+        {
+          title: "Site map",
+          workProductId,
+          deliverable: true,
+          path: await realpath(dir + "/map.html"),
+          baseRevisionId: null,
+          operationId: newId(),
+          text: "Printable site map",
+        },
+        headers,
+      );
+      expect(upload.status, await upload.clone().text()).toBe(201);
+      const { asset } = await upload.json();
+      const download = await lab.app.request("/api/v1/assets/" + asset.id + "/content");
+      expect(download.headers.get("content-disposition")).toContain("attachment");
+      expect(await download.text()).toBe("<!doctype html><h1>Site map</h1>");
+      expect(asset).toMatchObject({ filename: "map.html", contentType: "application/octet-stream" });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+    expect((await write()).status).toBe(200);
+    const results = await lab.db.select().from(workProducts).where(eq(workProducts.createdByTaskId, taskId));
+    expect(results).toHaveLength(2);
+    const library = await lab.services.workProducts.list(company.id, { library: true, functionId: made.businessFunctionId, limit: 20 });
+    expect(library.items.map((item) => item.id).sort()).toEqual(results.map((r) => r.id).sort());
+    for (const result of results) {
+      expect(await lab.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.workProductId, result.id))).toMatchObject([
+        { terminalOutcome: "completed" },
+      ]);
+    }
+    for (const result of results)
+      expect(result).toMatchObject({ closedAt: expect.any(Date), approvedRevisionId: expect.any(String), sentOutAt: null });
+    expect(
+      (await lab.db.select().from(tasks).where(eq(tasks.companyId, company.id))).filter(
+        (t) => results.some((w) => w.id === t.workProductId) && t.workProductStageId,
+      ),
+    ).toHaveLength(0);
+  } finally {
+    await lab.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
