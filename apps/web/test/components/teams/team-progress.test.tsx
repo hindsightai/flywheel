@@ -193,7 +193,7 @@ describe("TeamProgress", () => {
     renderWithProviders(<FunctionDashboardWidgets fn={fn} layout={layout} teamSlug="support" />, {company:company()});
     expect(await screen.findByRole("link",{name:"One"})).toBeVisible();
     expect(screen.getAllByText("Severity")[0]).toBeVisible();
-    if (view === "cards") expect(screen.getByTestId("team-deliverables").querySelector("a")).toHaveAttribute("href",`/c/acme/teams/support/work?function=${fn.id}&type=${type.id}`);
+    if (view === "cards") expect(within(screen.getByTestId("team-deliverables")).getByRole("link", { name: "View all" })).toHaveAttribute("href",`/c/acme/teams/support/work?function=${fn.id}&type=${type.id}`);
     expect(screen.getByText("Replace the retired response time measure.")).toBeVisible();
     fireEvent.click(screen.getByRole("button",{name:"Next"}));
     expect(await screen.findByRole("link",{name:"Three"})).toHaveAttribute("href",`/c/acme/work/${cases[2]!.id}`);

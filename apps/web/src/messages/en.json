@@ -4638,7 +4638,7 @@
     "deliverables": {
       "confirmedByDate": "Confirmed by {date}",
       "title": "What the team made",
-      "all": "All published work",
+      "all": "View all",
       "inStage": "In {stage}. Nothing to watch yet.",
       "noFile": "Nothing to watch yet.",
       "workDetails": "Work details",

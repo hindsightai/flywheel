@@ -128,9 +128,11 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
   }
 
   const internal = hasInternalResults(team.functions);
+  // An internal cut is already a finished result. An empty publication tab can imply it is missing.
+  const visibleTabs = internal && tabs.some(tab => tab.items.length) ? tabs.filter(tab => tab.items.length) : tabs;
   const total = tabs.reduce((count, tab) => count + tab.items.length, 0);
   const chosen =
-    tabs.find((tab) => tab.type.id === typeId) ??
+    visibleTabs.find((tab) => tab.type.id === typeId) ??
     tabs.find((tab) => tab.items.length > 0) ??
     tabs[0] ??
     null;
@@ -153,13 +155,13 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
           ) : null}
         </header>
 
-        {tabs.length > 1 ? (
+        {visibleTabs.length > 1 ? (
           <div
             className="flex flex-wrap gap-1 border-b border-border"
             role="tablist"
             aria-label={t("types")}
           >
-            {tabs.map((tab) => {
+            {visibleTabs.map((tab) => {
               const on = tab.type.id === chosen?.type.id;
               return (
                 <button
