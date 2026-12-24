@@ -1,10 +1,14 @@
 import { expect, it } from "vitest";
 import { compilePackage } from "@hindsightai/shared";
-import { shippedPackage } from "../src/shipped-packages";
+import { assignmentPackage, shippedPackage } from "../src/shipped-packages";
 
 it("gives a single Producer local production and retains the approved external release path", () => {
   const trial = shippedPackage("pilot/video-production");
   expect(trial).toBeDefined();
+  expect(assignmentPackage("run-a-youtube-channel")).toBe(trial);
+  expect(assignmentPackage("hindsight/run-a-youtube-channel")).toBe(trial);
+  const pinned = "hindsight/run-a-youtube-channel@1.0.3";
+  expect(assignmentPackage(pinned)).toBe(shippedPackage(pinned));
   const { solution: team, skills } = compilePackage(trial!);
   const stable = compilePackage(shippedPackage("run-a-youtube-channel")!).solution;
   expect(team.roles).toMatchObject([{ key: "producer", lead: true, codeAccess: true, canHire: false }]);

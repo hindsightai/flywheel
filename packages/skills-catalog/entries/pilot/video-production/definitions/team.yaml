@@ -1,9 +1,8 @@
 key: video-production
 identity:
-  name: Produce a video (pilot)
+  name: Run a YouTube channel
   functionName: Video production
-  oneLine: Produce a finished video for the requested audience. Deliver a playable MP4 for internal review. Use
-    the local production skill and inspect the rendered file.
+  oneLine: Start with a finished video on your topic. Review it privately and choose when to publish.
   forWho: For a channel owner who wants a finished cut before deciding whether to publish it. The Producer runs
     code locally to render and check the video.
   category: marketing
@@ -395,6 +394,7 @@ routines:
 suggestedRoutines: []
 documents: []
 knowledge: producing-a-video
+assignmentMedia: video
 startingWork:
   asksWhatToDo: true
   asks: []

@@ -1,7 +1,7 @@
 import { ASSIGNMENT_CHARTER, canStartDirectly, supportsAssignmentDelivery, PLANNING_METHODS } from "./single-owner";
 import { createPackageUpgradeService } from "./package-upgrades";
 import { compilePackage, SolutionInstantiate as parsePick, type PackageApplyRequest, type PackagePreviewRequest, type EffectiveDefinition } from "@hindsightai/shared";
-import { packageCatalogSkill, shippedPackage, shippedPackages } from "@hindsightai/skills-catalog";
+import { assignmentPackage, packageCatalogSkill, shippedPackage, shippedPackages } from "@hindsightai/skills-catalog";
 import { packageApplyReceipts } from "@hindsightai/db";
 import { activePackage, recordInstallation, resolvePackageRelease } from "./package-installations";
 import { packageDigest, planPackage, previewPackage, readPlanContext } from "./package-plans";
@@ -440,8 +440,13 @@ export function roleHarnessOf(role: SolutionRole, kind: string, granted: boolean
 export function createSolutionService(deps: SolutionServiceDeps) {
   const { db, log } = deps;
 
+  const defaultPackage = (key: string) => deps.singleOwner && deps.assignmentDelivery ? assignmentPackage(key) : shippedPackage(key);
+  function installReleaseId(key: string) {
+    return key.includes("@") ? key : defaultPackage(key)?.manifest.id ?? key;
+  }
+
   function solutionOr404(key: string): Solution {
-    const release = shippedPackage(key);
+    const release = defaultPackage(key);
     const solution = release ? compilePackage(release).solution : findSolution(key);
     if (!solution) throw new NotFoundError("No solution with that key", { solutionKey: key });
     return solution;
@@ -630,7 +635,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     const resultType: DeliverableTypeCreate = {
       key: resultKey,
       label: "Result", fields: [], completedBy: "internal_assignment", isDeliverable: true,
-      deliverableMedia: null, maxBytes: null, resultAfterHours: null,
+      deliverableMedia: solution.assignmentMedia ?? null, maxBytes: null, resultAfterHours: null,
     };
 
     let choice = input.team ?? null;
@@ -1128,7 +1133,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
   }
 
   async function installDefaultWithin(tx: Executor, companyId: string, key: string, solution: Solution, input: PickInput, actor: RequestActor, prepared: PreparedPick) {
-    const release = shippedPackage(key);
+    const release = defaultPackage(key);
     if (!release) return instantiateWithin(tx, companyId, solution, input, actor, prepared.harness, prepared.known);
     const context = await readPlanContext(tx, { releaseId:key, companyId });
     const plan = planPackage(context, release);
@@ -1165,13 +1170,15 @@ export function createSolutionService(deps: SolutionServiceDeps) {
 
     /** The catalog. One entry in P2. */
     list(): SolutionSummary[] {
+      const represented = new Set<string>();
       const entries = solutionSummaries().map(entry => {
-        const release = shippedPackage(entry.key);
+        const release = defaultPackage(entry.key);
+        if (release) represented.add(release.manifest.id);
         return release ? solutionSummary(compilePackage(release).solution) : entry;
       });
       for (const release of shippedPackages()) {
         if (release.manifest.id === "hindsight/" + release.definition.key && findSolution(release.definition.key)) continue;
-        if (shippedPackage(release.manifest.id)?.digest === release.digest) {
+        if (!represented.has(release.manifest.id) && shippedPackage(release.manifest.id)?.digest === release.digest) {
           entries.push({ ...solutionSummary(compilePackage(release).solution), catalogPackageId: release.manifest.id });
         }
       }
@@ -1181,7 +1188,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
 
     get(key: string): Solution {
       const solution = solutionOr404(key);
-      const release = shippedPackage(key);
+      const release = defaultPackage(key);
       return release ? { ...solution, catalogPackageId:release.manifest.id } : solution;
     },
 
@@ -1191,6 +1198,11 @@ export function createSolutionService(deps: SolutionServiceDeps) {
      */
     async instantiate(organization: string | ((tx:Executor) => Promise<string>), solutionKey: string, input: PickInput, actor: RequestActor): Promise<SolutionInstantiated> {
       const solution = solutionOr404(solutionKey);
+      // A form opened before the catalog switched may have offered only an instructions box.
+      if (solution.startingWork.asksWhatToDo && !input.want?.trim() && input.additionalInstructions?.trim()
+          && shippedPackage(solutionKey)?.definition.startingWork.asksWhatToDo === false) {
+        input = { ...input, want: input.additionalInstructions, additionalInstructions: undefined };
+      }
       // Read before the transaction opens: a probe inside it would hold the company lock while it ran.
       const prepared = await prepare(input);
       let replay = false;
@@ -1229,7 +1241,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     },
 
     async previewPackage(input: PackagePreviewRequest) {
-      return previewPackage(await readPlanContext(db,input),await resolvePackageRelease(db,input.releaseId),input.selection,input.targets);
+      return previewPackage(await readPlanContext(db,input),await resolvePackageRelease(db,installReleaseId(input.releaseId)),input.selection,input.targets);
     },
 
     async applyPackage(request: PackageApplyRequest, actor: RequestActor, companyWithin: (tx: Executor) => Promise<{id:string;created:boolean}>) {
@@ -1249,7 +1261,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
           if (receipt.actorId !== actor.id || receipt.inputDigest !== inputDigest) throw new ConflictError("This request key was used for a different installation");
           return {result:receipt.result};
         }
-        const release = await resolvePackageRelease(tx,choices.releaseId);
+        const release = await resolvePackageRelease(tx,installReleaseId(choices.releaseId));
         const context = await readPlanContext(tx,{...choices,companyId});
         const plan = planPackage({...context,companyId:created ? undefined : companyId},release,choices.selection,choices.targets);
         if (plan.preview.digest !== previewDigest) throw new ConflictError("The installation preview has changed. Refresh the preview.");
