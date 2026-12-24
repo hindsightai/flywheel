@@ -1080,7 +1080,8 @@ export function createTaskService(deps: TaskServiceDeps) {
       if (!(await findTeam(tx, companyId, input.teamId))) throw new NotFoundError("Team not found in this organization", { field: "teamId" });
       ownerTeam = input.teamId;
     }
-    if (!ownerTeam && assigneeAgentId && !extra.mailSubject) ownerTeam = (await findAgent(tx, companyId, assigneeAgentId))?.teamId ?? null;
+    // Mail has no implied business function, but its recipient still belongs to a team.
+    if (!ownerTeam && assigneeAgentId) ownerTeam = (await findAgent(tx, companyId, assigneeAgentId))?.teamId ?? null;
     const { identifier, issuingNamespaceId } = await allocateIdentifier(tx, companyId, ownerTeam ?? null);
     const id = newId();
     const assignee = actorPair(assigneeActor);
