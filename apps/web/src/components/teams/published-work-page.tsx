@@ -28,7 +28,7 @@ import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { WorkTable } from "@/components/teams/work-table";
-import { workProductPath } from "@/components/work-products/part-of-chip";
+import { resultPath } from "@/components/work-products/part-of-chip";
 import { SentOutCard } from "@/components/work-products/sent-out-card";
 
 /** The most work products the gallery reads. The server caps one list at 500. */
@@ -197,7 +197,7 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
             atLabel={t(internal ? "completedColumn" : "publishedColumn")}
             rows={chosen.items.map((item) => ({
               item: { id: item.id, title: item.title },
-              href: workProductPath(company.slug, item.id),
+              href: resultPath(company.slug, item),
               functionName: item.function.name,
               state: item.type.label,
               waitingOn: null,

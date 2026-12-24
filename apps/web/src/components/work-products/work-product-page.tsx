@@ -61,7 +61,7 @@ const taskHref = (slug: string, identifier: string): string => `/c/${slug}/tasks
  * the right holds its stage, the type's fields, its newest facts and where it came from. A person can move it to
  * any stage; a move back asks why.
  */
-export function WorkProductPage({ workProductId, initialRevisionId, readPublished }: { readPublished?: boolean; workProductId: string; initialRevisionId?: string | undefined }) {
+export function WorkProductPage({ workProductId, initialRevisionId, readDocument }: { readDocument?: boolean; workProductId: string; initialRevisionId?: string | undefined }) {
   const company = useCompany();
   const delivery = useTranslations("assignmentDelivery");
   const t = useTranslations("workProduct");
@@ -124,15 +124,19 @@ export function WorkProductPage({ workProductId, initialRevisionId, readPublishe
     </PageContainer>;
   }
 
-  if (readPublished && initialRevisionId && item.outcome?.status === "published" &&
-      item.outcome.revisionId === initialRevisionId && current?.id === initialRevisionId &&
+  const publishedEdition = initialRevisionId && item.outcome?.status === "published" &&
+    item.outcome.revisionId === initialRevisionId && current?.id === initialRevisionId;
+  const completedDocument = !initialRevisionId && item.outcome?.status === "completed" &&
+    item.outcome.revisionId && !item.pendingDocumentReview && !item.stopReason;
+  if (readDocument && (publishedEdition || completedDocument) && current &&
       !current.mediaArtifactId && item.deliverable?.format === "markdown") {
     const { title, body } = item.deliverable;
     return <PageContainer>
-      <PageHeader title={t("work")} titleHref={workHref} />
-      {provenance}
+      <PageHeader title={t("work")} titleHref={workHref} actions={
+        <Link className="text-sm text-muted-foreground hover:text-foreground hover:underline" href={`/c/${company.slug}/work/${item.id}` + (initialRevisionId ? `?revision=${initialRevisionId}` : "")}>{t("receipt.history")}</Link>
+      } />
+      {publishedEdition && provenance}
       <article className="mx-auto w-full max-w-[72ch] space-y-6 break-words pb-12">
-        <Link className="text-sm text-primary underline" href={`/c/${company.slug}/work/${item.id}?revision=${initialRevisionId}`}>{t("receipt.history")}</Link>
         {!/^#\s+/.test(body.trimStart()) && <h1 className="text-3xl font-semibold">{title}</h1>}
         <Markdown slug={company.slug} topHeading={2} className="gap-4 text-base leading-7 [&_h2]:mt-5 [&_h2]:text-xl">{body}</Markdown>
       </article>

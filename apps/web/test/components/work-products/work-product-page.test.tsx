@@ -11,7 +11,7 @@ import { WorkProductPage } from "../../../src/components/work-products/work-prod
 
 const detailPath = api(`/companies/${ids.company}/work-products/${workProductIds.first}`);
 
-const render = (detail: WorkProductDetail = workProductDetail(), extra: Parameters<typeof mockFetch>[0] = []) => {
+const render = (detail: WorkProductDetail = workProductDetail(), extra: Parameters<typeof mockFetch>[0] = [], read = false) => {
   const calls = mockFetch([
     { path: api("/me"), body: me() },
     { path: detailPath, body: detail },
@@ -20,10 +20,22 @@ const render = (detail: WorkProductDetail = workProductDetail(), extra: Paramete
     { path: /\/interactions\/[^/]+\/document-review$/, body: { target: null } },
     ...teamRoutes(),
   ]);
-  return { calls, ...renderWithProviders(<WorkProductPage workProductId={workProductIds.first} />, { company: company() }) };
+  return { calls, ...renderWithProviders(<WorkProductPage readDocument={read} workProductId={workProductIds.first} />, { company: company() }) };
 };
 
 describe("WorkProductPage", () => {
+  it("opens the latest completed document with history one click away", async () => {
+    const id = workProductIds.third;
+    const at = "2026-10-30T09:00:00.000Z";
+    render({ ...workProductDetail(), closedAt: at,
+      outcome: { ...publishedOutcome(at), status: "completed", revisionId: id },
+      deliverable: { documentId: ids.document, title: "Field report", body: "Corrected findings.", format: "markdown",
+        revisions: [{ id, number: 2, createdAt: at, author: null, taskId: null, note: null, mediaArtifactId: null, sameFileAs: null }] }
+    }, [], true);
+    expect(await screen.findByText("Corrected findings.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View work history" })).toHaveAttribute("href", "/c/acme/work/" + workProductIds.first);
+    expect(screen.queryByTestId("stage-bar")).toBeNull();
+  });
   it("names the type and the function, and marks the stages in the stage bar", async () => {
     render();
     expect(await screen.findByText("Short video · Example channel")).toBeInTheDocument();

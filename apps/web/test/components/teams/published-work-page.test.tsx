@@ -77,7 +77,7 @@ describe("PublishedWorkPage", () => {
     });
     render({ functions: [fn], workProducts: [card] });
     const link = await screen.findByRole("link", { name: "Field report" });
-    expect(link.getAttribute("href")).toMatch(new RegExp("/work/" + card.id + "$"));
+    expect(link).toHaveAttribute("href", "/c/acme/work/" + card.id + "?read=1");
   });
 
   /** The card draws the deliverable: a small page with its type, its title and its number, then its opening lines. */

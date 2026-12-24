@@ -15,6 +15,7 @@ import { Button, Skeleton } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useCompany } from "@/components/company-context";
 import { ErrorState } from "@/components/error-state";
+import { resultPath } from "@/components/work-products/part-of-chip";
 import { teamHref, workProductHref } from "@/components/nav-items";
 import { useWorkProducts, type WorkProductFilters } from "@/lib/api/work-products";
 import { progressQuery } from "@/lib/api/business-functions";
@@ -321,7 +322,7 @@ function InventoryTable(props: Props) {
                 {rows.map((item) => (
                   <tr key={item.id} className="border-t border-border">
                     <th scope="row" className="py-3 pr-4 text-left font-medium">
-                      <Link className={simple ? "break-words text-base font-semibold hover:underline" : "hover:underline"} href={workProductHref(company.slug, item.id)}>
+                      <Link className={simple ? "break-words text-base font-semibold hover:underline" : "hover:underline"} href={resultPath(company.slug, item)}>
                         {item.preview?.title?.trim() || item.title}
                       </Link>
                       {widget.showPreview && <RowPreview item={item} simple={simple} fields={fields} rows={rows} />}
