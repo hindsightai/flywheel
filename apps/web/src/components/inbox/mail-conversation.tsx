@@ -1,7 +1,8 @@
 "use client";
+import { AssignmentReplyOption, DeliveredResult } from "./assignment-mail";
 import { agentLabel } from "./agent-label";
 import { useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
 import { TaskComment, type MailThread } from "@hindsightai/shared";
 import { Button, Textarea } from "@hindsightai/ui";
@@ -50,8 +51,8 @@ export function MailConversation({ companyId, thread, onSent, decisions = [], re
         .catch(() => {});
   }, [thread, companyId, client, messages]);
   const send = useMutation({
-    mutationFn: async () => {
-      await apiFetch(base + "/" + thread.id, { method: "POST", body: { body, deliveryKey }, schema: TaskComment });
+    mutationFn: async (assignmentAction: FormDataEntryValue | null) => {
+      await apiFetch(base + "/" + thread.id, { method: "POST", body: { body, deliveryKey, ...(assignmentAction ? { assignmentAction } : {}) }, schema: TaskComment });
       return thread.id;
     },
     onSuccess: async (id) => {
@@ -67,6 +68,12 @@ export function MailConversation({ companyId, thread, onSent, decisions = [], re
   });
   const linked = useQueries({ queries: decisions.map(d => conversationOptions(companyId, d.id)) });
   type Turn = { at: string; id: string; message?: (NonNullable<typeof messages>)[number]; decision?: string };
+  const list = useRef<HTMLOListElement>(null);
+  const latest = messages?.at(-1);
+  useEffect(() => {
+    if (!latest?.deliveredWork?.length || editing) return;
+    list.current?.lastElementChild?.scrollIntoView?.({ block: "nearest" });
+  }, [latest?.id, editing]);
   const timeline: Turn[] = (messages ?? []).map(message => ({ at: message.createdAt, id: message.id, message }));
   decisions.forEach((d, index) => {
     const detail = linked[index]?.data;
@@ -79,7 +86,7 @@ export function MailConversation({ companyId, thread, onSent, decisions = [], re
     <div className="grid gap-4">
       <h2 className="text-balance text-2xl font-semibold leading-tight tracking-tight">{thread.subject}</h2>
       {conversation.error && <p role="alert">{conversation.error.message}</p>}
-      <ol className="min-w-0 overflow-hidden rounded-md border border-border">
+      <ol ref={list} className="min-w-0 overflow-hidden rounded-md border border-border">
         {timeline.map(turn => {
           if (turn.decision) return <li key={turn.id}>{renderDecision?.(turn.decision, turn.id === turn.decision ? undefined : turn.id, controlsHost)}</li>;
           const message = turn.message!;
@@ -95,12 +102,15 @@ export function MailConversation({ companyId, thread, onSent, decisions = [], re
             <ThreadMessage key={message.id} kind={kind} sender={sender} agentId={author?.id}
               team={kind === "agent" && author?.id === thread.agentId ? thread.team : null} at={message.createdAt}>
               <Markdown className="max-w-[70ch] break-words text-[15px] leading-7">{message.body}</Markdown>
+              {message.deliveredWork?.map(item =>
+                <DeliveredResult key={item.revisionId} item={item} companyId={companyId} slug={company.slug} />)}
               {message.sharedDocument && <SharedDocumentCard document={message.sharedDocument} slug={company.slug} />}
             </ThreadMessage>
           );
         })}
       </ol>
       <div ref={setControlsHost} className="grid gap-3 empty:hidden" />
+      {thread.assignmentState === "paused" && <p className="text-sm text-muted-foreground">{t("assignmentPaused")}</p>}
       {showComposer && !editing && (
         <Button variant="outline" className="min-h-11 justify-self-start px-5 sm:min-h-9" disabled={!boss} onClick={() => setEditing(true)}>{t("reply")}</Button>
       )}
@@ -108,7 +118,7 @@ export function MailConversation({ companyId, thread, onSent, decisions = [], re
         className="grid gap-2 rounded-lg border border-border bg-background p-3 focus-within:border-ring"
         onSubmit={(e) => {
           e.preventDefault();
-          send.mutate();
+          send.mutate(new FormData(e.currentTarget).get("assignmentAction"));
         }}
       >
         <label className="text-xs font-medium text-muted-foreground" htmlFor="mail-body">{t("reply")}</label>
@@ -123,6 +133,7 @@ export function MailConversation({ companyId, thread, onSent, decisions = [], re
             sessionStorage.setItem(draftKey, e.target.value);
           }}
         />
+        {thread.assignmentState && <AssignmentReplyOption state={thread.assignmentState} />}
         {send.error && <p role="alert">{send.error.message}</p>}
         <div className="flex justify-end gap-2">
           <Button type="button" size="sm" variant="ghost" disabled={send.isPending} onClick={() => setEditing(false)}>{t("cancelReply")}</Button>
