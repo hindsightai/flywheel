@@ -1,4 +1,5 @@
 import { researchSourceInstructions, requireResearchRead, validateResearchSource, type ResearchPermissions } from "./task-research-source";
+import { deliveryDocument, deliveryInventory, inspectDelivery, REVIEW, type ReviewRecord } from "./assignment-delivery";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { taskRequiresReview, withdrawReviewsForTask } from "../repos/request-reviews";
@@ -92,6 +93,7 @@ const SAY_WHY_YOU_CANCEL = "Say in resolution why the task is not needed.";
 const AGENT_PATCH_FIELDS: ReadonlySet<string> = new Set(["title", "description", "status", "priority", "resolution", "assignee", "fields", "documentIds", "reviewOffer"]);
 
 export interface TaskServiceDeps {
+  openDeliveryFile?:(id:string)=>Promise<ReadableStream<Uint8Array>>;
   researchPermissions?: { current?: ResearchPermissions };
   db: Database;
   log: Logger;
@@ -545,8 +547,28 @@ export function createTaskService(deps: TaskServiceDeps) {
    * done task wakes nobody, and the payload names the work product and the stages it can go to.
    */
   async function afterWorkProductTaskDone(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor): Promise<boolean> {
-    if (!closed.workProductId && await assignmentPhase(tx, companyId, closed.id, false))
-      throw new ConflictError("Delivery review is required before closing.");
+    if (!closed.workProductId && await assignmentPhase(tx, companyId, closed.id, false)) {
+      const review=(await deliveryDocument<ReviewRecord>(tx,closed,REVIEW))?.value;
+      if(review?.status!=="accepted") throw new ConflictError("Delivery review is required before closing.");
+      const inventory=await deliveryInventory(tx,closed);
+      const current=await inspectDelivery(tx,closed,inventory);
+      if(current.snapshot!==review.snapshot) throw new ConflictError("Delivery changed. Request a fresh review.");
+      for(const item of inventory.items){
+        if(item.stopped || !item.file) continue;
+        try {
+          const reader=(await deps.openDeliveryFile!(item.file.assetId)).getReader();
+          const hash=createHash("sha256");
+          for(;;){
+            const part=await reader.read();
+            if(part.done) break;
+            hash.update(part.value);
+          }
+          if(hash.digest("hex")!==item.file.sha256) throw new Error("File changed");
+        } catch {throw new ConflictError("Restore the reviewed file for "+item.key);}
+      }
+      await deps.moves.afterTaskDoneWithin(tx,closed,actor);
+      return false;
+    }
     if (!closed.workProductId) return false;
     const move = await deps.moves.afterTaskDoneWithin(tx, closed, actor);
     if (move) return move.openedTask?.assignee?.kind === "agent" && move.workProduct.stageId !== closed.workProductStageId;

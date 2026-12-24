@@ -1,7 +1,7 @@
 import { it, expect } from "vitest";
 import { createTestContext } from "../support/harness";
 import { createCompany, boundAgent, startRun, finishRun } from "../support/fixtures";
-import { tasks, workProducts, newId } from "@hindsightai/db";
+import { tasks, workProducts, newId, workProductLookbacks } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { assignmentPhase } from "../../src/repos/runs";
 
@@ -57,5 +57,10 @@ it("starts one task with zero products and resumes without a draft after flag ro
   expect((await send(approve,reviewer.id)).status).toBe(409);
   await read("checklist");
   expect((await call(approve,reviewer.id)).status).toBe("accepted");
+  await finish();
+  const published=await lab.services.workProducts.list(id,{library:true,limit:10});
+  expect(published.items.map(i=>i.id).sort()).toEqual([a.workProductId,other.workProductId].sort());
+  expect(await lab.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.companyId,id))).toHaveLength(2);
+  expect(await finish()).toBe(false);
  } finally {await lab.close();}
 },60000);
