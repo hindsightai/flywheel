@@ -1,6 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import {
+  agents,
+  pipelineStages,
   documentRevisions,
   documents,
   feedbackDecisions as bindings,
@@ -18,11 +20,11 @@ import {
   type Database,
   type Executor,
 } from "@hindsightai/db";
-import { Id, type FeedbackCitationQuery, type FeedbackDecisionReport, type RecordFeedbackDecision, type ReflectOnLookbacksInput } from "@hindsightai/shared";
+import { Id, PLAN_DOCUMENT, type FeedbackCitationQuery, type FeedbackDecisionReport, type RecordFeedbackDecision, type ReflectOnLookbacksInput } from "@hindsightai/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import { findCompanyById } from "../repos/companies";
 import { bindFeedback } from "./feedback-bindings";
-import type { PersonNotes, ReadNote } from "./person-notes";
+import { createPersonNotes, type PersonNotes, type ReadNote } from "./person-notes";
 import type { TeamBanks } from "./team-banks";
 import {
   allowedDocument,
@@ -102,6 +104,63 @@ export async function currentGuidance(tx: Executor, notes: PersonNotes, b: Bindi
   const entries = applied.filter(e => !replaced.some(r => r.id === e.entryId));
   const filtered = { ...report, quote: "", entries };
   return entries.length && await visibleReport(tx, b, filtered) ? filtered : null;
+}
+
+/** Link decisions to the actual product under review even before remote delivery. */
+export async function productDecisionRefs(tx: Executor, scope: {
+  companyId: string; teamId: string; businessFunctionId: string; workProductId: string;
+}) {
+  const rows = await tx.select({ binding: bindings, report: revisions.content }).from(bindings)
+    .innerJoin(revisions, and(eq(revisions.decisionId, bindings.id), eq(revisions.number, bindings.revision)))
+    .where(and(eq(bindings.companyId, scope.companyId), eq(bindings.teamId, scope.teamId),
+      eq(bindings.functionId, scope.businessFunctionId), sql`${revisions.content}->>'workProductId' = ${scope.workProductId}`));
+  const notes = createPersonNotes({ db: tx });
+  const refs: string[] = [];
+  for (const { binding, report } of rows) {
+    const ref = `feedback_decision:${binding.id}:${binding.revision}`;
+    if (report.entries.some(e => e.status === "applied") && await feedbackCitation(tx, notes, scope, ref)) refs.push(ref);
+  }
+  return refs;
+}
+
+/** Function document lines normally show only a title and a short edit note.
+ * Supply the verified changes to current shared methods without forwarding the conversation. */
+export async function methodChanges(tx: Executor, task: typeof tasks.$inferSelect, agentId: string, functionId: string) {
+  if (task.assigneeKind !== "agent" || task.assigneeId !== agentId || task.status === "cancelled" || task.status === "done" ||
+      (task.businessFunctionId && task.businessFunctionId !== functionId)) return [];
+  const rows = await tx.select({ binding: bindings, report: revisions.content })
+    .from(bindings)
+    .innerJoin(revisions, and(eq(revisions.decisionId, bindings.id), eq(revisions.number, bindings.revision)))
+    .innerJoin(agents, and(eq(agents.id, agentId), eq(agents.companyId, bindings.companyId), eq(agents.teamId, bindings.teamId)))
+    .where(and(eq(bindings.companyId, task.companyId), eq(bindings.functionId, functionId),
+      sql`exists (select 1 from jsonb_array_elements(${revisions.content}->'entries') e
+        where e->>'scope'='ongoing' and e->>'status'='applied' and e->>'evidence' like 'revision:%')`))
+    .orderBy(sql`${revisions.createdAt} desc`);
+  if (!rows.length) return [];
+  const ids = rows.flatMap(({report}) => report.entries.flatMap(e => e.effect.kind === "revision" ? [e.effect.id] : []));
+  const docs = await tx.select({ revision: documents.currentRevisionId }).from(documents)
+    .where(and(eq(documents.companyId, task.companyId), eq(documents.ownerKind, "pipeline"),
+      ne(documents.key, PLAN_DOCUMENT.key), isNull(documents.sourceTrust), inArray(documents.currentRevisionId, ids)));
+  const current = new Set(docs.map(d => "revision:" + d.revision));
+  // A self-directed assignment can cover several stages. Preserve their scope in the prompt.
+  const stages = task.workProductStageId ? [] : await tx.select({ id: pipelineStages.id, name: pipelineStages.name })
+    .from(pipelineStages).where(and(eq(pipelineStages.companyId, task.companyId),
+      inArray(pipelineStages.id, rows.flatMap(({report}) => report.entries.flatMap(e => e.stageIds)))));
+  const names = new Map(stages.map(stage => [stage.id, stage.name]));
+  const notes = createPersonNotes({ db: tx });
+  const changes = new Set<string>();
+  for (const { binding, report } of rows) {
+    const matches = report.entries.filter(e => current.has(e.evidence) &&
+      (!e.stageIds.length || (task.workProductStageId ? e.stageIds.includes(task.workProductStageId) : e.stageIds.some(id => names.has(id)))));
+    if (!matches.length) continue;
+    const guidance = await currentGuidance(tx, notes, binding, { ...report, entries: matches });
+    for (const entry of guidance?.entries ?? []) {
+      const labels = entry.stageIds.map(id => names.get(id)).filter(Boolean);
+      const instruction = entry.operation === "remove" ? "Removed from the method: " + entry.change : entry.change;
+      changes.add(labels.length ? labels.join(", ") + ": " + instruction : instruction);
+    }
+  }
+  return [...changes];
 }
 
 export async function appendReport(tx: Executor, b: Binding, report: FeedbackDecisionReport) {

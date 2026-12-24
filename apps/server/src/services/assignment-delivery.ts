@@ -206,7 +206,7 @@ export async function priorFindings(tx: Executor, companyId: string, functionId:
       ),
     )
     .innerJoin(documentRevisions, and(eq(documentRevisions.id, cases.reportRevisionId), eq(documentRevisions.companyId, companyId)))
-    .where(and(eq(cases.companyId, companyId), eq(cases.businessFunctionId, functionId), eq(cases.disposition, "finding")))
+    .where(and(eq(cases.companyId, companyId), eq(cases.businessFunctionId, functionId), isNull(cases.retiredReason), eq(cases.disposition, "finding")))
     .orderBy(desc(cases.closedAt))
     .limit(3)
     .then((rows) => rows.map((row) => ({ ...row, finding: row.finding.slice(0, 1500) })));

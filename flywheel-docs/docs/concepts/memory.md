@@ -59,13 +59,13 @@ The code is in [`apps/server/src/services/work-product-memory.ts`](https://githu
 
 A person's note or review comment can change how a team works. The function lead records what changed with the `flywheel_record_feedback_decision` tool. Only the function lead can use this tool, and only on a task assigned to it. Each change has an explanation, the actor that decided it, a reason and the evidence.
 
-The server writes the decision to the bank only when all of these are true:
+The agent who received an Inbox message answers it. A specialist can pass a lasting instruction to the team lead. A correction to one item stays with that item. The recipient alone does not determine whether the team can learn from a message.
 
-- At least one change is applied and has the scope `ongoing`.
-- The note came from a place the whole team can see. A note from a private chat or from mail is not written.
-- The decision report is visible to the team.
+Flywheel keeps the complete decision history locally. It indexes only applied, ongoing changes with accessible evidence in the responsible team's bank. Each indexed change includes the decision maker, rationale and evidence. Replacing an instruction removes it from the searchable decision while preserving other current changes. The team can use its updated working method while delivery is pending.
 
-The document holds who gave the feedback, the quote, and each change with its scope, status, decider, reason and evidence. The code is in [`apps/server/src/services/feedback-decision-delivery.ts`](https://github.com/hindsightai/flywheel/blob/develop/apps/server/src/services/feedback-decision-delivery.ts).
+A lookback can cite a decision about the work and record what happened after the change. When reading similar work, treat those findings as historical evidence. Follow the current method if the team has since changed direction.
+
+The code is in [`apps/server/src/services/feedback-decision-delivery.ts`](https://github.com/hindsightai/flywheel/blob/develop/apps/server/src/services/feedback-decision-delivery.ts).
 
 ### Delivery
 

@@ -119,6 +119,7 @@ export interface PromptInput {
   documents: PromptDocument[];
   /** Each document of the run's function except the plan. The function section gives each one 1 line, with no body. */
   functionDocuments?: readonly FunctionDocumentLine[] | undefined;
+  methodChanges?: readonly string[];
   /** Each attached document that is no document of the run's function. The documents section gives each one 1 line, with no body. */
   attachedDocuments?: readonly FunctionDocumentLine[] | undefined;
   /**

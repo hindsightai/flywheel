@@ -300,9 +300,18 @@ export function createWorkProductMemorySearch(db: Database, banks: Pick<TeamBank
         const row = (await readable(tx, scope, bank.bankId, [id])).get(id);
         const match = row && matchOf(row);
         if (!row || !match || !row.summary || !(await isWorkMemoryCurrent(tx, row))) throw missing();
+        // isWorkMemoryCurrent rechecked the exact report and its citations in this snapshot.
+        const [lookback] = row.lookbackRevisionId ? await tx
+          .select({ body: documentRevisions.body }).from(documentRevisions)
+          .innerJoin(businessFunctions, eq(businessFunctions.companyId, documentRevisions.companyId))
+          .where(and(eq(documentRevisions.companyId, scope.companyId), eq(documentRevisions.id, row.lookbackRevisionId),
+            eq(businessFunctions.id, scope.functionId), sql`${businessFunctions.lookbacksEnabled} is not false`)) : [];
+        const content = [row.summary.problem, row.summary.details, row.summary.observedOutcome,
+          ...(lookback ? ["Historical findings (current methods take precedence)", lookback.body] : []),
+        ].filter(Boolean).join("\n\n");
         if (!row.sourceRevisionId) {
           return {
-            ...match, content: [row.summary.problem, row.summary.details, row.summary.observedOutcome].join("\n\n"),
+            ...match, content,
             sourceRevisionId: null, dispositionSources: row.receiptRefs,
             original: { documentId: null, revisionNumber: null, revisionUrl: `/api/v1/companies/${scope.companyId}/work-products/${id}` },
             canonicalUrl: null,
@@ -316,7 +325,7 @@ export function createWorkProductMemorySearch(db: Database, banks: Pick<TeamBank
         if (!source) throw missing();
         return {
           ...match,
-          content: [row.summary.problem, row.summary.details, row.summary.observedOutcome].filter(Boolean).join("\n\n"),
+          content,
           sourceRevisionId: row.sourceRevisionId,
           dispositionSources: row.receiptRefs,
           original: {

@@ -1,3 +1,4 @@
+import { methodChanges } from "../services/feedback-decisions";
 import { join } from "node:path";
 import { asCurrentOwner, bindRunCredential, launchAsCurrentOwner } from "./run-leases";
 import { createHash } from "node:crypto";
@@ -746,6 +747,7 @@ export function createExecutor(deps: ExecutorDeps) {
       openQuestions,
       documents,
       functionDocuments,
+      methodChanges: task && fn ? await methodChanges(db, task, agent.id, fn.functionId) : [],
       attachedDocuments,
       businessFunction: fn ? { name: fn.functionName, functionId: fn.functionId, pipelineId: fn.pipelineId, deliverables: fn.deliverables, counts: fn.counts, wipCap: fn.wipCap, waitingToGoOut: fn.waitingToGoOut, measures: fn.measures, stages: fn.pipelineId ? await stagesOfPipeline(db, run.companyId, fn.pipelineId) : [], folder: ensureFunctionDir(sharedDir, fn), sameEntry: fn.sameEntry.map((other) => ({ name: other.name, functionId: other.functionId, folder: functionDir(sharedDir, other) })) } : null,
       skills,
