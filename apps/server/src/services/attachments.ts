@@ -246,7 +246,10 @@ export function createAttachmentService(deps: AttachmentServiceDeps) {
     // including download tickets and request threads, gets the same safe MIME type.
     const svgSource = !deliverable && input.contentType === "image/svg+xml" && input.filename?.toLowerCase().endsWith(".svg");
     const contentType = svgSource ? "application/octet-stream" : input.contentType;
-    if (!svgSource && !allowed.has(contentType)) throw new ValidationError("That kind of file cannot be uploaded here", { field: "contentType", contentType: input.contentType });
+    // HTML deliverables remain downloads. Never serve agent-authored markup as same-origin HTML.
+    const htmlDownload = deliverable && input.by?.kind === "agent" && contentType === "application/octet-stream" &&
+      /\.html?$/i.test(input.filename ?? "");
+    if (!svgSource && !htmlDownload && !allowed.has(contentType)) throw new ValidationError("That kind of file cannot be uploaded here", { field: "contentType", contentType: input.contentType });
     const maxBytes = await ceilingFor(companyId, deliverable, deliverableTypeId);
     const declared = "bytes" in input ? input.bytes.byteLength : input.byteSize;
     if (declared > maxBytes) throw new ValidationError("That file is too large", { field: "file", maxBytes });
