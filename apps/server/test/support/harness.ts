@@ -199,7 +199,13 @@ export interface TestContextOptions {
   slotEnv?: Record<string, string>;
 }
 
-export async function createTestContext(configOverrides: Partial<Config> = {}, options: TestContextOptions = {}): Promise<TestContext> {
+// Historical workflow fixtures exercise plan acceptance, hiring and publishing.
+export function createTestContext(overrides: Partial<Config> = {}, options: TestContextOptions = {}) {
+  return createDefaultInstallContext({ singleOwner: false, ...overrides }, options);
+}
+
+// Exercise the application's actual install defaults without a test-only feature switch.
+export async function createDefaultInstallContext(configOverrides: Partial<Config> = {}, options: TestContextOptions = {}): Promise<TestContext> {
   const t = await createTestDatabase(
     options.databaseSuffix === undefined ? {} : { suffix: options.databaseSuffix, ...(options.freshDatabase ? { fresh: true } : {}) },
   );

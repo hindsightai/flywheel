@@ -310,7 +310,15 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
   }
 
   /** The type by id or by key. With neither, the function's one type. A refusal names the types the function has. */
-  async function typeOfNewWorkProduct(p: AgentPrincipal, input: { functionId?: string | undefined; typeId?: string | undefined; typeKey?: string | undefined }): Promise<DeliverableTypeRow> {
+  async function assignmentType(tx: Executor, companyId: string, functionId: string) {
+    const types = await tx.select().from(deliverableTypes).where(and(
+      eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.businessFunctionId, functionId),
+      eq(deliverableTypes.completedBy, "internal_assignment")));
+    if (types.length !== 1 || !types[0]) throw new ConflictError("Expected one internal assignment type.");
+    return types[0];
+  }
+
+  async function typeOfNewWorkProduct(p: AgentPrincipal, input: { functionId?: string | undefined; typeId?: string | undefined; typeKey?: string | undefined }, preferInternal = false): Promise<DeliverableTypeRow> {
     if (input.typeId) {
       const type = await findDeliverableType(db, p.companyId, input.typeId);
       if (!type) throw new NotFoundError("Work product type not found in this organization", { field: "typeId", typeId: input.typeId });
@@ -320,6 +328,10 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     const functionId = input.functionId ?? (await functionOfRun(p));
     if (!functionId) throw new ValidationError("Name the business function, because you work for more than one.", { field: "functionId" });
     const types = await db.select().from(deliverableTypes).where(and(eq(deliverableTypes.companyId, p.companyId), eq(deliverableTypes.businessFunctionId, functionId))).orderBy(asc(deliverableTypes.key));
+    if (preferInternal && !input.typeKey) {
+      const internal = types.filter(type => type.completedBy === "internal_assignment");
+      if (internal.length === 1 && internal[0]) return internal[0];
+    }
     const wanted = input.typeKey?.trim().toLowerCase();
     const type = wanted ? types.find((candidate) => candidate.key.toLowerCase() === wanted || candidate.label.trim().toLowerCase() === wanted) : types.length === 1 ? types[0] : undefined;
     if (!type) {
@@ -604,7 +616,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       if (!bytes) throw new NotFoundError("No file at that path");
       const filename = basename(full);
       const contentType = CONTENT_TYPE_BY_EXTENSION[filename.split(".").pop()!.toLowerCase()] ?? "application/octet-stream";
-      const type = await typeOfNewWorkProduct(p, { functionId });
+      const type = await assignmentType(db, p.companyId, functionId);
       if (type.deliverableMedia && type.deliverableMedia !== "file" && !contentType.startsWith(type.deliverableMedia + "/"))
         throw new ValidationError("Wrong file type for this assignment.");
       const staged = await deps.attachments.stageUpload(p.companyId, {
@@ -771,11 +783,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
           throw new ConflictError("Declare the output key and title in set_delivery_spec first.");
         if (!inventory.spec && input.initialSpec)
           await setSpec({ spec: input.initialSpec, baseRevisionId: null, operationId: input.operationId, reason: "Initial delivery" });
-        const [type] = await tx
-          .select()
-          .from(deliverableTypes)
-          .where(and(eq(deliverableTypes.companyId, p.companyId), eq(deliverableTypes.businessFunctionId, functionId)));
-        if (!type || type.completedBy !== "internal_assignment") throw new ConflictError("This assignment requires a configured workflow.");
+        const type = await assignmentType(tx, p.companyId, functionId);
         const ref = PREFIX + input.key;
         const [prior] = await tx
           .select()
@@ -1342,7 +1350,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
               task.workProductStageId !== primary.stageId || task.assigneeKind !== "agent" ||
               task.assigneeId !== p.agentId || task.status !== "in_progress"))
             throw new ConflictError("Only the active assignment owner can add a result.");
-          const basis = primary ? {businessFunctionId:primary.businessFunctionId, id:primary.typeId} : await typeOfNewWorkProduct(p, {});
+          const basis = primary ? {businessFunctionId:primary.businessFunctionId, id:primary.typeId} : await typeOfNewWorkProduct(p, {}, true);
           await assertItsTeam(p, basis.businessFunctionId, tx);
           const ref = (inbox ? "inbox-result:" : "assignment-result:") + input.operationId;
           const [existing] = await tx.select().from(workProducts).where(and(eq(workProducts.companyId, p.companyId),

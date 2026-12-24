@@ -47,7 +47,7 @@ const task = async (id: string) => (await ctx.request("GET", `/api/v1/companies/
 
 describe("the size of each part of the prompt on the run", () => {
   it("sends the reduced skill set to the harness for a direct assignment with a work product", async () => {
-    const lab = await createTestContext({ singleOwner: true }, { runtime: "manual", databaseSuffix: "direct_prompt" });
+    const lab = await createTestContext({ singleOwner: true, assignmentDelivery: false }, { runtime: "manual", databaseSuffix: "direct_prompt" });
     try {
       const company = await createCompany(lab);
       const made = await lab.services.solutions.instantiate(company.id, "start-from-nothing", {
@@ -1213,7 +1213,7 @@ describe("a run with no task", () => {
 });
 
 it("turns the first successful owner run into a durable assignment for one fresh continuation", async () => {
-  const lab = await createTestContext({ singleOwner: true, assignmentHandoff: true }, { runtime: "manual", databaseSuffix: "assignment_handoff" });
+  const lab = await createTestContext({ singleOwner: true, assignmentDelivery: false, assignmentHandoff: true }, { runtime: "manual", databaseSuffix: "assignment_handoff" });
   try {
     const company = await createCompany(lab);
     const made = await lab.services.solutions.instantiate(company.id, "start-from-nothing", {

@@ -21,8 +21,8 @@ const EnvSchema = z.object({
   FLYWHEEL_PROCESS_ROLE: z.enum(["all", "api", "worker", "scheduler", "migrate"]).default("all"),
   FLYWHEEL_WORKER_LEASE_MS: z.coerce.number().int().min(5000).default(30_000),
   FLYWHEEL_ASSIGNMENT_HANDOFF: z.enum(["0", "1"]).default("0"),
-  FLYWHEEL_ASSIGNMENT_DELIVERY: z.enum(["0", "1"]).default("0"),
-  FLYWHEEL_SINGLE_OWNER: z.enum(["0", "1"]).default("0"),
+  FLYWHEEL_ASSIGNMENT_DELIVERY: z.enum(["0", "1"]).default("1"),
+  FLYWHEEL_SINGLE_OWNER: z.enum(["0", "1"]).default("1"),
   FLYWHEEL_RUNTIME: z.enum(["on", "off"]).default("on"),
   /** Scheduler interval; default 30 s, floor 10 s (an enqueue kicks a tick at once regardless). */
   FLYWHEEL_RUNTIME_TICK_MS: z.coerce.number().int().min(10_000).default(30_000),

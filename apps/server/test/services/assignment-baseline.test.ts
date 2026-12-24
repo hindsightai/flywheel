@@ -5,7 +5,7 @@ import { tasks } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 
 it("legacy completion checks one revision even when two items were requested", async () => {
-  const lab = await createTestContext({ singleOwner: true }, { databaseSuffix: "delivery" });
+  const lab = await createTestContext({ singleOwner: true, assignmentDelivery: false }, { databaseSuffix: "delivery" });
   try {
     const { id } = await createCompany(lab);
     const made = await lab.services.solutions.instantiate(
