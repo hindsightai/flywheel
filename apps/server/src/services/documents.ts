@@ -130,7 +130,12 @@ export async function validateOwner(db: Executor, companyId: string, ownerKind: 
 }
 
 /** The quarantine stamp a reviewed agent's write carries; the route (or the agent API) computes it from the principal. */
+function guardRecord(owner:string,key:string|null|undefined,allowed=false) {
+  if(!allowed && owner==="task" && (key==="assignment-delivery-v1" || key==="assignment-review-v1"))
+    throw new ConflictError("Use assignment delivery tools to change this record.");
+}
 export interface DocumentWriteOptions {
+  deliveryRecord?:boolean;
   directionAccounts?: DirectionAccount[] | undefined;
   baseRevisionId?: string | null | undefined;
   sourceTrust?: SourceTrust | undefined;
@@ -240,6 +245,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
    */
   async function createWithin(tx: Executor, companyId: string, input: DocumentCreate, actor: RequestActor, options: DocumentWriteOptions = {}): Promise<repo.DocumentRow> {
     const key = keyFor(input);
+    guardRecord(input.ownerKind,key,options.deliveryRecord);
     assertWithinLimit({ ownerKind: input.ownerKind, key }, input.body);
     await requireLockedCompany(tx, companyId);
     await validateOwner(tx, companyId, input.ownerKind, input.ownerId);
@@ -280,6 +286,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
    * meet on the owner-and-key unique index, and the second one gets a conflict.
    */
   async function upsertWithin(tx: Executor, companyId: string, input: DocumentCreate & { key: string }, actor: RequestActor, options: DocumentWriteOptions = {}): Promise<DocumentUpsertOutcome> {
+    guardRecord(input.ownerKind,input.key,options.deliveryRecord);
     const canonical = input.ownerKind === "work_product" && input.key === WORK_PRODUCT_DELIVERABLE_KEY;
     if (canonical) await tx.select({ id: workProducts.id }).from(workProducts)
       .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, input.ownerId))).for("update");
@@ -333,6 +340,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
       await requireLockedCompany(tx, companyId);
       const doc = await repo.lockDocument(tx, companyId, id);
       if (!doc) throw new NotFoundError("Document not found", { companyId, documentId: id });
+      guardRecord(doc.ownerKind,doc.key);
       if (doc.ownerKind === "work_product" && doc.key === WORK_PRODUCT_DELIVERABLE_KEY) await assertDeliverableBase(tx, doc.currentRevisionId, options.baseRevisionId);
       const prior = doc.currentRevisionId ? await repo.findRevisionById(tx, companyId, doc.currentRevisionId) : null;
       const before = prior?.body ?? "";
@@ -513,7 +521,11 @@ export function createDocumentService(deps: DocumentServiceDeps) {
 
     async remove(companyId: string, id: string): Promise<void> {
       await requireCompany(companyId);
-      const deleted = await db.transaction(tx => repo.deleteDocument(tx, companyId, id));
+      const deleted = await db.transaction(async tx => {
+        const doc=await repo.lockDocument(tx,companyId,id);
+        if(doc) guardRecord(doc.ownerKind,doc.key);
+        return repo.deleteDocument(tx, companyId, id);
+      });
       if (!deleted) throw new NotFoundError("Document not found", { companyId, documentId: id });
       log.info("document deleted", { companyId, documentId: id });
     },
