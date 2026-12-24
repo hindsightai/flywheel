@@ -24,6 +24,7 @@ describe("OpenAPI document", () => {
       "/api/v1/agents/me/agents/{id}/retire",
       "/api/v1/agents/me/approvals",
       "/api/v1/agents/me/artifacts",
+      "/api/v1/agents/me/assignment-delivery",
       "/api/v1/agents/me/business-functions",
       "/api/v1/agents/me/charter",
       "/api/v1/agents/me/collect-metric",

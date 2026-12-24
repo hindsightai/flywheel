@@ -375,7 +375,7 @@ describe("a hire in a team with two functions", () => {
       const { lead } = await twoFunctions();
       const writer = await hiredRow(await lead.hire({ roleKey: "writer", rationale: "Write the articles." }));
       expect(writer.harness?.config).toMatchObject({ model: "haiku" });
-    });
+    }, ["automate-seo-strategy"]); // Both fixtures must use the same legacy skill source.
   });
 
   it("runs the hire on the second lead's harness", async () => {

@@ -19,9 +19,9 @@ export const holdTheStart = (entry: Solution | string) => {
 const shippedPackage = catalog.shippedPackage;
 
 /** Install a synthetic legacy fixture through the compatibility reader. */
-export function overrideTestEntry(entry: Solution) {
+export function overrideTestEntry(entry: Solution, legacyPeers: string[] = []) {
   const original = SOLUTIONS[entry.key]!;
-  const resolver = vi.spyOn(catalog, "shippedPackage").mockImplementation(key => key === entry.key ? undefined : shippedPackage(key));
+  const resolver = vi.spyOn(catalog, "shippedPackage").mockImplementation(key => key === entry.key || legacyPeers.includes(key) ? undefined : shippedPackage(key));
   SOLUTIONS[entry.key] = entry;
   return () => {
     SOLUTIONS[entry.key] = original;
@@ -30,8 +30,8 @@ export function overrideTestEntry(entry: Solution) {
 }
 
 /** Runs the test body with the entry of the same key swapped for this version of it, and puts it back. */
-export async function withEntry<T>(entry: Solution, body: () => Promise<T>): Promise<T> {
-  const restore = overrideTestEntry(entry);
+export async function withEntry<T>(entry: Solution, body: () => Promise<T>, legacyPeers: string[] = []): Promise<T> {
+  const restore = overrideTestEntry(entry, legacyPeers);
   try {
     return await body();
   } finally {
