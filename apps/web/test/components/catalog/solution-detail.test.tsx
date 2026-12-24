@@ -60,6 +60,12 @@ const instantiateRoute = (answer: Partial<typeof made> = {}) => ({ method: "POST
 const marketingTeamId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac09";
 
 describe("SolutionDetail", () => {
+  it("requests a publisher-qualified catalog key with one encoded slash", async () => {
+    const entry = videoSolution();
+    const { calls } = render("studio%2Fdaily", {}, [{ path: api("/solutions/studio%2Fdaily"), body: entry }]);
+    await waitFor(() => expect(calls.some(call => call.url.endsWith("/solutions/studio%2Fdaily"))).toBe(true));
+  });
+
   it("applies the reviewed component selection and opens the team", async () => {
     const entry = videoSolution({ catalogPackageId: "studio/daily" });
     const { calls } = render(entry.key, { solutions: [entry] }, [
