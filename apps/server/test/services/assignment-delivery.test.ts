@@ -19,5 +19,28 @@ it("starts one task with zero products and resumes without a draft after flag ro
   const by = {kind:"agent" as const,id:made.agentIds[0]!};
   const finish = () => lab.db.transaction(tx=>lab.services.tasks.doneWithin(tx,id,task!.id,"Ready",by));
   await expect(finish()).rejects.toThrow(/delivery/i);
+  const key = await lab.services.keys.issueForAgent(id,by.id,"test","standing");
+  const owner = await startRun(lab,id,by.id,task!.id);
+  const send = (body:Record<string,unknown>,run=owner.id) => lab.request("POST","/api/v1/agents/me/assignment-delivery",body,boundAgent(key.token,run));
+  const call = async (body:Record<string,unknown>,run=owner.id) => {
+    const res=await send(body,run);
+    expect(res.status,await res.clone().text()).toBe(200);
+    return res.json();
+  };
+  const outputs=["map","checklist"].map(key=>({key,title:key,purpose:"Carry "+key,completionCriteria:["Opens separately"]}));
+  const spec={version:1,recipient:"Technician",outcome:"Find site",intendedUse:"On arrival",outputs};
+  const setup={action:"set_delivery_spec",spec,operationId:newId(),baseRevisionId:null,reason:"Initial"};
+  expect((await send({...setup,spec:{...spec,outputs:[outputs[0],outputs[0]]}})).status).toBe(400);
+  const plan=await call(setup);
+  expect((await call(setup)).revisionId).toBe(plan.revisionId);
+  const save={action:"save_work_product",key:"map",title:"map",operationId:newId(),baseRevisionId:null,note:"Ready",body:"Enter north."};
+  const [a,b]=await Promise.all([call(save),call(save)]);
+  expect(a.revisionId).toBe(b.revisionId);
+  expect((await send({...save,body:"Changed"})).status).toBe(409);
+  expect((await send({...save,operationId:newId()})).status).toBe(409);
+  expect((await send({...save,key:"extra",operationId:newId()})).status).toBe(409);
+  const other=await call({...save,key:"checklist",title:"checklist",body:"Bring boots.",operationId:newId()});
+  expect(other.workProductId).not.toBe(a.workProductId);
+  expect((await call({action:"read_delivery"})).items).toHaveLength(2);
  } finally {await lab.close();}
 },60000);

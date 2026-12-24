@@ -1,3 +1,4 @@
+import { DeliveryAction } from "@hindsightai/shared";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { RequiredResearchSource, ReviewScope, RequestMessageDraft, AgentInbox, AgentMe, Artifact, AttachedCount, AttachedDocumentIds, DOCUMENT_MAX_CHARS, DocumentDetail, DocumentEdited, DocumentKey, DocumentOwnerKind, Id, PLAN_DOCUMENT, Slug, Task, TaskAttachment, TaskAttachmentList, TaskCheckout, TaskDetail, TaskPriority, TaskWritten, WakeupResult, AgentDeliverableRead, DeliverableWritePreconditions, WorkProductDetail, WorkProductList } from "@hindsightai/shared";
 import type { Database } from "@hindsightai/db";
@@ -255,6 +256,13 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
   });
   app.openapi(listWorkProductsRoute, async (c) => c.json(await deps.agentApi.listWorkProducts(await requireAgentPrincipal(deps.principal, c), c.req.valid("query")), 200));
   app.openapi(readDeliverableRoute, async (c) => c.json(await deps.agentApi.readDeliverable(await requireAgentPrincipal(deps.principal, c), c.req.valid("query")), 200));
+  app.openapi(createRoute({method:"post",path:"/api/v1/agents/me/assignment-delivery",tags:wpTags,
+    summary:"Manage the results of an internal assignment",request:{body:{required:true,content:{"application/json":{schema:DeliveryAction}}}},
+    responses:{200:{description:"Delivery receipt",content:{"application/json":{schema:z.record(z.string(),z.unknown())}}}}}),async c=>{
+    const p=requireRun(await requireAgentPrincipal(deps.principal,c));
+    await deps.trust.assertInsideBoundary(p,{taskId:p.taskId});
+    return c.json(await deps.agentApi.assignmentDelivery(p,c.req.valid("json")),200);
+  });
   app.openapi(writeDeliverableRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
     await deps.trust.assertInsideBoundary(p, { taskId: p.taskId });

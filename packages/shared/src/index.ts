@@ -115,3 +115,4 @@ export { resolveDashboardPreset } from "./dashboard-preset";
 export * from "./api/document-review";
 export * from "./api/install-preview";
 export * from "./api/package-installs";
+export * from "./api/assignment-delivery";
