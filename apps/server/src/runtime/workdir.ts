@@ -1,4 +1,4 @@
-import { constants, mkdirSync } from "node:fs";
+import { constants, mkdirSync, realpathSync } from "node:fs";
 import { open, realpath, stat } from "node:fs/promises";
 import { ValidationError } from "../errors";
 import { homedir } from "node:os";
@@ -138,6 +138,15 @@ export function resolveHandoverPath(input: { instanceDir: string | undefined; co
   for (const root of roots) {
     const full = isAbsolute(input.path) ? resolve(input.path) : resolve(root, input.path);
     if (full === root || full.startsWith(root + sep)) return full;
+    // A harness may report the physical instance path (e.g. /private/tmp on macOS).
+    // Translate only the trusted instance prefix. readHandoverBytes still checks the actual file.
+    if (isAbsolute(input.path)) {
+      const instance = instanceRoot(input.instanceDir);
+      let canonical: string;
+      try { canonical = realpathSync.native(instance); } catch { continue; }
+      const physicalRoot = join(canonical, relative(instance, root));
+      if (full.startsWith(physicalRoot + sep)) return join(root, relative(physicalRoot, full));
+    }
   }
   return null;
 }
