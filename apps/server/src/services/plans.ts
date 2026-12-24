@@ -44,9 +44,9 @@ const ACCEPTED_WITH_NO_RULE = "The plan was accepted. No rule holds it.";
 export const PLAN_ACCEPTED_NOW = "No rule holds the plan, so the plan is accepted.";
 
 /** The refusals of a plan while the function has no north star that the boss confirmed. Each one says what the lead does next. */
-export const NORTH_STAR_FIRST = "The function has no north star yet. Propose it with propose_north_star_change and wait for the boss to confirm it. Write the plan after that.";
-export const NORTH_STAR_WAITS = "The north star you proposed waits on the boss. Write the plan after the boss confirms it.";
-export const NORTH_STAR_SENT_BACK = "The boss sent the north star back with a note. Change what the note says and propose it again with propose_north_star_change. Write the plan after the boss confirms it.";
+export const NORTH_STAR_FIRST = "The function has no north star yet. Propose it with propose_north_star_change and wait for the boss to confirm it. Request approval after that.";
+export const NORTH_STAR_WAITS = "The north star you proposed waits on the boss. Request approval after the boss confirms it.";
+export const NORTH_STAR_SENT_BACK = "The boss sent the north star back with a note. Change what the note says and propose it again with propose_north_star_change. Request approval after the boss confirms it.";
 
 export const PLAN_NEEDS_TEXT = "The plan has no text. Send the whole plan in body.";
 export const WRITE_THE_PLAN_FIRST = "Write the plan before you ask.";
@@ -170,7 +170,7 @@ export async function assertMayHire(db: Executor, companyId: string, hirer: Hire
   const waiting = await db
     .select({ id: businessFunctions.id })
     .from(businessFunctions)
-    .where(and(eq(businessFunctions.companyId, companyId), scope, sql`${businessFunctions.planAcceptedAt} is null`));
+    .where(and(eq(businessFunctions.companyId, companyId), scope, eq(businessFunctions.optionalPlanning, false), sql`${businessFunctions.planAcceptedAt} is null`));
   for (const fn of waiting) {
     const rule = await planHold(db, companyId, fn.id);
     if (rule) throw new ConflictError(HIRE_BEFORE_PLAN(rule.text), { code: "plan_not_accepted", businessFunctionId: fn.id, ruleId: rule.id });
@@ -249,7 +249,7 @@ export function createPlanService(deps: PlanServiceDeps) {
     const deliveryScopes = await resolvePlanDelivery(ex, fn, revision.id);
     const deliveryDetail = deliveryScopes.map(scope => {
       const action = { manual_handoff: "Hand the work to the owner", upload_draft: "Upload a draft", publish: "Publish the approved revision" }[scope.operation];
-      return `${action}. Destination: ${scope.destination}. Account: ${scope.account}. ${scope.blocker ?? `Method: ${scope.method}.`}`;
+      return `${action}${scope.operation === "manual_handoff" ? "" : " (requires separate authorization)"}. Destination: ${scope.destination}. Account: ${scope.account}. ${scope.blocker ?? `Method: ${scope.method}.`}`;
     }).join("\n");
     const effect: RequestEffect = { kind: "accept_plan", deliveryScopes, businessFunctionId: fn.id, documentId: doc.id, revisionId: revision.id, ...(fn.testsAsked === null ? {} : { tests: fn.testsAsked }) };
     return {
@@ -292,7 +292,7 @@ export function createPlanService(deps: PlanServiceDeps) {
   async function acceptAtOnce(companyId: string, businessFunctionId: string): Promise<number | null> {
     return db.transaction(async (tx) => {
       const fn = await findFunctionForUpdate(tx, companyId, businessFunctionId);
-      if (!fn || fn.planAcceptedAt) return null;
+      if (!fn || fn.optionalPlanning || fn.planAcceptedAt) return null;
       const payload = await approvalPayloadOf(companyId, fn, tx);
       if (payload.effect?.kind !== "accept_plan") return null;
       await acceptWithin(tx, companyId, payload.effect);
@@ -310,6 +310,7 @@ export function createPlanService(deps: PlanServiceDeps) {
   async function acceptWithin(tx: Executor, companyId: string, effect: Extract<RequestEffect, { kind: "accept_plan" }>): Promise<void> {
     const fn = await findFunctionForUpdate(tx, companyId, effect.businessFunctionId);
     if (!fn) throw new Error("That business function no longer exists, so its plan was not accepted.");
+    if (fn.optionalPlanning) throw new ConflictError("This function has no plan approval step.");
     if (fn.planAcceptedAt) return;
     /*
      * UX fixes, Task 5: the function takes the name the lead gave in the plan.
@@ -322,7 +323,7 @@ export function createPlanService(deps: PlanServiceDeps) {
     const currentScopes = await resolvePlanDelivery(tx, fn, effect.revisionId);
     if (effect.deliveryScopes && !isDeepStrictEqual(effect.deliveryScopes, currentScopes))
       throw new ConflictError("The delivery destination or access changed. Refresh the plan approval before accepting it.");
-    const planDeliveryScopes = effect.deliveryScopes ?? currentScopes.filter(scope => scope.operation === "manual_handoff");
+    const planDeliveryScopes = currentScopes.filter(scope => scope.operation === "manual_handoff");
     await tx.update(businessFunctions).set({ name, planDeliveryScopes, planAcceptedAt: new Date(), planAcceptedRevisionId: effect.revisionId, ...(fn.testsAsked === null ? {} : { hasArms: fn.testsAsked }), updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, fn.id)));
     await reach(tx, log, companyId, fn.id, "plan_accepted", { revisionId: effect.revisionId });
     if (name !== fn.name) {
@@ -355,6 +356,7 @@ export function createPlanService(deps: PlanServiceDeps) {
       const request = await planRequest(db, companyId, businessFunctionId);
       return {
         businessFunctionId,
+        ...(fn.optionalPlanning && { optionalPlanning: true }),
         document: doc ? await deps.documents.get(companyId, doc.id) : null,
         acceptedAt: fn.planAcceptedAt ? fn.planAcceptedAt.toISOString() : null,
         acceptedRevisionNumber: accepted?.revisionNumber ?? null,
@@ -367,7 +369,9 @@ export function createPlanService(deps: PlanServiceDeps) {
       const fn = await requireFunction(p.companyId, input.businessFunctionId);
       if (!fn.pipelineId) throw new ConflictError("This business function has no pipeline, so it has no plan.", { businessFunctionId: fn.id });
       await assertPlanWrite(db, p.companyId, p.agentId, fn.pipelineId, input.body, input.reason);
-      await assertNorthStarConfirmed(db, p.companyId, fn.id);
+      if (fn.optionalPlanning && (input.tests !== undefined || input.hires !== undefined || input.name !== undefined)) {
+        throw new ValidationError("An operating plan records strategy only. Omit name, tests and hires.");
+      }
       // No catalog entry sets testing. The lead of every function gives its choice with the first plan.
       // After the plan is accepted, change_testing changes the setting, under the rules.
       if (fn.planAcceptedAt && input.tests !== undefined && input.tests !== fn.hasArms) throw new ConflictError(TESTING_IS_SET, { code: "testing_set", businessFunctionId: fn.id });
@@ -376,6 +380,7 @@ export function createPlanService(deps: PlanServiceDeps) {
       const reason = await reasonColumnsOf(db, p.companyId, linkOf(input));
       // The document write commits on its own, with the reason link on its revision. If the refresh below fails, the next write or the next ask repairs the card.
       const written = await deps.agentApi.upsertDocument(p, { ownerKind: "pipeline", ownerId: fn.pipelineId, key: PLAN_DOCUMENT.key, title: PLAN_DOCUMENT.title, body: input.body, summary: input.reason.trim() }, reason === NO_REASON_LINK ? {} : { reason });
+      if (fn.optionalPlanning) return written;
       // UX fixes, Task 5: the lead's name for the function waits until the plan is accepted.
       // Teams that test, Task E3: the lead's answer waits here. The person's yes on the plan turns testing on.
       const saveTests = !fn.planAcceptedAt && input.tests !== undefined;
@@ -418,6 +423,7 @@ export function createPlanService(deps: PlanServiceDeps) {
     async requestApproval(p: BoundAgent, input: PlanApprovalCreate): Promise<TaskInteraction | PlanAcceptedNow> {
       const fn = await requireFunction(p.companyId, input.businessFunctionId);
       if ((await leadOfFunction(db, p.companyId, fn.id)) !== p.agentId) throw new ForbiddenError(ONLY_THE_LEAD_WRITES_THE_PLAN, { code: "forbidden" });
+      if (fn.optionalPlanning) throw new ConflictError("Operating plans need no approval. Ask for the specific decision or permission you need.");
       await assertNorthStarConfirmed(db, p.companyId, fn.id);
       // Part C4: a plan the server accepted has no request. The lead learns that it is accepted.
       if (fn.planAcceptedAt && !(await planRequest(db, p.companyId, fn.id))) {

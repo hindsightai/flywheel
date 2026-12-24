@@ -355,26 +355,20 @@ describe("tool catalog", () => {
     const fn = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
     const write = CATALOG.find((t) => t.name === "write_plan")!;
     expect(write.description).toContain("Only the team lead may do this.");
-    // Part F: the plan has no fixed headings.
-    expect((write.input.body as z.ZodType).description).toContain("one delivery schedule");
-    expect((write.input.body as z.ZodType).description).toContain("Catalog targets are examples");
-    expect(write.description).toContain("Missing evidence leaves a question open");
-    expect(write.description).toContain("The boss reads body verbatim in the Inbox.");
-    expect(write.description).toContain("Operating instructions live in skills and routines.");
-    expect(write.description).toContain("With no rule, the plan is accepted when you write it");
+    expect(write.description).toContain("Optional plans require no approval or north star");
+    expect(write.description).toContain("no permission to publish");
+    expect((write.input.body as z.ZodType).description).toContain("strategy");
+
     expect(write.description).not.toMatch(/seven headings|complete plan/);
     expect(z.object(write.input).safeParse({ businessFunctionId: fn, body: "# Plan" }).success).toBe(false);
     await write.call(z.object(write.input).parse({ businessFunctionId: fn, body: "# Plan", reason: "First version." }), api, env);
-    // UX fixes, Task 5: the lead may name the function in its plan. The name applies when the person accepts the plan.
-    expect(write.description).toContain("Give name");
-    expect(write.description).toContain("Give tests with the first plan");
-    expect(write.description).toContain("After the plan is accepted, change_testing changes it.");
+    expect(write.description).toContain("Only explicit plan-first workflows support name, tests and hires");
     expect(z.object(write.input).safeParse({ businessFunctionId: fn, body: "# Plan", reason: "x", name: "" }).success).toBe(false);
     await write.call(z.object(write.input).parse({ businessFunctionId: fn, body: "# Plan", reason: "Named.", name: "Field sales" }), api, env);
     const ask = CATALOG.find((t) => t.name === "request_plan_approval")!;
     expect(ask.description).toContain("The rules decide whether the boss accepts the plan.");
     expect(ask.description).not.toMatch(/Ask the boss to accept/);
-    expect(ask.description).toContain("Nobody is hired before the boss accepts the plan.");
+    expect(ask.description).toContain("Optional operating plans have no approval step.");
     expect(ask.description).not.toMatch(/Write the plan first|Then hire/);
     await ask.call(z.object(ask.input).parse({ businessFunctionId: fn }), api, env);
     const hire = CATALOG.find((t) => t.name === "hire_agent")!;
@@ -1316,6 +1310,11 @@ describe("the tools a team's lead shapes its work with", () => {
         },
       },
     ]);
+  });
+
+  it("can enable the schedule independently of the routine", async () => {
+    const [updated] = await callOf("update_routine", { routineId: "r9", scheduleEnabled: true, reason: "Weekly reports requested." });
+    expect(updated?.body).toEqual({ scheduleEnabled: true, summary: "Weekly reports requested." });
   });
 
   it("create_routine and update_routine post documentIds when the agent gives them", async () => {

@@ -443,8 +443,8 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "write_plan",
     title: "Write the plan",
     description:
-      `Save the proposed plan for your business function. Only the team lead may do this. The server refuses the plan while the function has no north star that the boss confirmed. propose_north_star_change proposes one, and the refusal says whether a proposal waits on the boss. Give businessFunctionId. The boss reads body verbatim in the Inbox. The first proposal follows writing-the-first-plan. The reason for a decision rests on verified findings. Missing evidence leaves a question open. When the answer matters, the plan says how the team will check it before acting. Operating instructions live in skills and routines. Give reason: what the boss said, or what the numbers showed. Give name: the name of the function, in plain business words from its work. The function and its team take it when the plan is accepted. Give tests with the first plan: true when the team tests what it tries, false when it does not. It is accepted with the plan. After the plan is accepted, change_testing changes it. Give hires: the agents you hire once the plan is accepted. For each one give role: the roleKey of a role of your team's catalog entry, or a kind of agent that hire_agent takes. Give name for a hire whose role is not a roleKey. The boss sees the list on the request to accept the plan. Give hires as an empty list when you hire nobody. A write with no hires keeps the list you gave before. Each write is a revision with its reason. The rules decide whether the boss accepts the plan. With no rule, the plan is accepted when you write it, and the answer says so. A revision after the plan is accepted needs no approval.` + LINK_WORDS,
-    input: { businessFunctionId: Id, body: z.string().min(1).max(20000).describe("The complete decision note shown above Approve plan. It gives one delivery schedule the reader can rely on. Catalog targets are examples. A turnaround promise has to hold when several requests arrive together, including during the first delivery. Internal quotas belong in the schedule settings."), reason: z.string().min(1).max(500), name: z.string().trim().min(1).max(120).optional(), tests: z.boolean().optional(), hires: z.array(z.object({ role: z.string().trim().min(1).max(60), name: z.string().trim().min(1).max(120).optional() })).max(20).optional(), ...ReasonLinkInput },
+      `Save or revise the operating strategy and the reason for the change. Only the team lead may do this. Optional plans require no approval or north star and take body, reason and businessFunctionId. Only explicit plan-first workflows support name, tests and hires. The boss sees the plan verbatim when review is requested. A plan grants no permission to publish, spend or send outreach.` + LINK_WORDS,
+    input: { businessFunctionId: Id, body: z.string().min(1).max(20000).describe("Current strategy, including how the team will evaluate its approach."), reason: z.string().min(1).max(500), name: z.string().trim().min(1).max(120).optional(), tests: z.boolean().optional(), hires: z.array(z.object({ role: z.string().trim().min(1).max(60), name: z.string().trim().min(1).max(120).optional() })).max(20).optional(), ...ReasonLinkInput },
     claims: [],
     sideEffect: "write",
     call: (a, api) => api("POST", "/api/v1/agents/me/plan", a),
@@ -453,7 +453,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "request_plan_approval",
     title: "Ask to accept the plan",
     description:
-      "Ask to accept the plan of your business function. Only the team lead may do this. The server refuses while the function has no north star that the boss confirmed. Give businessFunctionId. The request shows the current revision of the plan. The rules decide whether the boss accepts the plan. With no rule, the server accepts the plan at once, and the answer says so. With a rule, the request waits on your task. Nobody is hired before the boss accepts the plan. You are woken when the boss accepts it. If the boss asks for a change, you are woken with the note.",
+      "Request a decision on the current revision in an explicit plan-first workflow after the north star is confirmed. Only the team lead may do this. The rules decide whether the boss accepts the plan. Optional operating plans have no approval step.",
     input: { businessFunctionId: Id },
     claims: ["governance:approvals:request"],
     sideEffect: "write",
@@ -502,7 +502,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
       "The body defaults to null. It adds at most two brief sentences when an explicit constraint, success criterion or measurement limit changes what the boss approves. Research, assumptions and operating details belong in the plan. " +
       "The Inbox lists the measures separately. Give measureKeys: 1 to 5 declared measures. The first key represents the closest available measure of the requested outcome, ahead of checks on how the work was done. The team trend uses that first measure. An explicit choice by the boss takes precedence. Missing measures require declare_measure first. " +
       "If the outcome cannot be measured yet, state that limit in the body and say what you can measure instead. The reason records why this goal fits or what changed. The Inbox shows the statement, body and measures for approval. " +
-      "The rules decide whether the boss approves first. Until approval the current north star stays in force. The first plan requires a confirmed north star. A note from the boss allows a revised proposal with this tool." + personReads("the statement, the body and the reason"),
+      "The rules decide whether the boss approves first. Until approval the current north star stays in force. A note from the boss allows a revised proposal with this tool." + personReads("the statement, the body and the reason"),
     input: {
       businessFunctionId: Id,
       statement: z.string().min(1).max(500),
@@ -773,7 +773,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
   }),
   define({
     name: "update_dashboard_layout", title: "Update the function dashboard",
-    description: "As the function lead, replace the dashboard definition returned by read_dashboard_layout. Bind widgets to available references, order their IDs in sections, and give the expected revision and reason. This changes only the dashboard, never the Completed work library or the work detail page. previewOnly limits the card list and hides pagination. showPreview controls inline previews. Neither changes what opens on click. Do not substitute a dashboard edit for a requested change to a different screen. Inventory widgets support view=cards and cardLink=published_work to open the recorded publication URL when available.",
+    description: "As the function lead, replace the dashboard definition returned by read_dashboard_layout. Bind widgets to available references, order their IDs in sections, and give the expected revision and reason. This changes only the dashboard, never the Completed work library or the work detail page. previewOnly limits the card list and hides pagination. showPreview controls inline previews. Neither changes what opens on click. Edits to other screens are outside this tool’s scope. Inventory widgets support view=cards and cardLink=published_work to open the recorded publication URL when available.",
     input: { businessFunctionId: Id, ...ReplaceDashboardLayout.shape }, claims: [], sideEffect: "write",
     call: ({businessFunctionId,...body},api,env) => api("PUT",company(env,`/business-functions/${businessFunctionId}/dashboard-layout`),body),
   }),
@@ -880,7 +880,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "update_routine",
     title: "Change a routine",
     description:
-      "Change a routine of your team's function. Only the team lead may do this. Give routineId. Give only what changes: name, instructions, schedule (five cron fields and a timezone), assignTo (an agent of your team), skills, documentIds, or enabled. Give skills: the slugs of the skills the routine's task uses. The list replaces the routine's skills. Give documentIds: the ids of the documents that each task of the routine needs. The list replaces the routine's documents. Set enabled to false to stop it, and true to start it again. Give the reason: what the numbers or the boss showed. Every change is kept, so the boss can put back the version before it." + LINK_WORDS,
+      "Change a routine of your team's function. Only the team lead may do this. Give routineId. Give only what changes: name, instructions, schedule (five cron fields and a timezone), assignTo (an agent of your team), skills, documentIds, or enabled. Give skills: the slugs of the skills the routine's task uses. The list replaces the routine's skills. Give documentIds: the ids of the documents that each task of the routine needs. The list replaces the routine's documents. The enabled flag controls the routine. Editing the clock leaves the trigger state unchanged. For a single schedule, scheduleEnabled turns recurrence on or off independently. Recurrence needs authorization from the boss. Give the reason: what the numbers or the boss showed. Every change is kept, so the boss can put back the version before it." + LINK_WORDS,
     input: {
       routineId: Id,
       name: z.string().min(1).max(120).optional(),
@@ -890,6 +890,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
       skills: z.array(z.string()).max(20).optional(),
       documentIds: z.array(Id).max(20).optional(),
       enabled: z.boolean().optional(),
+      scheduleEnabled: z.boolean().optional(),
       reason: z.string().min(1).max(500),
       ...ReasonLinkInput,
     },
@@ -904,6 +905,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
         ...(a.skills !== undefined ? { skills: a.skills } : {}),
         ...(a.documentIds !== undefined ? { documentIds: a.documentIds } : {}),
         ...(a.enabled !== undefined ? { enabled: a.enabled } : {}),
+        ...(a.scheduleEnabled !== undefined ? { scheduleEnabled: a.scheduleEnabled } : {}),
         ...(a.hypothesisId ? { hypothesisId: a.hypothesisId } : {}),
         ...(a.goalId ? { goalId: a.goalId } : {}),
         ...(a.experimentId ? { experimentId: a.experimentId } : {}),

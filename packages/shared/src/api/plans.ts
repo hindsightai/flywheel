@@ -71,6 +71,7 @@ export type PlanAcceptedNow = z.infer<typeof PlanAcceptedNow>;
 export const BusinessFunctionPlan = z
   .object({
     businessFunctionId: Id,
+    optionalPlanning: z.boolean().optional(),
     document: DocumentDetail.nullable(),
     acceptedAt: z.iso.datetime().nullable(),
     acceptedRevisionNumber: z.number().int().nullable(),

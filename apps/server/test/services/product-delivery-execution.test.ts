@@ -1,4 +1,5 @@
 import { newId } from "@hindsightai/db";
+import { deliveryAuthorization } from "../../src/services/rule-holds";
 import { claimDeliveryCall } from "../../src/services/delivery-calls";
 import { setUpArticleStages } from "../support/article-stages";
 
@@ -16,7 +17,7 @@ import { artifacts, assets, connectionGrants, browserSessions, browserIdentities
   toolCatalogEntries, toolConnections, toolInvocations, workProducts } from "@hindsightai/db";
 import { aConnection, aProfile, startRun, createTask } from "../support/fixtures";
 import { installEvidencePolicy } from "../../src/services/work-evidence";
-import { deliveryScopeForProduct, resolvePlanDelivery, assertDeliveryMaterial } from "../../src/services/delivery-scope";
+import { requiresScopedDeliveryReceipt, deliveryScopeForProduct, resolvePlanDelivery, assertDeliveryMaterial } from "../../src/services/delivery-scope";
 import { resolveDeliveryExecutionTask, verifyDeliveryResult } from "../../src/services/delivery-calls";
 import { browserDelivery } from "../../src/services/browser-delivery";
 
@@ -70,6 +71,18 @@ async function setup(minimumEmbeddedAssets?: number, browserOnly = false) {
   }
   return { db, fn: fn!, work: product!, body, taskId, name, revisionId, scopes, target, identityId, connection, form, definition, policyId };
 }
+
+it("resolves a planless destination but requires independent authorization", async () => {
+  const f = await setup();
+  await f.db.update(businessFunctions).set({
+    optionalPlanning: true, planAcceptedAt: null, planAcceptedRevisionId: null, planDeliveryScopes: [],
+  }).where(eq(businessFunctions.id, f.fn.id));
+  const scope = await deliveryScopeForProduct(f.db, f.work);
+  expect(scope).toMatchObject({ planRevisionId: null, policyId: f.policyId });
+  expect(await requiresScopedDeliveryReceipt(f.db, f.work, scope!)).toBe(true);
+  await expect(f.db.transaction(tx => deliveryAuthorization(tx, f.work)))
+    .rejects.toThrow("Approve this revision, operation and destination before delivery.");
+});
 
 it("claims one remote write across concurrent starts and two recoveries after a lost acknowledgement", async () => {
   const f = await setup();

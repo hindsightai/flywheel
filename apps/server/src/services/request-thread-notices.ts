@@ -42,8 +42,8 @@ export function planDecisionText(hires: string[], scopes: readonly DeliveryScope
       const destination = reviewDestination(scope);
       return [destination ? `You’ll deliver the work to ${destination}.` : "You’ll share the work yourself until a destination is set.", scope.blocker].filter(Boolean).join(" ");
     }
-    const action = scope.operation === "upload_draft" ? "Upload a draft" : "Publish the approved revision";
-    return [`${action} to ${scope.destination} (${scope.account}).`, scope.blocker].filter(Boolean).join(" ");
+    const action = scope.operation === "upload_draft" ? "uploading a draft" : "publishing the approved revision";
+    return [`I’ll ask separately before ${action} to ${scope.destination} (${scope.account}).`, scope.blocker].filter(Boolean).join(" ");
   });
   const decision = hires.length
     ? `Can I add ${new Intl.ListFormat("en").format(hires)} to the team and get started?`
