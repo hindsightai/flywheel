@@ -24,7 +24,7 @@ import { slotOfTask } from "../services/connect-tasks";
 import { webToolAccessOfAgent } from "../services/web-tools";
 import { agentWaitsOnPerson, findOpenApproveForEffect, listInteractionsForTask, listRequestsAskedFromTask, toTaskInteraction } from "../repos/interactions";
 import { keyOfRule, listActiveRules, stageKeyOf } from "../repos/rules";
-import { DELIVERY_OWNER, ASSIGNMENT_CHARTER, DRAFT_CHARTER, EXECUTION_CHARTER, REVIEW_CHARTER, REVIEW_HANDOFF } from "../services/single-owner";
+import { DELIVERY_REVIEWER, DELIVERY_OWNER, ASSIGNMENT_CHARTER, DRAFT_CHARTER, EXECUTION_CHARTER, REVIEW_CHARTER, REVIEW_HANDOFF } from "../services/single-owner";
 import { assignmentPhase, findRunById, listOpenRuntimeFaults, listPastDeadline, listRecentRunsForTask, recordRuntimeFault, updateRun, type RunRow } from "../repos/runs";
 import { deleteSession, findSession, lastSessionRecordOf, upsertSession } from "../repos/sessions";
 import { listCommentsForTask } from "../repos/task-comments";
@@ -317,7 +317,7 @@ export function createExecutor(deps: ExecutorDeps) {
         await finalize(runId, { ...failed("environment_unavailable", error), failureCode: "runtime_fault" }, false, false, environmentName);
         return;
       }
-      const session = built.phase?.kind === "draft" || run.forceFreshSession || !run.taskId ? null : await findSession(db, agent.id, run.taskId);
+      const session = built.phase?.kind === "draft" || built.phase?.kind === "deliveryReview" || run.forceFreshSession || !run.taskId ? null : await findSession(db, agent.id, run.taskId);
       // Run six: a harness takes the charter only at a session's start. A resume carries it again when it changed.
       const systemPromptHash = createHash("sha256").update(built.systemPrompt).digest("hex");
       const resumable = session && session.harness === harness.kind ? session : null;
@@ -710,7 +710,7 @@ export function createExecutor(deps: ExecutorDeps) {
         privateTurns: comments.filter(c => c.mailKind === "question" && !comments.some(reply => reply.replyTo === c.id && reply.mailKind === "final" && reply.sourceTrust?.state !== "quarantined"))
           .map(c => ({ id: c.id, body: deps.trust.bodyForAgent(c.body, c.sourceTrust ?? null, agent.id) })),
       } : {}),
-      agent: { name: agent.name, slug: agent.slug, title: agent.title, charter: phase?.kind === "owner" ? DELIVERY_OWNER + (agent.charter === ASSIGNMENT_CHARTER ? "" : "\n"+(agent.charter ?? "")) : phase?.kind === "review" ? REVIEW_CHARTER : phase ? EXECUTION_CHARTER : agent.charter },
+      agent: { name: agent.name, slug: agent.slug, title: agent.title, charter: phase?.kind === "owner" || phase?.kind === "deliveryReview" ? (phase.kind==="owner"?DELIVERY_OWNER:DELIVERY_REVIEWER) + (agent.charter === ASSIGNMENT_CHARTER ? "" : "\n"+(agent.charter ?? "")) : phase?.kind === "review" ? REVIEW_CHARTER : phase ? EXECUTION_CHARTER : agent.charter },
       company: { name: company.name },
       task: task
         ? {
