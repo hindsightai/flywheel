@@ -764,3 +764,22 @@ it("binds distinct direct feedback to the same lead task and deduplicates retrie
   const bound = await ctx.db.select().from(feedbackDecisions).where(eq(feedbackDecisions.taskId, task.id));
   expect(bound.map(row => row.sourceId).sort()).toEqual([first, second].sort());
 });
+
+it("routes a specialist conversation once and leaves the immediate reply with its owner", async () => {
+  answer("general");
+  const intro = { subject: "Stock policy", body: "Reconcile returns before every stock count.", agentId: writer.id, deliveryKey: newId() };
+  const { id } = await ctx.services.mail.compose(companyId, ctx.operator.id, intro);
+  await ctx.services.mail.compose(companyId, ctx.operator.id, intro);
+  await router().idle();
+  const sourceId = "comment:" + intro.deliveryKey;
+  const followup = { deliveryKey: newId(), body: "Check all stock counts against shipment receipts." };
+  await ctx.services.mail.reply(companyId, ctx.operator.id, id, followup);
+  await ctx.services.mail.reply(companyId, ctx.operator.id, id, followup);
+  await router().idle();
+  expect(await leadTasks("comment:" + followup.deliveryKey)).toHaveLength(1);
+  const opened = await leadTasks(sourceId);
+  expect(opened).toHaveLength(1);
+  expect(opened[0]!.assigneeId).toBe(lead.id);
+  expect(opened[0]!.description).toContain("The conversation owner handles the immediate request.");
+  expect(await ctx.db.select().from(feedbackDecisions).where(eq(feedbackDecisions.sourceId, sourceId))).toHaveLength(1);
+});
