@@ -14,5 +14,5 @@ export default async function Page({ params, searchParams }: { params: Params; s
   const { locale, id } = await params;
   const { revision, read } = await searchParams;
   setRequestLocale(locale);
-  return <WorkProductPage readPublished={read === "1"} workProductId={id} initialRevisionId={typeof revision === "string" ? revision : undefined} />;
+  return <WorkProductPage readDocument={read === "1"} workProductId={id} initialRevisionId={typeof revision === "string" ? revision : undefined} />;
 }

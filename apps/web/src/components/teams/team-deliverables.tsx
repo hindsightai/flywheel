@@ -12,7 +12,7 @@ import { formatCalendarDay, formatDay } from "@/lib/format";
 import { DeliveryStatus } from "@/components/work-products/delivery-status";
 import { SentOutCard, usePreviewMedia } from "@/components/work-products/sent-out-card";
 import { DeliverableMedia } from "@/components/teams/deliverable-media";
-import { workProductPath } from "@/components/work-products/part-of-chip";
+import { resultPath } from "@/components/work-products/part-of-chip";
 
 type CardLink = Extract<DashboardWidget, { kind: "inventory" }>["cardLink"];
 
@@ -74,7 +74,7 @@ function DeliverableCard({ index, slug, companyId, item, children, cardLink }: {
   const detail = useWorkProduct(companyId, !artifact && item.flags.waitingOnYou ? item.id : "");
   const review = detail.data?.pendingDocumentReview;
   const decision = useTranslations("workProduct.decision");
-  const workHref = workProductPath(slug, item.id);
+  const workHref = resultPath(slug, item);
   const heading = preview?.text.trimStart().match(/^#{1,6}[ \t]+([^\n]+)/)?.[1]?.trim();
   if (usesDocumentCard(item, cardLink) && !artifact?.asset?.contentType?.startsWith("video/")) {
     const datedPublication = outcome?.status === "published" && outcome.completedAt;

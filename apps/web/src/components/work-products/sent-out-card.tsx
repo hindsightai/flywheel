@@ -12,7 +12,7 @@ import { summaryOf } from "@/components/teams/deliverable-card";
 import { DeliverableMedia } from "@/components/teams/deliverable-media";
 import { newestFacts } from "@/components/teams/work-board";
 import { ReadingMark } from "@/components/work-products/reading-mark";
-import { workProductPath } from "@/components/work-products/part-of-chip";
+import { resultPath } from "@/components/work-products/part-of-chip";
 import { AgentAvatar } from "@/components/agent-character/agent-avatar";
 import { useAgents } from "@/lib/api/agents";
 
@@ -88,7 +88,7 @@ export function SentOutCard({ slug, item, fn, index = 0, href, children, coverTi
           })}</span> : null}
         </div>
         <h3 className="line-clamp-2 min-w-0 break-words text-[14px] font-medium leading-snug text-foreground">
-          <Link href={href ?? workProductPath(slug, item.id) + (publishedRevision ? `?revision=${publishedRevision}&read=1` : "")} className={inline ? "hover:underline" : "after:absolute after:inset-0 hover:underline"}>
+          <Link href={href ?? resultPath(slug, item) + (publishedRevision ? `?revision=${publishedRevision}&read=1` : "")} className={inline ? "hover:underline" : "after:absolute after:inset-0 hover:underline"}>
             {textPreview ? preview?.title?.trim() || item.title : item.title}
           </Link>
         </h3>
