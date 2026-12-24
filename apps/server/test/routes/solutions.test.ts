@@ -82,8 +82,11 @@ describe("GET /api/v1/solutions", () => {
     const res = await ctx.request("GET", "/api/v1/solutions");
     expect(res.status).toBe(200);
     const { items } = (await res.json()) as { items: Record<string, unknown>[] };
-    expect(items).toHaveLength(17);
-    for (const item of items) expect(Object.keys(item).sort()).toEqual(["behavesLike", "category", "key", "measures", "name", "oneLine", "roleCount", "routineCount", "tools"]);
+    expect(items).toHaveLength(18);
+    expect(items.find(item => item.catalogPackageId === "pilot/video-production")).toMatchObject({
+      key: "video-production", roleCount: 1, routineCount: 2, tools: [],
+    });
+    for (const item of items.filter(item => !item.catalogPackageId)) expect(Object.keys(item).sort()).toEqual(["behavesLike", "category", "key", "measures", "name", "oneLine", "roleCount", "routineCount", "tools"]);
     expect(items[0]).toEqual({ key: "run-a-youtube-channel", name: "Run a YouTube channel", oneLine: RUN_A_YOUTUBE_CHANNEL.identity.oneLine, category: "marketing", behavesLike: "artifact", roleCount: 5, routineCount: 2, measures: ["Video views", "Average percentage viewed", "Video likes", "Video comments", "Channel daily views"], tools: ["youtube", "vimeo", "wistia"] });
     expect(items.find((item) => item.key === "order-to-cash")).toEqual({ key: "order-to-cash", name: "Turn orders into cash", oneLine: SOLUTIONS["order-to-cash"]!.identity.oneLine, category: "finance", behavesLike: "case", roleCount: 2, routineCount: 4, measures: ["Invoices approved with no change", "Median days from deal creation to closure", "Amount outstanding", "Cash received"], tools: ["hubspot", "salesforce", "pipedrive", "mercury", "attio"] });
     // The six chips the catalog draws. Every card sits behind one of them, except the card for any work.

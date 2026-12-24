@@ -13,7 +13,9 @@ describe("shipped package parity", () => {
     expect(skill.files[0]!.body).not.toContain("as your guess");
   });
   it("loads all current catalog aliases from release directories", () => {
-    expect([...new Set(shippedPackages().map(p => p.definition.key))].sort()).toEqual(Object.keys(SOLUTIONS).sort());
+    const aliases = new Set(shippedPackages().map(p => p.definition.key));
+    expect([...aliases].sort()).toEqual([...Object.keys(SOLUTIONS), "video-production"].sort());
+    expect(shippedPackage("video-production")?.manifest.id).toBe("pilot/video-production");
   });
   it("resolves each existing alias to its verified release", () => {
     for (const { alias, release } of legacyReleases) {

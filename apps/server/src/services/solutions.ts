@@ -1175,7 +1175,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
           entries.push({ ...solutionSummary(compilePackage(release).solution), catalogPackageId: release.manifest.id });
         }
       }
-      return entries;
+      // Keep the general-purpose choice after all publisher-provided entries.
+      return entries.sort((a, b) => Number(a.category === ANY_WORK_CATEGORY) - Number(b.category === ANY_WORK_CATEGORY));
     },
 
     get(key: string): Solution {
