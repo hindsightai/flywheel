@@ -1,3 +1,4 @@
+import {deliveryDocument,deliveryInventory,REVIEW,type ReviewRecord} from "./assignment-delivery";
 import { findPendingWakeForTask } from "../repos/wakes";
 import { openWorkSql } from "../repos/work-outcomes";
 import { and, asc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
@@ -238,6 +239,8 @@ export async function readDashboardLifecycle(db: Executor, companyId: string, id
             eq(documents.companyId, companyId),
             scopedTask,
             inArray(tasks.id, evidenceTasks),
+            ne(documents.key,"assignment-review-v1"),
+            ne(documents.key,"assignment-delivery-v1"),
             ne(documents.key, PLAN_DOCUMENT.key),
             ne(documents.key, ANSWERS_DOCUMENT.key),
             assignment ? ne(documents.key, "output-manifest") : undefined,
@@ -277,7 +280,21 @@ export async function readDashboardLifecycle(db: Executor, companyId: string, id
           eq(inboxSubjects.origin, id), isNull(taskReadStates.lastReadAt)))
         .limit(1)
     : [];
+  const [active]=await db.select({task:tasks}).from(tasks).innerJoin(taskActivity,and(
+    eq(taskActivity.companyId,companyId),eq(taskActivity.taskId,tasks.id),eq(taskActivity.kind,"created"),
+    sql`${taskActivity.data}->>'assignmentMode' = 'delivery-v1'`))
+    .where(and(scopedTask,ne(tasks.status,"done"),ne(tasks.status,"cancelled"))).limit(1);
+  let delivery:FunctionDashboardLifecycle["delivery"];
+  if(active){
+    const {task}=active;
+    const {items,spec}=await deliveryInventory(db,task);
+    const review=await deliveryDocument<ReviewRecord>(db,task,REVIEW);
+    delivery={identifier:task.identifier,title:task.title,
+      phase:task.status==="blocked"?"blocked":review?.value.status??(task.status==="todo"?"queued":"working"),
+      outputs:(spec?.outputs??[]).map(({key,title})=>({key,title,workProductId:items.find(i=>i.key===key&&!i.stopped)?.workProductId??null}))};
+  }
   return {
+    ...(delivery && {delivery}),
     businessFunctionId: id,
     phase: startedWork ? "ongoing" : "kickoff",
     ...(!startedWork && fn.planAcceptedAt && planTaskId ? { setupTaskId: planTaskId } : {}),

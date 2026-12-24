@@ -1,3 +1,7 @@
+import { tasks } from "@hindsightai/db";
+import { inArray, notInArray, isNull } from "drizzle-orm";
+import { mailRecipient } from "../repos/mail-recipient";
+import { assignmentPhase } from "../repos/runs";
 import { createHash } from "node:crypto";
 import { and, eq, asc } from "drizzle-orm";
 import { documents, taskComments, workProducts, artifacts, assets, type Executor } from "@hindsightai/db";
@@ -78,4 +82,18 @@ export async function inspectDelivery(tx:Executor,task:TaskRow,inventory:Awaited
   const direction=await directionHash(tx,task);
   return {direction,snapshot:digest([direction,inventory]),specRevisionId:revisionId,
     inventory:items.filter(i=>!i.stopped).map(i=>({key:i.key,workProductId:i.workProductId,revisionId:i.revisionId,sha256:i.file?.sha256??null}))};
+}
+
+export async function resultOrigin(tx:Executor,work:typeof workProducts.$inferSelect){
+  if(!work.createdByTaskId || !work.externalRef?.startsWith(PREFIX)) return undefined;
+  const [task]=await tx.select().from(tasks).where(and(eq(tasks.id,work.createdByTaskId),
+    eq(tasks.companyId,work.companyId),eq(tasks.businessFunctionId,work.businessFunctionId),
+    isNull(tasks.conversationAgentId),isNull(mailRecipient)));
+  if(!task || !await assignmentPhase(tx,task.companyId,task.id,false)) return undefined;
+  const record=await deliveryDocument<SpecRecord>(tx,task,SPEC);
+  const ids=record?.value.spec.outputs.find(o=>PREFIX+o.key===work.externalRef)?.sourceRevisionIds??[];
+  const sources=ids.length?await tx.select({id:documents.id,title:documents.title}).from(documents)
+    .where(and(eq(documents.companyId,task.companyId),eq(documents.ownerKind,"task"),eq(documents.ownerId,task.id),
+      inArray(documents.currentRevisionId,ids),notInArray(documents.key,[SPEC,REVIEW]))):[];
+  return {identifier:task.identifier,sources};
 }

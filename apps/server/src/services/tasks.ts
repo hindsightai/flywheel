@@ -854,6 +854,9 @@ export function createTaskService(deps: TaskServiceDeps) {
         return {
           ...repo.toTask(row),
           ...extra,
+          ...(!row.workProductId && row.businessFunctionId && await assignmentPhase(tx, companyId, row.id, false)
+            ? { results: (await deliveryInventory(tx, row)).items.filter(i => !i.stopped).map(i => ({ id: i.workProductId, title: i.title })) }
+            : {}),
           parent: parent ? repo.toTaskSummary(parent) : null,
           children: children.map((child) => ({ ...repo.toTaskSummary(child), waitsFor: childBlockers.filter((pair) => pair.taskId === child.id).map((pair) => pair.blockerId) })),
           relations: relationRows.map(relations.toTaskRelation),

@@ -23,6 +23,7 @@ import { NextAction, waitingRows } from "@/components/teams/next-action";
 import { teamIsWorking } from "@/components/shell/rail-switcher";
 import { claudePlanWait, whyNothingRuns, WhyNothingRunsBar } from "@/components/teams/why-nothing-runs";
 
+import { AssignmentDelivery } from "./assignment-delivery";
 import { useDashboardLifecycle, useDashboardLayout } from "@/lib/api/business-functions";
 import { TeamOutcome } from "./team-outcome";
 import { DecisionsFromResults } from "./decisions-from-results";
@@ -101,7 +102,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
 
   // What waits on you, oldest first across every function. The rules an agent proposed count too.
   const welcome = lifecycle.data?.phase === "kickoff" && lifecycle.data.introductionTaskId;
-  const kickoffIds = new Set(lifecycle.data?.phase === "kickoff" ? lifecycle.data.requests.map(r => r.id) : []);
+  const kickoffIds = new Set(!lifecycle.data?.delivery && lifecycle.data?.phase === "kickoff" ? lifecycle.data.requests.map(r => r.id) : []);
   const requests = waitingRows(team.waiting).filter(r => !kickoffIds.has(r.id));
   const workProductOf = new Map(team.items.flatMap(item => item.workProduct ? [[item.id, item.workProduct] as const] : []));
   const now = Date.now();
@@ -147,7 +148,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
       workProduct={requests[0].kind === "request" ? (workProductOf.get(requests[0].request.taskId) ?? null) : null}
       more={requests.length - 1}
     />
-  ) : publication ? null : assignments.size ? (
+  ) : publication || lifecycle.data?.delivery ? null : assignments.size ? (
     <div className="grid min-w-0 gap-2 text-sm">
       {Array.from(assignments.entries()).slice(0, 3).map(([id, task]) => (
         <Link key={id} className="w-fit max-w-full break-words text-info-text hover:underline"
@@ -168,6 +169,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   const dashboard = !fn ? <EmptyState icon={Workflow} title={t("noFunctions")} description={t("noFunctionsDetail")} />
     : lifecycle.isError ? <ErrorState error={lifecycle.error} onRetry={lifecycle.refetch} />
     : !lifecycle.data ? <Skeleton aria-busy="true" className="h-48 rounded-xl" />
+    : lifecycle.data.delivery ? <AssignmentDelivery slug={company.slug} delivery={lifecycle.data.delivery}/>
     : lifecycle.data.phase === "kickoff" ? <FunctionKickoff receiving={assignments.size > 0} members={(agents.data ?? []).filter(a => team.team.agentIds.includes(a.id) && a.status !== "retired" && a.id !== kickoff?.lead?.id).map(a => a.name)}
       idleTeam={state === "idle" && !why && !nextTask?.startsAt ? teamSlug : undefined} fn={fn} dashboard={lifecycle.data} currentOwner={currentOwner ?? undefined} leadRunning={leadRunning} showTaskState={!!kickoffShowsState} />
     : layout.isError ? <ErrorState error={layout.error} onRetry={layout.refetch} />
@@ -183,7 +185,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
         {/* The breadcrumb names the team, so the body does not repeat its name. DESIGN.md, the vocabulary, rule 3. */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           {/* The band under this row says what waits on you, so the row says it only when the band does not show. */}
-          {(handoff && state === "idle") || kickoffShowsState || kickoffIds.size > 0 || (state === "waiting" && !why && requests[0]) ? null : <TeamStateLine state={state} />}
+          {lifecycle.data?.delivery || (handoff && state === "idle") || kickoffShowsState || kickoffIds.size > 0 || (state === "waiting" && !why && requests[0]) ? null : <TeamStateLine state={state} />}
           {team.team.agentIds.length > 0 && (
             <details className="text-xs text-muted-foreground lg:hidden">
               <summary className="cursor-pointer">{t("agentsLabel")}</summary>

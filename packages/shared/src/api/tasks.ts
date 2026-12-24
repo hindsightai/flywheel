@@ -327,6 +327,7 @@ export type TaskOrigin = z.infer<typeof TaskOrigin>;
 
 export const TaskDetail = z
   .object({
+    results: z.array(z.object({id:Id,title:z.string()})).optional(),
     ...taskShape,
     ...taskReadShape,
     parent: TaskSummary.nullable(),

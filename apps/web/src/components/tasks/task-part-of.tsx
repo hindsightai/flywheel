@@ -48,6 +48,13 @@ export function PartOfCard({ task, companyId, slug }: { task: TaskDetail; compan
   const t = useTranslations("task.partOf");
   const detail = useTaskWorkProduct(companyId, task);
   const workProduct = task.workProduct;
+  if (task.results?.length) return (
+    <ul className="divide-y divide-border text-sm">
+      {task.results.map(result => <li key={result.id}>
+        <Link className="block py-2 text-info-text hover:underline" href={workProductPath(slug, result.id)}>{result.title}</Link>
+      </li>)}
+    </ul>
+  );
   if (!workProduct) return null;
   const stageName = detail?.stage?.name ?? workProduct.stageName;
   const effect = detail ? whatDoneDoes(detail, task.id) : null;

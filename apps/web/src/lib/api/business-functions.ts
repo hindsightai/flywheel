@@ -66,8 +66,9 @@ export function usePlan(companyId: string, functionId: string | null) {
 }
 
 export function useDashboardLifecycle(companyId: string, functionId?: string) {
-  return useQuery({
+  return useQuery<FunctionDashboardLifecycle>({
     queryKey: queryKeys.dashboardLifecycle(companyId, functionId),
+    refetchInterval: query => query.state.data?.delivery ? 5000 : false,
     queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/business-functions/${functionId}/dashboard-lifecycle`, { schema: FunctionDashboardLifecycle, signal }),
     enabled: Boolean(companyId && functionId),
   });
