@@ -1034,6 +1034,15 @@ describe("work products and their tasks", () => {
     expect(update.description).toContain("The identity field does not change.");
   });
 
+  it("distinguishes default parent, explicit top-level work and a real parent ID", () => {
+    const body = z.object(tool("create_task").input);
+    const title = "Review the discrepancy";
+    expect(body.parse({ title }).parentTaskId).toBeUndefined();
+    expect(body.parse({ title, parentTaskId: null }).parentTaskId).toBeNull();
+    expect(body.safeParse({ title, parentTaskId: "not-an-id" }).success).toBe(false);
+    expect(body.safeParse({ title, parentTaskId: "12345678-1234-4234-8234-123456789012" }).success).toBe(true);
+  });
+
   /** Part 4: work nobody asked for names the number it moves. */
   it("create_task sends moves, and says top-level work nobody asked for needs it", async () => {
     const { calls, api } = record();
