@@ -1,3 +1,4 @@
+import { deliveryDocument, REVIEW, PREFIX, type ReviewRecord } from "./assignment-delivery";
 import { assertOwnerRelease } from "./owner-release";
 import { verifiesAfterHandoff } from "@hindsightai/shared";
 import { refreshWorkMemoryWithin } from "./work-product-memory";
@@ -342,6 +343,7 @@ export function createStageMoves(deps: StageMoveDeps) {
   async function stopWithin(tx: Executor, input: { companyId: string; workProductId: string; reason: string; by: RequestActor | null; taskId: string | null }): Promise<WorkProductOutcome & { closedTaskIds: string[] }> {
     const workProduct = await repo.findWorkProduct(tx, input.companyId, input.workProductId, { lock: true });
     if (!workProduct) throw new NotFoundError("Work product not found", { workProductId: input.workProductId });
+    if(workProduct.externalRef?.startsWith(PREFIX)) throw new ConflictError("Finish the assignment to deliver this result.");
     if (isOut(workProduct)) throw new ConflictError("That work product is finished. It does not stop.", { workProductId: workProduct.id });
     const reason = input.reason.trim();
     if (reason === "") throw new ValidationError("Say why the work stops", { field: "reason" });
@@ -456,6 +458,32 @@ export function createStageMoves(deps: StageMoveDeps) {
    * stage, the work product moves on. Answers null when it does not move.
    */
   async function afterTaskDoneWithin(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId"> & Partial<Pick<TaskRow, "workProductStageId">>, by: RequestActor | null): Promise<WorkProductOutcome | null> {
+    if(!task.workProductId){
+      const [closed]=await tx.select().from(taskTable).where(and(eq(taskTable.id,task.id),eq(taskTable.companyId,task.companyId)));
+      if(!closed || closed.status!=="done") return null;
+      const review=(await deliveryDocument<ReviewRecord>(tx,closed,REVIEW))?.value;
+      if(review?.status!=="accepted") throw new ConflictError("Missing delivery review.");
+      for(const result of review.inventory){
+        const work=await repo.findWorkProduct(tx,task.companyId,result.workProductId,{lock:true});
+        if(!work || work.createdByTaskId!==task.id || work.externalRef!==PREFIX+result.key ||
+            isOut(work) || work.stopReason || work.finalPolicyId || work.businessFunctionId!==closed.businessFunctionId)
+          throw new ConflictError("Delivery state changed for "+result.key);
+        const type=await typeOf(tx,task.companyId,work.typeId);
+        const graph=await graphOf(tx,type);
+        const first=graph?.stages[0];
+        if(type.completedBy!=="internal_assignment" || !graph || !first || first.id!==work.stageId || first.ownerAgentId!==closed.assigneeId)
+          throw new ConflictError("Workflow changed for "+result.key);
+        const next=forwardOf(graph,first.id);
+        const end=next[0];
+        if(next.length!==1 || !end || end.ownerAgentId || !isTerminal(graph,end))
+          throw new ConflictError("This result needs a stage task: "+result.key);
+        await deliveryAuthorization(tx,work);
+        const outcome=await moveTo(tx,work,type,graph,end,false,by,null,task.id,null);
+        if(!outcome.workProduct.closedAt || outcome.workProduct.sentOutAt || outcome.workProduct.approvedRevisionId!==result.revisionId)
+          throw new ConflictError("Could not close reviewed revision of "+result.key);
+      }
+      return null;
+    }
     const last = await afterDone(tx, task);
     if (!last) {
       if (!task.workProductId || !task.workProductStageId) return null;
