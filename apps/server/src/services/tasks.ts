@@ -547,7 +547,7 @@ export function createTaskService(deps: TaskServiceDeps) {
    * done task wakes nobody, and the payload names the work product and the stages it can go to.
    */
   async function afterWorkProductTaskDone(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor): Promise<boolean> {
-    if (!closed.workProductId && await assignmentPhase(tx, companyId, closed.id, false)) {
+    if (!closed.workProductId && await assignmentPhase(tx, companyId, closed.id)) {
       const review=(await deliveryDocument<ReviewRecord>(tx,closed,REVIEW))?.value;
       if(review?.status!=="accepted") throw new ConflictError("Delivery review is required before closing.");
       const inventory=await deliveryInventory(tx,closed,true);
@@ -883,7 +883,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         return {
           ...repo.toTask(row),
           ...extra,
-          ...(!row.workProductId && row.businessFunctionId && await assignmentPhase(tx, companyId, row.id, false)
+          ...(!row.workProductId && row.businessFunctionId && await assignmentPhase(tx, companyId, row.id)
             ? { results: (await deliveryInventory(tx, row)).items.filter(i => !i.stopped).map(i => ({ id: i.workProductId, title: i.title })) }
             : {}),
           parent: parent ? repo.toTaskSummary(parent) : null,

@@ -143,7 +143,7 @@ export async function resultOrigin(tx: Executor, work: typeof workProducts.$infe
         isNull(mailRecipient),
       ),
     );
-  if (!task || !(await assignmentPhase(tx, task.companyId, task.id, false))) return undefined;
+  if (!task || !(await assignmentPhase(tx, task.companyId, task.id))) return undefined;
   const record = await deliveryDocument<SpecRecord>(tx, task, SPEC);
   const ids = record?.value.spec.outputs.find((o) => PREFIX + o.key === work.externalRef)?.sourceRevisionIds ?? [];
   const sources = ids.length

@@ -1,4 +1,4 @@
-import { ASSIGNMENT_CHARTER, canStartDirectly, supportsAssignmentDelivery, PLANNING_METHODS } from "./single-owner";
+import { ASSIGNMENT_CHARTER, supportsAssignmentDelivery, PLANNING_METHODS } from "./single-owner";
 import { createPackageUpgradeService } from "./package-upgrades";
 import { compilePackage, SolutionInstantiate as parsePick, type PackageApplyRequest, type PackagePreviewRequest, type EffectiveDefinition } from "@hindsightai/shared";
 import { assignmentPackage, packageCatalogSkill, shippedPackage, shippedPackages } from "@hindsightai/skills-catalog";
@@ -87,9 +87,7 @@ export interface HarnessModels {
 }
 
 export interface SolutionServiceDeps {
-  assignmentDelivery: boolean;
   singleOwner: boolean;
-  workProducts: Pick<import("./work-products").WorkProductService, "createWithin">;
   db: Database;
   log: Logger;
   teams: Pick<TeamService, "createWithin" | "setRosterWithin" | "addMembersWithin">;
@@ -444,7 +442,7 @@ export function roleHarnessOf(role: SolutionRole, kind: string, granted: boolean
 export function createSolutionService(deps: SolutionServiceDeps) {
   const { db, log } = deps;
 
-  const defaultPackage = (key: string) => deps.singleOwner && deps.assignmentDelivery ? assignmentPackage(key) : shippedPackage(key);
+  const defaultPackage = (key: string) => deps.singleOwner ? assignmentPackage(key) : shippedPackage(key);
   function installReleaseId(key: string) {
     return key.includes("@") ? key : defaultPackage(key)?.manifest.id ?? key;
   }
@@ -628,9 +626,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     const told = startSectionsOf(solution, input);
     // Decide before provisioning. A harness without fresh review must retain the configured team and workflow.
     const supportsReview = harness.kind === "claude_local" || harness.kind === "fake";
-    const direct = deps.singleOwner && actor.kind === "user" && (deps.assignmentDelivery
-      ? supportsReview && supportsAssignmentDelivery(solution)
-      : !!input.want?.trim() && canStartDirectly(solution));
+    const direct = deps.singleOwner && actor.kind === "user" && supportsReview && supportsAssignmentDelivery(solution);
     const declaredTypes = typesOf(solution);
     const separateDelivery = direct && (declaredTypes.length > 0 || solution.steps.length > 0);
     const declaredKeys = new Set(declaredTypes.map(type => type.key));
@@ -936,7 +932,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     const taskIds: string[] = [];
     // Direct owners can request optional access when the work actually needs it.
     // Keep blocking prerequisites and the declared workflow's onboarding unchanged.
-    const work = startingWork(solution, values).filter(item => !direct || !deps.assignmentDelivery || !item.optional);
+    const work = startingWork(solution, values).filter(item => !direct || !item.optional);
     const owesThePerson = work.some((item) => !item.optional);
     taskIds.push(...await writeStartingItems(tx,companyId,businessFunctionId,work,actor));
 
@@ -944,7 +940,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     // starts on the getting-started steps now.
     if (!owesThePerson) {
       await updateFunction(tx, companyId, businessFunctionId, { status: "running", updatedAt: new Date() });
-      if (direct && leadAgentId && deps.assignmentDelivery) {
+      if (direct && leadAgentId) {
         const task = await deps.tasks.createWithin(tx, companyId, {
           title: input.name?.trim() || (solution.startingWork.asksWhatToDo ? input.want?.trim().split("\n")[0]?.slice(0, 160) : null) || name,
           description: [
@@ -959,21 +955,6 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         assignmentId = task.id;
         assignmentIdentifier = task.identifier;
         taskIds.push(task.id);
-      } else if (direct && leadAgentId) {
-        // The user's request is the assignment. No plan acceptance, hires, recurring
-        // schedule or external delivery authorization is implied by starting it.
-        const [type] = await tx.select({ id: typeRows.id }).from(typeRows).where(and(
-          eq(typeRows.companyId, companyId), eq(typeRows.businessFunctionId, businessFunctionId), eq(typeRows.pipelineId, pipeline.id),
-        ));
-        if (!type) throw new Error("Missing assignment type");
-        const title = input.name?.trim() || input.want!.trim().split("\n")[0]!.slice(0, 160);
-        const { openedTask: task } = await deps.workProducts.createWithin(tx, {
-          companyId, functionId: businessFunctionId, typeId: type.id, title, source: "person", by: actor, scheduled: null,
-          task: { title, directAssignment: true, description: [input.want!.trim(), input.additionalInstructions?.trim()].filter(Boolean).join("\n\n") },
-        });
-        if (!task) throw new Error("Missing assignment task");
-        assignmentIdentifier = task.identifier;
-        taskIds.push(task.id);
       } else {
         await catchUpRoutines(tx, companyId, businessFunctionId);
         const task = await deps.gettingStarted.openReadyWithin(tx, companyId, businessFunctionId);
@@ -986,7 +967,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     log.info("solution instantiated", { companyId, solutionKey: solution.key, businessFunctionId, teamId, agents: agentIds.length, routines: routineIds.length, tasks: taskIds.length, measures: measureIds.length, skills: skillIds.length, rules: ruleIds.length });
     let introductionTaskId: string | null = null;
     const introductionLeadId = assignmentId ? leadAgentId : team.leadAgentId ?? leadAgentId;
-    if ((!direct || assignmentId) && actor.kind === "user" && introductionLeadId) {
+    if (actor.kind === "user" && introductionLeadId) {
       const unnamed = team.made && !input.team && solution.identity.category === ANY_WORK_CATEGORY;
       const teamName = unnamed ? null : team.name;
       const subject = await deps.tasks.createWithin(

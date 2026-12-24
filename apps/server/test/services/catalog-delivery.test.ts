@@ -69,7 +69,7 @@ it("starts every catalog entry with one reviewed assignment and preserves origin
       else expect(task.description).toContain("Internal use only.");
       if (ask) expect(task.description).toContain(option?.label ?? answer);
       expect(task.description).toContain(want || solution.identity.oneLine);
-      expect(await assignmentPhase(lab.db, id, task.id, false)).toEqual({ kind: "owner" });
+      expect(await assignmentPhase(lab.db, id, task.id)).toEqual({ kind: "owner" });
       const [fn] = await lab.db.select().from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
       expect(fn?.kickoffPath).toEqual([]);
       const types = await lab.db.select().from(deliverableTypes).where(eq(deliverableTypes.businessFunctionId, made.businessFunctionId));

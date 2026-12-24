@@ -532,7 +532,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       if (title === "") throw new ValidationError("A work product needs a title", { field: "title" });
       const graph = await graphOf(tx, type);
       const first = graph?.stages[0] ?? null;
-      const task = input.task ? { ...(input.task.directAssignment && { directAssignment: true }), title: input.task.title.trim(), description: input.task.description.trim() } : null;
+      const task = input.task ? { title: input.task.title.trim(), description: input.task.description.trim() } : null;
       // The item on the schedule is the first task, so a scheduled create needs the task for every type.
       if (input.sharedAssignment && (type.completedBy !== "internal_assignment" || !input.createdByTaskId || input.scheduled || task || !first?.ownerAgentId))
         throw new ValidationError("Only a direct assignment can share its production task.");

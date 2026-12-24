@@ -273,12 +273,3 @@ describe("the role harness", () => {
     expect(args).not.toContain("/evil.json");
   });
 });
-
-it("isolates assignment drafting from task tools, MCP and prior sessions", () => {
-  const args = buildClaudeArgs({ ...base, session, draftAssignment: true });
-  expect(args).toContain("--tools");
-  expect(args[args.indexOf("--tools") + 1]).toBe("");
-  expect(args).toContain("--strict-mcp-config");
-  expect(args).not.toContain("--mcp-config");
-  expect(args).not.toContain("--resume");
-});

@@ -45,7 +45,6 @@ export interface AdapterExecutionContext {
    * on one task and could not read it on the next. Null when the run has no company directory to share.
    */
   sharedDir: string | null;
-  draftAssignment?: boolean;
   forceFreshSession: boolean;
   /**
    * The absolute directory that holds this run's skill files, one subdirectory per skill. Null when the prompt carries

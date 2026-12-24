@@ -46,15 +46,15 @@ const latestRun = async (taskId: string) => (await (await ctx.request("GET", `/a
 const task = async (id: string) => (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${id}`)).json();
 
 describe("the size of each part of the prompt on the run", () => {
-  it("sends the reduced skill set to the harness for a direct assignment with a work product", async () => {
-    const lab = await createTestContext({ singleOwner: true, assignmentDelivery: false }, { runtime: "manual", databaseSuffix: "direct_prompt" });
+  it("sends the reduced skill set to the harness for a direct assignment before its first work product", async () => {
+    const lab = await createTestContext({ singleOwner: true }, { runtime: "manual", databaseSuffix: "direct_prompt" });
     try {
       const company = await createCompany(lab);
       const made = await lab.services.solutions.instantiate(company.id, "start-from-nothing", {
         name: "Field handoff", want: "Write a checklist for the next shift.", variables: {}, harness: { kind: "fake", model: null },
       }, { kind: "user", id: lab.operator.id });
       const [assignment] = await lab.db.select().from(tasks).where(eq(tasks.businessFunctionId, made.businessFunctionId));
-      expect(assignment!.workProductId).toBeTruthy();
+      expect(assignment!.workProductId).toBeNull();
       expect((await lab.services.skills.forAgent(company.id, made.agentIds[0]!)).some(skill => skill.slug === "writing-for-a-reader")).toBe(true);
       await lab.runtime.tick();
       await lab.runtime.drain();
@@ -1211,57 +1211,3 @@ describe("a run with no task", () => {
     expect(prompt).toContain("Open the Editor's fix task with my list");
   });
 });
-
-it("turns the first successful owner run into a durable assignment for one fresh continuation", async () => {
-  const lab = await createTestContext({ singleOwner: true, assignmentDelivery: false, assignmentHandoff: true }, { runtime: "manual", databaseSuffix: "assignment_handoff" });
-  try {
-    const company = await createCompany(lab);
-    const made = await lab.services.solutions.instantiate(company.id, "start-from-nothing", {
-      name: "Inventory", want: "Estimate reorder timing. No purchases.", variables: {}, harness: { kind: "fake", model: null },
-    }, { kind: "user", id: lab.operator.id });
-    lab.fakeAdapter.behave({ sessionId: "planner" });
-    await lab.runtime.tick();
-    await lab.runtime.drain();
-    const [draft] = lab.fakeAdapter.calls;
-    expect(draft!.systemPrompt).toContain("concise, self-contained assignment");
-    expect(draft!.prompt).toContain("No purchases.");
-    const [saved] = await lab.db.select().from(runRows).where(eq(runRows.id, draft!.runId));
-    expect(saved!.result?.assignmentBrief).toBe("Done.");
-    lab.fakeAdapter.behave({ sessionId: "writer", summary: "READY_FOR_REVIEW" });
-    await lab.runtime.tick();
-    await lab.runtime.drain();
-    const writer = lab.fakeAdapter.calls[1]!;
-    expect(writer.session).toBeNull();
-    const taskText = writer.prompt.split("## Your task")[1]!;
-    expect(taskText).toContain("Description:\n```\nEstimate reorder timing. No purchases.\n```");
-    expect(taskText).toContain("## Agent proposal");
-    expect(taskText.indexOf("No purchases.")).toBeLessThan(taskText.indexOf("## Agent proposal"));
-    expect(taskText.split("## Agent proposal")[1]).toContain("Done.");
-    expect(writer.prompt).toContain("No purchases.");
-    lab.fakeAdapter.behave({ sessionId: "reviewer" });
-    await lab.runtime.tick();
-    await lab.runtime.drain();
-    const reviewer = lab.fakeAdapter.calls[2]!;
-    expect(reviewer.session).toBeNull();
-    expect(reviewer.env.FLYWHEEL_TASK_ID).toBe(writer.env.FLYWHEEL_TASK_ID);
-    expect(reviewer.prompt).toContain("No purchases.");
-    expect(reviewer.prompt).not.toContain("Done.");
-    for (const call of [writer, reviewer]) {
-      expect(call.prompt.split("Estimate reorder timing. No purchases.")).toHaveLength(2);
-      expect(call.prompt).toContain("What the boss chose");
-    }
-    expect(reviewer.systemPrompt).toContain("original request");
-    expect(reviewer.systemPrompt).not.toContain("READY_FOR_REVIEW");
-    for (const call of [draft!, writer, reviewer]) {
-      expect(call.systemPrompt + "\n" + call.prompt).not.toMatch(
-        /standalone comparison|reusable question|hard case per option|strongest current alternative|two independent differences|under pressure|separately saved overview|practitioner guide|what result would reverse/i,
-      );
-    }
-    expect(writer.systemPrompt).toContain("write_deliverable");
-    expect(writer.systemPrompt).not.toContain("propose the most useful outcome");
-    expect(writer.env.FLYWHEEL_TASK_ID).toBe(draft!.env.FLYWHEEL_TASK_ID);
-    expect(await lab.db.select().from(tasks).where(eq(tasks.businessFunctionId, made.businessFunctionId))).toHaveLength(1);
-  } finally {
-    await lab.close();
-  }
-}, 60000);
