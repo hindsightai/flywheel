@@ -668,8 +668,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     const agentsOfRole = new Map<string, string[]>();
     let leadAgentId: string | null = null;
     for (const preset of installHiresOf(solution, values)) {
-      // Restrict both harness delegation and Flywheel delegation on this hire.
-      const hire = direct ? { ...preset, role: { ...preset.role, canHire: false,
+      // Keep harness subagents disabled. Flywheel delegation follows the declared role and trust rules.
+      const hire = direct ? { ...preset, role: { ...preset.role,
         toolsDenied: [...new Set([...preset.role.toolsDenied, "Agent"])] } } : preset;
       const agent = await deps.agents.hireWithin(
         tx,
@@ -705,18 +705,13 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         { waits: false, nameTeamId: teamId },
       );
       agentIds.push(agent.id);
-      /*
-       * A role that may not use the harness's "Agent" tool never delegates. It may not call create_task,
-       * reassign_task or hire_agent either, so its agent page shows "Can assign tasks: Off" until a person turns it on.
-       */
-      if (hire.role.toolsDenied.includes("Agent")) {
+      // A harness-only restriction added during install must not revoke Flywheel task permissions.
+      // Direct leads inherit the trust preset. Keep explicit catalog denials and legacy staffing grants.
+      const denied = preset.role.toolsDenied.includes("Agent");
+      const grant = !direct && preset.role.canHire;
+      if (denied || grant) {
         const permissions = (await findAgent(tx, companyId, agent.id))?.permissions ?? { ...DEFAULT_AGENT_PERMISSIONS };
-        await setAgentPermissions(tx, companyId, agent.id, { ...permissions, ...withDelegation(permissions, false) });
-      }
-      // Part 6: a role that must grow the team keeps the claim that hires, whatever the trust preset grants.
-      if (hire.role.canHire) {
-        const permissions = (await findAgent(tx, companyId, agent.id))?.permissions ?? { ...DEFAULT_AGENT_PERMISSIONS };
-        await setAgentPermissions(tx, companyId, agent.id, { ...permissions, ...withDelegation(permissions, true) });
+        await setAgentPermissions(tx, companyId, agent.id, { ...permissions, ...withDelegation(permissions, grant) });
       }
       if (hire.role.lead) leadAgentId = agent.id;
       // The first instance of a role owns that role's step and its routines. The second Editor does the same
