@@ -1,5 +1,5 @@
-import { tasks } from "@hindsightai/db";
-import { inArray, notInArray, isNull } from "drizzle-orm";
+import { businessFunctions, documentRevisions, workProductLookbacks, tasks } from "@hindsightai/db";
+import { desc, inArray, notInArray, isNull } from "drizzle-orm";
 import { mailRecipient } from "../repos/mail-recipient";
 import { assignmentPhase } from "../repos/runs";
 import { createHash } from "node:crypto";
@@ -96,4 +96,18 @@ export async function resultOrigin(tx:Executor,work:typeof workProducts.$inferSe
     .where(and(eq(documents.companyId,task.companyId),eq(documents.ownerKind,"task"),eq(documents.ownerId,task.id),
       inArray(documents.currentRevisionId,ids),notInArray(documents.key,[SPEC,REVIEW]))):[];
   return {identifier:task.identifier,sources};
+}
+
+// Only accepted team findings. A function moved to another team cannot inherit its old reports.
+export async function priorFindings(tx:Executor, companyId:string, functionId:string) {
+  const cases=workProductLookbacks;
+  return tx.select({workProductId:cases.workProductId,revisionId:cases.reportRevisionId,
+    finding:documentRevisions.body}).from(cases)
+    .innerJoin(businessFunctions,and(eq(businessFunctions.id,cases.businessFunctionId),
+      eq(businessFunctions.teamId,cases.teamId),eq(businessFunctions.companyId,companyId)))
+    .innerJoin(documentRevisions,and(eq(documentRevisions.id,cases.reportRevisionId),
+      eq(documentRevisions.companyId,companyId)))
+    .where(and(eq(cases.companyId,companyId),eq(cases.businessFunctionId,functionId),eq(cases.disposition,"finding")))
+    .orderBy(desc(cases.closedAt)).limit(3)
+    .then(rows=>rows.map(row=>({...row,finding:row.finding.slice(0,1500)})));
 }

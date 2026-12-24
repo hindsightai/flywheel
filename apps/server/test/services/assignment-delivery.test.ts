@@ -4,6 +4,7 @@ import { createCompany, boundAgent, startRun, finishRun } from "../support/fixtu
 import { tasks, workProducts, newId, workProductLookbacks } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { readDashboardLifecycle } from "../../src/services/function-dashboard";
+import { lookbackEvidence } from "../../src/services/lookback-evidence";
 import { assignmentPhase } from "../../src/repos/runs";
 
 it("starts one task with zero products and resumes without a draft after flag rollback", async () => {
@@ -67,7 +68,14 @@ it("starts one task with zero products and resumes without a draft after flag ro
   const published=await lab.services.workProducts.list(id,{library:true,limit:10});
   expect(published.items.map(i=>i.id).sort()).toEqual([a.workProductId,other.workProductId].sort());
   expect((await lab.services.tasks.get(id,task!.id)).results?.map(i=>i.id).sort()).toEqual([a.workProductId,other.workProductId].sort());
-  expect((await lab.services.workProducts.get(id,a.workProductId)).assignment?.identifier).toBe(task!.identifier);  expect(await lab.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.companyId,id))).toHaveLength(2);
+  expect((await lab.services.workProducts.get(id,a.workProductId)).assignment?.identifier).toBe(task!.identifier);  const cases=await lab.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.companyId,id));
+  expect(cases).toHaveLength(2);
+  for(const receipt of cases) {
+    const evidence=await lookbackEvidence(lab.db,receipt);
+    expect(evidence.sourceRefs).toContain("task:"+task!.id);
+    expect(JSON.stringify(evidence.facts)).toContain("2 verified results");
+    expect(JSON.stringify(evidence.facts)).toContain(approve.assessment);
+  }
   expect(await finish()).toBe(false);
  } finally {await lab.close();}
 },60000);
