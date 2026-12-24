@@ -72,10 +72,10 @@ export function shouldResumeClaude(session: AdapterExecutionContext["session"], 
  * --strict-mcp-config on every run keeps the user's own MCP servers out of the agent's run (the trial spent 20 s loading
  * them). Never --bare (it disables the user's login). The MCP config is a file path (writeClaudeMcpConfig), never the key on argv.
  */
-export function buildClaudeArgs(input: { draftAssignment?: boolean; config: ClaudeConfig; webTools: WebToolAccess; mcpConfigPath: string; systemPrompt: string | null; session: AdapterExecutionContext["session"]; cwd: string; forceFreshSession: boolean; skillsDir: string | null }): string[] {
+export function buildClaudeArgs(input: { config: ClaudeConfig; webTools: WebToolAccess; mcpConfigPath: string; systemPrompt: string | null; session: AdapterExecutionContext["session"]; cwd: string; forceFreshSession: boolean; skillsDir: string | null }): string[] {
   const { config } = input;
   const args = ["-p", "--output-format", "stream-json", "--verbose"];
-  const resume = !input.draftAssignment && shouldResumeClaude(input.session, input.cwd, input.forceFreshSession);
+  const resume = shouldResumeClaude(input.session, input.cwd, input.forceFreshSession);
   if (resume) args.push("--resume", input.session!.id);
   const mode = config.permissionMode ?? "acceptEdits";
   args.push("--permission-mode", mode);
@@ -88,8 +88,6 @@ export function buildClaudeArgs(input: { draftAssignment?: boolean; config: Clau
   // A resume skips the system prompt to save tokens. The conversation already has it.
   // A changed charter reaches a resumed session in its message instead (adapters/charter.ts).
   if (input.systemPrompt && !resume) args.push("--append-system-prompt", input.systemPrompt);
-  // A scope draft is text only. Do not mount task tools, user plugins or custom extra arguments.
-  if (input.draftAssignment) return [...args, "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands"];
   // Everything the agent is meant to reach has to be named here: in print mode there is nobody to answer a prompt,
   // so an un-allowed tool is a denied tool, and `acceptEdits` covers file edits alone. A live 2.1.269 run answered
   // "Claude requested permissions to use mcp__flywheel__flywheel_report_progress" and the task never heard from its

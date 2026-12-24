@@ -601,7 +601,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
 
   async function assignmentDelivery(p: BoundAgent, input: DeliveryAction) {
     const taskId = p.taskId;
-    if (!taskId || !(await assignmentPhase(db, p.companyId, taskId, false)))
+    if (!taskId || !(await assignmentPhase(db, p.companyId, taskId)))
       throw new ConflictError("This task does not use assignment delivery.");
     const original = await findTask(db, p.companyId, taskId);
     if (!original?.businessFunctionId || original.assigneeId !== p.agentId)
@@ -1078,7 +1078,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const named = [input.path, input.documentId, input.body].filter((v) => v !== undefined && v !== "");
       if (named.length !== 1) throw new ValidationError("Hand over exactly one of a file path, a document, or a piece of text", { fields: [{ path: "path", message: "exactly one of path, documentId or body" }] });
       if (input.deliverable && !input.path) throw new ValidationError("A deliverable file handover requires a path.", { field: "path" });
-      if (p.taskId && await assignmentPhase(db,p.companyId,p.taskId,false))
+      if (p.taskId && await assignmentPhase(db,p.companyId,p.taskId))
         throw new ConflictError("Use save_work_product for results or upsert_document for supporting material.");
       const linkedTask = input.taskId ?? p.taskId ?? null;
       if (linkedTask) await deps.trust.assertInsideBoundary(p, { taskId: linkedTask });
@@ -1196,7 +1196,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
      * The stage names the owner, so the agent hands out no work of its own choice, and the route asks no claim.
      */
     async createWorkProduct(p: BoundAgent, input: CreateWorkProductInput): Promise<{ workProduct: WorkProductDetail; reused: boolean }> {
-      if (p.taskId && await assignmentPhase(db,p.companyId,p.taskId,false))
+      if (p.taskId && await assignmentPhase(db,p.companyId,p.taskId))
         throw new ConflictError("Use save_work_product on this assignment.");
       const type = await typeOfNewWorkProduct(p, input);
       await assertItsTeam(p, type.businessFunctionId);
@@ -1338,7 +1338,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
      * stage owner and an agent with an open task of the work product write it. The note says what changed.
      */
     async writeDeliverable(p: BoundAgent, input: WriteDeliverableInput): Promise<DeliverableRead> {
-      if (p.taskId && await assignmentPhase(db,p.companyId,p.taskId,false))
+      if (p.taskId && await assignmentPhase(db,p.companyId,p.taskId))
         throw new ConflictError("Use save_work_product on this assignment.");
       const explicit = input.additionalResult ? null : await workProductOfCall(p, input.workProductId);
       const { receipt, id } = await db.transaction(async tx => {

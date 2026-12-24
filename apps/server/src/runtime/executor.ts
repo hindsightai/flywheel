@@ -25,7 +25,7 @@ import { webToolAccessOfAgent } from "../services/web-tools";
 import { agentWaitsOnPerson, findOpenApproveForEffect, listInteractionsForTask, listRequestsAskedFromTask, toTaskInteraction } from "../repos/interactions";
 import { keyOfRule, listActiveRules, stageKeyOf } from "../repos/rules";
 import { deliveryDocument, directionHash, REVIEW, type ReviewRecord } from "../services/assignment-delivery";
-import { DELIVERY_REVIEWER, DELIVERY_OWNER, ASSIGNMENT_CHARTER, DRAFT_CHARTER, EXECUTION_CHARTER, REVIEW_CHARTER, REVIEW_HANDOFF } from "../services/single-owner";
+import { DELIVERY_REVIEWER, DELIVERY_OWNER, ASSIGNMENT_CHARTER } from "../services/single-owner";
 import { assignmentPhase, findRunById, listOpenRuntimeFaults, listPastDeadline, listRecentRunsForTask, recordRuntimeFault, updateRun, type RunRow } from "../repos/runs";
 import { deleteSession, findSession, lastSessionRecordOf, upsertSession } from "../repos/sessions";
 import { assignmentReplies } from "../repos/assignment-replies";
@@ -71,7 +71,7 @@ import type { Watchdog } from "./watchdog";
 export interface ExecutorDeps {
   db: Database;
   log: Logger;
-  config: Pick<Config, "assignmentHandoff" | "processRole" | "webUrl" | "publicUrl" | "agentApiUrl" | "agentMcpBin" | "instanceDir">;
+  config: Pick<Config, "processRole" | "webUrl" | "publicUrl" | "agentApiUrl" | "agentMcpBin" | "instanceDir">;
   registry: AdapterRegistry;
   /** The watchdog's scan, run by `sweep` after the deadline pass. */
   watchdog: Pick<Watchdog, "evaluate">;
@@ -232,7 +232,7 @@ export function createExecutor(deps: ExecutorDeps) {
       const built = await asCurrentOwner(db, runId, () => buildContext(run, agent, company));
       const deliveryMode = built.phase?.kind === "owner" || built.phase?.kind === "deliveryReview";
       // The harness sends the definitions of the tools with each prompt. The event holds their size beside the size of the prompt.
-      await deps.runs.appendEvent(runId, "system", { message: "prompt built", ...built.metrics, toolDefinitionChars: built.phase?.kind === "draft" ? 0 : toolDefinitionChars(claims,deliveryMode) });
+      await deps.runs.appendEvent(runId, "system", { message: "prompt built", ...built.metrics, toolDefinitionChars: toolDefinitionChars(claims,deliveryMode) });
       const env: Record<string, string> = {
         // The company's provider credentials first, so nothing can shadow the run's own identity below.
         ...(await loadHarnessSecrets(deps.secrets, run.companyId)),
@@ -321,7 +321,7 @@ export function createExecutor(deps: ExecutorDeps) {
         await finalize(runId, { ...failed("environment_unavailable", error), failureCode: "runtime_fault" }, false, false, environmentName);
         return;
       }
-      const session = built.phase?.kind === "draft" || built.phase?.kind === "deliveryReview" || run.forceFreshSession || !run.taskId ? null : await findSession(db, agent.id, run.taskId);
+      const session = built.phase?.kind === "deliveryReview" || run.forceFreshSession || !run.taskId ? null : await findSession(db, agent.id, run.taskId);
       // Run six: a harness takes the charter only at a session's start. A resume carries it again when it changed.
       const systemPromptHash = createHash("sha256").update(built.systemPrompt).digest("hex");
       const resumable = session && session.harness === harness.kind ? session : null;
@@ -365,7 +365,6 @@ export function createExecutor(deps: ExecutorDeps) {
         webTools: built.webTools,
         // Where work product crosses from one task to the next; a task's own directory is scratch.
         sharedDir: ensureCompanySharedDir({ instanceDir: deps.config.instanceDir, companyId: run.companyId }),
-        draftAssignment: built.phase?.kind === "draft",
         forceFreshSession: run.forceFreshSession,
         exec: backend,
         signal: controller.signal,
@@ -410,15 +409,7 @@ export function createExecutor(deps: ExecutorDeps) {
       // compaction the CLI's summary replaced the messages, so the session holds nothing for certain.
       const resumedIt = executed.result.resumeAttempted === true && executed.result.resumeFallback !== true;
       const promptHeld = executed.result.compacted === true ? [] : resumedIt && resumeBuilt ? resumeBuilt.held : built.held;
-      const drafting = built.phase?.kind === "draft";
-      const brief = drafting ? executed.summary?.trim() : undefined;
-      const readyForReview = built.phase?.kind === "execute" && executed.summary?.trim() === REVIEW_HANDOFF;
-      const finished = drafting && !brief && !executed.failureCode
-        ? failed("adapter_failed", "The owner returned an empty assignment.")
-        : { ...executed, result: { ...executed.result, systemPromptHash, promptHeld,
-            ...(brief ? { assignmentBrief: brief } : {}),
-            ...(readyForReview ? { readyForReview: true } : {}),
-            ...(built.phase?.kind === "execute" ? { assignmentRunId: built.phase.runId } : {}) } };
+      const finished = { ...executed, result: { ...executed.result, systemPromptHash, promptHeld } };
       // A run the limit ended is no cancel. It fails with `deadline`, and `limitHit` tells the retry rule to stop.
       const result: FinalizeResult = limitHit ? { ...finished, failureCode: "deadline", failureMessage: `The run passed the limit of its role: ${role.timeoutSec} seconds.`, retryNotBefore: null, result: { ...finished.result, limitHit: true } } : finished;
       // The deadline is now + 60 s once the provider has settled; finalize must commit before it.
@@ -707,10 +698,9 @@ export function createExecutor(deps: ExecutorDeps) {
     // The web tools of this run: the setting of the agent's team on the Tools page, read when the run starts.
     const webTools = await webToolAccessOfAgent(db, run.companyId, agent);
     const sharedDir = ensureCompanySharedDir({ instanceDir: deps.config.instanceDir, companyId: run.companyId });
-    const legacy = !!deps.config.assignmentHandoff && (agent.harness?.kind === "claude_local" || agent.harness?.kind === "fake") && agent.charter === ASSIGNMENT_CHARTER;
     const phase = task && !task.workProductId && !task.conversationAgentId
-      ? await assignmentPhase(db, run.companyId, task.id, false)
-      : task && legacy ? await assignmentPhase(db, run.companyId, task.id) : null;
+      ? await assignmentPhase(db, run.companyId, task.id)
+      : null;
     if (task && (phase?.kind === "owner" || phase?.kind === "deliveryReview")) {
       for (const reply of await assignmentReplies(db, run.companyId, task.id, agent.id)) {
         thread.push({ author: await label("user", reply.userId), body: reply.body, createdAt: reply.createdAt.toISOString() });
@@ -719,7 +709,7 @@ export function createExecutor(deps: ExecutorDeps) {
     const deliveryCharter = phase?.kind === "owner" ? DELIVERY_OWNER : phase?.kind === "deliveryReview" ? DELIVERY_REVIEWER : null;
     const charter = deliveryCharter
       ? [deliveryCharter, agent.charter !== ASSIGNMENT_CHARTER && agent.charter].filter(Boolean).join("\n")
-      : phase?.kind === "review" ? REVIEW_CHARTER : phase ? EXECUTION_CHARTER : agent.charter;
+      : agent.charter;
     const input: PromptInput = {
       ...(task?.conversationAgentId === agent.id && comments.some(c => c.mailKind === "question" || c.mailKind === "reviewed_question") ? {
         privateTurns: comments.filter(c => c.mailKind === "question" && !comments.some(reply => reply.replyTo === c.id && reply.mailKind === "final" && reply.sourceTrust?.state !== "quarantined"))
@@ -775,7 +765,6 @@ export function createExecutor(deps: ExecutorDeps) {
     };
     // `skillsDir` is the directory of this run's skill files, or null when the prompt carries the bodies.
     // Keep the task description paired with its actual author, including on resume.
-    if (phase?.kind === "execute" && input.task) input.task.agentProposal = phase.brief;
     // A direct brief is also copied into the function's answers when installed.
     // Reference only an identical final section. Keep edited answers and extra context intact.
     if (phase && input.task?.description.trim()) {
@@ -787,12 +776,6 @@ export function createExecutor(deps: ExecutorDeps) {
           : doc);
     }
     const rendered = buildRunPrompt(input);
-    if (phase?.kind === "draft" && input.task) {
-      rendered.systemPrompt = DRAFT_CHARTER;
-      rendered.prompt = [input.task.title, input.task.description].join("\n\n");
-      rendered.held = [];
-      rendered.metrics = { chars: rendered.prompt.length, sections: {}, comments: 0, documents: 0, skills: 0, skillSlugs: [], leftOut: 0 };
-    }
     return { ...rendered, phase, input, task, shellRecovery: wake?.payload.shellRecovery === true, wakeCommentId: payload.commentIds?.at(-1) ?? null, skillsDir, webTools };
   }
 
@@ -818,14 +801,9 @@ export function createExecutor(deps: ExecutorDeps) {
     // After the fallback above, so a reply it landed counts as this run's comment and the outcome reads `advanced`.
     const effects = await countEffects(deps, runId, run.taskId, run.companyId);
     // A person asking for a change clears the wait, so a run that ignores that request still gets a continuation.
-    const drafted = failureCode === null && typeof result.result.assignmentBrief === "string";
-    const reviewing = failureCode === null && result.result.readyForReview === true;
-    const normal = decideOutcome(effects, task?.status ?? null, failureCode !== null);
-    const decided = drafted || (reviewing && normal === "no_progress") ? "advanced" : normal;
+    const decided = decideOutcome(effects, task?.status ?? null, failureCode !== null);
     const outcome = (run.marks.browserCapacityWaitId || isAgentCapacityWait(task)) && failureCode === null && task?.status !== "done" && task?.status !== "cancelled" ? "blocked" : decided;
-    // Retain the drafting session on its run for audit, never as the task's resumable session.
-    if ((drafted || reviewing) && run.taskId) await deleteSession(db, agent.id, run.taskId);
-    if (!drafted && !reviewing && result.sessionId && run.taskId && harness) {
+    if (result.sessionId && run.taskId && harness) {
       // The directory the run used. The sweep and the orphan path do not know it, so they keep the stored one.
       const cwd = typeof harness.config.cwd === "string" ? harness.config.cwd : ((await findSession(db, agent.id, run.taskId))?.cwd ?? null);
       await upsertSession(db, { agentId: agent.id, taskId: run.taskId, companyId: run.companyId, harness: harness.kind, sessionId: result.sessionId, cwd });
@@ -973,7 +951,7 @@ export function createExecutor(deps: ExecutorDeps) {
   }
 
   async function afterSuccess(run: RunRow, agent: AgentRow, task: TaskRow, outcome: RunOutcome): Promise<void> {
-    if (!task.workProductId && task.businessFunctionId && await assignmentPhase(db,run.companyId,task.id,false)) {
+    if (!task.workProductId && task.businessFunctionId && await assignmentPhase(db,run.companyId,task.id)) {
       const review=(await deliveryDocument<ReviewRecord>(db,task,REVIEW))?.value;
       if (review && (review.status==="unresolved" || review.ownerRun===run.id && review.status==="reviewing" ||
           review.reviewerRun===run.id && review.status==="changes") && review.direction===await directionHash(db,task)) return;

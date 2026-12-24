@@ -71,7 +71,6 @@ interface WorkProductMoveInput {
 
 /** The title and the description an agent writes for the task of the stage it moves a work product into. */
 export interface WrittenStageTask {
-  directAssignment?: boolean;
   title: string;
   description: string;
   /** The documents that the writer attaches to the task. */
@@ -113,7 +112,7 @@ export function createStageMoves(deps: StageMoveDeps) {
       workProduct.companyId,
       { title: given.title, description: given.description, status: scheduled ? "scheduled" : "todo", priority: 0, assignee: scheduled?.assignee ?? { kind: "agent", id: stage!.ownerAgentId! }, parentTaskId: null, dueDate: null, businessFunctionId: workProduct.businessFunctionId, ...(given.documentIds ? { documentIds: given.documentIds } : {}) },
       by,
-      { ...(given.directAssignment && by?.kind === "user" && { directAssignment: true, fromPerson: true }), workProduct: { id: workProduct.id, stageId: stage?.id ?? null }, ...(scheduled ? { silentAssign: true, startsAt: scheduled.startsAt, goalId: scheduled.goalId } : {}) },
+      { workProduct: { id: workProduct.id, stageId: stage?.id ?? null }, ...(scheduled ? { silentAssign: true, startsAt: scheduled.startsAt, goalId: scheduled.goalId } : {}) },
     );
   }
 
@@ -467,7 +466,7 @@ export function createStageMoves(deps: StageMoveDeps) {
   async function afterTaskDoneWithin(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId"> & Partial<Pick<TaskRow, "workProductStageId">>, by: RequestActor | null): Promise<WorkProductOutcome | null> {
     if(!task.workProductId){
       const [closed]=await tx.select().from(taskTable).where(and(eq(taskTable.id,task.id),eq(taskTable.companyId,task.companyId)));
-      if(!closed || closed.status!=="done" || !await assignmentPhase(tx,closed.companyId,closed.id,false)) return null;
+      if(!closed || closed.status!=="done" || !await assignmentPhase(tx,closed.companyId,closed.id)) return null;
       const review=(await deliveryDocument<ReviewRecord>(tx,closed,REVIEW))?.value;
       if(review?.status!=="accepted") throw new ConflictError("Missing delivery review.");
       for(const result of review.inventory){

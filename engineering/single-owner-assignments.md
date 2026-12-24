@@ -1,32 +1,6 @@
 # One assignment, one owner
 
-New eligible briefs default to [reviewed assignment delivery](assignment-delivery-design.md#eligibility-and-release-decision). This document describes the earlier single-owner path, available with `FLYWHEEL_ASSIGNMENT_DELIVERY=0`. The master switch is `FLYWHEEL_SINGLE_OWNER`. With the switch off, new teams use the existing install flow. No migration or backfill is needed. Turning it off does not undo an existing assignment, its charter or its permissions.
-
-## What changes at install
-
-A fresh team built from an open brief used to require a plan before the lead could do the work. The planning and task-splitting skills also encouraged separate tasks for each subject and independent checking even when there was no separate decision or owner. In the comparison run, four documents generated 24 production tasks. That handed context between workers and repeated review for editorial revisions.
-
-`services/single-owner.ts` checks the entry's declarations. A user must supply a brief, the entry must ask what to do, and it must have one lead instance, no setup steps, required inputs or connections, and no declared workflow, reporting, outputs, delivery, rule or routine. Names and brief text do not select a mode. An entry with its own process still uses that process. This includes the existing packaged competitive workflow.
-
-`services/solutions.ts` creates the team, function, pipeline shell, lead, organization safeguards and reference material through the existing installation transaction. The direct path then creates one user-originated root task for the lead with the original instructions. There is no plan decision, schedule, stage task, work product or separate welcome task. Approval of a plan is never synthesized. The API returns the task identifier so the browser can open it immediately.
-
-The lead gets the assignment charter and retains built-in and subject skills. Eight planning methods stay installed but are not assigned to this owner. The hire disables Flywheel delegation and denies Claude's Agent tool. The first trial showed why both matter. Five research agents could run under one Flywheel task. Other harnesses may handle delegated work differently.
-
-## Review, revision and recovery
-
-The agent can submit one task document directly. For a collection, the MCP tool accepts ordered document and revision IDs in place of text. It checks company, task, source trust, duplicate entries, current revision, destination and size before writing a normal document. Each selected revision is copied once into a single snapshot. Review pins that snapshot. Updating a working document cannot silently update the reviewed text. After changes, the agent must rebuild and resubmit the snapshot. The server does not infer which documents are relevant.
-
-Task completion is the only decision requested by this path. It does not confer distribution authority. The experiment instructs the agent to keep the work internal. Existing permissions, rules and connector controls still apply. The charter is not a sandbox.
-
-On feedback the owner can answer, reopen work and submit an updated revision in the same conversation. The scheduler checks the persisted return receipt before starting a fallback run. Company, agent, task, interaction, attempt, thread and owner message must match. New replies, merged wakes and work that has not been returned retain their normal scheduling. A crashed run can retry on the same task.
-
-Home shows a person-assigned root task and its documents when there is no setup path, introduction or plan. An open decision links back to Inbox. This is a projection of task state. It is not a new permanent dashboard type.
-
-## How to compare
-
-Use separate organizations with the same brief, model, harness and access. Record elapsed time from assignment to the first visible review, tasks, runs, actual delegated calls, research calls, and whether the reader can use the result without translating the research. Compare the first version before offering feedback. Then change one part and check document revisions and conversation identity. Do not count an interrupted run as a clean timing sample.
-
-This experiment addresses the first internal deliverable. It does not convert recurring operations, authorize publication, or turn task documents into published work. The shared skill edits, snapshot support, dashboard projection and obsolete-wake check are branch-wide. Only the new install path requires the flag.
+Historical trials. For the current installation and review flow see [reviewed assignment delivery](assignment-delivery-design.md#eligibility-and-release-decision).
 
 ## Trial observations on 22 December 2026
 
@@ -111,25 +85,3 @@ Counts start at the top of the document containing the table, include headings a
 Minimal 1 embedded a four-row competitor map in a positioning card. Minimal 2 mapped questions to competitors in a usage guide but omitted Letta from that table. Both still delivered all four individual cards. All four Flywheel review snapshots contained the exact five document texts. The guided cards were shorter and used inline links, while the minimal cards grouped source URLs at the end. Removing guidance did not improve these first-pass outcomes, but the navigation hint was clearly unnecessary for the capability. The unrelated minimal field handoff reused seven headings across its checklists and assumed permission for screenshots and photos. No drafts were approved for operational use.
 
 The experimental branch retains the minimal variant for inspection. The prior guided version is 47f7478f5. The evidence favors testing the single navigation sentence in isolation before deciding which guidance to ship.
-
-## Optional assignment handoff
-
-For the older local Claude experiment set `FLYWHEEL_ASSIGNMENT_DELIVERY=0`, `FLYWHEEL_SINGLE_OWNER=1` and
-`FLYWHEEL_ASSIGNMENT_HANDOFF=1`. New direct assignments with the built-in owner
-charter get two sequential runs on the original task. The first Claude invocation
-has no tools or connected MCP servers. Its final text becomes the assignment.
-A failed or empty draft cannot advance the task.
-
-The first completed run stores `result.assignmentBrief`. Its session remains
-auditable on that run and is excluded from task session reuse. The existing
-continuation scheduler starts the writer, respecting cancellation, pending
-questions, reassignment and existing wakes. The writer receives the brief as
-the task description, the user's original request as context, and the normal
-delivery tools. Its run records `result.assignmentRunId`. Subsequent writer
-turns can resume the writer session. The database task description stays intact.
-
-The writer checks its own saved work against the criteria. There is no independent
-editor or extra approval. Work products, revision history, outcome measurements
-and lookbacks use their normal paths. The handoff does not add measurement sources.
-Existing completed runs without a brief, custom charters and other live adapters
-stay on their previous paths. Keep the flag enabled while a trial is in progress.

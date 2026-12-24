@@ -10,17 +10,12 @@ describe("loadConfig", () => {
     const c = loadConfig(valid);
     expect(c.serverPort).toBe(4800);
     expect(c.singleOwner).toBe(true);
-    expect(c.assignmentDelivery).toBe(true);
-    expect(c.assignmentHandoff).toBe(false);
     expect(c.hindsightUrl).toBe("http://localhost:8888");
     expect(c.hindsightApiKey).toBeUndefined();
   });
 
-  it("keeps the single-owner and reviewed delivery rollback switches independent", () => {
+  it("allows plan-first onboarding for new teams", () => {
     expect(loadConfig({ ...valid, FLYWHEEL_SINGLE_OWNER: "0" }).singleOwner).toBe(false);
-    expect(loadConfig({ ...valid, FLYWHEEL_ASSIGNMENT_DELIVERY: "0" })).toMatchObject({
-      singleOwner: true, assignmentDelivery: false,
-    });
   });
 
   it("reads the version from FLYWHEEL_VERSION, and names it development when FLYWHEEL_VERSION is unset or empty", () => {

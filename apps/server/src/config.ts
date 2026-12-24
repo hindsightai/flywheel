@@ -20,8 +20,6 @@ const EnvSchema = z.object({
   /** `off` serves the API without the scheduler loop (nothing wakes, nothing runs). */
   FLYWHEEL_PROCESS_ROLE: z.enum(["all", "api", "worker", "scheduler", "migrate"]).default("all"),
   FLYWHEEL_WORKER_LEASE_MS: z.coerce.number().int().min(5000).default(30_000),
-  FLYWHEEL_ASSIGNMENT_HANDOFF: z.enum(["0", "1"]).default("0"),
-  FLYWHEEL_ASSIGNMENT_DELIVERY: z.enum(["0", "1"]).default("1"),
   FLYWHEEL_SINGLE_OWNER: z.enum(["0", "1"]).default("1"),
   FLYWHEEL_RUNTIME: z.enum(["on", "off"]).default("on"),
   /** Scheduler interval; default 30 s, floor 10 s (an enqueue kicks a tick at once regardless). */
@@ -99,9 +97,7 @@ export interface Config {
   workerLeaseMs?: number;
   runtime: "on" | "off";
   runtimeTickMs: number;
-  assignmentDelivery?: boolean;
   singleOwner?: boolean;
-  assignmentHandoff?: boolean;
   fakeAdapter: boolean;
   stubMcp: boolean;
   accessToken: string | undefined;
@@ -162,8 +158,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     workerLeaseMs: e.FLYWHEEL_WORKER_LEASE_MS,
     runtime: e.FLYWHEEL_RUNTIME,
     runtimeTickMs: e.FLYWHEEL_RUNTIME_TICK_MS,
-    assignmentHandoff: e.FLYWHEEL_ASSIGNMENT_HANDOFF === "1",
-    assignmentDelivery: e.FLYWHEEL_ASSIGNMENT_DELIVERY === "1",
     singleOwner: e.FLYWHEEL_SINGLE_OWNER === "1",
     fakeAdapter: e.FLYWHEEL_FAKE_ADAPTER === "1",
     stubMcp: e.FLYWHEEL_STUB_MCP === "1",

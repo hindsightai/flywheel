@@ -434,7 +434,7 @@ it("uses reviewed delivery for Claude but preserves onboarding on an unsupported
         const replies = await assignmentReplies(lab.db, id, made.taskIds[0]!, made.agentIds[0]!);
         expect(replies.map(r => r.body)).toEqual([hold.body, "Go ahead."]);
         expect(await assignmentReplies(lab.db, id, made.taskIds[0]!, newId())).toEqual([]);
-        expect(await assignmentPhase(lab.db, id, made.taskIds[0]!, false)).toEqual({ kind: "owner" });
+        expect(await assignmentPhase(lab.db, id, made.taskIds[0]!)).toEqual({ kind: "owner" });
       } else {
         expect(made.introductionTaskId).toBeTruthy();
         expect(made.assignmentIdentifier).toBeFalsy();

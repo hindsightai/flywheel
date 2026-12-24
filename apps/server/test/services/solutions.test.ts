@@ -2046,92 +2046,13 @@ it("returns the original catalog introduction after a retried start", async () =
   expect(await listCommentsForTask(ctx.db, companyId, first.introductionTaskId!)).toHaveLength(1);
 });
 
-it("starts one tracked assignment for an open brief and leaves declared workflows alone", async () => {
-  const lab = await createTestContext({ singleOwner: true, assignmentDelivery: false }, { databaseSuffix: "owner" });
-  try {
-    const company = await createCompany(lab);
-    const user = { kind: "user" as const, id: lab.operator.id };
-    const want = "Draft two onboarding checklists for our field technicians.";
-    const made = await lab.services.solutions.instantiate(company.id, "start-from-nothing", {
-      want, additionalInstructions: "Keep these internal.", name: "Field onboarding", variables: {},
-    }, user);
-    const rows = await lab.db.select().from(tasks).where(eq(tasks.companyId,company.id));
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({assigneeId:made.agentIds[0], businessFunctionId:made.businessFunctionId,
-      workProductId:expect.any(String), workProductStageId:expect.any(String), title:"Field onboarding"});
-    expect(rows[0]!.description).toContain(want);
-    expect(rows[0]!.description).toContain("Keep these internal.");
-    expect(made.taskIds).toEqual([rows[0]!.id]);
-    const [owner] = await lab.db.select().from(agents).where(eq(agents.id, made.agentIds[0]!));
-    expect(owner!.harness?.config.toolsDenied).toContain("Agent");
-    expect((await lab.services.skills.forAgent(company.id, owner!.id)).map(skill => skill.slug)).not.toContain("writing-the-first-plan");
-    const skillsFor = (personTaskId?: string) => lab.services.skills.forAgent(company.id, owner!.id, personTaskId ? { personTaskId } : {});
-    const prose = async (id?: string) => (await skillsFor(id)).find(s => s.slug === "writing-for-a-reader");
-    expect((await prose())?.body).toContain("Patterns to cut");
-    expect(await prose(rows[0]!.id)).toBeUndefined();
-    expect(owner!.charter).toContain("write_deliverable");
-    expect(owner!.charter).not.toMatch(/battlecard|cheat sheet|sales rep|competitor|practitioner guide|separately saved overview|standalone comparison|hard case per option/i);
-    expect(owner!.charter).toContain("Do not ask for approval by default");
-    const taskMethod = (await skillsFor(rows[0]!.id)).find(s => s.slug === "starting-and-ending-a-task");
-    expect(taskMethod?.body).toContain("Use the outcome brief");
-    expect(taskMethod?.body).not.toContain("post the steps in the thread");
-    expect(taskMethod?.body).toContain("What this run can do");
-    expect((await prose(company.id))?.body).toContain("Patterns to cut");
-    const builtIn = (await lab.services.skills.list(company.id, null)).find(s => !s.teamId && s.slug === "writing-for-a-reader")!;
-    const detail = await lab.services.skills.get(company.id, builtIn.id, null);
-    const files = detail.files.map(f => f.path === "SKILL.md" ? { ...f, body: f.body + "\nKeep the house voice.\n" } : f);
-    await lab.services.skills.write(company.id, builtIn.id, {files, summary:"House voice"}, user);
-    expect((await prose(rows[0]!.id))?.body).toContain("Keep the house voice.");
-    expect(made.assignmentIdentifier).toBe(rows[0]!.identifier);
-    const {readDashboardLifecycle} = await import("../../src/services/function-dashboard");
-    const dashboard = await readDashboardLifecycle(lab.db, company.id, made.businessFunctionId);
-    expect(dashboard.phase).toBe("ongoing");
-    const stages = await lab.db.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, made.pipelineId)).orderBy(pipelineStages.position);
-    expect(stages.map(s => [s.name,s.ownerAgentId])).toEqual([["In progress", owner!.id], ["Done", null]]);
-    expect(rows[0]!.workProductStageId).toBe(stages[0]!.id);
-    expect(made.ruleIds).toHaveLength(STANDARD_GUARDRAILS.length);
-    const resultId = rows[0]!.workProductId!;
-    const actor = { kind: "agent" as const, id: owner!.id };
-    const finish = () => lab.db.transaction(tx => lab.services.tasks.doneWithin(tx,company.id,rows[0]!.id,"Ready.",actor));
-    await expect(finish()).rejects.toThrow();
-    const saved = await lab.db.transaction(tx => lab.services.documents.upsertWithin(tx, company.id, {
-      ownerKind:"work_product", ownerId:resultId, key:"deliverable", title:"Field checklist", body:"Check the site and confirm the handoff.", summary:"Ready",
-    }, actor, {taskId:rows[0]!.id,baseRevisionId:null}));
-    const key = await lab.services.keys.issueForAgent(company.id, owner!.id, "test", "standing");
-    const run = await startRun(lab, company.id, owner!.id, rows[0]!.id);
-    const headers = boundAgent(key.token, run.id);
-    const second = { additionalResult:true, title:"Return checklist", body:"Return all equipment.", note:"Ready", operationId:newId(), baseRevisionId:null };
-    const write = () => lab.request("PUT", "/api/v1/agents/me/deliverable", second, headers);
-    expect((await write()).status).toBe(200);
-    expect((await write()).status).toBe(200);
-    const products = await lab.db.select().from(workProducts).where(eq(workProducts.companyId, company.id));
-    expect(products).toHaveLength(2);
-    const sibling = products.find(w => w.id !== resultId)!;
-    expect(sibling).toMatchObject({ title:second.title, createdByTaskId:rows[0]!.id, stageId:stages[0]!.id });
-    await finish();
-    expect(await lab.db.select().from(workProducts).where(eq(workProducts.id,sibling.id))).toMatchObject([
-      { stageId: stages[1]!.id, closedAt: expect.any(Date), sentOutAt:null, approvedRevisionId:expect.any(String) }
-    ]);
-    const [completed] = await lab.db.select().from(workProducts).where(eq(workProducts.id,resultId));
-    expect(completed).toMatchObject({stageId:stages[1]!.id,closedAt:expect.any(Date),sentOutAt:null,approvedRevisionId:saved.row.currentRevisionId});
-    expect(await lab.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.workProductId,resultId))).toMatchObject([{terminalOutcome:"completed"}]);
-    expect(await lab.db.select().from(taskInteractions).where(eq(taskInteractions.taskId,rows[0]!.id))).toHaveLength(0);
-    expect(await lab.db.select().from(tasks).where(eq(tasks.companyId,company.id))).toHaveLength(1);
-    const channel = await lab.services.solutions.instantiate(company.id, "run-a-youtube-channel", {
-      name:"Example",variables:{team_name:"Channel"},
-    },user);
-    expect(channel.introductionTaskId).toBeTruthy();
-  } finally { await lab.close(); }
-}, 90000);
-
 it("checks single-owner eligibility by declarations, including the number of lead instances", async () => {
-  const { canStartDirectly } = await import("../../src/services/single-owner");
+  const { supportsAssignmentDelivery } = await import("../../src/services/single-owner");
   const blank = findSolution("start-from-nothing")!;
   const custom = { ...blank, key: "internal-brief" };
-  expect(canStartDirectly(custom)).toBe(true);
+  expect(supportsAssignmentDelivery(custom)).toBe(true);
   const lead = custom.roles[0]!;
-  expect(canStartDirectly({ ...custom, roles: [{ ...lead, count: 2, models: [...lead.models, ...lead.models] }] })).toBe(false);
-  expect(canStartDirectly({ ...custom, reports: RUN_A_YOUTUBE_CHANNEL.reports })).toBe(false);
+  expect(supportsAssignmentDelivery({ ...custom, roles: [{ ...lead, count: 2, models: [...lead.models, ...lead.models] }] })).toBe(false);
 });
 
 it("saves separate inbox results on the team without dispatching more production tasks", async () => {
@@ -2141,7 +2062,7 @@ it("saves separate inbox results on the team without dispatching more production
   const instanceDir = root + "/alias";
   await mkdir(root + "/actual");
   await symlink(root + "/actual", instanceDir);
-  const lab = await createTestContext({ singleOwner: true, assignmentDelivery: false, instanceDir }, { databaseSuffix: "inboxresults" });
+  const lab = await createTestContext({ singleOwner: true, instanceDir }, { databaseSuffix: "inboxresults" });
   try {
     const company = await createCompany(lab);
     const made = await lab.services.solutions.instantiate(

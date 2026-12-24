@@ -313,36 +313,19 @@ export async function findRunSubject(db: Executor, companyId: string, runId: str
   return { agentName: row?.agentName ?? null, taskIdentifier: row?.taskIdentifier ?? null, taskTitle: row?.taskTitle ?? null };
 }
 
-// Only direct assignments participate. An existing successful task without a
-// scope run remains on the old path even if the experiment is enabled later.
-export async function assignmentPhase(db: Executor, companyId: string, taskId: string, legacy = true) {
+export async function assignmentPhase(db: Executor, companyId: string, taskId: string) {
   const [direct] = await db.select({ data: taskActivity.data }).from(taskActivity)
     .where(and(eq(taskActivity.companyId, companyId), eq(taskActivity.taskId, taskId),
       eq(taskActivity.kind, "created"), sql`${taskActivity.data}->>'directAssignment' = 'true'`)).limit(1);
-  if (!direct) return null;
-  if (direct.data?.assignmentMode === "delivery-v1") {
-    const [review]=await db.select({body:documentRevisions.body}).from(documents)
-      .innerJoin(documentRevisions,eq(documentRevisions.id,documents.currentRevisionId))
-      .where(and(eq(documents.companyId,companyId),eq(documents.ownerKind,"task"),eq(documents.ownerId,taskId),eq(documents.key,"assignment-review-v1")));
-    const record = review && JSON.parse(review.body);
-    if (record?.status === "reviewing" || record?.status === "accepted") {
-      const task = await findTask(db, companyId, taskId);
-      if (task && (task.status === "done" || record.direction === await directionHash(db, task)))
-        return { kind: "deliveryReview" } as const;
-    }
-    return { kind: "owner" } as const;
+  if (direct?.data?.assignmentMode !== "delivery-v1") return null;
+  const [review]=await db.select({body:documentRevisions.body}).from(documents)
+    .innerJoin(documentRevisions,eq(documentRevisions.id,documents.currentRevisionId))
+    .where(and(eq(documents.companyId,companyId),eq(documents.ownerKind,"task"),eq(documents.ownerId,taskId),eq(documents.key,"assignment-review-v1")));
+  const record = review && JSON.parse(review.body);
+  if (record?.status === "reviewing" || record?.status === "accepted") {
+    const task = await findTask(db, companyId, taskId);
+    if (task && (task.status === "done" || record.direction === await directionHash(db, task)))
+      return { kind: "deliveryReview" } as const;
   }
-  if (!legacy) return null;
-  const [first] = await db.select({ id: runs.id, result: runs.result }).from(runs)
-    .where(and(eq(runs.companyId, companyId), eq(runs.taskId, taskId), eq(runs.status, "completed")))
-    .orderBy(asc(runs.createdAt), asc(runs.id)).limit(1);
-  if (!first) return { kind: "draft" } as const;
-  const brief = first.result?.assignmentBrief;
-  if (typeof brief !== "string" || !brief.trim()) return null;
-  const [handoff] = await db.select({ id: runs.id }).from(runs)
-    .where(and(eq(runs.companyId, companyId), eq(runs.taskId, taskId), eq(runs.status, "completed"),
-      sql`${runs.result}->>'assignmentRunId' = ${first.id} and ${runs.result}->>'readyForReview' = 'true'`)).limit(1);
-  return handoff
-    ? { kind: "review", runId: first.id } as const
-    : { kind: "execute", brief, runId: first.id } as const;
+  return { kind: "owner" } as const;
 }
