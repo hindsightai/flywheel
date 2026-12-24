@@ -374,6 +374,7 @@ export const TaskComment = z
     author: Actor.nullable(),
     body: CommentBody,
     sharedDocument: SharedMessageDocument.optional(),
+    deliveredWork: z.array(z.object({ title: z.string(), workProductId: Id, revisionId: Id, mediaArtifactId: Id.nullable() })).optional(),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
     editedAt: z.iso.datetime().nullable(),

@@ -1,7 +1,10 @@
+import { alias } from "drizzle-orm/pg-core";
+import type { RunService } from "../runtime/runs";
+import { listActiveForTask } from "../repos/runs";
 import type { WakeService } from "./wakes";
 import { mailRecipient } from "../repos/mail-recipient";
 import { and, asc, desc, eq, inArray, isNotNull, lt, notExists, sql } from "drizzle-orm";
-import { newId, agentWakeupRequests, runs, inboxSubjects, businessFunctions, agents, tasks, taskComments, teams, taskReadStates, type Database, type Executor, type Tx } from "@hindsightai/db";
+import { taskRelations, newId, agentWakeupRequests, runs, inboxSubjects, businessFunctions, agents, tasks, taskComments, teams, taskReadStates, type Database, type Executor, type Tx } from "@hindsightai/db";
 import { SYSTEM_ACTOR, type MailThread, type MailCompose, type MailReply } from "@hindsightai/shared";
 import type { z } from "zod";
 import type { TaskService } from "./tasks";
@@ -9,7 +12,7 @@ import { ConflictError, NotFoundError } from "../errors";
 import { lockCompany } from "../repos/companies";
 import { listCommentsForTask, toTaskComment } from "../repos/task-comments";
 
-export function createMailThreads(db: Database, service: TaskService, wakes?: Pick<WakeService, "enqueue">) {
+export function createMailThreads(db: Database, service: TaskService, wakes?: Pick<WakeService, "enqueue">, runner?: Pick<RunService, "requestCancel">) {
   const owned = (companyId: string, userId: string) =>
     and(eq(tasks.companyId, companyId), sql`${mailRecipient}=${userId}`, isNotNull(tasks.conversationAgentId));
   async function find(tx: Executor, companyId: string, userId: string, id: string) {
@@ -33,12 +36,27 @@ export function createMailThreads(db: Database, service: TaskService, wakes?: Pi
         throw new ConflictError("Message delivery key already used");
       return toTaskComment(prior);
     }
+    if (input.assignmentAction) {
+      const [subject] = await tx.select().from(inboxSubjects).where(and(eq(inboxSubjects.companyId, companyId),
+        eq(inboxSubjects.userId, userId), eq(inboxSubjects.taskId, id)));
+      if (!subject?.assignmentId) throw new ConflictError("This conversation has no active assignment.");
+      await service.discussAssignment(tx, companyId, subject.assignmentId, id, { kind: "user", id: userId }, input.assignmentAction);
+    }
+    // Resuming already wakes the assignment. A second private wake would do the work twice.
+    if (input.assignmentAction === "resume")
+      return service.addCommentInTx(tx, companyId, id, { body: input.body }, { kind: "user", id: userId }, { deliveryId: input.deliveryKey, silent: true });
     const [owner] = await tx.select({ harness: agents.harness }).from(tasks)
       .innerJoin(agents, eq(agents.id, tasks.conversationAgentId)).where(and(owned(companyId, userId), eq(tasks.id, id)));
     const explicit = !!wakes && (owner?.harness?.kind === "claude_local" || owner?.harness?.kind === "codex_local");
     return service.addCommentInTx(tx, companyId, id, { body: input.body }, { kind: "user", id: userId }, { deliveryId: input.deliveryKey, ...(explicit ? { mailKind: "question" as const } : {}) });
   }
   async function replyWithin(tx: Tx, companyId: string, userId: string, id: string, input: z.infer<typeof MailReply>) {
+    // Completion locks the assignment before its thread. Use the same order for a concurrent reply.
+    const [subject] = await tx.select().from(inboxSubjects)
+      .where(and(eq(inboxSubjects.companyId, companyId), eq(inboxSubjects.userId, userId), eq(inboxSubjects.taskId, id)));
+    if (subject?.assignmentId)
+      await tx.select({ id: tasks.id }).from(tasks)
+        .where(and(eq(tasks.companyId, companyId), eq(tasks.id, subject.assignmentId))).for("update");
     await tx
       .select({ id: tasks.id })
       .from(tasks)
@@ -98,8 +116,11 @@ export function createMailThreads(db: Database, service: TaskService, wakes?: Pi
         .orderBy(desc(taskComments.createdAt), desc(taskComments.id))
         .limit(1)
         .as("last_message");
+      const assignment = alias(tasks, "mail_assignment");
       const rows = await db
         .select({
+          assignmentStatus: assignment.status,
+          holdId: taskRelations.id,
           id: tasks.id,
           subject: sql<string>`case when ${inboxSubjects.origin} is null then 'Conversation with ' || ${agents.title} else ${tasks.title} end`,
           introductionFor: businessFunctions.id,
@@ -117,11 +138,15 @@ export function createMailThreads(db: Database, service: TaskService, wakes?: Pi
         .leftJoin(teams, eq(teams.id, agents.teamId))
         .leftJoin(inboxSubjects, eq(inboxSubjects.taskId, tasks.id))
         .leftJoin(businessFunctions, eq(businessFunctions.id, inboxSubjects.origin))
+        .leftJoin(assignment, and(eq(assignment.companyId, companyId), eq(assignment.id, inboxSubjects.assignmentId)))
+        .leftJoin(taskRelations, and(eq(taskRelations.taskId, tasks.id), eq(taskRelations.relatedTaskId, assignment.id), eq(taskRelations.kind, "blocks")))
         .innerJoinLateral(last, sql`true`)
         .leftJoin(taskReadStates, and(eq(taskReadStates.taskId, tasks.id), eq(taskReadStates.userId, userId)))
         .where(owned(companyId, userId))
         .orderBy(desc(last.at));
-      return rows.map(({ at, author, read, ...row }) => ({
+      return rows.map(({ at, author, read, assignmentStatus, holdId, ...row }) => ({
+        ...(holdId ? { assignmentState: "paused" as const } :
+          assignmentStatus === "todo" || assignmentStatus === "in_progress" ? { assignmentState: "working" as const } : {}),
         ...row,
         preview: row.preview.slice(0, 180),
         updatedAt: at.toISOString(),
@@ -133,8 +158,25 @@ export function createMailThreads(db: Database, service: TaskService, wakes?: Pi
       return (await listCommentsForTask(db, companyId, id)).filter((row) => row.sourceTrust?.state !== "quarantined" && row.mailKind !== "internal").map(toTaskComment);
     },
     replyWithin,
-    reply(companyId: string, userId: string, id: string, input: z.infer<typeof MailReply>) {
-      return db.transaction(tx => replyWithin(tx, companyId, userId, id, input));
+    async reply(companyId: string, userId: string, id: string, input: z.infer<typeof MailReply>) {
+      const stop: string[] = [];
+      const reply = await db.transaction(async tx => {
+        const sent = await replyWithin(tx, companyId, userId, id, input);
+        if (input.assignmentAction === "pause" && runner) {
+          const [held] = await tx.select({ id: inboxSubjects.assignmentId }).from(inboxSubjects)
+            .innerJoin(taskRelations, and(eq(taskRelations.taskId, inboxSubjects.taskId),
+              eq(taskRelations.relatedTaskId, inboxSubjects.assignmentId), eq(taskRelations.kind, "blocks")))
+            .where(and(eq(inboxSubjects.companyId, companyId), eq(inboxSubjects.taskId, id)));
+          if (held?.id) stop.push(...(await listActiveForTask(tx, companyId, held.id)).map(run => run.id));
+        }
+        return sent;
+      });
+      // Capture run IDs under the hold. A quick resume must never cancel the replacement run.
+      for (const runId of stop) {
+        try { await runner!.requestCancel(companyId, runId, "Paused for discussion"); }
+        catch (error) { if (!(error instanceof ConflictError)) throw error; }
+      }
+      return reply;
     },
     async compose(companyId: string, userId: string, input: z.infer<typeof MailCompose>) {
       return db.transaction(async (tx) => {

@@ -1,10 +1,12 @@
 import { deliverableTypes, businessFunctions, documentRevisions, workProductLookbacks, tasks } from "@hindsightai/db";
 import { desc, inArray, notInArray, isNull, or } from "drizzle-orm";
+import { directionHash } from "../repos/assignment-replies";
+export { directionHash } from "../repos/assignment-replies";
 import { mailRecipient } from "../repos/mail-recipient";
 import { assignmentPhase } from "../repos/runs";
 import { createHash } from "node:crypto";
 import { and, eq, asc, sql } from "drizzle-orm";
-import { documents, taskComments, workProducts, artifacts, assets, type Executor } from "@hindsightai/db";
+import { documents, workProducts, artifacts, assets, type Executor } from "@hindsightai/db";
 import type { DeliverySpecV1 } from "@hindsightai/shared";
 import { ConflictError } from "../errors";
 import { findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
@@ -90,14 +92,6 @@ export interface ReviewRecord {
   reads: Record<string, string>;
 }
 
-export async function directionHash(tx: Executor, task: TaskRow) {
-  const comments = await tx
-    .select({ id: taskComments.id, body: taskComments.body })
-    .from(taskComments)
-    .where(and(eq(taskComments.taskId, task.id), eq(taskComments.companyId, task.companyId), eq(taskComments.authorKind, "user")))
-    .orderBy(asc(taskComments.id));
-  return digest([task.title, task.description, comments]);
-}
 export async function inspectDelivery(tx: Executor, task: TaskRow, inventory: Awaited<ReturnType<typeof deliveryInventory>>) {
   const { spec, items, revisionId } = inventory;
   if (!spec || !revisionId) throw new ConflictError("Missing delivery specification.");

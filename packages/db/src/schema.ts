@@ -660,6 +660,7 @@ export const taskComments = flywheel.table(
     mailKind: text("mail_kind").$type<"question" | "reviewed_question" | "progress" | "final" | "internal">(),
     replyTo: uuid("reply_to"),
     sharedDocument: jsonb("shared_document").$type<SharedMessageDocument>(),
+    deliveredWork: jsonb("delivered_work").$type<Array<{ title: string; workProductId: string; revisionId: string; mediaArtifactId: string | null }>>(),
     body: text("body").notNull(),
     sourceTrust: jsonb("source_trust").$type<SourceTrust>(),
     createdAt: createdAt(),
@@ -5906,6 +5907,7 @@ export const inboxSubjects = flywheel.table(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     origin: uuid("origin").notNull(),
+    assignmentId: uuid("assignment_id").references(() => tasks.id, { onDelete: "set null" }),
   },
   (t) => [unique("inbox_subject_origin_uq").on(t.companyId, t.userId, t.origin)],
 );
