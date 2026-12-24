@@ -5,7 +5,7 @@ import { ensureAgentWorkDir } from "../../src/runtime/workdir";
 import { expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { SOLUTIONS } from "@hindsightai/shared";
-import { assets, businessFunctions, deliverableTypes, tasks, newId, pipelineStages, workProductLookbacks, workProducts } from "@hindsightai/db";
+import { agents, assets, businessFunctions, deliverableTypes, tasks, newId, pipelineStages, workProductLookbacks, workProducts } from "@hindsightai/db";
 import { createDefaultInstallContext } from "../support/harness";
 import { createCompany, boundAgent, startRun, finishRun } from "../support/fixtures";
 import { deliveryAuthorization } from "../../src/services/rule-holds";
@@ -60,6 +60,9 @@ it("starts every catalog entry with one reviewed assignment and preserves origin
       expect(welcome[0].body).toContain("outside Flywheel");
       if (want) expect(welcome[0].body).toContain(want);
       expect(made.agentIds, entry).toHaveLength(1);
+      const [lead] = await lab.db.select().from(agents).where(eq(agents.id, made.agentIds[0]));
+      if (!solution.roles.find(role => role.lead)?.toolsDenied.includes("Agent"))
+        expect(lead!.permissions.revokedClaims, entry).not.toContain("delegation:tasks:assign");
       expect(made.taskIds, entry).toHaveLength(1);
       const assigned = (await lab.db.select().from(tasks).where(eq(tasks.companyId, id))).filter((t) => t.assigneeKind === "agent" && !t.conversationAgentId);
       expect(assigned, entry).toHaveLength(1);
@@ -130,7 +133,7 @@ it("starts every catalog entry with one reviewed assignment and preserves origin
       await finishRun(lab, owner.id);
       const reviewer = await startRun(lab, id, agentId, task.id);
       await call(reviewer.id, { action: "read_delivery", key: "reference" });
-      await call(reviewer.id, { action: "record_delivery_review", decision: "accept", assessment: "Checked internal reference." });
+      await call(reviewer.id, { action: "record_delivery_review", decision: "accept", requirements: ["outputs"], assessment: "Checked internal reference." });
       await lab.db.transaction((tx) => lab.services.tasks.doneWithin(tx, id, task.id, "Ready", { kind: "agent", id: agentId }));
       const [product] = await lab.db.select().from(workProducts).where(eq(workProducts.id, saved.workProductId));
       const delivered = await messages();

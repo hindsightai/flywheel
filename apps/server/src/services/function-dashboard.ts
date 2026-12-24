@@ -46,7 +46,16 @@ async function firstExecution(db: Executor, fn: BusinessFunctionRow): Promise<Fu
           select 1 from flywheel.work_product_internal_releases ir where ir.work_product_id = w.id))
       order by w.created_at, w.id limit 1
     `);
-    return first ? { kind: "work_product", id: first.id, at: new Date(first.at).toISOString() } : null;
+    if (first) return { kind: "work_product", id: first.id, at: new Date(first.at).toISOString() };
+    // A reviewed setup can start a service without creating a library item.
+    if (!fn.optionalPlanning) return null;
+    const [setup] = await db.select({ id: tasks.id, at: tasks.completedAt }).from(tasks)
+      .innerJoin(taskActivity, and(eq(taskActivity.taskId, tasks.id), eq(taskActivity.companyId, fn.companyId),
+        eq(taskActivity.kind, "created"), sql`${taskActivity.data}->>'assignmentMode' = 'delivery-v1'`))
+      .where(and(eq(tasks.companyId, fn.companyId), eq(tasks.businessFunctionId, fn.id),
+        eq(tasks.status, "done"), isNotNull(tasks.completedAt)))
+      .orderBy(asc(tasks.completedAt), asc(tasks.id)).limit(1);
+    return setup?.at ? { kind: "task", id: setup.id, at: setup.at.toISOString() } : null;
   }
   const accepted = fn.planAcceptedAt.toISOString();
   const rows = await db.execute<{ kind: "task" | "work_product"; id: string; at: string }>(sql`

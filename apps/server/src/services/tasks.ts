@@ -587,7 +587,17 @@ export function createTaskService(deps: TaskServiceDeps) {
           deliveredWork.push({ title: item.title, workProductId: item.workProductId,
             revisionId: item.revisionId, mediaArtifactId: revision?.mediaArtifactId ?? null });
         }
-        if (deliveredWork.length) {
+        if (!inventory.items.some(item => !item.stopped) && inventory.spec) {
+          const memberCount = inventory.spec.agentIds?.length ?? 0;
+          const routineCount = inventory.spec.routineIds?.length ?? 0;
+          const confirmed = [
+            memberCount && `${memberCount} additional team member${memberCount === 1 ? "" : "s"}`,
+            routineCount && `${routineCount} scheduled routine${routineCount === 1 ? "" : "s"}`,
+          ].filter(Boolean).join(" and ");
+          await comments.insertComment(tx, { id: newId(), companyId, taskId: subject.taskId,
+            authorKind: "agent", authorId: closed.assigneeId,
+            body: `Setup is complete with ${confirmed}. Reply here to change how the team works.` });
+        } else if (deliveredWork.length) {
           const title = deliveredWork.length === 1 ? deliveredWork[0]!.title : `${deliveredWork.length} results`;
           await tx.update(taskRows).set({ title: ("Ready · " + title).slice(0, 160), updatedAt: new Date() })
             .where(eq(taskRows.id, subject.taskId));

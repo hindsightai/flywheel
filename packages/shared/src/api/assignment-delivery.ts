@@ -16,15 +16,23 @@ export const DeliverySpecV1 = z
     outcome: text,
     recipient: text,
     intendedUse: text,
-    outputs: z.array(item).min(1).max(100),
+    outputs: z.array(item).max(100).describe("Only independently usable results for the recipient. Use [] for operational setup alone."),
+    agentIds: z.array(z.uuid()).max(100).optional().describe("Actual additional team members required by this request, excluding the lead."),
+    routineIds: z.array(z.uuid()).max(100).optional().describe("Active routines implementing continuing responsibilities for this function."),
   })
+  .refine((s) => s.outputs.length || s.agentIds?.length || s.routineIds?.length, "Supply a usable result, staffed team or active routine")
   .refine((s) => new Set(s.outputs.map((o) => o.key)).size === s.outputs.length, "Each output needs a distinct key");
 export type DeliverySpecV1 = z.infer<typeof DeliverySpecV1>;
 const write = { operationId: z.uuid(), baseRevisionId: z.uuid().nullable() };
 export const deliveryInputs = {
   read_delivery: { key: key.optional() },
   request_delivery_review: {},
-  record_delivery_review: { decision: z.enum(["accept", "changes"]), assessment: text },
+  record_delivery_review: {
+    decision: z.enum(["accept", "changes"]),
+    requirements: z.array(z.enum(["outputs", "team", "routine"])).min(1).optional()
+      .describe("Required to accept. Identify every requested result from the original request independently of the inventory. Team means staffed, routine means continuing operation."),
+    assessment: text,
+  },
   set_delivery_spec: { ...write, spec: DeliverySpecV1, reason: text.max(500) },
   save_work_product: {
     ...write,
