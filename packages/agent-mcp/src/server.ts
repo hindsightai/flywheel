@@ -1,3 +1,4 @@
+import { deliveryInputs } from "@hindsightai/shared";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { CATALOG, liveTools } from "./catalog";
@@ -12,8 +13,8 @@ export const TOOL_PREFIX = "flywheel_";
  * every call, and an agent that sees it uses it. The Editor asked for GitHub with `request_access`, was refused for a
  * missing claim, and spent its run on the refusal.
  */
-export const toolsFor = (env: Pick<AgentMcpEnv, "claims">, options: { includeStubs?: boolean } = {}) => {
-  const tools = options.includeStubs ? CATALOG : liveTools();
+export const toolsFor = (env: Pick<AgentMcpEnv, "claims"|"assignmentDelivery">, options: { includeStubs?: boolean } = {}) => {
+  const tools = (options.includeStubs ? CATALOG : liveTools()).filter(t=>env.assignmentDelivery || !Object.hasOwn(deliveryInputs,t.name));
   const held = env.claims ?? null;
   return held === null ? tools : tools.filter((tool) => tool.claims.every((claim) => held.includes(claim)));
 };
@@ -23,8 +24,8 @@ export const toolsFor = (env: Pick<AgentMcpEnv, "claims">, options: { includeStu
  * input schema of each tool, as the server lists them. A harness sends them to the model with each prompt of a run.
  * A tool of a connection is not counted. The server reads those tools at its start.
  */
-export const toolDefinitionChars = (claims: readonly string[]): number =>
-  toolsFor({ claims }).reduce((sum, tool) => sum + TOOL_PREFIX.length + tool.name.length + tool.description.length + JSON.stringify(z.toJSONSchema(z.strictObject(tool.input), { target: "draft-7", io: "input" })).length, 0);
+export const toolDefinitionChars = (claims: readonly string[],assignmentDelivery=false): number =>
+  toolsFor({ claims,assignmentDelivery }).reduce((sum, tool) => sum + TOOL_PREFIX.length + tool.name.length + tool.description.length + JSON.stringify(z.toJSONSchema(z.strictObject(tool.input), { target: "draft-7", io: "input" })).length, 0);
 
 export function createAgentMcpServer(env: AgentMcpEnv, fetchImpl: typeof fetch = fetch, options: { includeStubs?: boolean } = {}): McpServer {
   const server = new McpServer({ name: "flywheel", version: "0.0.0" });

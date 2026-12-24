@@ -24,6 +24,7 @@ import { slotOfTask } from "../services/connect-tasks";
 import { webToolAccessOfAgent } from "../services/web-tools";
 import { agentWaitsOnPerson, findOpenApproveForEffect, listInteractionsForTask, listRequestsAskedFromTask, toTaskInteraction } from "../repos/interactions";
 import { keyOfRule, listActiveRules, stageKeyOf } from "../repos/rules";
+import { deliveryDocument, directionHash, REVIEW, type ReviewRecord } from "../services/assignment-delivery";
 import { DELIVERY_REVIEWER, DELIVERY_OWNER, ASSIGNMENT_CHARTER, DRAFT_CHARTER, EXECUTION_CHARTER, REVIEW_CHARTER, REVIEW_HANDOFF } from "../services/single-owner";
 import { assignmentPhase, findRunById, listOpenRuntimeFaults, listPastDeadline, listRecentRunsForTask, recordRuntimeFault, updateRun, type RunRow } from "../repos/runs";
 import { deleteSession, findSession, lastSessionRecordOf, upsertSession } from "../repos/sessions";
@@ -228,8 +229,9 @@ export function createExecutor(deps: ExecutorDeps) {
       // The tool server reads these claims.
       const claims = await grantedClaims(db, run.companyId, agent);
       const built = await asCurrentOwner(db, runId, () => buildContext(run, agent, company));
+      const deliveryMode = built.phase?.kind === "owner" || built.phase?.kind === "deliveryReview";
       // The harness sends the definitions of the tools with each prompt. The event holds their size beside the size of the prompt.
-      await deps.runs.appendEvent(runId, "system", { message: "prompt built", ...built.metrics, toolDefinitionChars: built.phase?.kind === "draft" ? 0 : toolDefinitionChars(claims) });
+      await deps.runs.appendEvent(runId, "system", { message: "prompt built", ...built.metrics, toolDefinitionChars: built.phase?.kind === "draft" ? 0 : toolDefinitionChars(claims,deliveryMode) });
       const env: Record<string, string> = {
         // The company's provider credentials first, so nothing can shadow the run's own identity below.
         ...(await loadHarnessSecrets(deps.secrets, run.companyId)),
@@ -237,6 +239,7 @@ export function createExecutor(deps: ExecutorDeps) {
         FLYWHEEL_API_KEY: key.token,
         FLYWHEEL_COMPANY_ID: run.companyId,
         FLYWHEEL_AGENT_ID: agent.id,
+        ...(deliveryMode ? {FLYWHEEL_DELIVERY_RUN:"1"} : {}),
         // The tool server offers only the tools these claims allow, so an agent is never handed a tool it is refused.
         FLYWHEEL_AGENT_CLAIMS: claims.join(","),
         FLYWHEEL_RUN_ID: runId,
@@ -958,6 +961,11 @@ export function createExecutor(deps: ExecutorDeps) {
   }
 
   async function afterSuccess(run: RunRow, agent: AgentRow, task: TaskRow, outcome: RunOutcome): Promise<void> {
+    if (!task.workProductId && task.businessFunctionId && await assignmentPhase(db,run.companyId,task.id,false)) {
+      const review=(await deliveryDocument<ReviewRecord>(db,task,REVIEW))?.value;
+      if (review && (review.status==="unresolved" || review.ownerRun===run.id && review.status==="reviewing" ||
+          review.reviewerRun===run.id && review.status==="changes") && review.direction===await directionHash(db,task)) return;
+    }
     if (outcome === "advanced" || outcome === "completed" || outcome === "needs_followup") {
       // The run resolved what the runtime had left on the task, never a sentence the operator still owes an answer to:
       // an open approval or question outlives the run that happened to move the work along. One transaction, so the task

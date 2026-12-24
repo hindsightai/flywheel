@@ -40,6 +40,7 @@ it("starts one task with zero products and resumes without a draft after flag ro
   const save={action:"save_work_product",key:"map",title:"map",operationId:newId(),baseRevisionId:null,note:"Ready",body:"Enter north."};
   const [a,b]=await Promise.all([call(save),call(save)]);
   expect(a.revisionId).toBe(b.revisionId);
+  await expect(lab.services.workProducts.move(id,a.workProductId,{stageKey:"done"},by)).rejects.toThrow(/finish the assignment/i);
   expect((await send({...save,body:"Changed"})).status).toBe(409);
   expect((await send({...save,operationId:newId()})).status).toBe(409);
   expect((await send({...save,key:"extra",operationId:newId()})).status).toBe(409);
@@ -78,4 +79,46 @@ it("starts one task with zero products and resumes without a draft after flag ro
   }
   expect(await finish()).toBe(false);
  } finally {await lab.close();}
+},60000);
+
+it("hands a saved article to a fresh reviewer through the real wake queue and stops after a bounded correction", async () => {
+ const lab=await createTestContext({singleOwner:true,assignmentDelivery:true},{runtime:"manual",databaseSuffix:"delivery_queue"});
+ try {
+  const {id}=await createCompany(lab);
+  const made=await lab.services.solutions.instantiate(id,"start-from-nothing",{
+    name:"Journal",want:"Write an article about the river crossing.",variables:{},harness:{kind:"fake",model:null},
+  },{kind:"user",id:lab.operator.id});
+  lab.fakeAdapter.behave({sleepMs:60000,noComment:true});
+  const start=async(n:number)=>{
+    await lab.runtime.tick();
+    await expect.poll(()=>lab.fakeAdapter.calls.filter(c=>c.env.FLYWHEEL_TASK_ID===made.taskIds[0]).length,{timeout:3000}).toBe(n);
+    const run=lab.fakeAdapter.calls.filter(c=>c.env.FLYWHEEL_TASK_ID===made.taskIds[0])[n-1]!;
+    expect(run.env.FLYWHEEL_DELIVERY_RUN).toBe("1");
+    expect(run.prompt).toContain("Write an article about the river crossing.");
+    expect(run.systemPrompt+" "+run.prompt).toContain(n%2?"Deliver the original request":"Evaluate the saved results");
+    if(n>1) expect(run.session).toBeNull();
+    return async(body:Record<string,unknown>)=>{
+      const r=await lab.request("POST","/api/v1/agents/me/assignment-delivery",body,boundAgent(run.env.FLYWHEEL_API_KEY!,run.runId));
+      expect(r.status,await r.clone().text()).toBe(200);
+      return r.json();
+    };
+  };
+  const end=async()=>{await lab.fakeAdapter.releaseAll();await lab.runtime.drain()};
+  let revision=null;
+  for(let i=0;i<2;i++){
+    const owner=await start(i*2+1);
+    const article=await owner({action:"save_work_product",operationId:newId(),baseRevisionId:revision,key:"article",title:"Crossing",note:"Draft",
+      body:i?"Cross at the bridge by the pier.":"Cross at the bridge.",initialSpec:{version:1,recipient:"Visitor",outcome:"Reach shore",intendedUse:"Route planning",
+      outputs:[{key:"article",title:"Crossing",purpose:"Walk safely",completionCriteria:["Directions"]}]}});
+    revision=article.revisionId;
+    await owner({action:"request_delivery_review"});
+    await end();
+    const review=await start(i*2+2);
+    await review({action:"read_delivery",key:"article"});
+    expect((await review({action:"record_delivery_review",decision:"changes",assessment:"Missing access hours."})).status).toBe(i?"unresolved":"changes");
+    await end();
+  }
+  await lab.runtime.tick(new Date(Date.now()+60000));
+  expect(lab.fakeAdapter.calls.filter(c=>c.env.FLYWHEEL_TASK_ID===made.taskIds[0])).toHaveLength(4);
+ }finally{await lab.fakeAdapter.releaseAll();await lab.close()}
 },60000);

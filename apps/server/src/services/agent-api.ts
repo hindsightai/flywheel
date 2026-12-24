@@ -393,6 +393,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       file?: { path: string; sha256: string; kind: Artifact["kind"]; commit(tx: Executor): Promise<{ id: string }>; namesHash: boolean } }) {
     const locked = await findWorkProduct(tx, p.companyId, workProduct.id, { lock: true });
     if (!locked) throw new NotFoundError("Work product not found");
+    if (locked.externalRef?.startsWith(PREFIX) && locked.createdByTaskId !== p.taskId)
+      throw new ConflictError("Edit this draft from its assignment.");
     if (locked.stopReason) throw new ConflictError("The server wrote no version. That work product is stopped.", { code: "work_product_stopped", workProductId: workProduct.id, stopReason: locked.stopReason });
     await assertItsTeam(p, locked.businessFunctionId, tx);
     await assertMay(p, locked, "writes its deliverable", tx);
@@ -670,6 +672,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
           source:"agent",by,createdByTaskId:taskId,externalRef:ref,sharedAssignment:true,task:null,scheduled:null})).workProduct;
         if(target.finalPolicyId) throw new ConflictError("Use the configured review workflow.");
         const receipt=await writeDeliverableWithin(tx,p,target,{...input,body:input.body??input.description},file?{file,title:input.title,taskId}:undefined);
+        if(prior && prior.title!==input.title) await tx.update(workProducts).set({title:input.title})
+          .where(and(eq(workProducts.companyId,p.companyId),eq(workProducts.id,target.id)));
         return {key:input.key,workProductId:target.id,revisionId:receipt.revisionId,status:"in_progress",url:"/c/"+company!.slug+"/work/"+target.id};
       });
     } finally {await file?.discardUnused();}

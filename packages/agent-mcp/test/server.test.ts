@@ -2,7 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { ASK_AT_MOST_TWO, ASK_WITH_OPTIONS } from "@hindsightai/shared";
 import { liveTools } from "../src/catalog";
-import { createAgentMcpServer, createAgentMcpServerAsync, toolDefinitionChars } from "../src/server";
+import { toolsFor, createAgentMcpServer, createAgentMcpServerAsync, toolDefinitionChars } from "../src/server";
 
 function recordingFetch(answers: Record<string, unknown>) {
   const calls: { method: string; url: string; body: unknown; headers: Record<string, string> }[] = [];
@@ -145,7 +145,7 @@ describe("the server registers both kinds of tool", () => {
     const client = await connect(recordingFetch({}).impl);
     const names = (await client.listTools()).tools.map((t) => t.name);
     expect(names.every((n) => n.startsWith("flywheel_"))).toBe(true);
-    expect(names).toHaveLength(liveTools().length);
+    expect(names).toEqual(toolsFor({claims:null}).map(t=>"flywheel_"+t.name));
   });
 
   it("a connector's parameters are advertised and nothing the model wrote is dropped on the way to the server", async () => {

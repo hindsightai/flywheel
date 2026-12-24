@@ -23,11 +23,12 @@ export async function deliveryDocument<T>(tx:Executor, task:TaskRow, key:string)
   return { revisionId:rev.id, value:JSON.parse(rev.body) as T };
 }
 
-export async function deliveryInventory(tx:Executor, task:TaskRow) {
+export async function deliveryInventory(tx:Executor, task:TaskRow, lock=false) {
   const record=await deliveryDocument<SpecRecord>(tx,task,SPEC);
   const spec=record?.value.spec;
-  const products=await tx.select().from(workProducts).where(and(eq(workProducts.companyId,task.companyId),
+  const query=tx.select().from(workProducts).where(and(eq(workProducts.companyId,task.companyId),
     eq(workProducts.createdByTaskId,task.id))).orderBy(asc(workProducts.id));
+  const products=await (lock?query.for("update"):query);
   const items=[];
   for(const product of products) {
     if(!product.externalRef?.startsWith(PREFIX)) continue;
@@ -41,7 +42,7 @@ export async function deliveryInventory(tx:Executor, task:TaskRow) {
       file:file??null, readable:!!rev && (rev.mediaArtifactId ? !!file : !!rev.body.trim()),
       stopped:!!product.stopReason,closed:!!product.closedAt});
   }
-  return {spec:spec??null,revisionId:record?.revisionId??null,items};
+  return {untracked:products.filter(p=>!p.stopReason && !p.externalRef?.startsWith(PREFIX)).map(p=>p.id),spec:spec??null,revisionId:record?.revisionId??null,items};
 }
 
 export interface ReviewRecord {
@@ -67,6 +68,7 @@ export async function directionHash(tx:Executor,task:TaskRow){
 export async function inspectDelivery(tx:Executor,task:TaskRow,inventory:Awaited<ReturnType<typeof deliveryInventory>>){
   const {spec,items,revisionId}=inventory;
   if(!spec || !revisionId) throw new ConflictError("Missing delivery specification.");
+  if(inventory.untracked.length) throw new ConflictError("Resolve untracked assignment results before review.");
   for(const output of spec.outputs){
     const found=items.filter(i=>i.key===output.key);
     if(found.length!==1 || !found[0]?.readable || found[0].stopped || found[0].closed || found[0].title!==output.title)

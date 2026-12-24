@@ -550,7 +550,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     if (!closed.workProductId && await assignmentPhase(tx, companyId, closed.id, false)) {
       const review=(await deliveryDocument<ReviewRecord>(tx,closed,REVIEW))?.value;
       if(review?.status!=="accepted") throw new ConflictError("Delivery review is required before closing.");
-      const inventory=await deliveryInventory(tx,closed);
+      const inventory=await deliveryInventory(tx,closed,true);
       const current=await inspectDelivery(tx,closed,inventory);
       if(current.snapshot!==review.snapshot) throw new ConflictError("Delivery changed. Request a fresh review.");
       for(const item of inventory.items){
