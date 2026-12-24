@@ -1,5 +1,5 @@
 import { businessFunctions, documentRevisions, workProductLookbacks, tasks } from "@hindsightai/db";
-import { desc, inArray, notInArray, isNull } from "drizzle-orm";
+import { desc, inArray, notInArray, isNull, or } from "drizzle-orm";
 import { mailRecipient } from "../repos/mail-recipient";
 import { assignmentPhase } from "../repos/runs";
 import { createHash } from "node:crypto";
@@ -173,6 +173,7 @@ export async function priorFindings(tx: Executor, companyId: string, functionId:
       and(
         eq(businessFunctions.id, cases.businessFunctionId),
         eq(businessFunctions.teamId, cases.teamId),
+        or(isNull(businessFunctions.lookbacksEnabled), eq(businessFunctions.lookbacksEnabled, true)),
         eq(businessFunctions.companyId, companyId),
       ),
     )

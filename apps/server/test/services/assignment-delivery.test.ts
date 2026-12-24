@@ -1,9 +1,10 @@
 import { it, expect } from "vitest";
 import { createTestContext } from "../support/harness";
 import { createCompany, boundAgent, startRun, finishRun } from "../support/fixtures";
-import { tasks, workProducts, newId, workProductLookbacks } from "@hindsightai/db";
+import { businessFunctions, tasks, workProducts, newId, workProductLookbacks } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { readDashboardLifecycle } from "../../src/services/function-dashboard";
+import { priorFindings } from "../../src/services/assignment-delivery";
 import { lookbackEvidence } from "../../src/services/lookback-evidence";
 import { assignmentPhase } from "../../src/repos/runs";
 import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
@@ -119,6 +120,26 @@ it("starts one task with zero products and resumes without a draft after flag ro
       expect(JSON.stringify(evidence.facts)).toContain(approve.assessment);
     }
     expect(await finish()).toBe(false);
+    const finding = await lab.services.documents.create(
+      id,
+      {
+        ownerKind: "task",
+        ownerId: task!.id,
+        key: "lookback",
+        title: "Correction",
+        body: "Recheck the north entrance. The old map contradicts the site survey.",
+      },
+      { kind: "user", id: lab.operator.id },
+    );
+    await lab.db
+      .update(workProductLookbacks)
+      .set({ disposition: "finding", reportRevisionId: finding.currentRevision.id })
+      .where(eq(workProductLookbacks.workProductId, a.workProductId));
+    const prior = () => priorFindings(lab.db, id, made.businessFunctionId);
+    expect(await prior()).toMatchObject([{ workProductId: a.workProductId, finding: expect.stringContaining("contradicts") }]);
+    expect(await priorFindings(lab.db, id, newId())).toEqual([]);
+    await lab.db.update(businessFunctions).set({ lookbacksEnabled: false }).where(eq(businessFunctions.id, made.businessFunctionId));
+    expect(await prior()).toEqual([]);
   } finally {
     await lab.close();
   }
