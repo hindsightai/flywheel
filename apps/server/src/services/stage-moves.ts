@@ -1,3 +1,4 @@
+import { assignmentPhase } from "../repos/runs";
 import { deliveryDocument, REVIEW, PREFIX, type ReviewRecord } from "./assignment-delivery";
 import { assertOwnerRelease } from "./owner-release";
 import { verifiesAfterHandoff } from "@hindsightai/shared";
@@ -343,7 +344,6 @@ export function createStageMoves(deps: StageMoveDeps) {
   async function stopWithin(tx: Executor, input: { companyId: string; workProductId: string; reason: string; by: RequestActor | null; taskId: string | null }): Promise<WorkProductOutcome & { closedTaskIds: string[] }> {
     const workProduct = await repo.findWorkProduct(tx, input.companyId, input.workProductId, { lock: true });
     if (!workProduct) throw new NotFoundError("Work product not found", { workProductId: input.workProductId });
-    if(workProduct.externalRef?.startsWith(PREFIX)) throw new ConflictError("Finish the assignment to deliver this result.");
     if (isOut(workProduct)) throw new ConflictError("That work product is finished. It does not stop.", { workProductId: workProduct.id });
     const reason = input.reason.trim();
     if (reason === "") throw new ValidationError("Say why the work stops", { field: "reason" });
@@ -379,6 +379,7 @@ export function createStageMoves(deps: StageMoveDeps) {
   async function moveWithin(tx: Executor, input: WorkProductMoveInput): Promise<WorkProductOutcome> {
     const workProduct = await repo.findWorkProduct(tx, input.companyId, input.workProductId, { lock: true });
     if (!workProduct) throw new NotFoundError("Work product not found", { workProductId: input.workProductId });
+    if(workProduct.externalRef?.startsWith(PREFIX)) throw new ConflictError("Finish the assignment to deliver this result.");
     if (isOut(workProduct)) throw new ConflictError("That work product is finished. It does not move.", { workProductId: workProduct.id });
     const type = await typeOf(tx, input.companyId, workProduct.typeId);
     const graph = await graphOf(tx, type);
@@ -460,7 +461,7 @@ export function createStageMoves(deps: StageMoveDeps) {
   async function afterTaskDoneWithin(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId"> & Partial<Pick<TaskRow, "workProductStageId">>, by: RequestActor | null): Promise<WorkProductOutcome | null> {
     if(!task.workProductId){
       const [closed]=await tx.select().from(taskTable).where(and(eq(taskTable.id,task.id),eq(taskTable.companyId,task.companyId)));
-      if(!closed || closed.status!=="done") return null;
+      if(!closed || closed.status!=="done" || !await assignmentPhase(tx,closed.companyId,closed.id,false)) return null;
       const review=(await deliveryDocument<ReviewRecord>(tx,closed,REVIEW))?.value;
       if(review?.status!=="accepted") throw new ConflictError("Missing delivery review.");
       for(const result of review.inventory){

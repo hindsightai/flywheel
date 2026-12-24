@@ -3162,6 +3162,10 @@
         "done": "{agent} updated a work product",
         "tried": "{agent} tried to update a work product"
       },
+      "assignmentDelivery": {
+        "done": "{agent} worked on the assignment results",
+        "tried": "{agent} tried to work on the assignment results"
+      },
       "writeDeliverable": {
         "done": "{agent} wrote a new version of a deliverable",
         "tried": "{agent} tried to write a new version of a deliverable"

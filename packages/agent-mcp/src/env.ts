@@ -1,4 +1,5 @@
 export interface AgentMcpEnv {
+  assignmentDelivery?: boolean;
   apiUrl: string;
   apiKey: string;
   companyId: string;
@@ -15,5 +16,5 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env): AgentMcpEnv {
     if (!v) throw new Error(`${k} is required`);
     return v;
   };
-  return { apiUrl: need("FLYWHEEL_API_URL").replace(/\/+$/, ""), apiKey: need("FLYWHEEL_API_KEY"), companyId: need("FLYWHEEL_COMPANY_ID"), agentId: need("FLYWHEEL_AGENT_ID"), runId: source.FLYWHEEL_RUN_ID ?? null, taskId: source.FLYWHEEL_TASK_ID ?? null, claims: source.FLYWHEEL_AGENT_CLAIMS === undefined ? null : source.FLYWHEEL_AGENT_CLAIMS.split(",").filter(Boolean) };
+  return { ...(source.FLYWHEEL_DELIVERY_RUN==="1" ? {assignmentDelivery:true} : {}), apiUrl: need("FLYWHEEL_API_URL").replace(/\/+$/, ""), apiKey: need("FLYWHEEL_API_KEY"), companyId: need("FLYWHEEL_COMPANY_ID"), agentId: need("FLYWHEEL_AGENT_ID"), runId: source.FLYWHEEL_RUN_ID ?? null, taskId: source.FLYWHEEL_TASK_ID ?? null, claims: source.FLYWHEEL_AGENT_CLAIMS === undefined ? null : source.FLYWHEEL_AGENT_CLAIMS.split(",").filter(Boolean) };
 }

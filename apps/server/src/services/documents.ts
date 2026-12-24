@@ -385,7 +385,9 @@ export function createDocumentService(deps: DocumentServiceDeps) {
     async list(companyId: string, ownerKind: DocumentOwnerKind, ownerId: string): Promise<DocumentListItem[]> {
       await requireCompany(companyId);
       await validateOwner(db, companyId, ownerKind, ownerId);
-      return (await repo.listDocumentLinesByOwner(db, companyId, ownerKind, ownerId)).map(repo.toDocumentListItem);
+      return (await repo.listDocumentLinesByOwner(db, companyId, ownerKind, ownerId))
+        .filter(d => ownerKind !== "task" || (d.key !== "assignment-delivery-v1" && d.key !== "assignment-review-v1"))
+        .map(repo.toDocumentListItem);
     },
 
     /** Spec §5: the document, revision 1, and the current pointer in one transaction. */
@@ -431,6 +433,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
         const doc = await repo.lockDocument(tx, companyId, id);
         if (!doc) throw new NotFoundError("Document not found", { companyId, documentId: id });
         if (doc.ownerKind === "work_product" && doc.key === WORK_PRODUCT_DELIVERABLE_KEY) await assertDeliverableBase(tx, doc.currentRevisionId, baseRevisionId);
+        guardRecord(doc.ownerKind,doc.key);
         const old = await repo.findRevisionByNumber(tx, companyId, doc.id, revisionNumber);
         if (!old) throw new NotFoundError(`Revision ${revisionNumber} does not exist.`, { companyId, documentId: id, revisionNumber });
         if (old.id === doc.currentRevisionId) {
