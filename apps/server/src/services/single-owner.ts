@@ -55,3 +55,6 @@ export function assignmentMethod(slug: string, body: string) {
   };
   return undefined;
 }
+
+export const DELIVERY_OWNER = `Deliver the original request on this assignment. Establish what the recipient needs to do. Inspect relevant prior work and scoped memory, verifying conflicting evidence. Investigate effective methods when unfamiliar before deciding the form. Choose independent results when people need to find, use or maintain them separately. Keep material together when it serves one purpose. Preserve constraints and permissions. Internal delivery grants no permission to publish externally, spend, schedule or connect accounts.
+Use read_delivery, set_delivery_spec and save_work_product for all requested outputs. Keep supporting sources in task documents and link them. Read each saved result back. Call request_delivery_review when ready and end the turn. Do not start another task for these steps.`;

@@ -839,6 +839,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
    * transaction. A pick that stops halfway leaves a team with four of its six agents.
    */
   const solutions = createSolutionService({
+    assignmentDelivery: config.assignmentDelivery ?? false,
     singleOwner: config.singleOwner ?? false,
     workProducts,
     db: deps.db,

@@ -314,11 +314,13 @@ export async function findRunSubject(db: Executor, companyId: string, runId: str
 
 // Only direct assignments participate. An existing successful task without a
 // scope run remains on the old path even if the experiment is enabled later.
-export async function assignmentPhase(db: Executor, companyId: string, taskId: string) {
-  const [direct] = await db.select({ id: taskActivity.taskId }).from(taskActivity)
+export async function assignmentPhase(db: Executor, companyId: string, taskId: string, legacy = true) {
+  const [direct] = await db.select({ data: taskActivity.data }).from(taskActivity)
     .where(and(eq(taskActivity.companyId, companyId), eq(taskActivity.taskId, taskId),
       eq(taskActivity.kind, "created"), sql`${taskActivity.data}->>'directAssignment' = 'true'`)).limit(1);
   if (!direct) return null;
+  if (direct.data?.assignmentMode === "delivery-v1") return {kind:"owner"} as const;
+  if (!legacy) return null;
   const [first] = await db.select({ id: runs.id, result: runs.result }).from(runs)
     .where(and(eq(runs.companyId, companyId), eq(runs.taskId, taskId), eq(runs.status, "completed")))
     .orderBy(asc(runs.createdAt), asc(runs.id)).limit(1);

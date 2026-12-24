@@ -24,7 +24,7 @@ import { slotOfTask } from "../services/connect-tasks";
 import { webToolAccessOfAgent } from "../services/web-tools";
 import { agentWaitsOnPerson, findOpenApproveForEffect, listInteractionsForTask, listRequestsAskedFromTask, toTaskInteraction } from "../repos/interactions";
 import { keyOfRule, listActiveRules, stageKeyOf } from "../repos/rules";
-import { ASSIGNMENT_CHARTER, DRAFT_CHARTER, EXECUTION_CHARTER, REVIEW_CHARTER, REVIEW_HANDOFF } from "../services/single-owner";
+import { DELIVERY_OWNER, ASSIGNMENT_CHARTER, DRAFT_CHARTER, EXECUTION_CHARTER, REVIEW_CHARTER, REVIEW_HANDOFF } from "../services/single-owner";
 import { assignmentPhase, findRunById, listOpenRuntimeFaults, listPastDeadline, listRecentRunsForTask, recordRuntimeFault, updateRun, type RunRow } from "../repos/runs";
 import { deleteSession, findSession, lastSessionRecordOf, upsertSession } from "../repos/sessions";
 import { listCommentsForTask } from "../repos/task-comments";
@@ -701,14 +701,16 @@ export function createExecutor(deps: ExecutorDeps) {
     // The web tools of this run: the setting of the agent's team on the Tools page, read when the run starts.
     const webTools = await webToolAccessOfAgent(db, run.companyId, agent);
     const sharedDir = ensureCompanySharedDir({ instanceDir: deps.config.instanceDir, companyId: run.companyId });
-    const phase = deps.config.assignmentHandoff && task && (agent.harness?.kind === "claude_local" || agent.harness?.kind === "fake") && agent.charter === ASSIGNMENT_CHARTER
-      ? await assignmentPhase(db, run.companyId, task.id) : null;
+    const legacy = !!deps.config.assignmentHandoff && (agent.harness?.kind === "claude_local" || agent.harness?.kind === "fake") && agent.charter === ASSIGNMENT_CHARTER;
+    const phase = task && !task.workProductId && !task.conversationAgentId
+      ? await assignmentPhase(db, run.companyId, task.id, false)
+      : task && legacy ? await assignmentPhase(db, run.companyId, task.id) : null;
     const input: PromptInput = {
       ...(task?.conversationAgentId === agent.id && comments.some(c => c.mailKind === "question" || c.mailKind === "reviewed_question") ? {
         privateTurns: comments.filter(c => c.mailKind === "question" && !comments.some(reply => reply.replyTo === c.id && reply.mailKind === "final" && reply.sourceTrust?.state !== "quarantined"))
           .map(c => ({ id: c.id, body: deps.trust.bodyForAgent(c.body, c.sourceTrust ?? null, agent.id) })),
       } : {}),
-      agent: { name: agent.name, slug: agent.slug, title: agent.title, charter: phase?.kind === "review" ? REVIEW_CHARTER : phase ? EXECUTION_CHARTER : agent.charter },
+      agent: { name: agent.name, slug: agent.slug, title: agent.title, charter: phase?.kind === "owner" ? DELIVERY_OWNER + (agent.charter === ASSIGNMENT_CHARTER ? "" : "\n"+(agent.charter ?? "")) : phase?.kind === "review" ? REVIEW_CHARTER : phase ? EXECUTION_CHARTER : agent.charter },
       company: { name: company.name },
       task: task
         ? {
