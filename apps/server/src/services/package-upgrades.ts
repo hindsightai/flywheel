@@ -1,3 +1,5 @@
+import { originalAssignmentLead } from "../repos/assignment-origin";
+import { reviseCharterWithin } from "./charter";
 import { legacyDeclarationSources, reconcilePackageDeclarations } from "./package-declarations";
 import type { SolutionServiceDeps } from "./solutions";
 import { authorizedBinding } from "./package-run";
@@ -41,7 +43,7 @@ import {
   RoutineCreate,
   RoutineSchedule,
   composeRoleCharter,
-  fillRoleCharter,
+  initialRoleCharter,
   fillVariables,
   stableStringify,
   type EffectiveDefinition,
@@ -191,27 +193,42 @@ async function materializeOwned(
     .select({ id: agents.id, role: agents.solutionRoleKey, status: agents.status, title: agents.title, charter: agents.charter })
     .from(agents)
     .where(eq(agents.businessFunctionId, fn.id));
+  const originalLead = fn.optionalPlanning ? await originalAssignmentLead(tx, fn.companyId, fn.id) : null;
   const owners = (roles: string[]) => roster.filter((a) => a.status !== "retired" && a.role && roles.includes(a.role)).map((a) => a.id);
   for (const agent of roster.filter((a) => a.role && a.status !== "retired")) {
     const prior = base.solution.roles.find((r) => r.key === agent.role);
     const next = incoming.solution.roles.find((r) => r.key === agent.role);
     if (!prior) continue;
     if (!next) throw new ConflictError(`Role ${agent.role} is still held by an active team member`);
-    const fields = (r: Solution["roles"][number], charter = fillRoleCharter(r.charter, values)) => ({
+    const direct = fn.optionalPlanning && prior.lead;
+    const mode = direct ? "direct" : "configured";
+    const fields = (r: Solution["roles"][number]) => ({
       title: expand(r.title),
-      charter: composeRoleCharter({ roleTitle: expand(r.title), roleCharter: charter, job: expand(r.job) }),
+      charter: initialRoleCharter(r, values, mode),
     });
     const local = { title: agent.title, charter: agent.charter };
-    // Older installations rendered the original "the ... team" wording. Preserve edits to either version.
-    const legacy = fields(prior, expand(prior.charter));
-    const ancestor = agent.charter === legacy.charter ? legacy : fields(prior);
-    const candidate = fields(next, fillRoleCharter(next.charter, roleValues));
-    const merged = compare(["roles", agent.role!, agent.id], ancestor, local, candidate);
-    if (actor && !equal(merged, local))
-      await tx
-        .update(agents)
-        .set({ ...merged, updatedAt: new Date() })
-        .where(eq(agents.id, agent.id));
+    const path = ["roles", agent.role!, agent.id];
+    const before = fields(prior);
+    // Older configured teams used the unnormalized wording in their installed charter.
+    if (!direct && local.charter === composeRoleCharter({ roleTitle: before.title, roleCharter: expand(prior.charter), job: expand(prior.job) })) {
+      before.charter = local.charter;
+    }
+    const after = { title: expand(next.title), charter: initialRoleCharter(next, roleValues, mode) };
+    const merged = compare(path, before, local, after);
+    if (merged.charter !== local.charter) {
+      const [revision] = await tx.select({ body: documentRevisions.body }).from(documents)
+        .innerJoin(documentRevisions, eq(documentRevisions.id, documents.currentRevisionId))
+        .where(and(eq(documents.companyId, fn.companyId), eq(documents.ownerKind, "agent"),
+          eq(documents.ownerId, agent.id), eq(documents.key, "charter")));
+      if (revision?.body !== local.charter || prior.lead !== next.lead ||
+          (direct && (agent.id !== originalLead || agent.id !== fn.leadAgentId))) {
+        conflicts.push({ path: [...path, "charter"], base: before.charter, local: local.charter, incoming: after.charter });
+      } else if (actor) {
+        await reviseCharterWithin(tx, fn.companyId, agent.id, merged.charter, actor, "Updated role from the installed package.");
+      }
+    }
+    if (actor && merged.title !== local.title)
+      await tx.update(agents).set({ title: merged.title, updatedAt: new Date() }).where(eq(agents.id, agent.id));
   }
   for (const doc of incoming.solution.documents) {
     const prior = base.solution.documents.find((d) => d.key === doc.key);

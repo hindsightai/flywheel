@@ -1,4 +1,4 @@
-import { ASSIGNMENT_CHARTER, supportsAssignmentDelivery, PLANNING_METHODS } from "./single-owner";
+import { supportsAssignmentDelivery, PLANNING_METHODS } from "./single-owner";
 import { createPackageUpgradeService } from "./package-upgrades";
 import { compilePackage, SolutionInstantiate as parsePick, type PackageApplyRequest, type PackagePreviewRequest, type EffectiveDefinition } from "@hindsightai/shared";
 import { assignmentPackage, packageCatalogSkill, shippedPackage, shippedPackages } from "@hindsightai/skills-catalog";
@@ -16,8 +16,7 @@ import { and, eq, inArray, isNull, ne } from "drizzle-orm";
 import { inboxSubjects,catalogStartReceipts,tasks as taskRows, newId, agents as agentRows, businessFunctions as functionRows, deliverableTypes as typeRows, pipelineStages, routines as routineRows, teams as teamRows, users as userRows, type Database, type Executor } from "@hindsightai/db";
 import {
   stableStringify,Slug,
-  composeRoleCharter,
-  fillRoleCharter,
+  initialRoleCharter,
   fillVariables,
   ANSWERS_DOCUMENT,
   askIsShown,
@@ -682,7 +681,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
            */
           name: fillVariables(hire.role.name, values),
           title: fillVariables(hire.role.title, values),
-          charter: direct ? ASSIGNMENT_CHARTER : composeRoleCharter({ roleTitle: fillVariables(hire.role.title, values), roleCharter: fillRoleCharter(hire.role.charter, values), job: fillVariables(hire.role.job, values) }),
+          charter: initialRoleCharter(hire.role, values, direct ? "direct" : "configured"),
           status: "active",
           // The entry's lead reports to the lead of the team it joins. In a new team it reports to nobody.
           reportsToAgentId: hire.role.lead ? team.leadAgentId : leadAgentId,
@@ -1077,7 +1076,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         role: role.role,
         name: fillVariables(role.name, values),
         title,
-        charter: composeRoleCharter({ roleTitle: title, roleCharter: fillRoleCharter(role.charter, values), job: fillVariables(role.job, values) }),
+        charter: initialRoleCharter(role, values, "configured"),
         harness: { kind: base.kind, config: { ...config, ...(model ? { model } : {}), effort: role.effort, ...roleHarnessOf(role, base.kind, fn.codeAccessRoles?.includes(roleKey) ?? false) } },
       };
     }
