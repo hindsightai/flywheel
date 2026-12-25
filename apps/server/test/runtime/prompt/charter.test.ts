@@ -38,3 +38,16 @@ describe("the charter in the prompt", () => {
     expect(systemPrompt).toContain("(The prompt shows the first 20,000 characters of the charter.)");
   });
 });
+
+it("distinguishes defining a continuing outcome from observing its first value", () => {
+  const delivery = (phase: "owner" | "deliveryReview") => buildRunPrompt({
+    ...base, execution: { kind: "delivery", phase, skillMode: "delivery", generation: 1 },
+  }).systemPrompt;
+  const owner = delivery("owner");
+  expect(owner).toContain("inspect_measures");
+  expect(owner).toContain("declare_measure");
+  expect(owner).toMatch(/unknown.*zero/);
+  expect(delivery("deliveryReview")).toContain("inspect_measures");
+  expect(delivery("deliveryReview")).not.toContain("declare_measure");
+  expect(buildRunPrompt(base).systemPrompt).not.toContain("declare_measure");
+});
