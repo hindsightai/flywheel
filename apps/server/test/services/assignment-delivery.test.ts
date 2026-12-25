@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { ensureAgentWorkDir } from "../../src/runtime/workdir";
 
-it("starts one task with zero products and resumes without a draft after flag rollback", async () => {
+it("starts with zero products and resumes from the saved delivery after reopening", async () => {
   const lab = await createTestContext({}, { databaseSuffix: "delivery" });
   try {
     const { id } = await createCompany(lab);
@@ -72,7 +72,7 @@ it("starts one task with zero products and resumes without a draft after flag ro
     expect(product!.externalRef).toBeNull();
     // An external identifier must not change membership or grant editing rights.
     await lab.db.update(workProducts).set({ externalRef: "source-42" }).where(eq(workProducts.id, a.workProductId));
-    await expect(lab.services.workProducts.move(id, a.workProductId, { stageKey: "done" }, by)).rejects.toThrow(/finish the assignment/i);
+    await expect(lab.services.workProducts.move(id, a.workProductId, { stageKey: "done" }, { ...by, runId: owner.id })).rejects.toThrow(/finish the assignment/i);
     expect((await send({ ...save, body: "Changed" })).status).toBe(409);
     expect((await send({ ...save, operationId: newId() })).status).toBe(409);
     expect((await send({ ...save, key: "extra", operationId: newId() })).status).toBe(409);

@@ -229,15 +229,15 @@ describe("requesting review", () => {
     expect((await ctx.request("POST", `/api/v1/companies/${c}/interactions/${requests[0]!.id}/accept`, {})).status).toBe(200);
 
     const again = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, { summary: "Same four pull requests." }, key);
-    expect(again.status).toBe(409);
-    expect((await again.json()).error.details).toMatchObject({ code: "approved_during_run" });
+    expect(again.status).toBe(403);
+    expect((await again.json()).error.code).toBe("run_not_active");
     expect(await (await ctx.request("GET", `/api/v1/companies/${c}/tasks/${task.id}`)).json()).toMatchObject({ status: "done" });
     const after = (await (await ctx.request("GET", `/api/v1/companies/${c}/tasks/${task.id}/interactions`)).json()).items as Array<{ status: string }>;
     expect(after.map((r) => r.status)).toEqual(["accepted"]);
 
     // A later run cannot reopen the completed task by requesting a new review.
     const later = await startRun(ctx, c, worker.id, task.id);
-    expect((await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, { summary: "A new fault." }, boundAgent(worker.apiKey.token, later.id))).status).toBe(409);
+    expect((await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, { summary: "A new fault." }, boundAgent(worker.apiKey.token, later.id))).status).toBe(403);
   });
 });
 
