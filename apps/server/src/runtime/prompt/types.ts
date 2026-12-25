@@ -1,3 +1,4 @@
+import type { RunPolicy } from "../execution-policy";
 import type { ActKind, AgentAbilities, GoalReading, GoalWarning, HypothesisStatus, InteractionKind, MeasureUnit, ReachedConnection, RuleEffect, RuleSource, RuleTool, TaskStatus, WakeReason } from "@hindsightai/shared";
 import type { TaskStage, TeamOpenTask } from "../../repos/function-of-task";
 import type { StageInFull } from "../../repos/stage-definitions";
@@ -80,6 +81,7 @@ export interface TaskResults {
 }
 
 export interface PromptInput {
+  execution?: RunPolicy;
   privateTurns?: { id: string; body: string }[];
   agent: { name: string; slug: string; title: string; charter: string };
   company: { name: string };

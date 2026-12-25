@@ -9,6 +9,7 @@ import { dispatchPendingLookbacks } from "../../src/services/work-product-lookba
 import { deliverableTypesOfTeam, functionOfTask, workProductOfTask } from "../../src/repos/function-of-task";
 import { wouldSendOut } from "../../src/services/stage-graph";
 import { installEvidencePolicy } from "../../src/services/work-evidence";
+import { executionForTask } from "../../src/repos/runs";
 import { readDashboardLifecycle } from "../../src/services/function-dashboard";
 
 it.each([
@@ -63,6 +64,7 @@ it.each([
 
     await dispatchPendingLookbacks(lab.db, lab.services.tasks, lab.services.skills);
     const [receipt] = await lab.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.workProductId, first.workProductId));
+    expect(await executionForTask(lab.db, id, receipt!.leadTaskId!)).toEqual({ kind: "standard", skillMode: "standard" });
     const review = await startRun(lab, id, agentId, receipt!.leadTaskId!);
     await api(review.id, "lookback/complete", { disposition: "finding", findings: [
       { report: finding, sourceRefs: ["task:" + taskId], stageIds: [] },
@@ -73,6 +75,7 @@ it.each([
     // The lead adopts an Inbox reply as a durable change to the team method.
     const message = await lab.services.mail.reply(id, user.id, made.introductionTaskId!, { body: direction, deliveryKey: newId() });
     await lab.services.feedbackRouter.idle();
+    expect(await executionForTask(lab.db, id, made.introductionTaskId!)).toEqual({ kind: "standard", skillMode: "standard" });
     const turn = await startRun(lab, id, agentId, made.introductionTaskId!);
     const doc = await api(turn.id, "documents", { ownerKind: "pipeline", ownerId: made.pipelineId, key: "method",
       title: "Report method", body: direction, summary: "Adopt feedback" });
@@ -105,6 +108,8 @@ it.each([
     const scheduledCall = () => lab.fakeAdapter.calls.find(call => call.env.FLYWHEEL_TASK_ID === scheduledId);
     await expect.poll(scheduledCall, { timeout: 5000 }).toBeDefined();
     const next = scheduledCall()!;
+    expect(next.env.FLYWHEEL_DELIVERY_RUN).toBeUndefined();
+    expect(next.systemPrompt).not.toMatch(/First call read_delivery|Identify all requirements independently/);
     expect(next.prompt).toContain(direction);
     expect(next.prompt).not.toMatch(/Type: "Result".*It goes out/);
     const types = await deliverableTypesOfTeam(lab.db, id, agentId);

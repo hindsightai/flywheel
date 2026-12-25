@@ -498,13 +498,13 @@ describe("result contract", () => {
     await run();
     expect(ctx.fakeAdapter.calls.at(-1)?.session).toMatchObject({ id: "sess-2" });
   });
-  it("a session whose last run recorded nothing about what it holds is not resumed", async () => {
+  it.each([false, true])("starts fresh for a pre-policy session (held prompt recorded=%s)", async held => {
     const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
     ctx.fakeAdapter.behave({ sessionId: "sess-1" });
     await run();
-    // A run from before the record: it has the charter's hash and nothing else.
+    // Both generations predate the execution record. The later one knows what the session holds.
     const [last] = await ctx.db.select().from(runRows).where(eq(runRows.taskId, t.id));
-    await ctx.db.update(runRows).set({ result: { systemPromptHash: (last!.result as Record<string, unknown>).systemPromptHash } }).where(eq(runRows.id, last!.id));
+    await ctx.db.update(runRows).set({ result: { ...(held ? { promptHeld: [] } : {}), systemPromptHash: (last!.result as Record<string, unknown>).systemPromptHash } }).where(eq(runRows.id, last!.id));
     ctx.fakeAdapter.behave({ sessionId: "sess-2" });
     await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agentId}/wakeup`, { taskId: t.id });
     await run();

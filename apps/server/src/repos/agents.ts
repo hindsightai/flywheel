@@ -1,5 +1,5 @@
 import { and, asc, eq, isNull, lte, or, sql } from "drizzle-orm";
-import { agents, type Executor } from "@hindsightai/db";
+import { agents, documents, type Executor } from "@hindsightai/db";
 import { agentAbilities, type Agent, type AgentHarness, type AgentPermissions, type AgentStatus, type BlockedReasonParams, type HeartbeatPolicy, type WebToolAccess } from "@hindsightai/shared";
 import { toBlockedReason } from "../db/blocked";
 import { nextCheckIn, parseHeartbeatPolicy } from "../runtime/policy";
@@ -70,6 +70,15 @@ export function toAgent(row: AgentRow, webTools: WebToolAccess): Agent {
 
 export async function listAgents(db: Executor, companyId: string): Promise<AgentRow[]> {
   return db.select().from(agents).where(eq(agents.companyId, companyId)).orderBy(asc(agents.name), asc(agents.slug));
+}
+
+/** Read the charter cache and its revision pointer in the same statement. */
+export async function agentForRun(db: Executor, companyId: string, id: string) {
+  const [snapshot] = await db.select({ agent: agents, revision: documents.currentRevisionId }).from(agents)
+    .leftJoin(documents, and(eq(documents.companyId, companyId), eq(documents.ownerKind, "agent"),
+      eq(documents.ownerId, agents.id), eq(documents.key, "charter")))
+    .where(and(eq(agents.companyId, companyId), eq(agents.id, id))).limit(1);
+  return snapshot;
 }
 
 /** Always scoped by company (spec §5): an id from another company is simply not found. */

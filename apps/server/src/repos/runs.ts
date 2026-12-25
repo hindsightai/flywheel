@@ -1,3 +1,6 @@
+import { REVIEW } from "./assignment-review";
+import { classifyExecution, STANDARD_RUN, type RunPolicy } from "../runtime/execution-policy";
+import { ConflictError } from "../errors";
 import { and, asc, count, desc, eq, gte, inArray, lt, lte, sql, type SQL } from "drizzle-orm";
 import { agentActionAudit, agentWakeupRequests, agents, documentRevisions, documents, runs, taskActivity, tasks, type Executor } from "@hindsightai/db";
 import type { Run, RunMarks, RunStatus, RuntimeFault } from "@hindsightai/shared";
@@ -313,19 +316,28 @@ export async function findRunSubject(db: Executor, companyId: string, runId: str
   return { agentName: row?.agentName ?? null, taskIdentifier: row?.taskIdentifier ?? null, taskTitle: row?.taskTitle ?? null };
 }
 
+export async function executionForTask(db: Executor, companyId: string, taskId: string, loaded?: TaskRow): Promise<RunPolicy> {
+  const [created] = await db.select({ data: taskActivity.data }).from(taskActivity)
+    .where(and(eq(taskActivity.companyId, companyId), eq(taskActivity.taskId, taskId), eq(taskActivity.kind, "created")))
+    .limit(1);
+  if (!created) return STANDARD_RUN;
+  if (created.data.assignmentMode === undefined) return classifyExecution(created.data, undefined, false);
+  const [review] = await db.select({ body: documentRevisions.body }).from(documents)
+    .leftJoin(documentRevisions, eq(documentRevisions.id, documents.currentRevisionId))
+    .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "task"),
+      eq(documents.ownerId, taskId), eq(documents.key, REVIEW)));
+  if (!review) return classifyExecution(created.data, undefined, false);
+  let record;
+  try { record = JSON.parse(review.body ?? "null"); }
+  catch { throw new ConflictError("Cannot read the assignment review. Repair the current revision before retrying."); }
+  if (record?.status !== "reviewing" && record?.status !== "accepted") return classifyExecution(created.data, record, false);
+  const task = loaded ?? await findTask(db, companyId, taskId);
+  const current = !!task && (task.status === "done" || record?.direction === await directionHash(db, task));
+  return classifyExecution(created.data, record, current);
+}
+
+/** Service guards read live state again inside the action's transaction. */
 export async function assignmentPhase(db: Executor, companyId: string, taskId: string) {
-  const [direct] = await db.select({ data: taskActivity.data }).from(taskActivity)
-    .where(and(eq(taskActivity.companyId, companyId), eq(taskActivity.taskId, taskId),
-      eq(taskActivity.kind, "created"), sql`${taskActivity.data}->>'directAssignment' = 'true'`)).limit(1);
-  if (direct?.data?.assignmentMode !== "delivery-v1") return null;
-  const [review]=await db.select({body:documentRevisions.body}).from(documents)
-    .innerJoin(documentRevisions,eq(documentRevisions.id,documents.currentRevisionId))
-    .where(and(eq(documents.companyId,companyId),eq(documents.ownerKind,"task"),eq(documents.ownerId,taskId),eq(documents.key,"assignment-review-v1")));
-  const record = review && JSON.parse(review.body);
-  if (record?.status === "reviewing" || record?.status === "accepted") {
-    const task = await findTask(db, companyId, taskId);
-    if (task && (task.status === "done" || record.direction === await directionHash(db, task)))
-      return { kind: "deliveryReview" } as const;
-  }
-  return { kind: "owner" } as const;
+  const policy = await executionForTask(db, companyId, taskId);
+  return policy.kind === "delivery" ? { kind: policy.phase } : null;
 }
