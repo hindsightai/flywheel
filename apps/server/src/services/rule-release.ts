@@ -72,7 +72,7 @@ const payloadOf = (row: InteractionRow) => row.payload as unknown as ApprovePayl
 export const HOLD_NOW_CHECKS: { [K in RequestEffect["kind"]]: HoldCheck<K> } = {
   send_out: {
     acts: ["send_out_deliverable"],
-    async check(tx, companyId, row, effect, _heldCalls, read) {
+    async check(tx, companyId, _interaction, effect, _heldCalls, read) {
       const task = await findTask(tx, companyId, effect.taskId);
       if (!task) return { kind: "unknown" };
       return ruleNow(await taskHold(tx, companyId, task, read.ignoreRuleIds));

@@ -54,7 +54,7 @@ export interface RequestEffectsSeam {
    * Part C5b: the read a yes needs before the deciding transaction opens, such as a harness probe. It holds no
    * lock. Null when the act needs no read.
    */
-  prepareBeforeDecision?(companyId: string, effect: RequestEffect): Promise<PreparedAct | null>;
+  prepareBeforeDecision?(effect: RequestEffect): Promise<PreparedAct | null>;
 }
 
 /** Part E, Task E3b: what a person reads when the agent's setting changed after the card opened. */
@@ -253,7 +253,7 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
   }
 
   /** Part C5b: the held acts read what they need before the deciding transaction. Every other act reads nothing. */
-  const prepareBeforeDecision = (companyId: string, effect: RequestEffect): Promise<PreparedAct | null> => deps.heldActs.prepareHeld(companyId, effect);
+  const prepareBeforeDecision = deps.heldActs.prepareHeld;
 
   return { settleRequestWithin, prepareBeforeDecision };
 }

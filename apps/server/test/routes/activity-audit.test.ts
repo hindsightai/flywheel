@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { agentActionAudit } from "@hindsightai/db";
-import { asAgent, boundAgent, createCompany, createTask, hireAgent, startRun } from "../support/fixtures";
+import { boundAgent, createCompany, createTask, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;

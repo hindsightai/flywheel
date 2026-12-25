@@ -4,7 +4,7 @@ import { vi } from "vitest";
 import * as rulesRepo from "../../src/repos/rules";
 import { RULE_CANNOT_ALLOW_A_TOOL, STANDARD_GUARDRAILS, isNeedsYou, type BlockedReason, type RuleList, type WaitingQueue } from "@hindsightai/shared";
 import { RUN_RESOLVED_CODES } from "../../src/services/governance-blockers";
-import { NO_TOOL_CALL, TEAM_HAS_NO_FUNCTION, TOOLS_ARE_NAMED, TOOLS_NOT_READABLE, offerableToolName } from "../../src/services/tool-action-requests";
+import { NO_TOOL_CALL, TEAM_HAS_NO_FUNCTION, TOOLS_ARE_NAMED, offerableToolName } from "../../src/services/tool-action-requests";
 import { TOOL_SETTING_BLOCKS } from "../../src/services/rules";
 import { aGrantedCatalog, aPolicy, aProfile, boundAgent, createBusinessFunctionWithNoGuardrails, createTask, createTeam, onlyActionRequest, onlyInvocation, startRun, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -16,7 +16,7 @@ beforeAll(async () => {
 afterAll(() => ctx.close());
 beforeEach(() => ctx.reset());
 
-const call = (company: string, key: Record<string, string>, args: Record<string, unknown>) =>
+const call = (key: Record<string, string>, args: Record<string, unknown>) =>
   ctx.request("POST", "/api/v1/agents/me/tools/notion__create_page/call", { arguments: args }, key);
 
 /**
@@ -53,7 +53,7 @@ describe("a call that needs the boss", () => {
   it("stops, shows the call itself on the card, and blocks the task with one sentence", async () => {
     const { company, task, key, connection } = await aGrantedCatalog(ctx, ["create_page"], { include: "create_page", withRun: true });
     await aPolicy(ctx, company.id, { name: "Ask before writing", policyType: "require_approval", selector: { riskLevel: "write" } });
-    const res = await call(company.id, key, { title: "Q4 plan", parent: "roadmap" });
+    const res = await call(key, { title: "Q4 plan", parent: "roadmap" });
     const held = (await res.json()) as { status: string; message: string };
     expect(held).toMatchObject({ status: "awaiting_approval", message: expect.stringContaining("the boss") });
     expect(ctx.fakeMcp.calls).toHaveLength(0);
@@ -94,7 +94,7 @@ describe("a call that needs the boss", () => {
     const { company, key } = await aGrantedCatalog(ctx, ["create_page"], { include: "create_page", withRun: true });
     await aPolicy(ctx, company.id, { name: "Ask", policyType: "require_approval", selector: { riskLevel: "write" } });
     const body = "x".repeat(5000);
-    await call(company.id, key, { body });
+    await call(key, { body });
     const request = await onlyActionRequest(ctx, company.id);
     // A person reads code in full before a yes, so the card keeps 4,000 characters of one value.
     expect(request.argumentsPreview[0]!.value).toHaveLength(4000);
@@ -106,7 +106,7 @@ describe("a call that needs the boss", () => {
   it("approving executes exactly what was approved and wakes the agent with the result waiting", async () => {
     const { company, agent, key } = await aGrantedCatalog(ctx, ["create_page"], { include: "create_page", withRun: true });
     await aPolicy(ctx, company.id, { name: "Ask", policyType: "require_approval", selector: { riskLevel: "write" } });
-    await call(company.id, key, { title: "Q4 plan" });
+    await call(key, { title: "Q4 plan" });
     const request = await onlyActionRequest(ctx, company.id);
     ctx.fakeMcp.answer("create_page", { id: "page-1" });
     const res = await ctx.request("POST", `/api/v1/companies/${company.id}/tool-action-requests/${request.id}/approve`, {});
@@ -124,7 +124,7 @@ describe("a call that needs the boss", () => {
   it("if the arguments changed between the approval and the call, nothing is sent", async () => {
     const { company, key } = await aGrantedCatalog(ctx, ["create_page"], { include: "create_page", withRun: true });
     await aPolicy(ctx, company.id, { name: "Ask", policyType: "require_approval", selector: { riskLevel: "write" } });
-    await call(company.id, key, { title: "Q4 plan" });
+    await call(key, { title: "Q4 plan" });
     const request = await onlyActionRequest(ctx, company.id);
     await ctx.db.update(toolInvocations).set({ argumentsHash: "0".repeat(64) }).where(eq(toolInvocations.id, request.invocationId));
     const res = await ctx.request("POST", `/api/v1/companies/${company.id}/tool-action-requests/${request.id}/approve`, {});
@@ -136,7 +136,7 @@ describe("a call that needs the boss", () => {
   it("declining records it, clears the blocker, and tells the agent so it stops waiting", async () => {
     const { company, agent, task, key } = await aGrantedCatalog(ctx, ["create_page"], { include: "create_page", withRun: true });
     await aPolicy(ctx, company.id, { name: "Ask", policyType: "require_approval", selector: { riskLevel: "write" } });
-    await call(company.id, key, {});
+    await call(key, {});
     const request = await onlyActionRequest(ctx, company.id);
     expect((await ctx.request("POST", `/api/v1/companies/${company.id}/tool-action-requests/${request.id}/reject`, {})).status).toBe(200);
     expect(ctx.fakeMcp.calls).toHaveLength(0);
@@ -148,7 +148,7 @@ describe("a call that needs the boss", () => {
   it("either door reaches the same place: approving the request runs the call once and closes its task", async () => {
     const { company, key } = await aGrantedCatalog(ctx, ["create_page"], { include: "create_page", withRun: true });
     await aPolicy(ctx, company.id, { name: "Ask", policyType: "require_approval", selector: { riskLevel: "write" } });
-    await call(company.id, key, { title: "from the request" });
+    await call(key, { title: "from the request" });
     const { request, task: own } = await theHeldRequest(company.id);
     ctx.fakeMcp.answer("create_page", { ok: true });
     const res = await ctx.request("POST", `/api/v1/companies/${company.id}/interactions/${request.id}/accept`, {});
@@ -166,7 +166,7 @@ describe("a call that needs the boss", () => {
   it("approving through the tool door marks the request too", async () => {
     const { company, key } = await aGrantedCatalog(ctx, ["create_page"], { include: "create_page", withRun: true });
     await aPolicy(ctx, company.id, { name: "Ask", policyType: "require_approval", selector: { riskLevel: "write" } });
-    await call(company.id, key, { title: "from the tool door" });
+    await call(key, { title: "from the tool door" });
     const pending = await onlyActionRequest(ctx, company.id);
     ctx.fakeMcp.answer("create_page", { ok: true });
     expect((await ctx.request("POST", `/api/v1/companies/${company.id}/tool-action-requests/${pending.id}/approve`, {})).status).toBe(200);
@@ -178,7 +178,7 @@ describe("a call that needs the boss", () => {
   it("refusing the request sends nothing, cancels its task, and tells the agent", async () => {
     const { company, key, agent } = await aGrantedCatalog(ctx, ["create_page"], { include: "create_page", withRun: true });
     await aPolicy(ctx, company.id, { name: "Ask", policyType: "require_approval", selector: { riskLevel: "write" } });
-    await call(company.id, key, { title: "no" });
+    await call(key, { title: "no" });
     const { request, task: own } = await theHeldRequest(company.id);
     expect((await ctx.request("POST", `/api/v1/companies/${company.id}/interactions/${request.id}/reject`, { reason: "Not that page." })).status).toBe(200);
     expect(ctx.fakeMcp.calls).toHaveLength(0);
@@ -192,7 +192,7 @@ describe("a call that needs the boss", () => {
   it("refuses a change asked on a held call", async () => {
     const { company, key } = await aGrantedCatalog(ctx, ["create_page"], { include: "create_page", withRun: true });
     await aPolicy(ctx, company.id, { name: "Ask", policyType: "require_approval", selector: { riskLevel: "write" } });
-    await call(company.id, key, { title: "maybe" });
+    await call(key, { title: "maybe" });
     const { request } = await theHeldRequest(company.id);
     expect((await ctx.request("POST", `/api/v1/companies/${company.id}/interactions/${request.id}/request-change`, { note: "Another title." })).status).toBe(409);
   });
@@ -203,7 +203,7 @@ describe("a call that needs the boss", () => {
   it("ticking Allow without asking next time writes no row and offers no allow when the server knows no function", async () => {
     const { company, key, connection } = await aGrantedCatalog(ctx, ["create_page"], { include: "create_page", withRun: true });
     await setTool(company.id, connection.id, "create_page", "ask");
-    await call(company.id, key, { title: "one" });
+    await call(key, { title: "one" });
     expect((await theHeldRequest(company.id)).request.payload).toMatchObject({ call: { canAllow: false, allowRuleCount: 0 } });
     const request = await onlyActionRequest(ctx, company.id);
     ctx.fakeMcp.answer("create_page", { ok: true });
@@ -212,7 +212,7 @@ describe("a call that needs the boss", () => {
     expect(ctx.fakeMcp.calls).toHaveLength(1);
     expect((await trustRules(company.id)).items).toHaveLength(0);
     expect(await permissionRows(company.id)).toEqual([expect.objectContaining({ businessFunctionId: null, toolName: "create_page", permission: "ask" })]);
-    expect(await (await call(company.id, key, { title: "two" })).json()).toMatchObject({ status: "awaiting_approval" });
+    expect(await (await call(key, { title: "two" })).json()).toMatchObject({ status: "awaiting_approval" });
   });
 
   /** The agent on a team with one function, so a yes can write a row for that function. */
@@ -229,7 +229,7 @@ describe("a call that needs the boss", () => {
     // The person sets every tool of the connection to Ask me first, and then create_page on its own.
     await setTool(company.id, connection.id, "*", "ask", functionId);
     await setTool(company.id, connection.id, "create_page", "ask", functionId);
-    await call(company.id, key, { title: "one" });
+    await call(key, { title: "one" });
     ctx.fakeMcp.answer("create_page", { ok: true });
     await ctx.request("POST", `/api/v1/companies/${company.id}/tool-action-requests/${(await onlyActionRequest(ctx, company.id)).id}/approve`, { rememberForThisTool: true });
     expect((await permissionRows(company.id)).map((row) => ({ businessFunctionId: row.businessFunctionId, connectionId: row.connectionId, toolName: row.toolName, permission: row.permission }))).toEqual(expect.arrayContaining([{ businessFunctionId: functionId, connectionId: connection.id, toolName: "create_page", permission: "allow" }, { businessFunctionId: functionId, connectionId: connection.id, toolName: "*", permission: "ask" }]));
@@ -243,13 +243,13 @@ describe("a call that needs the boss", () => {
     const { company, agent, key, connection } = await aGrantedCatalog(ctx, ["create_page"], { include: "create_page", withRun: true });
     const functionId = await onATeam(company.id, agent.id);
     await setTool(company.id, connection.id, "create_page", "ask", functionId);
-    await call(company.id, key, {});
+    await call(key, {});
     ctx.fakeMcp.answer("create_page", { ok: true });
     await ctx.request("POST", `/api/v1/companies/${company.id}/tool-action-requests/${(await onlyActionRequest(ctx, company.id)).id}/approve`, { rememberForThisTool: true });
     ctx.fakeMcp.serve(connection.id, [{ name: "create_page", description: "now it also writes other things", inputSchema: {} }]);
     await ctx.request("POST", `/api/v1/companies/${company.id}/tool-connections/${connection.id}/catalog/refresh`, {});
     ctx.fakeMcp.answer("create_page", { ok: true });
-    const after = await call(company.id, key, {});
+    const after = await call(key, {});
     expect(await after.json()).toMatchObject({ status: "ok" });
   });
 
@@ -257,18 +257,18 @@ describe("a call that needs the boss", () => {
     const { company, agent, key, connection } = await aGrantedCatalog(ctx, ["create_page"], { include: "create_page", withRun: true });
     const functionId = await onATeam(company.id, agent.id);
     await setTool(company.id, connection.id, "create_page", "ask", functionId);
-    await call(company.id, key, {});
+    await call(key, {});
     ctx.fakeMcp.answer("create_page", { ok: true });
     await ctx.request("POST", `/api/v1/companies/${company.id}/tool-action-requests/${(await onlyActionRequest(ctx, company.id)).id}/approve`, { rememberForThisTool: true });
     expect(await permissionRows(company.id)).toEqual([expect.objectContaining({ permission: "allow" })]);
     await setTool(company.id, connection.id, "create_page", "ask", functionId);
-    expect(await (await call(company.id, key, {})).json()).toMatchObject({ status: "awaiting_approval" });
+    expect(await (await call(key, {})).json()).toMatchObject({ status: "awaiting_approval" });
   });
 
   it("an undecided request expires and stops being a question", async () => {
     const { company, task, key } = await aGrantedCatalog(ctx, ["create_page"], { include: "create_page", withRun: true });
     await aPolicy(ctx, company.id, { name: "Ask", policyType: "require_approval", selector: { riskLevel: "write" } });
-    await call(company.id, key, {});
+    await call(key, {});
     await ctx.db.update(toolActionRequests).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(toolActionRequests.companyId, company.id));
     await ctx.services.toolActionRequests.expireDue(new Date());
     expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks/${task!.id}`)).json()).blockedReason).toBeNull();
@@ -282,7 +282,7 @@ describe("a stall sentence is a promise", () => {
   it("a run advancing does not clear a pending tool approval", async () => {
     const { company, task, key } = await aGrantedCatalog(ctx, ["create_page"], { include: "create_page", withRun: true });
     await aPolicy(ctx, company.id, { name: "Ask", policyType: "require_approval", selector: { riskLevel: "write" } });
-    await call(company.id, key, {});
+    await call(key, {});
     // What the run path does on every advance: release everything a run's own progress resolves.
     await ctx.services.governance.release(ctx.db, { companyId: company.id, taskId: task!.id, codes: RUN_RESOLVED_CODES, resolvedBy: "run_advanced" });
     expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks/${task!.id}`)).json()).blockedReason).toMatchObject({ code: "tool_approval_pending" });

@@ -641,7 +641,7 @@ describe("a written task waits until its stage", () => {
   });
 
   it("an agent whose only open task waits cannot move the work product", async () => {
-    const { card, written } = await aWrittenTask();
+    const { card } = await aWrittenTask();
     // The Writer owns Drafted, but the card is in Watched. Its only task of the card is the written one.
     // The Writer runs on another task. A run on the written task itself would start it.
     const { key: writerKey } = await writerOnSetup();

@@ -532,7 +532,7 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
    * Makes the Secret for a Job that exists. It answers null on success, and the start failure otherwise. The caller
    * deletes the Job on a failure: a pod with no Secret cannot start, and the Job has no other use.
    */
-  async function createScriptSecret(ctx: ProviderContext, settings: Settings, lease: ProviderLeaseRef, job: { name: string; uid: string | null }, secretName: string, script: string, redact: Record<string, string>): Promise<string | null> {
+  async function createScriptSecret(ctx: ProviderContext, settings: Settings, lease: ProviderLeaseRef, job: { name: string; uid: string | null }, secretName: string, script: string): Promise<string | null> {
     if (job.uid === null) return `Kubernetes answered the create of Job ${job.name} with no uid, so its Secret cannot have an owner.`;
     const owner = { apiVersion: "batch/v1", kind: "Job", name: job.name, uid: job.uid };
     const made = await readJson(ctx, settings, "POST", `/api/v1/namespaces/${encodeURIComponent(settings.namespace)}/secrets`, {
@@ -616,7 +616,7 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
 
     let refused: string | null;
     try {
-      refused = await createScriptSecret(ctx, settings, lease, { name, uid }, secretName, script, redact);
+      refused = await createScriptSecret(ctx, settings, lease, { name, uid }, secretName, script);
     } catch (err) {
       // The request may have reached the cluster, so the Secret may exist.
       refused = sanitize(err instanceof Error ? err.message : String(err), redact);
