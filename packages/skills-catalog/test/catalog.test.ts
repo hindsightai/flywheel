@@ -192,7 +192,7 @@ describe("the shipped skills", () => {
    */
   it("teach an agent to read the rules first and to post the steps of a task in its thread", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "starting-and-ending-a-task")!;
-    expect(String(skill.frontmatter.version)).toBe("31");
+    expect(String(skill.frontmatter.version)).toBe("32");
     expect(String(skill.frontmatter.description)).toMatch(/^Open this when |^Open this before /);
     const body = skill.files[0]!.body;
     expect(body).toContain("The maker attached a document because the task needs it. Read it with `get_document` before the step that needs it.");
@@ -616,7 +616,7 @@ describe("the shipped skills", () => {
    */
   it("teach the agent to read the thread first, pick the tool by what it needs, and ask before an act a rule asks about", () => {
     const asking = shippedSkills().find((candidate) => candidate.slug === "asking-the-person-to-answer-or-approve")!;
-    expect(String(asking.frontmatter.version)).toBe("25");
+    expect(String(asking.frontmatter.version)).toBe("26");
     expect(String(asking.frontmatter.description)).toMatch(/^Open this when /);
     const body = asking.files[0]!.body;
     expect(body).toContain("When no decision turns on it, do not ask.");
@@ -643,7 +643,8 @@ describe("the shipped skills", () => {
     expect(body).not.toContain("Do not go ahead with what you asked about before the boss answers.");
     expect(body).not.toContain("\u2014");
     expect(body).toContain("Read the thread of the task. When the thread has the answer, do not ask.");
-    expect(body).toContain("| A decision to approve or decline work that you already prepared | `request_approval`, with the work itself |");
+    expect(body).toContain("Deliver completed internal work without asking for approval.");
+    expect(body).toContain("| Permission required by a rule or an explicit user instruction before the next action | `request_approval`, with the work itself |");
     expect(body).toContain("Before you do an act that a rule in your Rules section tells you to ask about, call `request_approval`.");
     expect(body).toContain("Do not ask about your workspace, your files, your shell, your sandbox, a token or a connection.");
     expect(body).not.toMatch(/```|example|for instance|such as|e\.g\./im);

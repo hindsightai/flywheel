@@ -1,7 +1,7 @@
 ---
 name: asking-the-person-to-answer-or-approve
 description: "Open this when your work reaches a point that only the boss can settle, or before you do an act that a rule in your Rules section tells you to ask about first, or when you propose a rule. Read here when to ask, how to ask a question, which tool to call and what to do while you wait."
-version: 25
+version: 26
 tags: [doctrine]
 builtIn: true
 ---
@@ -90,9 +90,9 @@ An unanswered question may still be in the boss's Inbox. The section "What the b
 | --- | --- |
 | A choice only the boss can settle before you can proceed | `ask_user_questions` |
 | Something that the boss must do outside the product, or a thing that only the boss holds, before the task can go on | `block_task` with `needsPerson` set to true |
-| A decision to approve or decline work that you already prepared | `request_approval`, with the work itself |
+| Permission required by a rule or an explicit user instruction before the next action | `request_approval`, with the work itself |
 
-A comment does not reach the boss. Ask with 1 of these tools.
+Deliver completed internal work without asking for approval. A possible future launch, expense or outreach does not block the draft. Leave excluded actions undone. Ask for permission only when a permitted next step actually requires it. A comment does not reach the boss.
 
 With `block_task` and `needsPerson`, write the reason as what the boss must do or hand over. Do not ask a question this way. A question goes through `ask_user_questions`, with options.
 

@@ -405,11 +405,17 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       file?: { path: string; sha256: string; kind: Artifact["kind"]; commit(tx: Executor): Promise<{ id: string }>; namesHash: boolean } }) {
     const locked = await findWorkProduct(tx, p.companyId, workProduct.id, { lock: true });
     if (!locked) throw new NotFoundError("Work product not found");
-    if (locked.externalRef?.startsWith(PREFIX) && locked.createdByTaskId !== p.taskId)
-      throw new ConflictError("Edit this draft from its assignment.");
+    if (locked.externalRef?.startsWith(PREFIX)) {
+      const producer = p.taskId && locked.createdByTaskId === p.taskId && await findTask(tx, p.companyId, p.taskId);
+      if (!producer || producer.assigneeId !== p.agentId || producer.assigneeKind !== "agent" ||
+          producer.businessFunctionId !== locked.businessFunctionId || producer.status !== "in_progress" ||
+          locked.closedAt || locked.sentOutAt || locked.finalPolicyId)
+        throw new ConflictError("Edit this draft from its active assignment.");
+    } else {
+      await assertMay(p, locked, "writes its deliverable", tx);
+    }
     if (locked.stopReason) throw new ConflictError("The server wrote no version. That work product is stopped.", { code: "work_product_stopped", workProductId: workProduct.id, stopReason: locked.stopReason });
     await assertItsTeam(p, locked.businessFunctionId, tx);
-    await assertMay(p, locked, "writes its deliverable", tx);
     const doc = await findDocumentByOwnerKey(tx, p.companyId, "work_product", locked.id, WORK_PRODUCT_DELIVERABLE_KEY);
     const currentRevisionId = doc?.currentRevisionId ?? null;
     if (input.baseRevisionId === undefined || !input.operationId)
@@ -1362,13 +1368,15 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
           if (!task) throw new NotFoundError("Task not found");
           const inbox = !task.workProductId && task.conversationAgentId === p.agentId;
           const primary = task.workProductId && await findWorkProduct(tx, p.companyId, task.workProductId, { lock: true });
-          if (!inbox && (!primary || primary.closedAt || primary.sentOutAt || primary.stopReason || primary.finalPolicyId ||
-              task.workProductStageId !== primary.stageId || task.assigneeKind !== "agent" ||
-              task.assigneeId !== p.agentId || task.status !== "in_progress"))
+          const producer = !task.workProductId && !task.conversationAgentId && task.businessFunctionId;
+          if (!inbox && (task.assigneeKind !== "agent" || task.assigneeId !== p.agentId ||
+              task.status !== "in_progress" || (!producer && (!primary || primary.closedAt || primary.sentOutAt ||
+                primary.stopReason || primary.finalPolicyId || task.workProductStageId !== primary.stageId))))
             throw new ConflictError("Only the active assignment owner can add a result.");
-          const basis = primary ? {businessFunctionId:primary.businessFunctionId, id:primary.typeId} : await typeOfNewWorkProduct(p, {}, true);
+          const basis = producer ? await assignmentType(tx, p.companyId, producer) :
+            primary ? { businessFunctionId: primary.businessFunctionId, id: primary.typeId } : await typeOfNewWorkProduct(p, {}, true);
           await assertItsTeam(p, basis.businessFunctionId, tx);
-          const ref = (inbox ? "inbox-result:" : "assignment-result:") + input.operationId;
+          const ref = (producer ? PREFIX : inbox ? "inbox-result:" : "assignment-result:") + input.operationId;
           const [existing] = await tx.select().from(workProducts).where(and(eq(workProducts.companyId, p.companyId),
             eq(workProducts.createdByTaskId, task.id), eq(workProducts.externalRef, ref)));
           target = existing ?? (await deps.workProducts.createWithin(tx, {

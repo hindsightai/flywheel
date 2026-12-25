@@ -8,8 +8,8 @@
     "sha256": "28ca9dd4d38509decb7bdb3bc0892322f0148340f113a93760a7557a9d993d95"
   },
   "asking-the-person-to-answer-or-approve": {
-    "version": "25",
-    "sha256": "260ca0b0a333180790a23438352ac2ef3d58a627b43e4b3477560d0bd553eae9"
+    "version": "26",
+    "sha256": "fca03a61728c0cd26039de88b81212ad948eb24ad0289a9831deebc283dd9cf2"
   },
   "asking-the-person-to-connect-a-tool": {
     "version": "11",
@@ -128,8 +128,8 @@
     "sha256": "3b3aee4ebe1a797a87e28e5b00e4f22f4a7e7580cef8cb1ed5df7c2f8cea19f7"
   },
   "starting-and-ending-a-task": {
-    "version": "31",
-    "sha256": "a1b03ac3adeaefe748562b6dee5b3d325e3cab7dbb4a6a725c19aa5028f35955"
+    "version": "32",
+    "sha256": "ee9c33b4325e6637639fb8323eb5f48a905835088a50ba604e65e2c3fdb6b887"
   },
   "testing-two-values-of-a-choice": {
     "version": "9",
