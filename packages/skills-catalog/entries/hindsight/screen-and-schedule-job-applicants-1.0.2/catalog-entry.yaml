@@ -1,0 +1,45 @@
+apiVersion: catalog.hindsight/v1
+id: hindsight/screen-and-schedule-job-applicants
+version: 1.0.2
+definition: definitions/team.yaml
+skills:
+  what-is-normal-in-hiring:
+    source: hindsight/screen-and-schedule-job-applicants@1.0.1#skills/what-is-normal-in-hiring
+    releaseDigest: fdba71045c6ce354503b27bb770f91e99cdca5cbc24a39e6022668b0a07a632f
+  researching-before-the-plan:
+    source: hindsight/shared-skills@1.0.0#skills/researching-before-the-plan
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  writing-the-north-star:
+    source: hindsight/planning-skills@1.0.15#skills/writing-the-north-star
+    releaseDigest: 8567c6a864a28be2fa91a6c551a2c147d313f959c815d74cb4cfad42772c3998
+  writing-the-first-plan:
+    source: hindsight/planning-skills@1.0.15#skills/writing-the-first-plan
+    releaseDigest: 8567c6a864a28be2fa91a6c551a2c147d313f959c815d74cb4cfad42772c3998
+  changing-the-plan:
+    source: hindsight/shared-skills@1.0.0#skills/changing-the-plan
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  changing-how-the-team-works:
+    source: hindsight/shared-skills@1.0.0#skills/changing-how-the-team-works
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  keeping-hypotheses:
+    source: hindsight/shared-skills@1.0.0#skills/keeping-hypotheses
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  planning-the-schedule-of-a-goal:
+    source: hindsight/shared-skills@1.0.0#skills/planning-the-schedule-of-a-goal
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  reviewing-the-strategy:
+    source: hindsight/shared-skills@1.0.0#skills/reviewing-the-strategy
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  answering-a-chat-message:
+    source: hindsight/shared-skills@1.0.0#skills/answering-a-chat-message
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+documents:
+  the-bar:
+    source: hindsight/screen-and-schedule-job-applicants@1.0.1#documents/the-bar
+    releaseDigest: fdba71045c6ce354503b27bb770f91e99cdca5cbc24a39e6022668b0a07a632f
+  screening-record:
+    source: hindsight/screen-and-schedule-job-applicants@1.0.1#documents/screening-record
+    releaseDigest: fdba71045c6ce354503b27bb770f91e99cdca5cbc24a39e6022668b0a07a632f
+  interview-record:
+    source: hindsight/screen-and-schedule-job-applicants@1.0.1#documents/interview-record
+    releaseDigest: fdba71045c6ce354503b27bb770f91e99cdca5cbc24a39e6022668b0a07a632f

@@ -61,6 +61,9 @@ it("starts every catalog entry with one reviewed assignment and preserves origin
       if (want) expect(welcome[0].body).toContain(want);
       expect(made.agentIds, entry).toHaveLength(1);
       const [lead] = await lab.db.select().from(agents).where(eq(agents.id, made.agentIds[0]));
+      const responsibility = solution.roles.find(role => role.lead)?.responsibility;
+      expect(responsibility, entry).toBeTruthy();
+      expect(lead!.charter, entry).toBe(responsibility);
       if (!solution.roles.find(role => role.lead)?.toolsDenied.includes("Agent"))
         expect(lead!.permissions.revokedClaims, entry).not.toContain("delegation:tasks:assign");
       expect(made.taskIds, entry).toHaveLength(1);
