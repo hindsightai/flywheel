@@ -1,11 +1,11 @@
 import { producerOf, sourceIds, validateSources } from "../repos/task-results";
-import { type Released, notifyDelivery } from "./delivery-receipt";
+import { deliveryThread, type Released, notifyDelivery } from "./delivery-receipt";
 import type { StageMoves } from "./stage-moves";
 import type { RequestActor } from "../auth/current-actor";
 import { listOpenBlockersForTask } from "../repos/task-relations";
 import { assignmentPhase } from "../repos/runs";
 import { SPEC, REVIEW, type ReviewRecord } from "../repos/assignment-review";
-import { taskActivity, inboxSubjects, agents, routines, routineTriggers, teams, deliverableTypes, businessFunctions, documentRevisions, workProductLookbacks, tasks } from "@hindsightai/db";
+import { taskActivity, agents, routines, routineTriggers, teams, deliverableTypes, businessFunctions, documentRevisions, workProductLookbacks, tasks } from "@hindsightai/db";
 import { isNotNull, ne, desc, inArray, notInArray, isNull, or } from "drizzle-orm";
 import { directionHash } from "../repos/assignment-replies";
 export { directionHash } from "../repos/assignment-replies";
@@ -52,8 +52,7 @@ export async function finishAssignment(tx: Executor, task: TaskRow, actor: Reque
   if (!task.businessFunctionId || task.conversationAgentId || task.workProductId) return;
   const delivery = await prepareDelivery(tx, task, openFile);
   if (!delivery) return;
-  const [subject] = await tx.select({ taskId: inboxSubjects.taskId }).from(inboxSubjects).where(and(
-    eq(inboxSubjects.companyId, task.companyId), eq(inboxSubjects.assignmentId, task.id)));
+  const subject = await deliveryThread(tx, task);
   if (subject && (await listOpenBlockersForTask(tx, task.companyId, task.id)).some(b => b.id === subject.taskId))
     throw new ConflictError("The requester paused this assignment.");
   const own = delivery.results.filter(item => !item.reference);
@@ -310,8 +309,7 @@ async function collectResults(tx: Executor, task: TaskRow, own: Awaited<ReturnTy
     }
   }
   if (parent.status === "done" && changed.length) {
-    const [subject] = await tx.select().from(inboxSubjects).where(and(eq(inboxSubjects.companyId, parent.companyId),
-      eq(inboxSubjects.assignmentId, parent.id)));
+    const subject = await deliveryThread(tx, parent);
     if (subject) await notifyDelivery(tx, parent, subject.taskId, changed);
   }
 }
