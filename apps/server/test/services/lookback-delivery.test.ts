@@ -1,5 +1,5 @@
-import { startRun } from "../support/fixtures";
-import { businessFunctions, newId, workProductLookbacks as receipts } from "@hindsightai/db";
+import { startPrincipal } from "../support/fixtures";
+import { businessFunctions, workProductLookbacks as receipts } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { dispatchPendingLookbacks } from "../../src/services/work-product-lookbacks";
 import { setUpArticleStages } from "../support/article-stages";
@@ -17,7 +17,7 @@ async function pendingReport() {
   await dispatchPendingLookbacks(t.ctx.db, t.ctx.services.tasks, t.ctx.services.skills);
   const read = async () => (await t.ctx.db.select().from(receipts).where(eq(receipts.workProductId, workProduct.id)))[0]!;
   const { leadTaskId } = await read();
-  const agent = { kind: "agent" as const, agentId: t.writer.id, companyId: t.companyId, taskId: leadTaskId!, runId: (await startRun(t.ctx, t.companyId, t.writer.id, leadTaskId!)).id, keyId: newId(), claims: [] };
+  const agent = await startPrincipal(t.ctx, t.companyId, t.writer.id, leadTaskId!);
   const reports = t.ctx.services.lookbackReports;
   const { revisionId } = await reports.complete(agent, { disposition: "finding", findings: [{
     report: "This draft reused an already rejected premise.", sourceRefs: [`work_product:${workProduct.id}`], stageIds: [],

@@ -1,4 +1,4 @@
-import { startRun } from "../support/fixtures";
+import { startPrincipal } from "../support/fixtures";
 import { businessFunctions, deliverableTypes, newId, tasks, workProductActivity, workProductLookbackHistory, workProductLookbacks, workProducts } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { manualPublicationEvidence } from "@hindsightai/shared";
@@ -10,7 +10,7 @@ import { setUpArticleStages } from "../support/article-stages";
 
 const t = setUpArticleStages();
 const dispatch = () => dispatchPendingLookbacks(t.ctx.db, t.ctx.services.tasks, t.ctx.services.skills);
-const lead = async (taskId: string) => ({ kind: "agent" as const, companyId: t.companyId, agentId: t.writer.id, taskId, runId: (await startRun(t.ctx, t.companyId, t.writer.id, taskId)).id, keyId: newId(), claims: [] });
+const lead = (taskId: string) => startPrincipal(t.ctx, t.companyId, t.writer.id, taskId);
 const current = async () => (await t.ctx.db.select().from(workProductLookbacks))[0]!;
 const history = () => t.ctx.db.select().from(workProductLookbackHistory);
 const enable = () => t.ctx.db.update(businessFunctions).set({ lookbacksEnabled: true, leadAgentId: t.writer.id }).where(eq(businessFunctions.id, t.functionId));

@@ -1,4 +1,4 @@
-import { startRun } from "../support/fixtures";
+import { startPrincipal } from "../support/fixtures";
 import { businessFunctions, newId, tasks, workProductLookbacks } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { dispatchPendingLookbacks } from "../../src/services/work-product-lookbacks";
@@ -31,15 +31,7 @@ async function closeArticle() {
     .select()
     .from(workProductLookbacks)
     .where(eq(workProductLookbacks.workProductId, workProduct.id));
-  const agent = {
-    kind: "agent" as const,
-    agentId: t.writer.id,
-    companyId: t.companyId,
-    taskId: receipt!.leadTaskId!,
-    runId: (await startRun(t.ctx, t.companyId, t.writer.id, receipt!.leadTaskId!)).id,
-    keyId: newId(),
-    claims: [],
-  };
+  const agent = await startPrincipal(t.ctx, t.companyId, t.writer.id, receipt!.leadTaskId!);
   return { agent, receipt: receipt! };
 }
 

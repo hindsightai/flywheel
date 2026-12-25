@@ -14,7 +14,7 @@ import { createWorkProductMemoryDelivery } from "../../src/services/work-product
 import { createWorkProductMemorySearch } from "../../src/services/work-product-memory-search";
 import { refreshWorkMemoryWithin, setWorkMemoryPolicyWithin, submitWorkMemoryWithin } from "../../src/services/work-product-memory";
 import { setUpArticleStages } from "../support/article-stages";
-import { boundAgent, createBusinessFunction, startRun } from "../support/fixtures";
+import { boundAgent, createBusinessFunction, startRun, startPrincipal } from "../support/fixtures";
 
 const t = setUpArticleStages();
 const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
@@ -42,15 +42,7 @@ async function setup() {
   );
   await t.articleStages();
   const { openedTask } = await t.anArticle();
-  return {
-    kind: "agent" as const,
-    agentId: t.writer.id,
-    companyId: t.companyId,
-    taskId: openedTask!.id,
-    keyId: newId(),
-    runId: newId(),
-    claims: [],
-  };
+  return startPrincipal(t.ctx, t.companyId, t.writer.id, openedTask!.id);
 }
 async function ticket(title: string, stop = false) {
   const work = await t.ctx.db.transaction((tx) =>

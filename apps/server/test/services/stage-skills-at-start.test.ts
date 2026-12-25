@@ -2,7 +2,7 @@ import { withEntry } from "../support/held-start";
 import { and, eq, inArray } from "drizzle-orm";
 import { agentSkills, businessFunctions, newId, pipelineStages, skills, stageChanges, tasks } from "@hindsightai/db";
 import { findSolution } from "@hindsightai/shared";
-import { createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType } from "../support/fixtures";
+import { createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startPrincipal } from "../support/fixtures";
 import { createLegacyWorkflowContext, type TestContext } from "../support/harness";
 
 /** A function installed before its catalog entry gave skills to its steps has stages with no skill. The start gives each one its skill. */
@@ -170,7 +170,7 @@ describe("catalog stage overview upgrades", () => {
     const review = pending[0]!;
     const [fn] = await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
     expect(review.assigneeId).toBe(fn!.leadAgentId);
-    const principal = { kind: "agent" as const, agentId: review.assigneeId!, companyId, runId: newId(), taskId: review.id, claims: [], keyId: newId() };
+    const principal = await startPrincipal(ctx, companyId, review.assigneeId!, review.id);
     const newer = local + " Name the reviewer.";
     await ctx.services.pipelines.patchStage(companyId, made.pipelineId, stage.id, { description: newer }, { actor: person() });
     const resolve = (expectedDescription: string) => ctx.services.teamSetup.updateStage(principal, { stageKey: step.key, description: newer, expectedDescription });

@@ -2,7 +2,7 @@ import { seedApproval } from "../support/decisions";
 import { repairFeedbackDelivery } from "../../src/services/feedback-decision-delivery";
 import { businessFunctions, newId, taskComments, rules } from "@hindsightai/db";
 import { RoutineCreate } from "@hindsightai/shared";
-import { startRun } from "../support/fixtures";
+import { startRun, startPrincipal } from "../support/fixtures";
 import { eq } from "drizzle-orm";
 import { setUpArticleStages } from "../support/article-stages";
 
@@ -11,15 +11,7 @@ async function example(quote = "Send the final text.") {
   await t.ctx.db.update(businessFunctions).set({ leadAgentId: t.writer.id }).where(eq(businessFunctions.id, t.functionId));
   await t.articleStages();
   const { openedTask: task } = await t.anArticle();
-  const p = {
-    kind: "agent" as const,
-    agentId: t.writer.id,
-    companyId: t.companyId,
-    runId: newId(),
-    taskId: task!.id,
-    keyId: newId(),
-    claims: [],
-  };
+  const p = await startPrincipal(t.ctx, t.companyId, t.writer.id, task!.id);
   const id = newId();
   await t.ctx.db.insert(taskComments).values({
     companyId: t.companyId,
