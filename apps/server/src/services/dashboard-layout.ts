@@ -28,8 +28,18 @@ export async function dashboardBindings(db: Executor, companyId: string, id: str
       .orderBy(asc(deliverableTypes.createdAt), asc(deliverableTypes.id)),
   ]);
   const target = measures.find((m) => m.key === goal?.measureKey);
-  const primaryMeasure = target ?? [...measures].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id))[0];
-  const primaryKpi = kpis.find((k) => k.calculation?.overview && (!target || k.measureId === target.id)) ?? kpis.find((k) => k.measureId === primaryMeasure?.id);
+  // An explicit goal pins its definition. Otherwise follow the default
+  // series through replacements without hiding historical chart bindings.
+  const ordered = [...measures].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
+  const successors = new Map(ordered.flatMap(m => m.predecessorMeasureId ? [[m.predecessorMeasureId, m] as const] : []));
+  const overview = kpis.find(k => k.calculation?.overview && (target ? k.measureId === target.id : !successors.has(k.measureId)));
+  let primaryMeasure = target ?? ordered[0];
+  while (!target && primaryMeasure && successors.has(primaryMeasure.id)) {
+    const id = primaryMeasure.id;
+    primaryMeasure = successors.get(id);
+    successors.delete(id);
+  }
+  const primaryKpi = overview ?? kpis.find(k => k.measureId === primaryMeasure?.id);
   const metrics: DashboardAvailable["metrics"] = [];
   for (const measure of measures) {
     if (kpis.some((k) => k.measureId === measure.id && classified(measure, k))) continue;

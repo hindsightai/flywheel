@@ -228,3 +228,19 @@ it("validates currency and reporting windows before sharing an axis across custo
   expect((await put([usd, month])).status).toBe(400);
   expect((await put([usd, compatible])).status).toBe(200);
 });
+
+it("uses the current definition of the default series and keeps its history selectable", async () => {
+  const scope = { companyId: t.companyId, businessFunctionId: t.functionId, source: "agent" as const, unit: "count" as const };
+  const original = newId();
+  const second = newId();
+  for (const [key, id, predecessorMeasureId] of [
+    ["original", original, null], ["other", newId(), null],
+    ["second", second, original], ["current", newId(), second],
+  ] as const) {
+    await t.ctx.db.insert(measures).values({ ...scope, id, key, name: key, predecessorMeasureId });
+  }
+  const layout = await read(t.functionId);
+  expect(layout.available.metrics.filter(m => m.primary).map(m => m.key)).toEqual(["current"]);
+  expect(layout.available.metrics.map(m => m.key)).toContain("original");
+  expect(layout.definition.widgets.find(w => w.id === "primary")).toMatchObject({ title: "current" });
+});
