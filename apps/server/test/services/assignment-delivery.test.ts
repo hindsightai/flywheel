@@ -179,6 +179,8 @@ it("hands a saved article to a fresh reviewer through the real wake queue and st
       expect(run.systemPrompt).toContain(identity);
       expect(run.systemPrompt!.indexOf(identity)).toBeLessThan(run.systemPrompt!.indexOf(n % 2 ? "Own the requested outcome" : "Identify all requirements"));
       expect(run.systemPrompt).not.toContain(n % 2 ? "Identify all requirements" : "Own the requested outcome");
+      expect(run.systemPrompt).toContain(n % 2 ? "professional examples" : "realistic situation");
+      expect(run.systemPrompt).not.toContain(n % 2 ? "realistic situation" : "professional examples");
       if (n > 1) expect(run.session).toBeNull();
       return async (body: Record<string, unknown>) => {
         const r = await lab.request(
