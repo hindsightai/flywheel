@@ -261,6 +261,29 @@ describe("wake enqueue", () => {
     expect((await wakesFor(reviewer.id)).filter((w) => w.reason === "children_completed")).toHaveLength(0);
   });
 
+  it("returns a delegated group once after setup closes, including simultaneous finishes", async () => {
+    const lead = await hireAgent(ctx, companyId, { name: "Lead", title: "Lead" });
+    const worker = await hireAgent(ctx, companyId, { name: "Author", title: "Author" });
+    const parent = await createTask(ctx, companyId, { title: "Setup", assignee: { kind: "agent", id: lead.id }, status: "in_progress" });
+    const children = [];
+    for (const title of ["Inventory", "Forecast", "Reorder"]) {
+      children.push(await createTask(ctx, companyId, { title, parentTaskId: parent.id, assignee: { kind: "agent", id: worker.id }, status: "todo" }));
+    }
+    await ctx.db.update(tasks).set({ createdByKind: "agent", createdById: lead.id }).where(eq(tasks.parentTaskId, parent.id));
+    const finish = async (id: string) => {
+      const res = await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${id}`, { status: "done" });
+      expect(res.status).toBe(200);
+    };
+    const replies = async () => (await wakesFor(lead.id)).filter(w => w.reason === "children_completed");
+    await finish(parent.id);
+    await finish(children[0]!.id);
+    expect(await replies()).toHaveLength(0);
+    await Promise.all(children.slice(1).map(child => finish(child.id)));
+    const told = await replies();
+    expect(told).toHaveLength(1);
+    expect(told[0]?.payload).toMatchObject({ filedTasks: expect.arrayContaining(children.map(c => expect.objectContaining({ id: c.id }))) });
+  });
+
   it("a filed task under the filer's own open parent wakes the filer through the parent only", async () => {
     const lead = await hireAgent(ctx, companyId, { name: "Producer", title: "Producer" });
     const researcher = await hireAgent(ctx, companyId, { name: "Researcher", title: "Researcher" });
