@@ -1,7 +1,8 @@
+import { requireActiveRun } from "./run-authority";
 import { ownershipLockKey } from "../runtime/run-leases";
 import type { Context, MiddlewareHandler } from "hono";
-import { and, eq, sql } from "drizzle-orm";
-import { runs, type Database } from "@hindsightai/db";
+import { sql } from "drizzle-orm";
+import type { Database } from "@hindsightai/db";
 import { Id, type Actor, type User } from "@hindsightai/shared";
 import type { AppEnv } from "../env";
 import { ForbiddenError, UnauthorizedError } from "../errors";
@@ -55,17 +56,8 @@ export function createPrincipalResolver(db: Database, currentUser: CurrentUserRe
       if (runHeader) {
         // A malformed id is answered here, not by Postgres (whose uuid error would be a 500).
         if (!Id.safeParse(runHeader).success) throw new ForbiddenError("The run named by x-flywheel-run-id is not running for this agent", { code: "run_not_active", runId: runHeader });
-        const [run] = await db
-          .select({ id: runs.id, status: runs.status, taskId: runs.taskId, cancelRequestedAt: runs.cancelRequestedAt })
-          .from(runs)
-          .where(and(eq(runs.id, runHeader), eq(runs.agentId, found.agent.id), eq(runs.companyId, found.agent.companyId)))
-          .limit(1);
-        if (!run || run.cancelRequestedAt || run.status !== "running") throw new ForbiddenError("The run named by x-flywheel-run-id is not running for this agent", { code: "run_not_active", runId: runHeader });
-        if (distributed && found.key.purpose === "run") {
-          const leases = await db.execute(sql`select 1 from flywheel.run_worker_leases
-            where run_id = ${runHeader} and agent_key_id = ${found.key.id} and expires_at > clock_timestamp()`);
-          if (!leases.length) throw new ForbiddenError("The worker no longer owns this run", { code: "run_not_active", runId: runHeader });
-        }
+        const run = await requireActiveRun(db, { runId: runHeader, companyId: found.agent.companyId, agentId: found.agent.id,
+          ...(distributed && found.key.purpose === "run" ? { leaseKey: found.key.id } : {}) }, "admit");
         taskId = run.taskId;
       }
       principal = { kind: "agent", agentId: found.agent.id, companyId: found.agent.companyId, keyId: found.key.id, ...(distributed && found.key.purpose === "run" ? { perRunKey: true } : {}), claims: found.key.claims, runId: runHeader, taskId };
@@ -134,10 +126,7 @@ export function fenceAgentWrites(guardDb: Database, principalOf: PrincipalResolv
     const runId = principal.runId;
     await guardDb.transaction(async tx => {
       await tx.execute(sql`select pg_advisory_xact_lock_shared(${ownershipLockKey(runId)})`);
-      const authorized = await tx.execute(sql`select 1 from flywheel.run_worker_leases l
-        join flywheel.runs r on r.id = l.run_id where l.run_id = ${runId}
-        and l.agent_key_id = ${principal.keyId} and r.status = 'running' and l.expires_at > clock_timestamp()`);
-      if (!authorized.length) throw new ForbiddenError("The worker no longer owns this run", { code: "run_not_active", runId });
+      await requireActiveRun(tx, { runId, companyId: principal.companyId, agentId: principal.agentId, leaseKey: principal.keyId }, "admit");
       await next();
     });
   };

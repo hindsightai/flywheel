@@ -1,3 +1,4 @@
+import { ForbiddenError } from "../../src/errors";
 import { Hono } from "hono";
 import type { AppEnv } from "../../src/env";
 import { fenceAgentWrites } from "../../src/auth/current-actor";
@@ -75,6 +76,31 @@ describe("distributed run ownership", () => {
       await ctx.db.execute(sql`update flywheel.runs set created_at = clock_timestamp() - interval '2 minutes' where id = ${first!.runId}`);
       await ctx.db.execute(sql`update flywheel.run_worker_leases set expires_at = clock_timestamp() - interval '1 second' where run_id = ${first!.runId}`);
       expect(await claimQueuedRun(ctx.db, randomUUID(), 30_000)).toMatchObject({ runId: first!.runId });
+    } finally { await ctx.close(); }
+  }, 60_000);
+
+  it("refuses a revoked run between principal resolution and write admission even with a live lease", async () => {
+    const ctx = await createTestContext({ processRole: "api" }, { runtime: "manual" });
+    try {
+      await ctx.reset();
+      const companyId = (await createCompany(ctx)).id;
+      const agentId = (await hireAgent(ctx, companyId, { name: "Analyst", title: "Analyst", harness: { kind: "fake", config: {} } })).id;
+      const task = await createTask(ctx, companyId, { title: "Forecast", assignee: { kind: "agent", id: agentId }, status: "todo" });
+      await ctx.runtime.tick();
+      const claim = (await claimQueuedRun(ctx.db, randomUUID(), 30_000))!;
+      const { runId } = claim;
+      await asRunOwner(claim, () => asCurrentOwner(ctx.db, runId, () => ctx.runtime.runs.start(runId)));
+      const key = await ctx.services.keys.issueForAgent(companyId, agentId, `run ${runId}`, "run");
+      await asRunOwner(claim, () => bindRunCredential(ctx.db, key.id));
+      const surface = new Hono<AppEnv>();
+      surface.onError((err, c) => { if (err instanceof ForbiddenError && err.code === "run_not_active") return c.text(err.message, 403); throw err; });
+      surface.use("*", fenceAgentWrites(ctx.db, async () => ({ kind: "agent", agentId, companyId, keyId: key.id,
+        perRunKey: true, claims: [], runId, taskId: task.id })));
+      surface.post("/", c => c.text("admitted"));
+      const write = () => surface.request("/", { method: "POST", headers: { "x-flywheel-run-id": runId } });
+      expect((await write()).status).toBe(200);
+      await ctx.db.execute(sql`update flywheel.runs set cancel_requested_at = now() where id = ${runId}`);
+      expect((await write()).status).toBe(403);
     } finally { await ctx.close(); }
   }, 60_000);
 
