@@ -118,6 +118,18 @@ async function lockProducts(tx: Executor, companyId: string, products: string[])
 /** Called by the transaction owner, before target-specific permissions and writes.
  * Nested writers share an already locked origin, never a process-wide admission. */
 export async function authorizeMutation(tx: Executor, supplied: MutationOrigin, target: Target) {
+  const origin = await lockCommand(tx, supplied, target, "write");
+  if (origin === "receipt_only") throw inactive();
+  return origin;
+}
+
+// A command can close its own task. A concurrent retry may only read its
+// existing receipt. Never cache a mutation grant on that path.
+export async function authorizeRetry(tx: Executor, principal: AgentPrincipal, target: Pick<Target, "companyId" | "taskIds" | "productIds">) {
+  return await lockCommand(tx, principal, target, "retry") === "receipt_only" ? "receipt_only" : "write";
+}
+
+async function lockCommand(tx: Executor, supplied: MutationOrigin, target: Target, mode: "write" | "retry") {
   const { companyId } = target;
   if (!("rollback" in tx)) throw new Error("Mutation authority requires a transaction");
   const context = request.getStore();
@@ -188,6 +200,10 @@ export async function authorizeMutation(tx: Executor, supplied: MutationOrigin, 
     if (!source || ["scheduled", "cancelled"].includes(source.status) ||
         (!assigned(source) && !(target.checkout && !source.assigneeId))) throw inactive();
     if (source.status === "done") {
+      if (mode === "retry" && run) {
+        await lockProducts(tx, companyId, products);
+        return "receipt_only" as const;
+      }
       // A late answer can start new work. It never reopens the source or advances a product.
       if (!target.createTask || target.createTask.workProductId || !source.completedAt ||
           !runId || !run?.wakeId || run.invocationSource !== "question_answered") throw inactive();
