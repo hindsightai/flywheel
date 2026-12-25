@@ -32,10 +32,10 @@ export const EXPECTED_TABLES = [
  "skill_test_runs", "skill_versions", "skills", "slack_inbox_deliveries", "slack_inbox_link_challenges", "slack_inbox_mirrors", "slack_inbox_preferences", "stage_changes", "status_card_updates", "status_cards", "summary_slot_revisions", "summary_slots", "supervisor_actions",
  "task_activity", "task_attached_documents", "task_attachments", "task_blockers", "task_checkouts", "task_comments",
  "task_inbox_archives", "task_inbox_dismissals", "task_interactions", "task_labels", "task_namespaces", "task_read_states",
- "task_relations", "tasks", "team_previous_slugs", "team_tests", "teams", "tool_access_audit_events", "tool_action_requests", "tool_applications",
+ "task_relations", "task_results", "tasks", "team_previous_slugs", "team_tests", "teams", "tool_access_audit_events", "tool_action_requests", "tool_applications",
  "tool_call_events", "tool_catalog_entries", "tool_connections", "tool_invocations", "tool_mcp_gateway_sessions",
  "tool_mcp_gateway_tokens", "tool_mcp_gateways", "tool_permissions", "tool_policies", "tool_profile_bindings", "tool_profile_entries",
  "tool_profiles", "tool_rate_limit_counters", "tool_runtime_slots", "tool_stdio_templates",
  "user_company_preferences", "user_inbox_agent_policies", "user_secret_definitions",
- "user_sidebar_preferences", "users", "web_tool_permissions", "work_evidence_claims", "work_evidence_targets", "work_product_activity", "work_product_commissions", "work_product_evidence", "work_product_internal_releases", "work_product_lookback_history", "work_product_lookbacks", "work_product_memory_banks", "work_product_memory_cases", "work_products", "work_type_versions",
+ "user_sidebar_preferences", "users", "web_tool_permissions", "work_evidence_claims", "work_evidence_targets", "work_product_activity", "work_product_commissions", "work_product_evidence", "work_product_internal_releases", "work_product_lookback_history", "work_product_lookbacks", "work_product_memory_banks", "work_product_memory_cases", "work_product_revision_sources", "work_products", "work_type_versions",
 ];

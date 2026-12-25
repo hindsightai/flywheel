@@ -1618,6 +1618,13 @@
       "when": 1798229232508,
       "tag": "0230_task_return_mode",
       "breakpoints": true
+    },
+    {
+      "idx": 231,
+      "version": "7",
+      "when": 1798229382357,
+      "tag": "0231_result_bindings",
+      "breakpoints": true
     }
   ]
 }
