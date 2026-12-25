@@ -91,8 +91,8 @@ describe("the runs that worked on a task from elsewhere", () => {
   it("lists the runs on other tasks and the runs with no task that changed it, with their own task and the changes", async () => {
     const writer = await hireAgent(ctx, companyId, { name: "Scribe", title: "Writer" });
     const analyst = await hireAgent(ctx, companyId, { name: "Analyst", title: "Analyst" });
-    const parent = (await createTask(ctx, companyId, { title: "Write the first cards" })) as { id: string; identifier: string };
-    const card = (await createTask(ctx, companyId, { title: "Mem0" })) as { id: string; identifier: string };
+    const parent = (await createTask(ctx, companyId, { assignee: { kind: "agent", id: writer.id }, title: "Write the first cards" })) as { id: string; identifier: string };
+    const card = (await createTask(ctx, companyId, { assignee: { kind: "agent", id: writer.id }, title: "Mem0" })) as { id: string; identifier: string };
     const onParent = await ctx.runtime.runs.create(null, { companyId, agentId: writer.id, taskId: parent.id, wakeId: null, invocationSource: "manual", harness: "fake" });
     await ctx.runtime.runs.start(onParent.id);
     const timer = await ctx.runtime.runs.create(null, { companyId, agentId: analyst.id, taskId: null, wakeId: null, invocationSource: "timer", harness: "fake" });
@@ -101,7 +101,7 @@ describe("the runs that worked on a task from elsewhere", () => {
     await ctx.runtime.runs.start(onCard.id);
 
     expect((await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${card.id}/comments`, { body: "Draft is up." }, auth(writer.apiKey.token, onParent.id))).status).toBe(201);
-    const doc = await ctx.request("POST", `/api/v1/agents/me/documents`, { ownerKind: "task", ownerId: card.id, key: "source-check", title: "Source check", body: "Read on 2026-11-01." }, auth(writer.apiKey.token, onParent.id));
+    const doc = await ctx.request("POST", `/api/v1/agents/me/documents`, { baseRevisionId: null, ownerKind: "task", ownerId: card.id, key: "source-check", title: "Source check", body: "Read on 2026-11-01." }, auth(writer.apiKey.token, onParent.id));
     expect(doc.status).toBe(200);
     expect((await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${card.id}/comments`, { body: "Signed off." }, auth(analyst.apiKey.token, timer.id))).status).toBe(201);
     expect((await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${card.id}/comments`, { body: "Own run." }, auth(writer.apiKey.token, onCard.id))).status).toBe(201);
