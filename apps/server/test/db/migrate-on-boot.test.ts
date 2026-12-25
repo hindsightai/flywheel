@@ -14,7 +14,8 @@ beforeAll(async () => {
   t = await createTestDatabase({ fresh: true, suffix: "bootmigrate" });
   // The real migrations plus one the database has not seen, the shape of a schema change merged while the server ran.
   dir = await mkdtemp(join(tmpdir(), "flywheel-boot-migrations-"));
-  await cp(MIGRATIONS_DIR, dir, { recursive: true });
+  // Boot reads SQL and the journal. Generator snapshots are large and never read at runtime.
+  await cp(MIGRATIONS_DIR, dir, { recursive: true, filter: path => !path.endsWith("_snapshot.json") });
   const journalPath = join(dir, "meta", "_journal.json");
   const journal = JSON.parse(await readFile(journalPath, "utf8")) as { entries: Array<{ idx: number; version: string; when: number; tag: string; breakpoints: boolean }> };
   const last = journal.entries.at(-1)!;
