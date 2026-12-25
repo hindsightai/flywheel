@@ -74,7 +74,7 @@ describe("1 article of the SEO entry, from the schedule to out", () => {
     const draft = await ctx.services.documents.create(companyId, {
       ownerKind: "work_product", ownerId: (await article()).id, key: "deliverable", title: item.title,
       body: "Vector database pricing depends on storage, queries, and indexing.",
-    }, { kind: "agent", id: writer });
+    }, { kind: "user", id: ctx.operator.id });
     expect(await article()).toMatchObject({ title: "Vector database pricing", stageId: stageId("brief"), fields: { "search-term": "vector database pricing" } });
     expect((await tasksOfArticle()).map((task) => [task.id, task.status, task.assigneeId, task.createdByKind, task.createdById])).toEqual([[first!.id, "scheduled", researcher, "agent", editor]]);
 

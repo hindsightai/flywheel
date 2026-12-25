@@ -3,7 +3,7 @@ import { appendRequestMessage, appendRequestAttempt, createRequestThread } from 
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { agentWakeupRequests, newId, requestThreadAttempts, requestThreads, tasks, taskInteractions } from "@hindsightai/db";
-import { createCompany, createTask, createTeam, hireAgent, wakesFor } from "../support/fixtures";
+import { createCompany, createTask, createTeam, hireAgent, startRun, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -284,7 +284,7 @@ describe("request thread decisions", () => {
     const { path, taskId, sourceId, attemptId, agentId } = await requestThread();
     const { id: threadId, actions } = await (await ctx.request("GET", path)).json();
     const doc = await ctx.services.documents.create(companyId, { ownerKind: "task", ownerId: taskId,
-      key: "report", title: "Quarterly report", body: "Net income rose." }, { kind: "agent", id: agentId });
+      key: "report", title: "Quarterly report", body: "Net income rose." }, { kind: "agent", id: agentId, runId: (await startRun(ctx, companyId, agentId, taskId)).id });
     const reviewedDocument = { documentId: doc.id, revisionId: doc.currentRevision.id, title: doc.title, revisionNumber: 1 };
     await ctx.db.update(taskInteractions).set({ payload: { title: doc.title, reviewedDocument, effect: { kind: "complete_task", taskId } } })
       .where(eq(taskInteractions.id, sourceId));
