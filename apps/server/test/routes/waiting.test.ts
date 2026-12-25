@@ -2,7 +2,7 @@ import type { Task, WaitingQueue } from "@hindsightai/shared";
 import { writeTestDeliverable, aWorkProduct, asAgent, stagesForType, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../support/fixtures";
 import { eq } from "drizzle-orm";
 import { agents } from "@hindsightai/db";
-import { createTestContext, type TestContext } from "../support/harness";
+import { createLegacyWorkflowContext, type TestContext } from "../support/harness";
 import { HOLDING_JOB, holdTheStart, withEntry } from "../support/held-start";
 import { answerSetupRequest, setupRequestsOf } from "../support/setup-requests";
 
@@ -16,7 +16,8 @@ let ctx: TestContext;
 let companyId: string;
 let teamId: string;
 beforeAll(async () => {
-  ctx = await createTestContext({}, { runtime: "manual" });
+  // Legacy fixture for kickoff steps and setup requests created on install.
+  ctx = await createLegacyWorkflowContext({}, { runtime: "manual" });
 });
 beforeEach(async () => {
   await ctx.reset();

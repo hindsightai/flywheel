@@ -307,9 +307,9 @@ describe("upgrade materialization", () => {
   it("adopts a legacy video function in place after its local target is probed", async () => {
     const release = catalog.shippedPackage("hindsight/run-a-youtube-channel")!;
     // Start with the historical reader, then restore the current release index before adoption.
-    const currentReader = catalog.shippedPackage;
+    const currentReader = catalog.assignmentPackage;
     const historicalReader = vi
-      .spyOn(catalog, "shippedPackage")
+      .spyOn(catalog, "assignmentPackage")
       .mockImplementation((key) => (key === release.definition.key ? undefined : currentReader(key)));
     const created = await ctx.services.solutions
       .instantiate(companyId, release.definition.key, { name: "Existing channel", variables: {} }, SYSTEM_ACTOR)

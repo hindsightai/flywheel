@@ -3,12 +3,13 @@ import { agents, agentApiKeys, agentWakeupRequests, taskInteractions, functionPa
 import { type ConversationList, MeasureDefine, WATCH_COMPETITORS } from "@hindsightai/shared";
 import { generateAgentKey } from "../../src/auth/agent-keys";
 import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, finishRun, hireAgent, startRun } from "../support/fixtures";
-import { createTestContext, type TestContext } from "../support/harness";
+import { createLegacyWorkflowContext, type TestContext } from "../support/harness";
 import { settleSetup } from "../support/setup-requests";
 
 let ctx: TestContext;
 let companyId: string;
-beforeAll(async () => { ctx = await createTestContext(); });
+// Legacy fixture for plan documents, roles and acceptance.
+beforeAll(async () => { ctx = await createLegacyWorkflowContext(); });
 beforeEach(async () => { await ctx.reset(); companyId = (await createCompany(ctx)).id; });
 afterAll(() => ctx.close());
 const boss = () => ({ kind: "user" as const, id: ctx.operator.id });

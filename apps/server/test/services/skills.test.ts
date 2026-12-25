@@ -3,14 +3,15 @@ import { agentSkills, businessFunctions, newId, pipelineStages, skills } from "@
 import { AgentSkillWrite, RoutineCreate } from "@hindsightai/shared";
 import { builtInOf, shippedSkills } from "@hindsightai/skills-catalog";
 import { createCompany, skillAsAnAgentReadsIt } from "../support/fixtures";
-import { createTestContext, type TestContext } from "../support/harness";
+import { createLegacyWorkflowContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
 let companyId: string;
 let catalog = shippedSkills();
 
 beforeAll(async () => {
-  ctx = await createTestContext({}, { databaseSuffix: "skillsservice", skillCatalog: () => catalog });
+  // Legacy fixture for catalog role and stage skills provisioned on install.
+  ctx = await createLegacyWorkflowContext({}, { databaseSuffix: "skillsservice", skillCatalog: () => catalog });
 }, 120_000);
 beforeEach(async () => {
   catalog = shippedSkills();

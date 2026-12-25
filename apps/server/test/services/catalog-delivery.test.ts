@@ -6,7 +6,7 @@ import { expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { SOLUTIONS } from "@hindsightai/shared";
 import { agents, assets, businessFunctions, deliverableTypes, tasks, newId, pipelineStages, workProductLookbacks, workProducts } from "@hindsightai/db";
-import { createDefaultInstallContext } from "../support/harness";
+import { createTestContext } from "../support/harness";
 import { createCompany, boundAgent, startRun, finishRun } from "../support/fixtures";
 import { deliveryAuthorization } from "../../src/services/rule-holds";
 import { assignmentPhase } from "../../src/repos/runs";
@@ -14,7 +14,7 @@ import { readDashboardLifecycle } from "../../src/services/function-dashboard";
 
 it("starts every catalog entry with one reviewed assignment and preserves original delivery requirements", async () => {
   const instanceDir = await mkdtemp(join(tmpdir(), "catalog-results-"));
-  const lab = await createDefaultInstallContext({ instanceDir }, { runtime: "manual", databaseSuffix: "catalog_delivery" });
+  const lab = await createTestContext({ instanceDir }, { runtime: "manual", databaseSuffix: "catalog_delivery" });
   try {
     const channel = lab.services.solutions.get("run-a-youtube-channel");
     expect(channel.assignmentMedia).toBe("video");

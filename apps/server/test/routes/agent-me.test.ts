@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { generateAgentKey } from "../../src/auth/agent-keys";
 import { agentApiKeys, agents, businessFunctions, newId, taskComments, taskInteractions, tasks, teams } from "@hindsightai/db";
 import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun, UNKNOWN_ID, wakesFor } from "../support/fixtures";
-import { createTestContext, type TestContext } from "../support/harness";
+import { createLegacyWorkflowContext, type TestContext } from "../support/harness";
 import { confirmNorthStar, seedPlan } from "../support/open-the-plan";
 
 /** Seven headings for a plan in these tests. The server checks no heading. */
@@ -11,7 +11,8 @@ const HEADINGS = ["What we are trying to achieve", "The measures that multiply i
 let ctx: TestContext;
 let companyId: string;
 beforeAll(async () => {
-  ctx = await createTestContext();
+  // Legacy fixture for kickoff steps and setup requests created on install.
+  ctx = await createLegacyWorkflowContext();
 });
 beforeEach(async () => {
   await ctx.reset();

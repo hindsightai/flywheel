@@ -7,7 +7,7 @@ import { listCommentsForTask } from "../../src/repos/task-comments";
 import { expectFactLines } from "../support/fact-lines";
 import { FIRST_TASK, boundAgent, startRun, createCompany } from "../support/fixtures";
 import { skillOfTask } from "../../src/repos/function-of-task";
-import { createTestContext, silentLog, type TestContext } from "../support/harness";
+import { createTestContext, createLegacyWorkflowContext, silentLog, type TestContext } from "../support/harness";
 import { confirmNorthStar, openThePlan, pilotApproved } from "../support/open-the-plan";
 import { answerSetupRequest, isConnectRequest, settleSetup, setupRequestsOf } from "../support/setup-requests";
 import { instantOf } from "../../src/services/routine-schedule";
@@ -22,7 +22,8 @@ beforeAll(async () => {
   // Its own database: one pick is a single transaction of some forty statements, and it holds the company
   // row lock across every one of them. A suite sharing the database would stall on its own `reset()`
   // truncate while that lock is held, and the failure reads as an unrelated timeout.
-  ctx = await createTestContext({}, { databaseSuffix: "solutions" });
+  // Legacy fixture for plan-first catalog contracts and provisioning.
+  ctx = await createLegacyWorkflowContext({}, { databaseSuffix: "solutions" });
 }, 120_000);
 beforeEach(async () => {
   await ctx.reset();
@@ -2062,7 +2063,7 @@ it("saves separate inbox results on the team without dispatching more production
   const instanceDir = root + "/alias";
   await mkdir(root + "/actual");
   await symlink(root + "/actual", instanceDir);
-  const lab = await createTestContext({ singleOwner: true, instanceDir }, { databaseSuffix: "inboxresults" });
+  const lab = await createTestContext({ instanceDir }, { databaseSuffix: "inboxresults" });
   try {
     const company = await createCompany(lab);
     const made = await lab.services.solutions.instantiate(

@@ -4,7 +4,7 @@ import { AGENT_ROLE_CHARTERS, MeasureDefine, START_FROM_NOTHING, WATCH_COMPETITO
 import { generateAgentKey } from "../../src/auth/agent-keys";
 import { leadOfPipeline } from "../../src/repos/function-of-task";
 import { boundAgent, createTask, createCompany, hireAgent, startRun } from "../support/fixtures";
-import { createTestContext, type TestContext } from "../support/harness";
+import { createLegacyWorkflowContext, type TestContext } from "../support/harness";
 import { expectFactLines } from "../support/fact-lines";
 import { sectionNamed } from "../runtime/prompt/base";
 import { confirmNorthStar, leadOfInstall, openThePlan, seedPlan } from "../support/open-the-plan";
@@ -26,7 +26,8 @@ const HEADINGS = ["What we are trying to achieve", "The measures that multiply i
 let ctx: TestContext;
 let companyId: string;
 beforeAll(async () => {
-  ctx = await createTestContext({}, { databaseSuffix: "plans" });
+  // Legacy fixture for plan documents, roles and acceptance.
+  ctx = await createLegacyWorkflowContext({}, { databaseSuffix: "plans" });
 }, 120_000);
 beforeEach(async () => {
   await ctx.reset();

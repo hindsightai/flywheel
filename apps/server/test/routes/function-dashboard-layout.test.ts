@@ -8,7 +8,10 @@ import { initializeDashboardLayout } from "../../src/services/dashboard-layout";
 import { boundAgent, startRun } from "../support/fixtures";
 import { setUpArticleStages } from "../support/article-stages";
 
-const t = setUpArticleStages();
+import { createLegacyWorkflowContext } from "../support/harness";
+
+// The saved channel dashboard and metric definitions predate assignment delivery.
+const t = setUpArticleStages(createLegacyWorkflowContext);
 const route = (id: string) => `/api/v1/companies/${t.companyId}/business-functions/${id}/dashboard-layout`;
 const read = async (id: string): Promise<DashboardLayout> => {
   const response = await t.ctx.request("GET", route(id));

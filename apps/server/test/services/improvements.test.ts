@@ -4,8 +4,8 @@ import type { Actor, SolutionInstantiated } from "@hindsightai/shared";
 import { planTaskIdWithin } from "../../src/services/getting-started";
 import { generateAgentKey } from "../../src/auth/agent-keys";
 import { boundAgent, createCompany, startRun } from "../support/fixtures";
-import { createTestContext, type TestContext } from "../support/harness";
-import { answerSetupRequest, setupRequestsOf } from "../support/setup-requests";
+import { createLegacyWorkflowContext, type TestContext } from "../support/harness";
+import { setupRequestsOf } from "../support/setup-requests";
 
 /**
  * Part 1, Task 6: ways to do better, and the lead's suggestion.
@@ -21,7 +21,8 @@ let made: SolutionInstantiated;
 let leadId: string;
 
 beforeAll(async () => {
-  ctx = await createTestContext({}, { databaseSuffix: "improvements" });
+  // Legacy fixture for plan-first catalog contracts and provisioning.
+  ctx = await createLegacyWorkflowContext({}, { databaseSuffix: "improvements" });
 }, 120_000);
 beforeEach(async () => {
   await ctx.reset();

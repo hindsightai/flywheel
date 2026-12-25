@@ -1,5 +1,5 @@
 import { it, expect } from "vitest";
-import { createDefaultInstallContext } from "../support/harness";
+import { createTestContext } from "../support/harness";
 import { createCompany, boundAgent, startRun, finishRun } from "../support/fixtures";
 import { agents, routines, routineTriggers, agentWakeupRequests, businessFunctions, tasks, workProducts, newId, workProductLookbacks } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { ensureAgentWorkDir } from "../../src/runtime/workdir";
 
 it("starts one task with zero products and resumes without a draft after flag rollback", async () => {
-  const lab = await createDefaultInstallContext({}, { databaseSuffix: "delivery" });
+  const lab = await createTestContext({}, { databaseSuffix: "delivery" });
   try {
     const { id } = await createCompany(lab);
     const made = await lab.services.solutions.instantiate(
@@ -149,7 +149,7 @@ it("starts one task with zero products and resumes without a draft after flag ro
 }, 60000);
 
 it("hands a saved article to a fresh reviewer through the real wake queue and stops after a bounded correction", async () => {
-  const lab = await createDefaultInstallContext({}, { runtime: "manual", databaseSuffix: "delivery_queue" });
+  const lab = await createTestContext({}, { runtime: "manual", databaseSuffix: "delivery_queue" });
   try {
     const { id } = await createCompany(lab);
     const made = await lab.services.solutions.instantiate(
@@ -228,7 +228,7 @@ it("hands a saved article to a fresh reviewer through the real wake queue and st
 
 it("reads the stored file even after the author changes the workspace copy", async () => {
   const instanceDir = await mkdtemp(join(tmpdir(), "delivery-"));
-  const lab = await createDefaultInstallContext({ instanceDir }, { runtime: "manual", databaseSuffix: "delivery_file" });
+  const lab = await createTestContext({ instanceDir }, { runtime: "manual", databaseSuffix: "delivery_file" });
   try {
     const { id } = await createCompany(lab);
     const made = await lab.services.solutions.instantiate(
@@ -283,7 +283,7 @@ it("reads the stored file even after the author changes the workspace copy", asy
 
 // Fixtures exercise boundaries and provenance. Their prose is never sent to a live agent.
 it("keeps peer revisions, sources and history separate across simulated teams", async () => {
-  const lab = await createDefaultInstallContext({}, { runtime: "manual", databaseSuffix: "delivery_scenarios" });
+  const lab = await createTestContext({}, { runtime: "manual", databaseSuffix: "delivery_scenarios" });
   try {
     const { id } = await createCompany(lab);
     const cases = [
@@ -402,7 +402,7 @@ it("keeps peer revisions, sources and history separate across simulated teams", 
 }, 60000);
 
 it("uses reviewed delivery for Claude but preserves onboarding on an unsupported harness", async () => {
-  const lab = await createDefaultInstallContext({}, { runtime: "manual", databaseSuffix: "delivery_default" });
+  const lab = await createTestContext({}, { runtime: "manual", databaseSuffix: "delivery_default" });
   try {
     const { id } = await createCompany(lab);
     for (const kind of ["claude_local", "codex_local"] as const) {
@@ -448,7 +448,7 @@ it("uses reviewed delivery for Claude but preserves onboarding on an unsupported
 }, 60000);
 
 it("keeps a recurring service active without manufacturing work products", async () => {
-  const lab = await createDefaultInstallContext({}, { databaseSuffix: "service" });
+  const lab = await createTestContext({}, { databaseSuffix: "service" });
   try {
     const { id } = await createCompany(lab);
     const made = await lab.services.solutions.instantiate(

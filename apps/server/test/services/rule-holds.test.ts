@@ -104,7 +104,7 @@ const pickTheChannel = () =>
   ctx.services.solutions.instantiate(
     companyId,
     "run-a-youtube-channel",
-    { name: "Example channel", variables: { team_name: "Media Network", handle: "@examplechannel", subject: "how things work", format: "one format", goal: "a steady audience" } },
+    { name: "Example channel", want: "Produce a video each week.", variables: { team_name: "Media Network", handle: "@examplechannel", subject: "how things work", format: "one format", goal: "a steady audience" } },
     person(),
   );
 

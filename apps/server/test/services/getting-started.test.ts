@@ -11,7 +11,7 @@ import { PLAN_TASK_TITLE } from "../../src/services/setup";
 import { ROUTINE_WAITS_FOR_PILOT } from "../../src/services/routines";
 import { factOf } from "../../src/services/triggered-tasks";
 import { writeTestDeliverable, shownRevision, asAgent, boundAgent, createCompany, hireAgent, startRun } from "../support/fixtures";
-import { createTestContext, type TestContext } from "../support/harness";
+import { createLegacyWorkflowContext, type TestContext } from "../support/harness";
 import { withEntry } from "../support/held-start";
 
 /**
@@ -24,7 +24,8 @@ let ctx: TestContext;
 let companyId: string;
 
 beforeAll(async () => {
-  ctx = await createTestContext({}, { databaseSuffix: "getting_started" });
+  // Legacy fixture for kickoff steps and setup requests created on install.
+  ctx = await createLegacyWorkflowContext({}, { databaseSuffix: "getting_started" });
 }, 120_000);
 beforeEach(async () => {
   await ctx.reset();

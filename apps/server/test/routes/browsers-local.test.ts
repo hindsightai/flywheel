@@ -17,7 +17,7 @@ import { PERSON_HOLDS_PROFILE, PROFILE_HELD, cookieJarKey, judge } from "../../s
 import { assertPublicHttpUrl, createLocalBrowserHost, renderAxTree } from "../../src/services/browser-local";
 import type { CdpConnect, CdpEvent } from "../../src/services/cdp";
 import { aProfile, aWorkProduct, stagesForType, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, finishRun, hireAgent, startRun } from "../support/fixtures";
-import { createTestContext, type TestContext } from "../support/harness";
+import { createTestContext, createLegacyWorkflowContext, type TestContext } from "../support/harness";
 import { createLogger } from "../../src/log";
 import { sectionNamed } from "../runtime/prompt/base";
 
@@ -181,7 +181,8 @@ let host: ReturnType<typeof createLocalBrowserHost>;
 let startupTime: number;
 beforeAll(async () => {
   host = createLocalBrowserHost({ log: createLogger("error"), launcher: chromium.launcher, connect: chromium.connect });
-  ctx = await createTestContext({ publicUrl: "https://flywheel.test" }, { databaseSuffix: "browserslocal", browserLocal: host });
+  // Legacy fixture for the original channel’s per-install sign-in requests.
+  ctx = await createLegacyWorkflowContext({ publicUrl: "https://flywheel.test" }, { databaseSuffix: "browserslocal", browserLocal: host });
   startupTime = Date.now();
 }, 120_000);
 afterAll(async () => {

@@ -3,13 +3,14 @@ import { and, eq, inArray } from "drizzle-orm";
 import { agentSkills, businessFunctions, newId, pipelineStages, skills, stageChanges, tasks } from "@hindsightai/db";
 import { findSolution } from "@hindsightai/shared";
 import { createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType } from "../support/fixtures";
-import { createTestContext, type TestContext } from "../support/harness";
+import { createLegacyWorkflowContext, type TestContext } from "../support/harness";
 
 /** A function installed before its catalog entry gave skills to its steps has stages with no skill. The start gives each one its skill. */
 let ctx: TestContext;
 let companyId: string;
 beforeAll(async () => {
-  ctx = await createTestContext({}, { databaseSuffix: "stageskillsatstart" });
+  // Legacy fixture for catalog role and stage skills provisioned on install.
+  ctx = await createLegacyWorkflowContext({}, { databaseSuffix: "stageskillsatstart" });
 }, 120_000);
 beforeEach(async () => {
   await ctx.reset();

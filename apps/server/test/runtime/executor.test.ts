@@ -6,7 +6,7 @@ import { toolDefinitionChars } from "@hindsightai/agent-mcp";
 import { MeasureDefine, TaskCreate, findSolution, isNeedsYou } from "@hindsightai/shared";
 import { aGrantedCatalog, aWorkProduct, asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, finishRun, hireAgent, stagesForType, startRun, wakesFor } from "../support/fixtures";
 import { openThePlan } from "../support/open-the-plan";
-import { createTestContext, type TestContext } from "../support/harness";
+import { createTestContext, createLegacyWorkflowContext, type TestContext } from "../support/harness";
 import { MAX_CARRY_ONS, SESSION_MAX_CONTEXT_TOKENS } from "../../src/runtime/executor";
 import { sectionNamed } from "./prompt/base";
 import { companySharedDir } from "../../src/runtime/workdir";
@@ -15,7 +15,8 @@ let ctx: TestContext;
 let companyId: string;
 let agentId: string;
 beforeAll(async () => {
-  ctx = await createTestContext({}, { runtime: "manual" });
+  // Legacy fixture for catalog role and stage skills provisioned on install.
+  ctx = await createLegacyWorkflowContext({}, { runtime: "manual" });
 });
 beforeEach(async () => {
   await ctx.reset();
@@ -47,7 +48,7 @@ const task = async (id: string) => (await ctx.request("GET", `/api/v1/companies/
 
 describe("the size of each part of the prompt on the run", () => {
   it("sends the reduced skill set to the harness for a direct assignment before its first work product", async () => {
-    const lab = await createTestContext({ singleOwner: true }, { runtime: "manual", databaseSuffix: "direct_prompt" });
+    const lab = await createTestContext({}, { runtime: "manual", databaseSuffix: "direct_prompt" });
     try {
       const company = await createCompany(lab);
       const made = await lab.services.solutions.instantiate(company.id, "start-from-nothing", {
