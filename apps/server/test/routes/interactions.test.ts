@@ -742,6 +742,20 @@ describe("files on a request", () => {
 });
 
 describe("one material decision across permission and review", () => {
+  it("refuses stale exact material instead of creating an unpinned permission", async () => {
+    const { companyId, agent, task } = await scene();
+    const auth = boundAgent(agent.apiKey.token, (await startRun(ctx, companyId, agent.id, task.id)).id);
+    const doc = await ctx.services.documents.create(companyId, { ownerKind: "task", ownerId: task.id,
+      title: "Supplier recommendation", key: "recommendation", body: "Order one pallet." }, { kind: "agent", id: agent.id });
+    const response = await ctx.request("POST", "/api/v1/agents/me/approvals", {
+      taskIds: [task.id], title: "Approve the recommendation", decisionScope: "exact_material",
+      subject: { kind: "document", documentId: doc.id, title: doc.title, body: "Order twelve pallets.", previousBody: null },
+      draft: { subject: "Supplier decision", body: "Can we use this version?", deliveryKey: newId() },
+    }, auth);
+    expect(response.status).toBe(409);
+    expect(await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, task.id))).toHaveLength(0);
+  });
+
   it.each(["permission", "review", "concurrent"] as const)("reuses the existing attempt, %s first", async order => {
     const { companyId, agent, task } = await scene();
     const auth = boundAgent(agent.apiKey.token, (await startRun(ctx, companyId, agent.id, task.id)).id);
