@@ -10,6 +10,17 @@ import { toBlockedReason } from "../db/blocked";
 export type TaskRow = typeof tasks.$inferSelect;
 export type NewTaskRow = typeof tasks.$inferInsert;
 
+export const isClosed = (status: TaskStatus) => status === "done" || status === "cancelled";
+
+export async function hasOpenSuccessor(tx: Executor, source: TaskRow, agentId: string) {
+  const [next] = await tx.select({ id: tasks.id }).from(tasks)
+    .innerJoin(runs, eq(runs.id, tasks.createdByRunId))
+    .where(and(eq(tasks.companyId, source.companyId), eq(runs.companyId, source.companyId),
+      eq(runs.taskId, source.id), eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, agentId),
+      notInArray(tasks.status, ["done", "cancelled"]))).limit(1);
+  return !!next;
+}
+
 /** A running task parks on the production cap until capacity is checked again. */
 export function isAgentCapacityWait(task: Pick<TaskRow, "blockedReasonCode" | "blockedReasonParams"> | null): boolean {
   return task?.blockedReasonCode === "wip_cap" && typeof task.blockedReasonParams?.capacityFunctionId === "string";

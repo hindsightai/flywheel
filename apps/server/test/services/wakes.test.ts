@@ -284,6 +284,20 @@ describe("wake enqueue", () => {
     expect(told[0]?.payload).toMatchObject({ filedTasks: expect.arrayContaining(children.map(c => expect.objectContaining({ id: c.id }))) });
   });
 
+  it("returns delegated work to the current parent owner without restarting its former owner", async () => {
+    const [original, current, worker] = await Promise.all(["Planner", "Coordinator", "Analyst"].map(name =>
+      hireAgent(ctx, companyId, { name, title: name })));
+    const parent = await createTask(ctx, companyId, { title: "Reconcile inventory", assignee: { kind: "agent", id: original!.id }, status: "in_progress" });
+    const child = await createTask(ctx, companyId, { title: "Count", parentTaskId: parent.id, assignee: { kind: "agent", id: worker!.id }, status: "todo" });
+    await ctx.db.update(tasks).set({ createdByKind: "agent", createdById: original!.id }).where(eq(tasks.id, child.id));
+    const route = `/api/v1/companies/${companyId}/tasks/`;
+    expect((await ctx.request("PATCH", route + parent.id, { assignee: { kind: "agent", id: current!.id } })).status).toBe(200);
+    expect((await ctx.request("PATCH", route + child.id, { status: "done" })).status).toBe(200);
+    const returns = async (id: string) => (await wakesFor(id)).filter(w => w.reason === "children_completed").map(w => w.taskId);
+    expect(await returns(current!.id)).toEqual([parent.id]);
+    expect(await returns(original!.id)).toEqual([]);
+  });
+
   it("a filed task under the filer's own open parent wakes the filer through the parent only", async () => {
     const lead = await hireAgent(ctx, companyId, { name: "Producer", title: "Producer" });
     const researcher = await hireAgent(ctx, companyId, { name: "Researcher", title: "Researcher" });
