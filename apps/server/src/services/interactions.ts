@@ -5,17 +5,16 @@ import { findFunctionForUpdate } from "../repos/business-functions";
 import { findRevisionById, lockDocument } from "../repos/documents";
 import { bodyDigest, ownerReviewView, assertShownFields, selectedSections } from "./owner-review-view";
 import { mailRecipient } from "../repos/mail-recipient";
-import { requireIndependentReviewTask } from "./product-review-scope";
+import { resolveDecisionOwner, pinDecisionMaterial, type DecisionRequest } from "./decision-policy";
 import { assertDeliveryMaterial, deliveryScopeForProduct } from "./delivery-scope";
 import { findWorkProduct } from "../repos/work-products";
 import { unverifiedLegacyHandoff } from "../repos/unverified-handoffs";
-import { assertFeedbackRevision, approvalDocument, discoverDocumentReview, pinApprovalSubject, submitDocumentReview, type SubmittedDocumentReview } from "./document-review";
+import { assertFeedbackRevision, approvalDocument, discoverDocumentReview, submitDocumentReview, type SubmittedDocumentReview } from "./document-review";
 import type { DocumentReviewSubmit } from "@hindsightai/shared";
 import type { RequestThreadActor } from "../repos/request-threads";
-import { requireAttachable, taskReviewDocuments } from "./attached-documents";
 import { refreshApprovalWorkMemoryWithin } from "./work-product-memory";
 import { isDeepStrictEqual } from "node:util";
-import { documents, artifacts, newId, tasks, teams, taskInteractions, requestDecisionDeliveries, requestThreadSources, requestThreads, requestThreadCommands, requestThreadAttempts, requestThreadMessages, pipelineStages, workProducts, type Database, type Executor, type Tx } from "@hindsightai/db";
+import { documents, artifacts, newId, tasks, taskInteractions, requestDecisionDeliveries, requestThreadSources, requestThreads, requestThreadCommands, requestThreadAttempts, requestThreadMessages, pipelineStages, workProducts, type Database, type Executor, type Tx } from "@hindsightai/db";
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import type {
   ApprovedMaterial,
@@ -34,7 +33,7 @@ import type {
   TaskInteractionList,
   RequestMessageDraft,
 } from "@hindsightai/shared";
-import { reviewDecisionLabel, reviewDestination, WORK_PRODUCT_DELIVERABLE_KEY, InteractionRespond as RespondInput, QuestionsPayload, SYSTEM_ACTOR, TAKES_A_CHANGE, interactionHoldsTask } from "@hindsightai/shared";
+import { reviewDecisionLabel, reviewDestination, InteractionRespond as RespondInput, QuestionsPayload, SYSTEM_ACTOR, TAKES_A_CHANGE, interactionHoldsTask } from "@hindsightai/shared";
 import { retryOnLockConflict } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -109,12 +108,8 @@ export interface HeldCallSeam {
 export type ApproveRequestInput = ApprovePayload;
 
 /** Part 3: work on the transaction of an agent's request, before it is written and after. A throw in either undoes the request. */
-export interface RequestHooks {
-  draft?: RequestMessageDraft | undefined;
-  checkpoint?: string | undefined;
+export interface RequestHooks extends DecisionRequest {
   replacesAttemptId?: string | undefined;
-  command?: { kind: "review"; summary: string };
-  validateScope?: (tx: Executor) => Promise<void>;
   before?: (tx: Executor) => Promise<void>;
   after?: (tx: Tx, made: TaskInteraction) => Promise<void>;
 }
@@ -1334,41 +1329,9 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       const kind = submitted.effect?.kind;
       const command = hooks.command ?? { input: submitted, checkpoint: hooks.checkpoint, replacesAttemptId: hooks.replacesAttemptId };
       return retryOnLockConflict(() => db.transaction(async (tx) => {
-        let input = submitted;
-        let agentId = submittingAgentId;
-        if (input.amendment && (!hooks.draft?.threadId || input.effect)) throw new ConflictError("Propose an amendment in the accepted decision's conversation.");
-        // Permission and task-document review share a decision owner. Product
-        // gates and send-out effects keep their own scoped authorization.
-        const taskReview = kind === "complete_task" && hooks.command?.kind === "review" &&
-          !input.reviewScope && !!hooks.draft && !hooks.draft.threadId;
-        if (!input.effect || taskReview) {
-          // Legacy submissions without a message share the assignment lock with authored sends.
-          await lockCompany(tx, companyId);
-          const task = await lockTask(tx, companyId, taskId);
-          if (task?.assigneeKind === "agent" && task.assigneeId && task.assigneeId !== agentId && !task.conversationAgentId) {
-            const assignee = await findAgent(tx, companyId, task.assigneeId);
-            const author = await findAgent(tx, companyId, agentId);
-            const [lead] = author?.teamId && author.teamId === assignee?.teamId ? await tx.select({ id: teams.leadAgentId }).from(teams)
-              .where(and(eq(teams.companyId, companyId), eq(teams.id, author.teamId))) : [];
-            if (assignee?.status === "active" && author?.status === "active" && assignee.teamId === author.teamId &&
-                (lead?.id === author.id || assignee.reportsToAgentId === author.id || (task.createdByKind === "agent" && task.createdById === author.id))) {
-              input = { ...input, initiatingAgentId: author.id };
-              agentId = assignee.id;
-            } else if (hooks.draft && !hooks.checkpoint) {
-              throw new ForbiddenError("Only the assignee or its supervisor can submit this task's decision.");
-            }
-          }
-        }
-        await hooks.validateScope?.(tx);
-        if (!input.effect && input.subject?.kind === "document") {
-          await requireIndependentReviewTask(tx, companyId, await findTask(tx, companyId, taskId));
-        }
-        if (!input.effect && input.subject?.kind === "document" && input.subject.documentId) {
-          const [canonical] = await tx.select({ id: documents.id }).from(documents).where(and(
-            eq(documents.companyId, companyId), eq(documents.id, input.subject.documentId),
-            eq(documents.ownerKind, "work_product"), eq(documents.key, WORK_PRODUCT_DELIVERABLE_KEY)));
-          if (canonical) throw new ConflictError("Use request_review with a product_checkpoint scope and the current revision for this deliverable.");
-        }
+        const decision = await resolveDecisionOwner(tx, companyId, taskId, submittingAgentId, submitted, hooks);
+        const { agentId } = decision;
+        let input = decision.input;
         const isReview = kind === "complete_task" || kind === "send_out";
         const threadId = hooks.draft?.threadId;
         let revision = isReview && threadId ? await currentDeliverableRevisionOfTask(tx, companyId, taskId) : null;
@@ -1418,31 +1381,12 @@ export function createInteractionService(deps: InteractionServiceDeps) {
           (hooks.draft?.expectedOwnerMessageId && !target?.handoff)) {
           throw new ConflictError("Read the latest owner message before returning this decision.", { code: "stale_review_return", threadId: targetThreadId, attemptId: hooks.draft?.expectedAttemptId });
         }
-        if (isReview && hooks.command?.kind === "review" && !revision) {
-          const attached = await taskReviewDocuments(tx, companyId, taskId);
-          const selectedId = hooks.draft?.revisionId;
-          if (!selectedId && attached.length > 1) throw new ValidationError("Choose the attached document to review. Give its current revision ID in draft.revisionId.");
-          const selected = selectedId ? attached.find(doc => doc.revisionId === selectedId) : attached[0];
-          if (selectedId && !selected) throw new ConflictError("This revision is not current on a document attached to the task.");
-          if (selected) {
-            await requireAttachable(tx, companyId, [selected.documentId], { kind: "agent", id: agentId });
-            input = { ...input, reviewedDocument: selected };
-          }
-        }
+        if (!revision) input = await pinDecisionMaterial(tx, companyId, taskId, input.effect ? agentId : submittingAgentId, input, hooks);
         if (kind === "complete_task") await assertVersionMediaWithin(tx, companyId, taskId);
         if (kind === "send_out") await assertSignOffMediaWithin(tx, companyId, taskId);
         await assertRequestFilesWithin(tx, companyId, taskId, submittingAgentId, input);
         await hooks.before?.(tx);
-        if (taskReview && input.reviewedDocument && hooks.draft && !revision) {
-          return authoredApproval(tx, companyId, agentId, taskId, runId, input, hooks.draft, hooks, command);
-        }
-        if (!input.effect && hooks.draft) {
-          const source = await pinApprovalSubject(tx, companyId, taskId, input);
-          if (source) {
-            if (!source.attached) throw new ConflictError("Use request_review with a product_checkpoint scope for this deliverable.");
-            await requireAttachable(tx, companyId, [source.pin.documentId], { kind: "agent", id: submittingAgentId });
-            input = { ...input, reviewedDocument: source.pin };
-          }
+        if (hooks.draft && (!input.effect || (decision.taskReview && input.reviewedDocument && !revision))) {
           return authoredApproval(tx, companyId, agentId, taskId, runId, input, hooks.draft, hooks, command);
         }
         if (!input.effect && !hooks.draft) {
