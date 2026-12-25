@@ -486,8 +486,7 @@ export async function authoredApprovals(db: Executor, companyId: string, taskId:
       sql`(${taskInteractions.payload}->'effect' is null or
            (${taskInteractions.payload}->'effect'->>'kind' = 'complete_task'
             and ${taskInteractions.payload}->'reviewedDocument' is not null
-            and ${taskInteractions.payload}->'reviewScope' is null
-            and ${taskInteractions.idempotencyKey} like 'approval:%'))
+            and ${taskInteractions.payload}->'reviewScope' is null))
           and ${taskInteractions.payload}->'ruleId' is null and ${taskInteractions.payload}->'amendment' is null`))
     .orderBy(desc(taskInteractions.createdAt), desc(taskInteractions.id));
 }

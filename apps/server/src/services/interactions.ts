@@ -1175,6 +1175,16 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       existing.row = locked;
     }
     const open = existing && await getOpenRequestAttempt(tx, existing.threadId);
+    // A fresh submission of the same attached document supersedes the
+    // obsolete attempt. Delivery retries returned above must keep their pin.
+    const prior = existing?.row.payload as ApprovePayload | undefined;
+    if (existing && open && !draft.threadId && prior?.effect?.kind === "complete_task" &&
+        input.effect?.kind === "complete_task" && input.reviewedDocument &&
+        prior.reviewedDocument?.documentId === input.reviewedDocument.documentId &&
+        prior.reviewedDocument.revisionId !== input.reviewedDocument.revisionId) {
+      draft = { ...draft, threadId: existing.threadId, expectedAttemptId: open.id };
+      hooks = { ...hooks, replacesAttemptId: open.id };
+    }
     if (hooks.replacesAttemptId && (!draft.threadId || open?.id !== hooks.replacesAttemptId || open.sourceId !== existing?.row.id || existing?.row.status !== "pending")) {
       throw new ConflictError("The approval you are replacing is no longer open");
     }
