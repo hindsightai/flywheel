@@ -2190,7 +2190,7 @@ it("a specialist saves independent results on a delegated task and completion pi
       const results = await read();
       if (results.length === 1) {
         expect(implicit.status).toBe(200);
-        expect((await implicit.json()).workProductId).toBe(results[0]!.id);
+        expect(await implicit.json()).toMatchObject({ workProductId: results[0]!.id, producerTaskId: job.id });
       } else {
         expect(implicit.status).toBe(400);
       }
@@ -2222,7 +2222,9 @@ it("a specialist saves independent results on a delegated task and completion pi
     const correction = { workProductId: first.id, baseRevisionId: first.approvedRevisionId,
       operationId: newId(), body: "Check both gates.", note: "Include the second entrance." };
     const revise = (key: Record<string, string>) => lab.request("PUT", "/api/v1/agents/me/deliverable", correction, key);
-    expect((await revise(headers)).status).toBe(409);
+    const rejected = await revise(headers);
+    expect(rejected.status).toBe(409);
+    expect(await rejected.json()).toMatchObject({ error: { details: { producerTaskId: job.id } } });
     await lab.services.tasks.patch(company.id, job.id, { status: "todo" }, actor);
     await lab.services.tasks.patch(company.id, job.id, { status: "in_progress" }, actor);
     const correctionHeaders = boundAgent(author.apiKey.token, (await startRun(lab, company.id, author.id, job.id)).id);

@@ -275,6 +275,7 @@ export const DeliverableWritePreconditions = z.object({
 });
 
 export const AgentDeliverableRead = z.object({
+  producerTaskId: Id.optional(),
   ownerDecisions: z.array(OwnerDecisionBaseline.extend({ id: Id, threadId: Id })).optional(),
   workProductId: Id,
   workProductTitle: z.string(),

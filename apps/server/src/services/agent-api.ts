@@ -387,13 +387,15 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
   }
 
   /** What `read_deliverable` and `write_deliverable` answer. A revision number shows that version's body. */
-  async function deliverableOf(p: AgentPrincipal, workProductId: string, revision?: number): Promise<DeliverableRead> {
+  async function deliverableOf(p: AgentPrincipal, product: { id: string; createdByTaskId: string | null; externalRef: string | null }, revision?: number): Promise<DeliverableRead> {
+    const workProductId = product.id;
     const detail = await deps.workProducts.get(p.companyId, workProductId);
     const deliverable = detail.deliverable;
     const currentRevisionId = deliverable?.revisions[0]?.id ?? null;
     const sameTeam = (await functionsOfItsTeam(db, p.companyId, p.agentId)).includes(detail.function.id);
     const decisions = sameTeam ? await productBaselines(db, p.companyId, workProductId) : [];
-    const result = { ...(decisions.length > 0 && { ownerDecisions: decisions }), workProductId, workProductTitle: detail.title, currentRevisionId, bodyRevisionId: currentRevisionId, deliverable };
+    const producerTaskId = sameTeam && product.externalRef?.startsWith(PREFIX) && product.createdByTaskId;
+    const result = { ...(producerTaskId && { producerTaskId }), ...(decisions.length > 0 && { ownerDecisions: decisions }), workProductId, workProductTitle: detail.title, currentRevisionId, bodyRevisionId: currentRevisionId, deliverable };
     if (!deliverable || revision === undefined || revision === deliverable.revisions[0]?.number) return result;
     const old = await deps.documents.revision(p.companyId, deliverable.documentId, revision);
     return { ...result, bodyRevisionId: old.id, deliverable: { ...deliverable, body: old.body } };
@@ -409,13 +411,14 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       file?: { path: string; sha256: string; kind: Artifact["kind"]; commit(tx: Executor): Promise<{ id: string }>; namesHash: boolean } }) {
     const locked = await findWorkProduct(tx, p.companyId, workProduct.id, { lock: true });
     if (!locked) throw new NotFoundError("Work product not found");
+    await assertItsTeam(p, locked.businessFunctionId, tx);
     const correction = !!locked.closedAt && locked.externalRef?.startsWith(PREFIX);
     if (locked.externalRef?.startsWith(PREFIX)) {
       const producer = p.taskId && locked.createdByTaskId === p.taskId && await findTask(tx, p.companyId, p.taskId);
       if (!producer || producer.assigneeId !== p.agentId || producer.assigneeKind !== "agent" ||
           producer.businessFunctionId !== locked.businessFunctionId || producer.status !== "in_progress" ||
           locked.sentOutAt || locked.finalPolicyId || locked.deliveryAuthorization)
-        throw new ConflictError("Edit this result from its original assignment. Reopen that task for corrections.");
+        throw new ConflictError("Edit this result from its original assignment. Reopen that task for corrections.", { producerTaskId: locked.createdByTaskId });
       if (locked.closedAt) {
         // A follow-up task cannot bypass a release or a reviewed delivery.
         // Only a new run on the reopened producer can correct internal text.
@@ -430,7 +433,6 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       await assertMay(p, locked, "writes its deliverable", tx);
     }
     if (locked.stopReason) throw new ConflictError("The server wrote no version. That work product is stopped.", { code: "work_product_stopped", workProductId: workProduct.id, stopReason: locked.stopReason });
-    await assertItsTeam(p, locked.businessFunctionId, tx);
     const doc = await findDocumentByOwnerKey(tx, p.companyId, "work_product", locked.id, WORK_PRODUCT_DELIVERABLE_KEY);
     const currentRevisionId = doc?.currentRevisionId ?? null;
     if (input.baseRevisionId === undefined || !input.operationId)
@@ -1370,7 +1372,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     /** `read_deliverable`: the work product's deliverable document and its versions, newest first. */
     async readDeliverable(p: AgentPrincipal, input: { workProductId?: string | undefined; revision?: number | undefined }): Promise<DeliverableRead> {
       const workProduct = await workProductOfCall(p, input.workProductId);
-      return deliverableOf(p, workProduct.id, input.revision);
+      return deliverableOf(p, workProduct, input.revision);
     },
 
     /**
@@ -1381,7 +1383,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       if (p.taskId && await assignmentPhase(db,p.companyId,p.taskId))
         throw new ConflictError("Use save_work_product on this assignment.");
       const explicit = input.additionalResult ? null : await workProductOfCall(p, input.workProductId);
-      const { receipt, id } = await db.transaction(async tx => {
+      const { receipt, target } = await db.transaction(async tx => {
         let target = explicit;
         if (!target) {
           if (!p.taskId || input.workProductId || input.baseRevisionId !== null || !input.title?.trim() || !input.operationId)
@@ -1407,11 +1409,11 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
             createdByTaskId: task.id, externalRef: ref, task: null, scheduled: null, sharedAssignment: true,
           })).workProduct;
         }
-        return { receipt: await writeDeliverableWithin(tx, p, target, input), id: target.id };
+        return { receipt: await writeDeliverableWithin(tx, p, target, input), target };
       });
       const version = await findRevisionById(db, p.companyId, receipt.revisionId);
       if (!version) throw new NotFoundError("Written revision not found");
-      return deliverableOf(p, id, version.revisionNumber);
+      return deliverableOf(p, target, version.revisionNumber);
     },
 
     async upsertDocument(p: BoundAgent, input: UpsertDocumentInput, write: Pick<DocumentWriteOptions, "reason"> = {}): Promise<DocumentDetail> {
