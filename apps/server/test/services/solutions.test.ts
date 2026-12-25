@@ -2186,6 +2186,14 @@ it("a specialist saves independent results on a delegated task and completion pi
       const result = await write();
       expect(result.status, await result.clone().text()).toBe(200);
       expect((await write()).status).toBe(200);
+      const implicit = await lab.request("GET", "/api/v1/agents/me/deliverable", undefined, headers);
+      const results = await read();
+      if (results.length === 1) {
+        expect(implicit.status).toBe(200);
+        expect((await implicit.json()).workProductId).toBe(results[0]!.id);
+      } else {
+        expect(implicit.status).toBe(400);
+      }
     }
     expect(await read()).toHaveLength(2);
     expect((await read()).every(x => !x.closedAt)).toBe(true);

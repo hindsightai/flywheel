@@ -3,7 +3,7 @@ import type { DeliveryAction } from "@hindsightai/shared";
 import { documents } from "@hindsightai/db";
 import { findCompanyById } from "../repos/companies";
 import { assignmentPhase } from "../repos/runs";
-import { priorFindings, REVIEW, directionHash, inspectDelivery, type ReviewRecord, SPEC, PREFIX, digest, deliveryInventory, deliveryDocument, type SpecRecord } from "./assignment-delivery";
+import { taskResults, priorFindings, REVIEW, directionHash, inspectDelivery, type ReviewRecord, SPEC, PREFIX, digest, deliveryInventory, deliveryDocument, type SpecRecord } from "./assignment-delivery";
 import { productBaselines } from "../repos/owner-decision-baselines";
 import { notifyOrganization } from "../repos/organization-notify";
 import { findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
@@ -377,7 +377,10 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
 
   /** The work product a deliverable call names, else the work product of the run's task. */
   async function workProductOfCall(p: AgentPrincipal, workProductId: string | undefined) {
-    const id = workProductId ?? (p.taskId ? ((await findTask(db, p.companyId, p.taskId))?.workProductId ?? null) : null);
+    const task = !workProductId && p.taskId ? await findTask(db, p.companyId, p.taskId) : null;
+    const results = task && !task.workProductId && !task.conversationAgentId ? await taskResults(db, task) : [];
+    if (results.length > 1) throw new ValidationError("This task has several results. Name one with workProductId.", { results });
+    const id = workProductId ?? task?.workProductId ?? results[0]?.id;
     if (!id) throw new ValidationError("Your task is not part of a work product. Name the work product with workProductId.", { fields: [{ path: "workProductId", message: "required when the task has no work product" }] });
     const workProduct = await findWorkProduct(db, p.companyId, id);
     if (!workProduct) throw new NotFoundError("Work product not found", { field: "workProductId", workProductId: id });
