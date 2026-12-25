@@ -149,3 +149,27 @@ Run the focused delivery suite, executor/session, skill, charter, package-upgrad
 - **Reuse the whole catalog charter.** This would preserve the most role detail, but also inject plan approval and staffing instructions into every direct run.
 - **Keep one generic charter and add more role-specific prompts.** The profile and revision history would still omit the responsibility. Changing the title or editing the charter could leave those prompts contradictory.
 - **Persist a mode on each agent.** One lead can answer an Inbox question, review an assignment and run a schedule in the same hour. An agent-level mode would require updates between runs and create races across tasks. The current task and review records already tell Flywheel what duty is active. The remaining lifecycle and work-product consolidation items should build on those records.
+
+## Operator procedure
+
+Run from `apps/server` in a shell with `FLYWHEEL_DATABASE_URL` pointing at the intended database. Supply the organization and business function UUIDs. The command never scans other functions.
+
+```sh
+pnpm exec tsx scripts/migrate-agent-charters.ts "$company" "$function_id"
+```
+
+Preview reports counts and agent IDs. Only `convert` rows are eligible. Investigate `mismatch`, `missing-document`, `missing-role` and `invalid-responsibility` before rollout. The `ownership` group includes ordinary specialists and leads whose original assignment cannot be proven. Edited, reverted or previously converted charters stay in `history`. Initial non-default prose stays in `custom`. Check skipped leads for obsolete instructions manually. The renderer respects the stored text even when it resembles old instructions.
+
+Drain workers at a run boundary. Keep the JSON receipt from each application. The command checks eligibility again under lock. Use a new receipt filename on each run.
+
+```sh
+pnpm exec tsx scripts/migrate-agent-charters.ts "$company" "$function_id" --apply > "$receipt"
+```
+
+Each `converted` entry records the agent, old revision and new revision. Verify the new identity and restart workers with the matching renderer. An installed package without a responsibility receives the neutral charter. To adopt new role text later, use the normal package upgrade process.
+
+For a rollback, drain workers again and use the `newRevisionId` of the conversion to restore. The command appends a revision only when that exact migration is still current. It leaves subsequent edits in place. Restore the matching worker version before resuming.
+
+```sh
+pnpm exec tsx scripts/migrate-agent-charters.ts "$company" "$function_id" --rollback "$new_revision_id"
+```
