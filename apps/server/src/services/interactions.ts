@@ -1209,7 +1209,13 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       await closeRequestAttemptForSource(tx, companyId, { kind: "interaction", id: existing.row.id }, "superseded", "replaced");
       await repo.updateInteraction(tx, existing.row.id, { status: "withdrawn", resolvedAt: new Date() }, "pending");
     }
-    const unpublished = !existing && await unpublishedTaskApproval(tx, companyId, taskId, agentId, input);
+    if (input.effect?.kind === "complete_task" && !existing) {
+      const task = await findTask(tx, companyId, taskId);
+      if (!task || task.status === "cancelled" || task.status === "done") {
+        throw new ConflictError("This assignment is closed. Deliver the result without reopening the task for review.");
+      }
+    }
+    const unpublished = !existing && !input.effect && await unpublishedTaskApproval(tx, companyId, taskId, agentId, input);
     if (unpublished && unpublished.status !== "pending") {
       return { ...repo.toTaskInteraction(unpublished), disposition: "already_closed" as const };
     }
@@ -1321,7 +1327,11 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         let input = submitted;
         let agentId = submittingAgentId;
         if (input.amendment && (!hooks.draft?.threadId || input.effect)) throw new ConflictError("Propose an amendment in the accepted decision's conversation.");
-        if (!input.effect) {
+        // Permission and task-document review share a decision owner. Product
+        // gates and send-out effects keep their own scoped authorization.
+        const taskReview = kind === "complete_task" && hooks.command?.kind === "review" &&
+          !input.reviewScope && !!hooks.draft && !hooks.draft.threadId;
+        if (!input.effect || taskReview) {
           // Legacy submissions without a message share the assignment lock with authored sends.
           await lockCompany(tx, companyId);
           const task = await lockTask(tx, companyId, taskId);
@@ -1413,6 +1423,9 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         if (kind === "send_out") await assertSignOffMediaWithin(tx, companyId, taskId);
         await assertRequestFilesWithin(tx, companyId, taskId, submittingAgentId, input);
         await hooks.before?.(tx);
+        if (taskReview && input.reviewedDocument && hooks.draft && !revision) {
+          return authoredApproval(tx, companyId, agentId, taskId, runId, input, hooks.draft, hooks, command);
+        }
         if (!input.effect && hooks.draft) {
           const source = await pinApprovalSubject(tx, companyId, taskId, input);
           if (source) {
