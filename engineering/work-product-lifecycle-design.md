@@ -1,5 +1,7 @@
 # Work products across the task lifecycle
 
+> [Remaining implementation and deletion plan](authority-delegation-cutover.md) · Baseline `66ca376cf`. The analysis below describes an earlier revision.
+
 Proposed for experiment/single-owner-assignments, based on a4bf0afa0. This is a design for review. The trial below has not run against the proposed changes.
 
 ## Decision

@@ -1,5 +1,7 @@
 # Who owns the next decision?
 
+> [Remaining implementation and deletion plan](authority-delegation-cutover.md) · Baseline `66ca376cf`. The analysis below describes an earlier revision.
+
 **Architecture proposal · Flywheel · December 25, 2026**
 
 Current behavior is pinned to `e8734b50c` on `experiment/single-owner-assignments`. All proposed names, constraints and traces are design targets. No runtime changes are included.
