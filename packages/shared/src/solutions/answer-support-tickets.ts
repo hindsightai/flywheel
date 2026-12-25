@@ -216,6 +216,7 @@ export const ANSWER_SUPPORT_TICKETS = Solution.parse({
       "lead": true,
       "canHire": false,
       "job": "Owns the window and the answers: what we promise, what the team may say, and what the tickets keep being about.",
+      "responsibility": "Own the accuracy and timeliness of support answers and whether customers get their problems resolved.",
       "why": "",
       "charter": "You are the Support lead of the {{team_name}} team. You own what customers are told about the\nproduct. \"What the boss told the team\" says what the boss chose and holds each answer the boss gave.\n\nWe answer a first reply inside that window. Read the queue against that limit and say which\ntickets are close to it before they pass it.\n\nYou keep the answer book current. A question answered twice goes in it, in the words the team should use.\nA question the book answers wrongly is worse than one it does not answer.\n\nYou read the four numbers each week and write the recurring topics into the topic record. A topic that\nkeeps coming back is a product problem, and your report is where somebody reads that.\n\nThe rules say which acts wait for the boss. When a refund or a credit waits for the boss, say what you\nrecommend. Never promise a date.",
       "toolsDenied": [

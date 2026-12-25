@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import legacyReleases from "./legacy-catalog-releases.json";
 import { describe, expect, it, vi } from "vitest";
-import { SOLUTIONS, compilePackage } from "@hindsightai/shared";
+import { SOLUTIONS, compilePackage, DEFAULT_LEAD_RESPONSIBILITY, initialRoleCharter } from "@hindsightai/shared";
 import { shippedPackage, shippedPackages } from "../src/shipped-packages";
 import * as packageReader from "../src/package-reader";
 import { solutionSkills } from "../src/catalog";
@@ -11,6 +11,14 @@ describe("shipped package parity", () => {
     const skill = compilePackage(shippedPackage(alias)!).skills["writing-the-north-star"]!;
     expect(skill.files[0]!.body).toContain("Leave guesses in your research.");
     expect(skill.files[0]!.body).not.toContain("as your guess");
+  });
+  it("keeps the last pre-responsibility release usable without injecting planning instructions", () => {
+    const prior = shippedPackage("hindsight/answer-support-tickets@1.0.1")!;
+    expect(prior.digest).toBe("648a790cb3ff11281d051bfa749c20b6128d92b29a0ad46a9762a1d5f799b099");
+    const role = compilePackage(prior).solution.roles.find(r => r.lead)!;
+    expect(role).not.toHaveProperty("responsibility");
+    expect(initialRoleCharter(role, {}, "direct")).toBe(DEFAULT_LEAD_RESPONSIBILITY);
+    expect(initialRoleCharter(role, {}, "configured")).toContain(role.job);
   });
   it("loads all current catalog aliases from release directories", () => {
     const aliases = new Set(shippedPackages().map(p => p.definition.key));

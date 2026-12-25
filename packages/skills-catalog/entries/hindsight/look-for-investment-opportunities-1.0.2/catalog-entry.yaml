@@ -1,0 +1,48 @@
+apiVersion: catalog.hindsight/v1
+id: hindsight/look-for-investment-opportunities
+version: 1.0.2
+definition: definitions/team.yaml
+skills:
+  screening-an-opportunity-and-writing-the-memo:
+    source: hindsight/look-for-investment-opportunities@1.0.1#skills/screening-an-opportunity-and-writing-the-memo
+    releaseDigest: 5da20a4c615ffeabc404d7f89c62b79f231b7ea89b10a45227bcd49e7ae7c31a
+  what-is-normal-in-investment-scouting:
+    source: hindsight/look-for-investment-opportunities@1.0.1#skills/what-is-normal-in-investment-scouting
+    releaseDigest: 5da20a4c615ffeabc404d7f89c62b79f231b7ea89b10a45227bcd49e7ae7c31a
+  researching-before-the-plan:
+    source: hindsight/shared-skills@1.0.0#skills/researching-before-the-plan
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  writing-the-north-star:
+    source: hindsight/planning-skills@1.0.15#skills/writing-the-north-star
+    releaseDigest: 8567c6a864a28be2fa91a6c551a2c147d313f959c815d74cb4cfad42772c3998
+  writing-the-first-plan:
+    source: hindsight/planning-skills@1.0.15#skills/writing-the-first-plan
+    releaseDigest: 8567c6a864a28be2fa91a6c551a2c147d313f959c815d74cb4cfad42772c3998
+  changing-the-plan:
+    source: hindsight/shared-skills@1.0.0#skills/changing-the-plan
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  changing-how-the-team-works:
+    source: hindsight/shared-skills@1.0.0#skills/changing-how-the-team-works
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  keeping-hypotheses:
+    source: hindsight/shared-skills@1.0.0#skills/keeping-hypotheses
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  planning-the-schedule-of-a-goal:
+    source: hindsight/shared-skills@1.0.0#skills/planning-the-schedule-of-a-goal
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  reviewing-the-strategy:
+    source: hindsight/shared-skills@1.0.0#skills/reviewing-the-strategy
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  working-in-a-browser:
+    source: hindsight/shared-skills@1.0.0#skills/working-in-a-browser
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+documents:
+  the-rules:
+    source: hindsight/look-for-investment-opportunities@1.0.1#documents/the-rules
+    releaseDigest: 5da20a4c615ffeabc404d7f89c62b79f231b7ea89b10a45227bcd49e7ae7c31a
+  pass-record:
+    source: hindsight/look-for-investment-opportunities@1.0.1#documents/pass-record
+    releaseDigest: 5da20a4c615ffeabc404d7f89c62b79f231b7ea89b10a45227bcd49e7ae7c31a
+  source-record:
+    source: hindsight/look-for-investment-opportunities@1.0.1#documents/source-record
+    releaseDigest: 5da20a4c615ffeabc404d7f89c62b79f231b7ea89b10a45227bcd49e7ae7c31a
