@@ -2235,6 +2235,12 @@ it("a specialist saves independent results on a delegated task and completion pi
     expect(await read()).toHaveLength(2);
     expect((await read()).find(w => w.id === first.id)).toMatchObject({ approvedRevisionId: version, sentOutAt: null });
     const [updated] = await lab.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.workProductId, first.id));
-    expect(updated?.evidenceKey).toContain(version);
+    // The original outcome remains the subject of the lookback. Corrections
+    // must not generate another whole-product review, even on reconciliation.
+    const original = receipts.find(r => r.workProductId === first.id)!;
+    expect(updated?.generation).toBe(original.generation);
+    expect(updated?.evidenceKey).toBe(original.evidenceKey);
+    const { captureLookbackWithin } = await import("../../src/services/work-product-lookbacks");
+    expect(await lab.db.transaction(tx => captureLookbackWithin(tx, first))).toBe(false);
   } finally { await lab.close(); }
 });

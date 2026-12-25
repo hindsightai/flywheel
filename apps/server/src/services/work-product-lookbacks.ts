@@ -1,3 +1,4 @@
+import { PREFIX } from "../repos/assignment-review";
 import { productDecisionRefs } from "./feedback-decisions";
 import { completedOutcome, workOutcomeSql } from "../repos/work-outcomes";
 import { currentAccount } from "./terminal-work-account";
@@ -82,8 +83,13 @@ export async function captureLookbackWithin(tx: Executor, product: Pick<WorkProd
     const previousOutcome = previous.terminalOutcome === "sent_out" ? "handed_over"
       : previous.terminalOutcome === "closed" ? "completed" : previous.terminalOutcome;
     const laterConfirmation = !!reviewed?.reviewedAt && !!result.confirmedAt && Date.parse(result.confirmedAt) > reviewed.reviewedAt.getTime();
+    // A reopened producer can correct an internal result without delivering
+    // it again. Keep the receipt pinned to the original closure. Publication,
+    // a new observation or a new closure still creates its own generation.
+    const internalCorrection = work.externalRef?.startsWith(PREFIX) && terminalOutcome === "completed" &&
+      !work.finalPolicyId && !work.sentOutAt && !work.deliveryAuthorization && !result.confirmedAt && !row.observationId;
     if (previousOutcome === terminalOutcome && previous.closedAt.getTime() === closedAt.getTime() && !laterConfirmation
-      && (prior.evidenceKey === null || prior.evidenceKey === evidenceKey)) {
+      && (internalCorrection || prior.evidenceKey === null || prior.evidenceKey === evidenceKey)) {
       const changed = prior.retiredReason === "outcome_unverified" || prior.closedAt.getTime() !== closedAt.getTime() || prior.terminalOutcome !== terminalOutcome;
       if (apply && (prior.evidenceKey === null || changed)) {
         await tx.update(workProductLookbacks).set({ terminalOutcome, closedAt, evidenceKey,
