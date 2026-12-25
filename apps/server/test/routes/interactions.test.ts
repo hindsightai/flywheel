@@ -202,7 +202,7 @@ describe("agent-authored request conversations", () => {
       { kind: "user", id: ctx.operator.id })).teamId : (await createTeam(ctx, companyId, { name: "Purchasing", slug: "purchasing" })).id;
     await ctx.db.update(agents).set({ teamId }).where(eq(agents.id, agent.id));
     const original = kind === "catalog" ? "Compare the two research approaches." : "Source the order from the regional supplier.";
-    const owner = { kind: "agent" as const, id: agent.id };
+    const owner = { kind: "agent" as const, id: agent.id, runId: (await startRun(ctx, companyId, agent.id, task.id)).id };
     const ask = (content: string, turn: Record<string, unknown> = {}, options: Record<string, unknown> = {}, documentId?: string, documentType = "direction") =>
       ctx.request("POST", "/api/v1/agents/me/approvals", {
         title: "Choose the direction", decisionKey: "direction-choice", taskIds: [task.id],
@@ -753,7 +753,7 @@ describe("one material decision across permission and review", () => {
     const { companyId, agent, task } = await scene(true);
     const auth = boundAgent(agent.apiKey.token, (await startRun(ctx, companyId, agent.id, task.id)).id);
     const doc = await ctx.services.documents.create(companyId, { ownerKind: "task", ownerId: task.id,
-      title: "Supplier recommendation", key: "recommendation", body: "Order one pallet." }, { kind: "agent", id: agent.id });
+      title: "Supplier recommendation", key: "recommendation", body: "Order one pallet." }, { kind: "agent", id: agent.id, runId: (await startRun(ctx, companyId, agent.id, task.id)).id });
     const response = await ctx.request("POST", "/api/v1/agents/me/approvals", {
       taskIds: [task.id], title: "Approve the recommendation", decisionScope: "exact_material",
       subject: { kind: "document", documentId: doc.id, title: doc.title, body: "Order twelve pallets.", previousBody: null },
@@ -780,13 +780,14 @@ describe("one material decision across permission and review", () => {
       const { companyId, agent, task } = await scene(requireAcceptance);
       const auth = boundAgent(agent.apiKey.token, (await startRun(ctx, companyId, agent.id, task.id)).id);
       const doc = await ctx.services.documents.create(companyId, { ownerKind: "task", ownerId: task.id,
-        title: "Supplier recommendation", key: "recommendation", body: "Start with one pallet." }, { kind: "agent", id: agent.id });
+        title: "Supplier recommendation", key: "recommendation", body: "Start with one pallet." }, { kind: "agent", id: agent.id, runId: (await startRun(ctx, companyId, agent.id, task.id)).id });
       const draft = () => ({ subject: "Supplier decision", body: "Can we use this version?", deliveryKey: newId() });
       let permissionAuth = auth;
       if (order === "concurrent") {
         const supervisor = await hireAgent(ctx, companyId, { role: "engineer", name: "Supervisor" }) as typeof agent;
         await ctx.db.update(agents).set({ reportsToAgentId: supervisor.id }).where(eq(agents.id, agent.id));
-        permissionAuth = boundAgent(supervisor.apiKey.token, (await startRun(ctx, companyId, supervisor.id, task.id)).id);
+        const oversight = await createTask(ctx, companyId, { title: "Review supplier options", assignee: { kind: "agent", id: supervisor.id } });
+        permissionAuth = boundAgent(supervisor.apiKey.token, (await startRun(ctx, companyId, supervisor.id, oversight.id)).id);
       }
       const permission = () => ctx.request("POST", "/api/v1/agents/me/approvals", {
         taskIds: [task.id], title: "Approve the recommendation", decisionScope: "exact_material",
