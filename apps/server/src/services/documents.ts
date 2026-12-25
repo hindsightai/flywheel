@@ -25,11 +25,12 @@ import {
 } from "@hindsightai/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
-import { ConflictError, DomainError, NotFoundError, ValidationError } from "../errors";
+import { ForbiddenError, ConflictError, DomainError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import { findCompanyById, lockCompany } from "../repos/companies";
 import * as repo from "../repos/documents";
+import { lockRun } from "../repos/runs";
 import { findTask } from "../repos/tasks";
 import { CHARTER_TOO_LONG, isCharter, keepCharterInStep } from "./charter";
 import { oneSentence } from "../runtime/prompt/safe-text";
@@ -204,8 +205,16 @@ export function createDocumentService(deps: DocumentServiceDeps) {
     await tx.select({ id: workProducts.id }).from(workProducts).where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, found.ownerId))).for("update");
   }
 
-  async function requireLockedCompany(tx: Executor, companyId: string): Promise<void> {
+  async function lockForWrite(tx: Executor, companyId: string, actor: RequestActor): Promise<void> {
     if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Organization not found", { companyId });
+    // A correction may target another task. Serialize against the originating
+    // run's revocation, including requests authenticated before cancellation.
+    if (actor.kind === "agent" && actor.runId) {
+      const origin = await lockRun(tx, actor.runId);
+      if (!origin || origin.companyId !== companyId || origin.status !== "running" || origin.cancelRequestedAt) {
+        throw new ForbiddenError("This run is no longer active", { code: "run_not_active", runId: actor.runId });
+      }
+    }
   }
 
   async function load(executor: Executor, companyId: string, id: string): Promise<repo.DocumentRow> {
@@ -247,7 +256,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
     const key = keyFor(input);
     guardRecord(input.ownerKind,key,options.deliveryRecord);
     assertWithinLimit({ ownerKind: input.ownerKind, key }, input.body);
-    await requireLockedCompany(tx, companyId);
+    await lockForWrite(tx, companyId, actor);
     await validateOwner(tx, companyId, input.ownerKind, input.ownerId);
     const id = newId();
     try {
@@ -290,7 +299,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
     const canonical = input.ownerKind === "work_product" && input.key === WORK_PRODUCT_DELIVERABLE_KEY;
     if (canonical) await tx.select({ id: workProducts.id }).from(workProducts)
       .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, input.ownerId))).for("update");
-    await requireLockedCompany(tx, companyId);
+    await lockForWrite(tx, companyId, actor);
     const found = await repo.findDocumentByOwnerKey(tx, companyId, input.ownerKind, input.ownerId, input.key);
     const baselines = canonical && actor.kind === "agent" ? await productBaselines(tx, companyId, input.ownerId, "enforce") : [];
     assertProtectedSelection(baselines, { body: input.body });
@@ -337,7 +346,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
   async function reviseWith(companyId: string, id: string, next: string | ((current: string) => string), summary: string | undefined, actor: RequestActor, options: DocumentWriteOptions): Promise<DocumentDetail> {
     const row = await db.transaction(async (tx) => {
       await lockOwningWorkProduct(tx, companyId, id);
-      await requireLockedCompany(tx, companyId);
+      await lockForWrite(tx, companyId, actor);
       const doc = await repo.lockDocument(tx, companyId, id);
       if (!doc) throw new NotFoundError("Document not found", { companyId, documentId: id });
       guardRecord(doc.ownerKind,doc.key);
@@ -429,7 +438,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
     async restore(companyId: string, id: string, revisionNumber: number, actor: RequestActor, baseRevisionId?: string): Promise<DocumentDetail> {
       const row = await db.transaction(async (tx) => {
         await lockOwningWorkProduct(tx, companyId, id);
-        await requireLockedCompany(tx, companyId);
+        await lockForWrite(tx, companyId, actor);
         const doc = await repo.lockDocument(tx, companyId, id);
         if (!doc) throw new NotFoundError("Document not found", { companyId, documentId: id });
         if (doc.ownerKind === "work_product" && doc.key === WORK_PRODUCT_DELIVERABLE_KEY) await assertDeliverableBase(tx, doc.currentRevisionId, baseRevisionId);
@@ -477,7 +486,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
      * It stays uncapped on purpose: the boss's answers land here, and an answer of the boss is never refused for its size.
      */
     async appendWithin(tx: Executor, companyId: string, id: string, text: string, summary: string, actor: RequestActor): Promise<void> {
-      await requireLockedCompany(tx, companyId);
+      await lockForWrite(tx, companyId, actor);
       const row = await repo.lockDocument(tx, companyId, id);
       if (!row) throw new NotFoundError("Document not found", { companyId, documentId: id });
       const current = row.currentRevisionId ? await repo.findRevisionById(tx, companyId, row.currentRevisionId) : null;

@@ -103,8 +103,6 @@ export interface TaskServiceDeps {
   /** The one place that decides which governance cause a task shows: a clear here resolves only what moved and restates the rest. */
   governance: GovernanceBlockers;
   wakes: WakeService;
-  /** A task moved to cancelled: the run service (Task 9) cancels any run on it. Called after the transaction commits. */
-  onTaskCancelled?: ((companyId: string, taskId: string) => Promise<void>) | undefined;
   /**
    * P5b channels: a task bound to a Slack thread has a person reading it. Called after the comment's own
    * transaction commits, from `addComment` only — never from `addCommentInTx`, which is the path a message
@@ -303,6 +301,15 @@ export function createTaskService(deps: TaskServiceDeps) {
     if (refusal) throw new ConflictError(refusal, { code: "checkpoint_unanswered", taskId: task.id });
   }
 
+  // Revocation and task state commit together. The executor already observes
+  // cancelRequestedAt. Reopening the task cannot restore an old run's authority.
+  async function revokeTaskRuns(tx: Executor, companyId: string, taskId: string) {
+    await tx.update(runs).set({ cancelRequestedAt: new Date() }).where(and(
+      eq(runs.companyId, companyId), eq(runs.taskId, taskId),
+      inArray(runs.status, ["queued", "running"]), isNull(runs.cancelRequestedAt),
+    ));
+  }
+
   /**
    * A task closed (done or cancelled): wake the parent's agent when this was its last open child, and the agent of every
    * task this one blocked that now has no other open blocker (clearing its `dependency` reason and `blocked` status).
@@ -315,6 +322,7 @@ export function createTaskService(deps: TaskServiceDeps) {
      * The parent then sat in To do with nothing queued. A second delivery of the same finish has the same stamp,
      * so it still makes one wake.
      */
+    if (closed.status === "cancelled") await revokeTaskRuns(tx, companyId, closed.id);
     const finish = `${closed.id}@${(closed.completedAt ?? closed.updatedAt).toISOString()}`;
     await deps.blockers.clear(tx, { companyId, taskId: closed.id, resolvedBy: actor.kind === "user" ? "operator" : "run_advanced" });
     // A done task keeps the questions that did not stop it, so the boss can still answer them.
@@ -1298,7 +1306,6 @@ export function createTaskService(deps: TaskServiceDeps) {
         const refused = Object.keys(patch).filter((key) => !AGENT_PATCH_FIELDS.has(key));
         if (refused.length > 0) throw new ForbiddenError(`An agent cannot change ${refused.join(", ")} on a task.`, { fields: refused });
       }
-      let cancelled = false;
       let held: TaskHold | null = null;
       let askedOwner: string | null = null;
       const write = async (tx: Tx) => {
@@ -1490,6 +1497,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         // Wake triggers, after the writes so the gates read the new state.
         // A re-save of the same assignee changes nothing, so it wakes nobody.
         const assigneeChanged = changes.assigneeKind !== undefined && !(current.assigneeKind === updated.assigneeKind && current.assigneeId === updated.assigneeId);
+        if (assigneeChanged && !isClosed(updated.status)) await revokeTaskRuns(tx, companyId, id);
         if (assigneeChanged && updated.assigneeKind === "agent" && updated.assigneeId && !isClosed(updated.status) && updated.status !== "scheduled") {
           const previousAgent = current.assigneeKind === "agent" ? current.assigneeId : null;
           await deps.wakes.enqueue(tx, {
@@ -1511,7 +1519,6 @@ export function createTaskService(deps: TaskServiceDeps) {
           if (wakeId) await deps.wakes.enqueue(tx, { companyId, agentId: wakeId, taskId: id, reason: "scheduled_start", detail: statusActivityId ?? id, requestedBy: actor, payload: { mutation: "patch" } });
         }
         if (changes.status !== undefined && isClosed(updated.status)) {
-          cancelled = updated.status === "cancelled";
           await onClosed(tx, companyId, updated, actor, current.status);
         }
         return (await repo.findTask(tx, companyId, id)) ?? updated;
@@ -1525,7 +1532,6 @@ export function createTaskService(deps: TaskServiceDeps) {
       }
       // The comment and the wake are committed, and so is the rest of the patch. The refusal comes after.
       if (askedOwner) throw new ConflictError(askedOwner, { code: "next_task_asked", taskId: id });
-      if (cancelled && deps.onTaskCancelled) await deps.onTaskCancelled(companyId, id);
       return repo.toTask(row);
     },
 

@@ -56,11 +56,11 @@ export function createPrincipalResolver(db: Database, currentUser: CurrentUserRe
         // A malformed id is answered here, not by Postgres (whose uuid error would be a 500).
         if (!Id.safeParse(runHeader).success) throw new ForbiddenError("The run named by x-flywheel-run-id is not running for this agent", { code: "run_not_active", runId: runHeader });
         const [run] = await db
-          .select({ id: runs.id, status: runs.status, taskId: runs.taskId })
+          .select({ id: runs.id, status: runs.status, taskId: runs.taskId, cancelRequestedAt: runs.cancelRequestedAt })
           .from(runs)
           .where(and(eq(runs.id, runHeader), eq(runs.agentId, found.agent.id), eq(runs.companyId, found.agent.companyId)))
           .limit(1);
-        if (!run || run.status !== "running") throw new ForbiddenError("The run named by x-flywheel-run-id is not running for this agent", { code: "run_not_active", runId: runHeader });
+        if (!run || run.cancelRequestedAt || run.status !== "running") throw new ForbiddenError("The run named by x-flywheel-run-id is not running for this agent", { code: "run_not_active", runId: runHeader });
         if (distributed && found.key.purpose === "run") {
           const leases = await db.execute(sql`select 1 from flywheel.run_worker_leases
             where run_id = ${runHeader} and agent_key_id = ${found.key.id} and expires_at > clock_timestamp()`);
