@@ -260,13 +260,17 @@ it("hands a saved article to a fresh reviewer through the real wake queue and st
       await end();
       expect(await findSession(lab.db, made.agentIds[0]!, made.taskIds[0]!)).toMatchObject({ sessionId: "turn-" + (i * 2 + 1) });
       const review = await start(i * 2 + 2);
+      const state = await review({ action: "read_delivery" });
+      if (i) expect(state.review.correction).toEqual({ assessment: "Missing access hours.", changedKeys: ["article"] });
       await review({ action: "read_delivery", key: "article" });
-      expect((await review({ action: "record_delivery_review", decision: "changes", assessment: "Missing access hours." })).status).toBe(
+      expect((await review({ action: "record_delivery_review", decision: "changes", affectedKeys: ["article"], assessment: "Missing access hours." })).status).toBe(
         i ? "unresolved" : "changes",
       );
       await end();
       expect(await findSession(lab.db, made.agentIds[0]!, made.taskIds[0]!)).toBeNull();
     }
+    const thread = await lab.db.select().from(taskComments).where(eq(taskComments.taskId, made.introductionTaskId!));
+    expect(thread.filter(note => note.body.includes("Missing access hours."))).toMatchObject([{ deliveredWork: null }]);
     const history = await lab.db.select({ result: runs.result }).from(runs).where(eq(runs.taskId, made.taskIds[0]!)).orderBy(runs.createdAt);
     const records = history.map(r => r.result?.execution);
     expect(records).toMatchObject([

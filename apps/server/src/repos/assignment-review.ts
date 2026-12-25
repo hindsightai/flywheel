@@ -10,6 +10,8 @@ export const ReviewRecord = z.object({
   ownerRun: z.string().min(1),
   reviewerRun: z.string().optional(),
   assessment: z.string().optional(),
+  correction: z.object({ assessment: z.string(), changedKeys: z.array(z.string()) }).optional(),
+  remainingProductIds: z.array(z.string()).optional(),
   corrections: z.number().int().nonnegative(),
   direction: z.string().min(1),
   snapshot: z.string().min(1),

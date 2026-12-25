@@ -1,10 +1,16 @@
-import { newId, taskComments, tasks, type Executor } from "@hindsightai/db";
+import { inboxSubjects, newId, taskComments, tasks, type Executor } from "@hindsightai/db";
 import type { DeliverySpecV1 } from "@hindsightai/shared";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { insertComment } from "../repos/task-comments";
 import type { TaskRow } from "../repos/tasks";
 
 export type Released = NonNullable<typeof taskComments.$inferSelect.deliveredWork>[number];
+
+export async function deliveryThread(tx: Executor, task: TaskRow) {
+  const [thread] = await tx.select({ taskId: inboxSubjects.taskId }).from(inboxSubjects)
+    .where(and(eq(inboxSubjects.companyId, task.companyId), eq(inboxSubjects.assignmentId, task.id)));
+  return thread;
+}
 
 // The caller holds the assignment lock. A coordinator can have zero outputs
 // of its own even when its specialists delivered or corrected several items.
@@ -36,4 +42,16 @@ export async function notifyDelivery(tx: Executor, task: TaskRow, taskId: string
     .where(and(eq(tasks.companyId, task.companyId), eq(tasks.id, taskId)));
   await insertComment(tx, { id: newId(), ...author, deliveredWork,
     body: correction ? "I updated the work below. Reply here with any feedback." : "Your work is ready. Reply here with anything you’d like me to change." });
+}
+
+// An exhausted review is a status update, never a release or an approval.
+// Only the assignment's own recipient thread may receive its findings.
+export async function notifyDeliveryGap(tx: Executor, task: TaskRow, assessment: string) {
+  if (!task.assigneeId) return;
+  const thread = await deliveryThread(tx, task);
+  if (!thread) return;
+  await insertComment(tx, {
+    id: newId(), companyId: task.companyId, taskId: thread.taskId, authorKind: "agent", authorId: task.assigneeId,
+    body: `I paused delivery because the review still found a problem.\n\n${assessment}\n\nReply here to give the team new direction.`,
+  });
 }

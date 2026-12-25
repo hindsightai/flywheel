@@ -1,3 +1,5 @@
+import { notifyDeliveryGap } from "./delivery-receipt";
+import { beginReview, requestCorrections } from "./delivery-review";
 import { authorizeMutation, mutationTransaction, revokeTaskRuns } from "../auth/run-authority";
 import { resolveProducer, validateResultWrite, workProductOfCall } from "./result-writer";
 import { producerOf, sourceIds, validateSources } from "../repos/task-results";
@@ -712,18 +714,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
           const info = await inspectDelivery(tx, task, inventory);
           if (previous?.status === "reviewing" && previous.snapshot === info.snapshot)
             return { generation: previous.generation, status: previous.status };
-          if (previous?.status === "unresolved" && previous.direction === info.direction)
-            throw new ConflictError("Unresolved delivery. Record the gap and wait for guidance.");
-          const generation = (previous?.generation ?? 0) + 1;
-          const result = await persist({
-            ...info,
-            status: "reviewing",
-            generation,
-            ownerRun: p.runId,
-            corrections: previous?.direction === info.direction ? previous.corrections : 0,
-            reads: {},
-          });
-          await wake("delivery-review:" + taskId + ":" + generation);
+          const result = await persist(beginReview(info, previous ?? null, p.runId));
+          await wake("delivery-review:" + taskId + ":" + result.generation);
           return result;
         }
         if (input.action === "record_delivery_review") {
@@ -732,15 +724,9 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
           const direction = await directionHash(tx, task);
           if (previous.direction !== direction) throw new ConflictError("User direction changed. Reread and request a fresh review.");
           if (input.decision === "changes") {
-            const corrections = previous.corrections + 1;
-            const result = await persist({
-              ...previous,
-              reviewerRun: p.runId,
-              assessment: input.assessment,
-              status: corrections > 1 ? "unresolved" : "changes",
-              corrections,
-            });
-            if (corrections === 1) await wake("delivery-correction:" + taskId + ":" + previous.generation);
+            const result = await persist(requestCorrections(previous, p.runId, input.assessment, input.affectedKeys));
+            if (result.status === "changes") await wake("delivery-correction:" + taskId + ":" + previous.generation);
+            else await notifyDeliveryGap(tx, task, input.assessment);
             return result;
           }
           const info = await inspectDelivery(tx, task, inventory);
