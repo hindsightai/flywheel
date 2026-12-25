@@ -285,3 +285,15 @@ describe("a document with a cap", () => {
     expect(await messageOf(await edit(asked.id, { note: "More.", append: "y".repeat(20) }))).toBe("This document holds at most 1,000 characters. It is for: Why it worked? Put how a stage is done in the skill of that stage.");
   });
 });
+
+it("revokes a canceled correction run even when the destination belongs to another task", async () => {
+  const target = await createTask(ctx, companyId, { title: "Original draft" });
+  const doc = await aDocument(BODY, target.id);
+  const actor = { kind: "agent" as const, id: writer.id, runId: auth["x-flywheel-run-id"]! };
+  await ctx.services.tasks.patch(companyId, task.id, { status: "cancelled" }, operator());
+  expect((await upsert({ ownerKind: "task", ownerId: target.id, key: doc.key, title: doc.title, body: "stale" })).status).toBe(403);
+  expect((await edit(doc.id, { note: "stale", append: "more" })).status).toBe(403);
+  // A request that authenticated before the cancellation still reaches the writer.
+  await expect(ctx.services.documents.revise(companyId, doc.id, { body: "late" }, actor)).rejects.toThrow(/active|cancel/i);
+  expect(await revisionCount(doc.id)).toBe(1);
+});
