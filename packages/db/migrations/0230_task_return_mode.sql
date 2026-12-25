@@ -43,7 +43,7 @@ BEGIN
   FROM flywheel.tasks c
   WHERE c.status NOT IN ('done','cancelled') AND (
     (c.return_mode IS NULL AND (c.parent_task_id IS NOT NULL OR
-      (c.created_by_kind = 'agent' AND c.assignee_kind = 'agent' AND c.created_by_id <> c.assignee_id
+      (c.created_by_kind = 'agent' AND (c.assignee_kind IS DISTINCT FROM 'agent' OR c.created_by_id IS DISTINCT FROM c.assignee_id)
        AND NOT c.waits_for_stage)))
     OR (c.return_mode = 'parent' AND NOT EXISTS (
       SELECT 1 FROM flywheel.tasks p WHERE p.id = c.parent_task_id AND p.company_id = c.company_id

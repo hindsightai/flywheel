@@ -1,6 +1,6 @@
 import { taskResults as resultBindings } from "@hindsightai/db";
 import { revokeTaskRuns } from "../auth/run-authority";
-import { returnDelegation } from "./delegation";
+import { assertNoOutstandingReturns, checkCoordinator, completeDelegation } from "./delegation";
 import { researchSourceInstructions, requireResearchRead, validateResearchSource, type ResearchPermissions } from "./task-research-source";
 import { finishAssignment, taskResults } from "./assignment-delivery";
 import { createHash } from "node:crypto";
@@ -12,6 +12,7 @@ import { alias } from "drizzle-orm/pg-core";
 import type {
   Actor,
   BlockedReasonCode,
+  DelegationTransfer,
   SourceTrust,
   Task,
   TaskActivity,
@@ -266,19 +267,22 @@ export function createTaskService(deps: TaskServiceDeps) {
     return { identifier: `${company.taskKey}-${company.nextTaskNumber}`, issuingNamespaceId: null };
   }
 
-  /** Spec §5: parent and child share a company; a task cannot be its own parent or descendant. Call under the company lock when `taskId` is set. */
-  async function validateParent(tx: Executor, companyId: string, taskId: string | null, parentId: string): Promise<void> {
-    if (parentId === taskId) throw new ConflictError("A task cannot be its own parent", { field: "parentTaskId" });
-    if (!(await repo.findTask(tx, companyId, parentId))) {
+  /** Spec §5: parent and child share a company; a task cannot be its own parent or descendant. Call under the company lock when moving existing children. */
+  async function validateParent(tx: Executor, companyId: string, childIds: string[], parentId: string, required: boolean) {
+    if (childIds.includes(parentId)) throw new ConflictError("A task cannot be its own parent", { field: "parentTaskId" });
+    const parent = await repo.lockTask(tx, companyId, parentId);
+    if (!parent) {
       throw new NotFoundError("Parent task not found in this organization", { field: "parentTaskId", parentTaskId: parentId });
     }
-    if (taskId) {
-      const rows = (await repo.listTaskParents(tx, companyId)).map((row) => ({ id: row.id, parentId: row.parentTaskId }));
+    if (!childIds.length) return parent;
+    const rows = (await repo.listTaskParents(tx, companyId)).map((row) => ({ id: row.id, parentId: row.parentTaskId }));
+    for (const taskId of childIds) {
       if (wouldCreateCycle(taskId, parentId, rows)) {
         throw new ConflictError("This parent would make the task its own ancestor", { field: "parentTaskId", parentTaskId: parentId });
       }
-      await assertNoDependencyCycle(tx, companyId, taskId, parentId);
+      if (required) await assertNoDependencyCycle(tx, companyId, taskId, parentId);
     }
+    return parent;
   }
 
   /**
@@ -302,8 +306,41 @@ export function createTaskService(deps: TaskServiceDeps) {
     if (refusal) throw new ConflictError(refusal, { code: "checkpoint_unanswered", taskId: task.id });
   }
 
+  async function retireReturns(tx: Executor, companyId: string, parentId: string, actor: RequestActor, deleting = false) {
+    for (const child of await repo.lockChildren(tx, companyId, parentId, deleting ? "all" : "returns")) {
+      const after = deleting ? null : parentId;
+      await repo.updateTask(tx, companyId, child.id, { parentTaskId: after, returnMode: "record" });
+      await record(tx, companyId, child.id, actor, { kind: "parent_changed",
+        data: { before: parentId, after, returnMode: "record", reason: deleting ? "Coordinator deleted" : "Coordinator cancelled" } });
+    }
+  }
+
+  // A historical closure may have no recorded decision. Never silently turn that
+  // delegation into independent work just because migration preserved its history.
+  async function prepareReopen(tx: Executor, task: repo.TaskRow, actor: RequestActor | null) {
+    if (task.returnMode === "parent" && task.parentTaskId) {
+      const parent = await repo.lockTask(tx, task.companyId, task.parentTaskId);
+      // A correction after delivery keeps its producer link. It creates no new
+      // obligation for a coordinator whose own work is already finished.
+      if (parent && isClosed(parent.status)) {
+        await repo.updateTask(tx, task.companyId, task.id, { returnMode: "record" });
+        await record(tx, task.companyId, task.id, actor, { kind: "parent_changed", data: {
+          before: parent.id, after: parent.id, returnMode: "record", reason: "Correction after coordinator closed",
+        } });
+      } else checkCoordinator(parent, task);
+      return;
+    }
+    const delegated = task.createdByKind === "agent" && !task.waitsForStage &&
+      (task.assigneeKind !== "agent" || task.assigneeId !== task.createdById);
+    if (!task.parentTaskId && !delegated) return;
+    const [decision] = await tx.select({ id: taskActivity.id }).from(taskActivity).where(and(
+      eq(taskActivity.companyId, task.companyId), eq(taskActivity.taskId, task.id),
+      inArray(taskActivity.kind, ["created", "parent_changed"]), sql`${taskActivity.data} ? 'returnMode'`)).limit(1);
+    if (!decision) throw new ConflictError("Choose a return destination before reopening this historical task.", { taskId: task.id, field: "returnMode" });
+  }
+
   /**
-   * A task closed (done or cancelled): wake the parent's agent when this was its last open child, and the agent of every
+   * A task closed (done or cancelled): wake the parent's agent when this was its last required child, and the agent of every
    * task this one blocked that now has no other open blocker (clearing its `dependency` reason and `blocked` status).
    * A done task of a work product can move it on (spec 2026-11-03, rule 4).
    */
@@ -314,7 +351,10 @@ export function createTaskService(deps: TaskServiceDeps) {
      * The parent then sat in To do with nothing queued. A second delivery of the same finish has the same stamp,
      * so it still makes one wake.
      */
-    if (closed.status === "cancelled") await revokeTaskRuns(tx, companyId, closed.id);
+    if (closed.status === "cancelled") {
+      await revokeTaskRuns(tx, companyId, closed.id);
+      await retireReturns(tx, companyId, closed.id, actor);
+    }
     const finish = `${closed.id}@${(closed.completedAt ?? closed.updatedAt).toISOString()}`;
     await deps.blockers.clear(tx, { companyId, taskId: closed.id, resolvedBy: actor.kind === "user" ? "operator" : "run_advanced" });
     // A done task keeps the questions that did not stop it, so the boss can still answer them.
@@ -343,6 +383,8 @@ export function createTaskService(deps: TaskServiceDeps) {
     }
     // A cancelled setup task owes nothing. Done goes through the setup service, which starts the function itself.
     if (closed.status === "cancelled" && deps.setup) await deps.setup.startFunctionIfNothingOwed(tx, companyId, closed.businessFunctionId);
+    const stageTaskId = closed.status === "done" ? await afterWorkProductTaskDone(tx, companyId, closed, actor) : null;
+    const dependencyTaskIds = new Set<string>();
     for (const blocked of await relations.listBlockedByTask(tx, companyId, closed.id)) {
       if (blocked.assigneeKind !== "agent" || !blocked.assigneeId || isClosed(blocked.status)) continue;
       const stillOpen = await relations.listOpenBlockersForTask(tx, companyId, blocked.id);
@@ -363,13 +405,19 @@ export function createTaskService(deps: TaskServiceDeps) {
       const hold = await deps.governance.release(tx, { companyId, taskId: blocked.id, codes: REVISION_WAIT_CODES, resolvedBy: actor.kind === "user" ? "operator" : "run_advanced" });
       if (hold) continue;
       await unblockStatus(tx, companyId, blocked.id, actor);
+      dependencyTaskIds.add(blocked.id);
+      // Stage entry already assigned this exact task. Keep the dependency
+      // release and its audit cause, without a second queue entry.
+      if (stageTaskId === blocked.id) continue;
       const sentBack = await sentBackHeldBy(tx, companyId, blocked.id, blocked.assigneeId);
       await deps.wakes.enqueue(tx, { companyId, agentId: blocked.assigneeId, taskId: blocked.id, reason: "dependency_cleared", detail: finish, requestedBy: actor, payload: { blockerTaskId: closed.id, ...(sentBack ? { sentBack } : {}) } });
     }
-    // The next owner already receives the assignment. A second, taskless run for
-    // the filer would act on the same handoff without the new task's conversation.
-    const handedOn = closed.status === "done" && await afterWorkProductTaskDone(tx, companyId, closed, actor);
-    await returnDelegation(tx, deps.wakes, closed, actor, finish, handedOn);
+    const result = await completeDelegation(tx, deps.wakes, closed, actor, finish, { stageTaskId, dependencyTaskIds });
+    if (result.kind === "transferred") {
+      await record(tx, companyId, result.taskId, actor, { kind: "unblocked", data: {
+        childTaskId: closed.id, reasons: [...result.via, closed.status === "cancelled" ? "cancelled" : "children_completed"],
+      } });
+    }
     // Part 3: the task of a getting-started step. Done moves the step on, and a cancel opens the step again.
     if (deps.setup?.stepTaskClosedWithin) await deps.setup.stepTaskClosedWithin(tx, companyId, closed, before);
   }
@@ -487,15 +535,15 @@ export function createTaskService(deps: TaskServiceDeps) {
    * With two or more forward transitions, the stage owner chooses. The owner is woken with no task, because the
    * done task wakes nobody, and the payload names the work product and the stages it can go to.
    */
-  async function afterWorkProductTaskDone(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor): Promise<boolean> {
+  async function afterWorkProductTaskDone(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor): Promise<string | null> {
     if (!closed.workProductId) {
       await finishAssignment(tx, closed, actor, deps.moves, deps.openDeliveryFile);
-      return false;
+      return null;
     }
     const move = await deps.moves.afterTaskDoneWithin(tx, closed, actor);
-    if (move) return move.openedTask?.assignee?.kind === "agent" && move.workProduct.stageId !== closed.workProductStageId;
+    if (move) return move.openedTask?.assignee?.kind === "agent" && move.workProduct.stageId !== closed.workProductStageId ? move.openedTask.id : null;
     const choice = await choiceAfterDoneWithin(tx, closed);
-    if (!choice?.stage.ownerAgentId) return false;
+    if (!choice?.stage.ownerAgentId) return null;
     await deps.wakes.enqueue(tx, {
       companyId,
       agentId: choice.stage.ownerAgentId,
@@ -514,7 +562,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         },
       },
     });
-    return false;
+    return null;
   }
 
   async function clearInapplicableCapacityWait(tx: Executor, task: repo.TaskRow, reassigned: boolean) {
@@ -649,7 +697,9 @@ export function createTaskService(deps: TaskServiceDeps) {
    * has just said yes. The agent's own resolution stays when it gave one. The approval's sentence fills it otherwise.
    */
   async function sendOutWithin(tx: Executor, companyId: string, taskId: string, resolution: string, by: Actor, winningInteractionId?: string): Promise<void> {
-    const current = await load(tx, companyId, taskId);
+    const current = await repo.lockTask(tx, companyId, taskId);
+    if (!current) throw new NotFoundError("Task not found", { companyId, taskId });
+    await assertNoOutstandingReturns(tx, current);
     if (current.status === "done") throw new ConflictError("That task is already done", { taskId });
     if (current.status === "cancelled") throw new ConflictError("That task was cancelled, so it does not go out", { taskId });
     // An approval on a preview also lands here, and that work has not gone out. So the mark asks where the done leads.
@@ -671,8 +721,9 @@ export function createTaskService(deps: TaskServiceDeps) {
    * A task already done or cancelled is left as it is, and the answer is false.
    */
   async function doneWithin(tx: Executor, companyId: string, taskId: string, resolution: string, by: Actor, options: { sentBack?: boolean; winningInteractionId?: string } = {}): Promise<boolean> {
-    const current = await repo.findTask(tx, companyId, taskId);
+    const current = await repo.lockTask(tx, companyId, taskId);
     if (!current || isClosed(current.status)) return false;
+    await assertNoOutstandingReturns(tx, current);
     await requireResearchRead(tx, current, deps.researchPermissions?.current);
     // A send-back finishes the task that sent the work back. That is not the end of a step, so no checkpoint is owed.
     if (!options.sentBack) await refuseUnansweredCheckpoint(tx, companyId, current, by);
@@ -696,7 +747,7 @@ export function createTaskService(deps: TaskServiceDeps) {
    * A task already done or cancelled is left as it is, and the answer is false.
    */
   async function cancelWithin(tx: Executor, companyId: string, taskId: string, by: Actor, resolution: string | null = null, winningInteractionId?: string): Promise<boolean> {
-    const current = await repo.findTask(tx, companyId, taskId);
+    const current = await repo.lockTask(tx, companyId, taskId);
     if (!current || isClosed(current.status)) return false;
     const updated = await repo.updateTask(tx, companyId, taskId, { status: "cancelled", completedAt: null, waitingOn: null, waitingSince: null, ...(resolution ? { resolution } : {}) });
     if (!updated) return false;
@@ -780,7 +831,7 @@ export function createTaskService(deps: TaskServiceDeps) {
             ? { results: await taskResults(tx, row) }
             : {}),
           parent: parent ? repo.toTaskSummary(parent) : null,
-          children: children.map((child) => ({ ...repo.toTaskSummary(child), waitsFor: childBlockers.filter((pair) => pair.taskId === child.id).map((pair) => pair.blockerId) })),
+          children: children.map((child) => ({ ...repo.toTaskSummary(child), returnMode: child.returnMode, waitsFor: childBlockers.filter((pair) => pair.taskId === child.id).map((pair) => pair.blockerId) })),
           relations: relationRows.map(relations.toTaskRelation),
           blockingChain: chain.map((step) => ({
             id: step.id,
@@ -810,7 +861,8 @@ export function createTaskService(deps: TaskServiceDeps) {
    * queued comment is already the wake (Task 7's deliverQueued).
    */
   async function addCommentInTx(tx: Executor, companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor | null, options: AddCommentOptions = {}): Promise<TaskComment> {
-    const task = await load(tx, companyId, taskId);
+    const task = await repo.lockTask(tx, companyId, taskId);
+    if (!task) throw new NotFoundError("Task not found", { companyId, taskId });
     const addressed = input.privateReply;
     let mailKind: typeof taskComments.$inferInsert.mailKind = options.mailKind;
     if (addressed || (task.conversationAgentId && actor?.kind === "agent")) {
@@ -869,6 +921,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     if (isClosed(task.status)) {
       const reopener = !silent && actor?.kind === "user" ? await agentToReopenFor(tx, companyId, task) : null;
       if (!reopener) return comments.toTaskComment(inserted);
+      await prepareReopen(tx, task, actor);
       await repo.updateTask(tx, companyId, taskId, { status: "todo", completedAt: null });
       const activityId = await record(tx, companyId, taskId, actor, { kind: "status_changed", data: { before: task.status, after: "todo", reopenedBy: "comment", commentId: inserted.id } });
       await deps.wakes.enqueue(tx, { companyId, agentId: reopener, taskId, reason: "reopened", detail: activityId, requestedBy: actor, payload: { commentIds: [inserted.id] } });
@@ -1008,14 +1061,18 @@ export function createTaskService(deps: TaskServiceDeps) {
     // PRD 4.4: a scheduled task starts at its time. The schedule gives the time, so a scheduled task with none is refused.
     if (input.status === "scheduled" && !extra.startsAt) throw new ValidationError(SCHEDULED_NEEDS_START, { field: "status" });
     await validateActor(tx, deps.tenancy, companyId, input.assignee, "assignee");
-    if (input.parentTaskId) await validateParent(tx, companyId, null, input.parentTaskId);
+    // The product stage already waits for its own steps. A companion carries
+    // a distinct return only when the caller asks for one.
+    const stageStep = !!(input.workProductId || extra.workProduct) && !input.delegateResearch;
+    const returnMode = input.returnMode ?? (input.parentTaskId && !stageStep ? "parent" : "record");
+    if (input.parentTaskId) await lockCompany(tx, companyId);
+    const parent = input.parentTaskId ? await validateParent(tx, companyId, [], input.parentTaskId, returnMode === "parent") : null;
     const joined = !extra.workProduct && input.workProductId ? await workProductOf(tx, companyId, input.workProductId, input.businessFunctionId ?? null) : null;
     const linked = extra.workProduct ?? joined;
     const linkedFunctionId = joined?.businessFunctionId ?? null;
     // A child names no function of its own, so it works for its parent's function. A work product names its own function.
-    const parent = input.parentTaskId ? await repo.findTask(tx, companyId, input.parentTaskId) : null;
     if (input.delegateResearch) {
-      if (!parent?.requiredSource || (input.requiredSource && !isDeepStrictEqual(parent.requiredSource, input.requiredSource)))
+      if (returnMode !== "parent" || !parent?.requiredSource || (input.requiredSource && !isDeepStrictEqual(parent.requiredSource, input.requiredSource)))
         throw new ValidationError("Delegate research from a parent with a required source and keep its question.");
       input = { ...input, requiredSource: parent.requiredSource };
     }
@@ -1027,6 +1084,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     const parentTaskId = input.parentTaskId ?? null;
     const assigneeActor: Actor | null = input.assignee;
     const explicitTeamId = input.teamId ?? parent?.teamId ?? null;
+    if (returnMode === "parent") checkCoordinator(parent, { teamId: explicitTeamId ?? work.teamId, businessFunctionId: work.businessFunctionId });
     let ownerTeam = work.teamId ?? parent?.teamId ?? null;
     if (!ownerTeam && parent?.issuingNamespaceId) {
       const [origin] = await tx.select({ teamId: taskNamespaces.teamId }).from(taskNamespaces)
@@ -1059,6 +1117,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       assigneeKind: assignee.kind,
       assigneeId: assignee.id,
       parentTaskId,
+      returnMode,
       dueDate: input.dueDate,
       createdByKind: extra.createdBy?.kind ?? actor?.kind ?? null,
       createdById: extra.createdBy?.id ?? actor?.id ?? null,
@@ -1090,7 +1149,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     if (input.documentIds && input.documentIds.length > 0) await attachDocumentsWithin(tx, companyId, id, input.documentIds, extra.routineRunId ? null : toActor(actor?.kind ?? null, actor?.id ?? null));
     await record(tx, companyId, id, actor, {
       kind: "created",
-      data: { identifier, status: input.status, priority: input.priority, assignee: assigneeActor,
+      data: { identifier, status: input.status, priority: input.priority, assignee: assigneeActor, parentTaskId, returnMode,
         ...(actor?.kind === "user" && input.requireAcceptance && { requireAcceptance: true }),
         ...(extra.assignmentMode && { assignmentMode: extra.assignmentMode }),
         ...(extra.directAssignment && { directAssignment: true }),
@@ -1184,11 +1243,19 @@ export function createTaskService(deps: TaskServiceDeps) {
       }
       let held: TaskHold | null = null;
       let askedOwner: string | null = null;
+      const requested = patch;
       const write = async (tx: Tx) => {
-        // Re-parenting is serialized per company so two concurrent moves cannot close a cycle; other edits need no lock.
-        if (patch.parentTaskId !== undefined && !(await lockCompany(tx, companyId))) throw new NotFoundError("Organization not found", { companyId });
-        const asked = options.transaction || patch.status === "done" || patch.status === "todo" || patch.requiredSource !== undefined ? await repo.lockTask(tx, companyId, id) : await load(tx, companyId, id);
+        // A lock retry starts from the request, never a prior attempt's adjusted status or hold.
+        let patch = requested;
+        held = null;
+        askedOwner = null;
+        // Parent changes also take the company lock so concurrent moves cannot close a cycle.
+        if ((patch.parentTaskId !== undefined || patch.returnMode !== undefined) && !(await lockCompany(tx, companyId))) throw new NotFoundError("Organization not found", { companyId });
+        const asked = await repo.lockTask(tx, companyId, id);
         if (!asked) throw new NotFoundError("Task not found", { companyId, taskId: id });
+        if (patch.status === "done" && asked.status !== "done") await assertNoOutstandingReturns(tx, asked);
+        const reopening = isClosed(asked.status) && patch.status !== undefined && !isClosed(patch.status);
+        if (reopening && patch.returnMode === undefined && patch.parentTaskId === undefined) await prepareReopen(tx, asked, actor);
         // A parallel reviewer can have read "done" before another review
         // reopened this task. Never demote the writer that has since started.
         if (actor.kind === "agent" && actor.runId && patch.status === "todo" && !patch.assignee && asked.status === "in_progress") {
@@ -1348,10 +1415,21 @@ export function createTaskService(deps: TaskServiceDeps) {
           changes.waitingSince = null;
         }
         if (patch.resolution !== undefined && patch.resolution !== asked.resolution) changes.resolution = patch.resolution;
-        if (patch.parentTaskId !== undefined && patch.parentTaskId !== current.parentTaskId) {
-          if (patch.parentTaskId !== null) await validateParent(tx, companyId, id, patch.parentTaskId);
-          changes.parentTaskId = patch.parentTaskId;
-          events.push({ kind: "parent_changed", data: { before: current.parentTaskId, after: patch.parentTaskId } });
+        if (patch.parentTaskId !== undefined || patch.returnMode !== undefined) {
+          const after = patch.parentTaskId === undefined ? current.parentTaskId : patch.parentTaskId;
+          const returnMode = patch.returnMode ?? (!after ? "record" : current.parentTaskId ? current.returnMode : "parent");
+          const parent = after ? await validateParent(tx, companyId, [id], after, returnMode === "parent") : null;
+          if (returnMode === "parent" && (!parent || !isClosed(statusAfter))) checkCoordinator(parent, { ...current, ...changes });
+          if (after !== current.parentTaskId || returnMode !== current.returnMode || reopening) {
+            changes.parentTaskId = after;
+            changes.returnMode = returnMode;
+            events.push({ kind: "parent_changed", data: { before: current.parentTaskId, after, returnMode, reason: "Operator changed return destination" } });
+          }
+        }
+        if (changes.businessFunctionId !== undefined && !isClosed(statusAfter)) {
+          const next = { ...current, ...changes };
+          if (next.returnMode === "parent" && next.parentTaskId) checkCoordinator(await repo.lockTask(tx, companyId, next.parentTaskId), next);
+          for (const child of await repo.lockChildren(tx, companyId, id, "returns")) checkCoordinator(next, child);
         }
         if (patch.documentIds !== undefined) {
           const filerOrHolder = (current.createdByKind === "agent" && current.createdById === actor.id) || (current.assigneeKind === "agent" && current.assigneeId === actor.id);
@@ -1405,8 +1483,9 @@ export function createTaskService(deps: TaskServiceDeps) {
         }
         return (await repo.findTask(tx, companyId, id)) ?? updated;
       };
-      const row = options.transaction ? await write(options.transaction) : patch.parentTaskId !== undefined
-        ? await retryOnLockConflict(() => db.transaction(write, { isolationLevel: "serializable" })) : await db.transaction(write);
+      const changingParent = patch.parentTaskId !== undefined || patch.returnMode !== undefined;
+      const row = options.transaction ? await write(options.transaction) :
+        await retryOnLockConflict(() => db.transaction(write, changingParent ? { isolationLevel: "serializable" } : undefined));
       if (held) {
         const hold: TaskHold = held;
         if (hold.preparation) throw new ConflictError(hold.refusal, { code: "review_material_required", ...hold.preparation, taskId: id });
@@ -1448,6 +1527,30 @@ export function createTaskService(deps: TaskServiceDeps) {
         await removeRelationWithin(tx, companyId, hold.id, actor);
         await restateDependency(tx, companyId, taskId, actor, "discussion:" + hold.id);
       }
+    },
+
+    /** The caller locks the company and authenticates the active coordinating run in this transaction. */
+    async transferDelegationWithin(tx: Executor, companyId: string, successorId: string, input: DelegationTransfer, actor: RequestActor) {
+      const before = input.expectedParentTaskId;
+      if (before === successorId) throw new ConflictError("Select a separate coordinating task.");
+      const source = await repo.lockTask(tx, companyId, before);
+      if (!source || isClosed(source.status) || source.assigneeKind !== actor.kind || source.assigneeId !== actor.id) {
+        throw new ForbiddenError("Only the active coordinator can transfer its returns.");
+      }
+      const children = await repo.lockChildren(tx, companyId, before, "returns");
+      const outstandingTaskIds = children.map(child => child.id);
+      if (!children.length || !isDeepStrictEqual([...input.childTaskIds].sort(), outstandingTaskIds)) {
+        throw new ConflictError("Transfer all outstanding returns together.", { outstandingTaskIds });
+      }
+      const target = await validateParent(tx, companyId, outstandingTaskIds, successorId, true);
+      checkCoordinator(target, source);
+      for (const child of children) {
+        checkCoordinator(target, child);
+        await repo.updateTask(tx, companyId, child.id, { parentTaskId: successorId, returnMode: "parent" });
+        await record(tx, companyId, child.id, actor, { kind: "parent_changed",
+          data: { before, after: successorId, returnMode: "parent", reason: input.reason } });
+      }
+      return { childTaskIds: outstandingTaskIds };
     },
 
     /** A review can release only the author task its own open task directly blocks. */
@@ -1649,7 +1752,9 @@ export function createTaskService(deps: TaskServiceDeps) {
     async remove(companyId: string, id: string, actor: RequestActor): Promise<void> {
       await requireCompany(companyId);
       await db.transaction(async (tx) => {
-        const gone = await load(tx, companyId, id);
+        const gone = await repo.lockTask(tx, companyId, id);
+        if (!gone) throw new NotFoundError("Task not found", { companyId, taskId: id });
+        await retireReturns(tx, companyId, id, actor, true);
         for (const relation of await relations.listRelationsForTask(tx, companyId, id)) {
           const survivor = relation.taskId === id ? relation.relatedTaskId : relation.taskId;
           await record(tx, companyId, survivor, actor, {

@@ -122,7 +122,7 @@ describe("tool catalog", () => {
   it("lists the P2 tool set with unique names, each with a declared claim set and a side-effect class", () => {
     expect(CATALOG.map((t) => t.name)).toEqual([
       "me", "inbox", "list_agents", "get_agent", "list_tasks", "get_task", "get_task_context", "list_comments", "list_documents", "get_document", "list_document_revisions", "read_document_review", "respond_to_review_comment",
-      "create_task", "update_task", "cancel_task", "create_work_product", "move_work_product", "record_review", "stop_work_product", "list_work_products", "find_similar_work", "read_similar_work", "get_work_memory_context", "write_work_memory_source", "record_work_summary", "get_feedback_context", "record_feedback_decision", "read_feedback_decision", "reflect_on_feedback_decisions", "read_lookback_source", "reflect_on_lookbacks", "complete_lookback", "reconcile_publication", "record_work_product_evidence", "manage_work_definition", "configure_work_product_evidence", "get_work_product", "update_work_product", "request_delivery_review", "record_delivery_review", "read_delivery", "set_delivery_spec", "save_work_product", "read_deliverable", "write_deliverable", "checkout_task", "release_task", "reply_to_message", "add_comment", "report_progress", "upsert_document", "edit_document", "change_charter", "attach_file", "read_task_file", "hand_over", "suggest_tasks", "request_task_changes", "request_review", "block_task", "set_dependencies", "schedule_wake", "reassign_task", "hire_agent", "retire_agent", "create_team", "create_function", "install_catalog_entry", "ask_user_questions", "reply_to_request", "withdraw_question", "request_approval",
+      "create_task", "update_task", "cancel_task", "create_work_product", "move_work_product", "record_review", "stop_work_product", "list_work_products", "find_similar_work", "read_similar_work", "get_work_memory_context", "write_work_memory_source", "record_work_summary", "get_feedback_context", "record_feedback_decision", "read_feedback_decision", "reflect_on_feedback_decisions", "read_lookback_source", "reflect_on_lookbacks", "complete_lookback", "reconcile_publication", "record_work_product_evidence", "manage_work_definition", "configure_work_product_evidence", "get_work_product", "update_work_product", "request_delivery_review", "record_delivery_review", "read_delivery", "set_delivery_spec", "save_work_product", "read_deliverable", "write_deliverable", "checkout_task", "release_task", "reply_to_message", "add_comment", "report_progress", "upsert_document", "edit_document", "change_charter", "attach_file", "read_task_file", "hand_over", "suggest_tasks", "request_task_changes", "request_review", "block_task", "set_dependencies", "schedule_wake", "transfer_delegation", "reassign_task", "hire_agent", "retire_agent", "create_team", "create_function", "install_catalog_entry", "ask_user_questions", "reply_to_request", "withdraw_question", "request_approval",
       "request_credential", "request_access", "list_access_requests", "recheck_access_request", "acknowledge_access_answer", "classify_access_request", "verify_access", "list_connections",
       "propose_rule",
       "write_plan",
@@ -1032,6 +1032,19 @@ describe("work products and their tasks", () => {
     await update.call(z.object(update.input).parse({ workProductId: "wp1", title: null, fields: { "where-we-win": "Recall across sessions." } }), api, env);
     expect(calls).toEqual([{ method: "PATCH", path: "/api/v1/agents/me/work-products/wp1", body: { fields: { "where-we-win": "Recall across sessions." } } }]);
     expect(update.description).toContain("The identity field does not change.");
+  });
+
+  it("uses a separate, claimed command for all outstanding returns", async () => {
+    const { calls, api } = record();
+    const move = tool("transfer_delegation");
+    expect(move.claims).toEqual(["delegation:tasks:assign"]);
+    const successorTaskId = "12345678-1234-4234-8234-123456789010";
+    const body = { expectedParentTaskId: "12345678-1234-4234-8234-123456789011",
+      childTaskIds: ["12345678-1234-4234-8234-123456789012"], reason: "Reconcile the inventory." };
+    const args = z.object(move.input);
+    expect(args.safeParse({ successorTaskId, ...body, childTaskIds: [] }).success).toBe(false);
+    await move.call(args.parse({ successorTaskId, ...body }), api, env);
+    expect(calls).toEqual([{ method: "POST", path: `/api/v1/agents/me/tasks/${successorTaskId}/transfer-delegation`, body }]);
   });
 
   it("distinguishes default parent, explicit top-level work and a real parent ID", () => {

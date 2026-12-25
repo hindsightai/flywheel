@@ -31,7 +31,10 @@ describe("DELETE .../tasks/{id}", () => {
     const res = await ctx.request("DELETE", `${base()}/tasks/${doomed.id}`);
     expect(res.status).toBe(204);
     expect((await ctx.request("GET", `${base()}/tasks/${doomed.id}`)).status).toBe(404);
-    expect((await (await ctx.request("GET", `${base()}/tasks/${child.id}`)).json()).parentTaskId).toBeNull();
+    expect(await (await ctx.request("GET", `${base()}/tasks/${child.id}`)).json()).toMatchObject({ parentTaskId: null, returnMode: "record" });
+    expect(await ctx.db.select().from(taskActivity).where(eq(taskActivity.taskId, child.id))).toContainEqual(expect.objectContaining({
+      kind: "parent_changed", data: { before: doomed.id, after: null, returnMode: "record", reason: "Coordinator deleted" },
+    }));
 
     expect((await ctx.db.select().from(taskComments)).map((row) => row.id)).toEqual([survivorComment.id]);
     expect(await ctx.db.select().from(taskRelations)).toHaveLength(0);

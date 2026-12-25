@@ -2358,3 +2358,50 @@ it("retains reserved prefixes, counters and issued task links when projects reti
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+it("0230 refuses unresolved delegations and live filer wakes, preserving history and timed wakes on retry", async () => {
+  const dir = await migrationsThrough(229);
+  const old = await createTestDatabase({ fresh: true, suffix: "delegation", dir });
+  try {
+    const org = newId(), lead = newId(), worker = newId(), parent = newId(), child = newId(), legacy = newId(), wake = newId(), timer = newId();
+    await old.sql`insert into flywheel.companies(id,name,slug,task_key,settings) values (${org},'Example','example','EX','{}')`;
+    await old.sql`insert into flywheel.agents(id,company_id,slug,name,title,avatar_seed) values
+      (${lead},${org},'lead','Lead','Lead','l'), (${worker},${org},'worker','Worker','Worker','w')`;
+    await old.sql`insert into flywheel.tasks(id,company_id,identifier,title,parent_task_id,created_by_kind,created_by_id,assignee_kind,assignee_id) values
+      (${parent},${org},'EX-1','Reconcile',null,null,null,'agent',${lead}),
+      (${child},${org},'EX-2','Count',${parent},'agent',${lead},'agent',${worker}),
+      (${legacy},${org},'EX-3','Unknown',null,'agent',${lead},'agent',${worker})`;
+    await expect(migrate(old.db)).rejects.toMatchObject({ cause: { message: expect.stringContaining(legacy) } });
+    await old.sql`update flywheel.tasks set parent_task_id=${parent} where id=${legacy}`;
+    await old.sql`insert into flywheel.agent_wakeup_requests(id,company_id,agent_id,task_id,reason,status,payload,idempotency_key,not_before) values
+      (${wake},${org},${lead},null,'children_completed','deferred','{"filedTasks":[]}','legacy',null),
+      (${timer},${org},${lead},${parent},'scheduled','pending','{}','later','2030-01-01T12:00:00Z')`;
+    await expect(migrate(old.db)).rejects.toMatchObject({ cause: { message: expect.stringContaining(wake) } });
+    const run = newId();
+    await old.sql`insert into flywheel.runs(id,company_id,agent_id,wake_id,scope,invocation_source,status,harness)
+      values (${run},${org},${lead},${wake},'company','children_completed','scheduled_retry','fake')`;
+    await old.sql`update flywheel.agent_wakeup_requests set status='claimed',run_id=${run} where id=${wake}`;
+    await expect(migrate(old.db)).rejects.toMatchObject({ cause: { message: expect.stringContaining(wake) } });
+    await old.sql`update flywheel.runs set status='completed' where id=${run}`;
+    const setup = newId(), ongoing = newId();
+    await old.sql`insert into flywheel.tasks(id,company_id,identifier,title,parent_task_id,status) values
+      (${setup},${org},'EX-4','Setup',null,'done'), (${ongoing},${org},'EX-5','Recurring inventory check',${setup},'todo')`;
+    await expect(migrate(old.db)).rejects.toMatchObject({ cause: { message: expect.stringContaining(ongoing) } });
+    await old.sql`alter table flywheel.tasks add column return_mode text`;
+    await old.sql`update flywheel.tasks set return_mode='record' where id=${ongoing}`;
+    await old.sql`update flywheel.tasks set parent_task_id=${legacy} where id=${parent}`;
+    await expect(migrate(old.db)).rejects.toMatchObject({ cause: { message: expect.stringContaining("cycle") } });
+    await old.sql`update flywheel.tasks set parent_task_id=null where id=${parent}`;
+    await migrate(old.db);
+    await migrate(old.db);
+    expect(await old.sql`select return_mode from flywheel.tasks order by identifier`).toEqual([
+      { return_mode: "record" }, { return_mode: "parent" }, { return_mode: "parent" }, { return_mode: "record" }, { return_mode: "record" },
+    ]);
+    expect(await old.sql`select payload from flywheel.agent_wakeup_requests where id=${wake}`).toEqual([{ payload: { filedTasks: [] } }]);
+    expect(await old.sql`select not_before = '2030-01-01T12:00:00Z'::timestamptz as preserved from flywheel.agent_wakeup_requests where id=${timer}`).toEqual([{ preserved: true }]);
+    await expect(old.sql`update flywheel.tasks set return_mode='parent' where id=${parent}`).rejects.toMatchObject({ code: "23514" });
+  } finally {
+    await old.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

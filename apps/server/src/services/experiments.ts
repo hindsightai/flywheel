@@ -8,7 +8,6 @@ import * as repo from "../repos/experiments";
 import { measuresByKeys, listMeasures } from "../repos/facts";
 import { findAgent } from "../repos/agents";
 import { leadOfFunction, scopeOfCall } from "../repos/function-of-task";
-import { clearTaskBlockersWithin } from "./blockers";
 import { choiceFieldsOf } from "./deliverable-fields";
 import { addEvidenceWithin, findHypothesis } from "./hypotheses";
 import type { ProgressService } from "./progress";
@@ -18,7 +17,7 @@ export interface ExperimentServiceDeps {
   db: Database;
   log: Logger;
   progress: Pick<ProgressService, "read">;
-  tasks: Pick<TaskService, "openTriggered">;
+  tasks: Pick<TaskService, "openTriggered" | "doneWithin">;
   now?: () => Date;
 }
 
@@ -161,9 +160,7 @@ export function createExperimentService(deps: ExperimentServiceDeps) {
         if (input.decision === "kept" && (input.value === undefined || !current.values.includes(input.value))) {
           throw new ValidationError(`Give the winning value with kept: ${current.values.join(" or ")}.`, { field: "value" });
         }
-        if (current.reviewTaskId && await repo.closeOpenTask(tx, companyId, current.reviewTaskId, input.result)) {
-          await clearTaskBlockersWithin(tx, { companyId, taskId: current.reviewTaskId, resolvedBy: "run_advanced" });
-        }
+        if (current.reviewTaskId) await deps.tasks.doneWithin(tx, companyId, current.reviewTaskId, input.result, { kind: "agent", id: agentId });
         // PRD 4.9: the decision of a test is evidence on the hypothesis it tests. An extension decides nothing.
         if (current.hypothesisId && input.decision !== "extended") {
           const linked = await addEvidenceWithin(tx, companyId, current.hypothesisId, { kind: "test", ref: current.id, note: `${input.decision}: ${input.result}`.slice(0, EVIDENCE_NOTE_MAX) });

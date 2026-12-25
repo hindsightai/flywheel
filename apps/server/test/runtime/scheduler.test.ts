@@ -437,3 +437,57 @@ describe("the USAGE slot and the claim transaction", () => {
     expect(detail.blockedReason).toMatchObject({ code: "usage_refused", params: { status: 402, message: "No credits left." } });
   });
 });
+
+it("admits a continuation with a record-only child and leaves a future timer booked after a required return", async () => {
+  const agent = await hireAgent(ctx, companyId, { name: "Coordinator", title: "Coordinator" });
+  const parent = await createTask(ctx, companyId, { title: "Inventory", assignee: { kind: "agent", id: agent.id } });
+  await createTask(ctx, companyId, { title: "Routine check", parentTaskId: parent.id, returnMode: "record" });
+  await ctx.db.delete(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, parent.id));
+  const wake = { companyId, taskId: parent.id, agentId: agent.id, requestedBy: null };
+  await ctx.runtime.wakes.enqueue(null, { ...wake, reason: "continuation", detail: "resume" });
+  ctx.fakeAdapter.behave({ sleepMs: 60_000 });
+  expect((await ctx.runtime.tick()).admitted).toBe(1);
+  ctx.fakeAdapter.releaseAll();
+  await ctx.runtime.drain();
+  const required = await createTask(ctx, companyId, { title: "Count", parentTaskId: parent.id });
+  const later = new Date(Date.now() + 60_000);
+  await ctx.runtime.wakes.enqueue(null, { ...wake, reason: "scheduled", detail: "later", notBefore: later });
+  expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${required.id}`, { status: "done" })).status).toBe(200);
+  const rows = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, parent.id));
+  expect(rows.find(w => w.reason === "scheduled")).toMatchObject({ status: "pending", notBefore: later });
+  expect(rows.filter(w => w.reason === "children_completed")).toHaveLength(1);
+});
+
+it.each(["pending", "claimed"])("recovers a %s delegation after a crash without losing a sibling or running a timer early", async (phase) => {
+  const { id: agentId } = await hireAgent(ctx, companyId, { name: "Coordinator", title: "Coordinator" });
+  const parent = await createTask(ctx, companyId, { title: "Reconcile inventory", assignee: { kind: "agent", id: agentId } });
+  const taskId = parent.id;
+  await ctx.db.delete(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, taskId));
+  const later = new Date(Date.now() + 3_600_000);
+  await ctx.runtime.wakes.enqueue(null, { companyId, agentId, taskId, reason: "scheduled", detail: "audit", requestedBy: null, notBefore: later });
+  const children = [];
+  for (const title of ["Count stock", "Check sales"]) children.push(await createTask(ctx, companyId, { title, parentTaskId: taskId }));
+  for (const child of children) {
+    expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${child.id}`, { status: "done" })).status).toBe(200);
+  }
+  const rows = () => ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, taskId));
+  const returned = (await rows()).find(w => w.reason === "children_completed")!;
+  expect(returned).toMatchObject({ status: "pending" });
+  if (phase === "claimed") {
+    const run = await ctx.runtime.runs.create(null, { companyId, agentId, taskId, wakeId: returned.id, invocationSource: "children_completed", harness: "fake" });
+    await ctx.db.update(agentWakeupRequests).set({ status: "claimed", runId: run.id, claimedAt: new Date() }).where(eq(agentWakeupRequests.id, returned.id));
+    await ctx.runtime.runs.start(run.id);
+  }
+  expect((await ctx.runtime.recovery.reconcileOrphans()).retried).toBe(phase === "claimed" ? 1 : 0);
+  expect((await ctx.runtime.recovery.reconcileOrphans()).retried).toBe(0);
+  const now = new Date(Date.now() + 31_000);
+  ctx.fakeAdapter.behave({ sleepMs: 60_000 });
+  expect((await ctx.runtime.tick(now)).admitted).toBe(1);
+  expect((await ctx.runtime.tick(now)).admitted).toBe(0);
+  await vi.waitFor(() => expect(ctx.fakeAdapter.calls).toHaveLength(1));
+  const call = ctx.fakeAdapter.calls[0]!;
+  expect(call.env.FLYWHEEL_TASK_ID).toBe(taskId);
+  expect(call.prompt).toContain("Count stock");
+  expect(call.prompt).toContain("Check sales");
+  expect((await rows()).find(w => w.reason === "scheduled")).toMatchObject({ status: "pending", notBefore: later });
+});

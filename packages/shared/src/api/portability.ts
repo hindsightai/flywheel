@@ -1,4 +1,4 @@
-import { StoredTaskTitle } from "./tasks";
+import { StoredTaskTitle, TaskReturnMode } from "./tasks";
 import { StageReview } from "./stages";
 import { z } from "zod";
 import { Id, Slug, TaskKey } from "../domain/slug";
@@ -62,6 +62,7 @@ export const BundleTask = z
     priority: z.number().int().min(0).max(4),
     assigneeSlug: Slug.nullable(),
     parentIdentifier: z.string().nullable(),
+    returnMode: TaskReturnMode.optional(),
     dueDate: z.string().nullable(),
     labels: z.array(z.string()),
     comments: z.array(z.object({ authorSlug: Slug.nullable(), body: Text, ...Dates })),

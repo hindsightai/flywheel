@@ -53,6 +53,7 @@ describe("the agent's own view", () => {
     const todo = await createTask(ctx, companyId, { title: "Todo", status: "todo", assignee: me });
     const doing = await createTask(ctx, companyId, { title: "Doing", status: "in_progress", assignee: me });
     await createTask(ctx, companyId, { title: "Child", status: "todo", parentTaskId: doing.id });
+    await createTask(ctx, companyId, { title: "Independent work", parentTaskId: doing.id, returnMode: "record" });
     await createTask(ctx, companyId, { title: "Review", status: "in_review", assignee: me });
     await createTask(ctx, companyId, { title: "Backlog", status: "backlog", assignee: me });
     const blocker = await createTask(ctx, companyId, { title: "Blocker", status: "todo" });

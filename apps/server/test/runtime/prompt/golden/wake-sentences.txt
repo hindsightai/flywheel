@@ -2,7 +2,7 @@ assigned: This task was assigned to you.
 reassigned: This task was handed to you from another agent.
 commented: Someone commented on your task.
 mentioned: You were mentioned.
-children_completed: Every subtask of this task is finished.
+children_completed: All required subtasks have finished.
 continuation: Your last run ended and did not change the task.
 dependency_cleared: A dependency on this task has cleared.
 reopened: This task was reopened.
