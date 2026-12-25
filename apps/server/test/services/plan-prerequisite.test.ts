@@ -39,7 +39,7 @@ async function prepare(catalog: boolean, revise = false) {
   const planRun = await startRun(ctx, companyId, leadId, taskId);
   await finishRun(ctx, planRun.id, { outcome: "advanced" });
   await ctx.db.update(tasks).set({ status: "in_progress" }).where(eq(tasks.id, taskId));
-  const feedback = await createTask(ctx, companyId, { title: "Revise the goal", businessFunctionId: functionId });
+  const feedback = await createTask(ctx, companyId, { title: "Revise the goal", businessFunctionId: functionId, assignee: { kind: "agent", id: leadId } });
   const feedbackRun = await startRun(ctx, companyId, leadId, feedback.id);
   const key = generateAgentKey();
   await ctx.db.insert(agentApiKeys).values({ id: newId(), companyId, agentId: leadId, name: "run", purpose: "run", keyPrefix: key.prefix, keyHash: key.hash, claims: ["*"] });

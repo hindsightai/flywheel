@@ -53,15 +53,18 @@ for (const entry of ["start-from-nothing", "write-and-send-the-newsletter"]) {
         await lab.services.routines.sweep(enabled!.nextDueAt!);
         expect(await lab.services.routines.runs(id, { routineId: scheduled.id })).toMatchObject([{ outcome: "materialised" }]);
       }
+      let baseRevisionId: string | null = null;
       for (const [index, body] of ["Test two audiences.", "Focus on returning customers."].entries()) {
-        const res = await post("plan", { businessFunctionId, body, reason: "Revisit the evidence." });
+        const res = await post("plan", { businessFunctionId, baseRevisionId, body, reason: "Revisit the evidence." });
         expect(res.status, await res.clone().text()).toBe(200);
-        expect((await res.json()).currentRevision.revisionNumber).toBe(index + 1);
+        const { currentRevision } = await res.json();
+        expect(currentRevision.revisionNumber).toBe(index + 1);
+        baseRevisionId = currentRevision.id;
       }
       const approval = await post("plan/approval", { businessFunctionId });
       expect(approval.status, await approval.clone().text()).toBe(409);
       const local = await post("documents", {
-        ownerKind: "task", ownerId: made.taskIds[0], key: "plan", title: "Approach",
+        baseRevisionId: null, ownerKind: "task", ownerId: made.taskIds[0], key: "plan", title: "Approach",
         body: "Interview two users.", summary: "Narrow the scope.",
       });
       expect(local.ok, await local.clone().text()).toBe(true);

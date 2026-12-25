@@ -19,7 +19,7 @@ export interface PendingConnectsServiceDeps {
   db: Executor;
   log: Pick<Logger, "info" | "warn">;
   connectorConnect: Pick<ConnectorConnectService, "connect" | "status">;
-  connectTasks: Pick<ConnectTasksService, "connectedWithin">;
+  connectTasks: Pick<ConnectTasksService, "connected">;
   accessRequests?: Pick<AccessRequestService, "beginConnector" | "checkConnectorAction" | "checkConnector">;
 }
 
@@ -42,7 +42,7 @@ export function createPendingConnectsService(deps: PendingConnectsServiceDeps) {
   }
 
   const remove = (id: string) => db.delete(pendingConnects).where(eq(pendingConnects.id, id));
-  const closeTasks = (row: Row) => deps.connectTasks.connectedWithin(db, row.companyId, row.identity, { kind: "user", id: row.userId }, "organization");
+  const closeTasks = (row: Row) => deps.connectTasks.connected(row.companyId, row.identity, { kind: "user", id: row.userId }, "organization");
   const toPending = (row: Row, status: PendingConnect["status"]): PendingConnect => ({ id: row.id, provider: row.provider as ConnectAggregator, identity: row.identity, returnPath: row.returnPath, status });
 
   return {

@@ -615,7 +615,7 @@ describe("two installs of one catalog entry", () => {
     await ctx.db.insert(toolApplications).values({ id: applicationId, companyId, key: "composio", name: "Composio", description: "", type: "mcp_http", status: "active" });
     await ctx.db.insert(toolConnections).values({ id: composio, companyId, applicationId, name: "Composio", transport: "mcp_http", status: "active", enabled: true });
     await ctx.db.insert(connectorAppSnapshots).values({ id: newId(), companyId, connectionId: composio, userId: ctx.operator.id, credentialKey: "fingerprint", toolkit: "youtube", status: "connected", accounts: [], checkedAt: new Date() });
-    await ctx.services.connectTasks.connectedWithin(ctx.db, companyId, "youtube", actor, "organization");
+    await ctx.services.connectTasks.connected(companyId, "youtube", actor, "organization");
     expect(await statusOf(secondAsk!.taskId!)).not.toBe("done");
     const secondTool = await connectTool(secondAsk!.taskId!);
     expect(secondTool.connected).toBe(false);

@@ -6,6 +6,7 @@ import { assertProtectedSelection } from "./owner-review-view";
 import { and, desc, eq } from "drizzle-orm";
 import { documentReviewSubmissions, newId, pipelines, routines, workProducts, type Database, type Executor } from "@hindsightai/db";
 import {
+  ANSWERS_DOCUMENT,
   CHARTER_MAX_CHARS,
   DOCUMENT_MAX_CHARS,
   PLAN_DOCUMENT,
@@ -496,7 +497,12 @@ export function createDocumentService(deps: DocumentServiceDeps) {
      * It stays uncapped on purpose: the boss's answers land here, and an answer of the boss is never refused for its size.
      */
     async appendWithin(tx: Executor, companyId: string, id: string, text: string, summary: string, actor: RequestActor): Promise<void> {
-      await lockForWrite(tx, companyId, actor, await load(tx, companyId, id));
+      const owner = await load(tx, companyId, id);
+      // Only the server's answer recorder uses this append path. A verified
+      // standing reading may settle setup, never replace or edit a document.
+      if (owner.ownerKind === "pipeline" && owner.key === ANSWERS_DOCUMENT.key)
+        await authorizeMutation(tx, actor, { companyId, lockCompany: true, standing: true });
+      else await lockForWrite(tx, companyId, actor, owner);
       const row = await repo.lockDocument(tx, companyId, id);
       if (!row) throw new NotFoundError("Document not found", { companyId, documentId: id });
       const current = row.currentRevisionId ? await repo.findRevisionById(tx, companyId, row.currentRevisionId) : null;
