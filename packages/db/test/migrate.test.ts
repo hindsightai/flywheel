@@ -2405,3 +2405,70 @@ it("0230 refuses unresolved delegations and live filer wakes, preserving history
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+it("0231 blocks unresolved active results and live snapshots, quarantines spoofed history and replays safely", async () => {
+  const dir = await migrationsThrough(230);
+  const old = await createTestDatabase({ fresh: true, suffix: "result_binding", dir });
+  try {
+    const org = newId(), team = newId(), fn = newId(), type = newId(), task = newId(), agent = newId(), product = newId();
+    const review = newId(), revision = newId();
+    await old.sql`insert into flywheel.companies(id,name,slug,task_key,settings) values (${org},'Example','example','EX','{}')`;
+    await old.sql`insert into flywheel.teams(id,company_id,name,slug) values (${team},${org},'Stock','stock')`;
+    await old.sql`insert into flywheel.business_functions(id,company_id,team_id,name,slug) values (${fn},${org},${team},'Counts','counts')`;
+    await old.sql`insert into flywheel.agents(id,company_id,team_id,slug,name,title,avatar_seed)
+      values (${agent},${org},${team},'lead','Lead','Lead','l')`;
+    await old.sql`insert into flywheel.deliverable_types(id,company_id,business_function_id,key,label,completed_by)
+      values (${type},${org},${fn},'result','Result','internal_assignment')`;
+    await old.sql`insert into flywheel.tasks(id,company_id,team_id,business_function_id,identifier,title,assignee_kind,assignee_id)
+      values (${task},${org},${team},${fn},'EX-1','Count','agent',${agent})`;
+    await old.sql`insert into flywheel.work_products(id,company_id,business_function_id,type_id,title,source,created_by_kind,created_by_id,created_by_task_id,external_ref)
+      values (${product},${org},${fn},${type},'Unproven','agent','agent',${agent},${task},'delivery-v1/count')`;
+    await expect(migrate(old.db)).rejects.toMatchObject({ cause: { message: expect.stringContaining(product) } });
+    await old.sql`update flywheel.work_products set closed_at=now(),stop_reason='Cancelled' where id=${product}`;
+    await old.sql`insert into flywheel.documents(id,company_id,owner_kind,owner_id,key,title)
+      values (${review},${org},'task',${task},'assignment-review-v1','Review')`;
+    await old.sql`insert into flywheel.document_revisions(id,company_id,document_id,revision_number,body)
+      values (${revision},${org},${review},1,'{"status":"reviewing"}')`;
+    await old.sql`update flywheel.documents set current_revision_id=${revision} where id=${review}`;
+    for (const body of ['{"status":"reviewing"}','{"status":"accepted"}','{broken']) {
+      await old.sql`update flywheel.document_revisions set body=${body} where id=${revision}`;
+      await expect(migrate(old.db)).rejects.toMatchObject({ cause: { message: expect.stringContaining(task) } });
+    }
+    await old.sql`update flywheel.tasks set status='done' where id=${task}`;
+    // A name alone is insufficient even on a task with a genuine result.
+    const real = newId(), document = newId(), pin = newId(), run = newId(), spoof = newId();
+    await old.sql`insert into flywheel.task_activity(id,company_id,task_id,kind,data)
+      values (${newId()},${org},${task},'created','{"assignmentMode":"delivery-v1"}')`;
+    await old.sql`insert into flywheel.work_products(id,company_id,business_function_id,type_id,title,source,created_by_kind,created_by_id,created_by_task_id,external_ref,closed_at)
+      values (${real},${org},${fn},${type},'Report','agent','agent',${agent},${task},'delivery-v1/report',now()),
+      (${spoof},${org},${fn},${type},'External','agent','agent',${agent},${task},'delivery-v1/external',now())`;
+    await old.sql`insert into flywheel.work_product_activity(id,company_id,work_product_id,kind,actor_kind,actor_id,task_id)
+      values (${newId()},${org},${real},'created','agent',${agent},${task})`;
+    await old.sql`insert into flywheel.runs(id,company_id,agent_id,task_id,scope,invocation_source,status,harness)
+      values (${run},${org},${agent},${task},'task','assigned','completed','fake')`;
+    await old.sql`insert into flywheel.documents(id,company_id,owner_kind,owner_id,key,title)
+      values (${document},${org},'work_product',${real},'deliverable','Report')`;
+    await old.sql`insert into flywheel.document_revisions(id,company_id,document_id,revision_number,body,task_id,author_kind,author_id,run_id)
+      values (${pin},${org},${document},1,'Counted',${task},'agent',${agent},${run})`;
+    await old.sql`insert into flywheel.document_write_operations(document_id,agent_id,operation_id,fingerprint,revision_id)
+      values (${document},${agent},${newId()},${"a".repeat(64)},${pin})`;
+    await old.sql`update flywheel.documents set current_revision_id=${pin} where id=${document}`;
+    await old.sql`update flywheel.work_products set approved_revision_id=${pin} where id=${real}`;
+    await migrate(old.db);
+    await migrate(old.db);
+    const migration = await readFile(join(MIGRATIONS_DIR, "0231_result_bindings.sql"), "utf8");
+    const backfill = migration.slice(migration.indexOf("-- Result backfill.")).split("--> statement-breakpoint");
+    const replay = (conflict: boolean) => old.sql.begin(async tx => {
+      if (conflict) await tx`update flywheel.task_results set result_key='other' where work_product_id=${real}`;
+      for (const command of backfill) await tx.unsafe(command);
+    });
+    await replay(false);
+    await expect(replay(true)).rejects.toThrow(real);
+    expect(await old.sql`select work_product_id,result_key from flywheel.task_results`).toEqual([{ work_product_id: real, result_key: "report" }]);
+    expect(await old.sql`select * from flywheel.work_product_revision_sources`).toEqual([]);
+    expect(await old.sql`select external_ref from flywheel.work_products where id=${product}`).toEqual([{ external_ref: "delivery-v1/count" }]);
+  } finally {
+    await old.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
