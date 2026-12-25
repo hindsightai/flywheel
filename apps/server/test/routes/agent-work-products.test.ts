@@ -719,7 +719,9 @@ describe("the deliverable document", () => {
     expect((await write(otherKey, update)).status).toBe(409);
     expect((await write(key, update)).status).toBe(200);
     await ctx.db.update(tasks).set({ status: "done" }).where(eq(tasks.id, review.id));
-    expect((await write(key, create)).status).toBe(409);
+    const stale = await write(key, create);
+    expect(stale.status).toBe(403);
+    expect((await stale.json()).error.code).toBe("run_not_active");
   });
 
   it("rejects a stale Monday draft after the owner submits Friday", async () => {

@@ -96,7 +96,7 @@ describe("the organization stream: runs", () => {
   });
 
   it("sends run.ended with the outcome and what the run left for a person", async () => {
-    const task = await aTask();
+    const task = await aTask({ assignee: { kind: "agent", id: agent.id } });
     const run = await startRun(ctx, companyId, agent.id, task.id);
     const stream = await openStream();
     await ctx.services.interactions.ask(companyId, agent.id, task.id, run.id, { kind: "questions", title: "Which tone?", payload: { questions: [{ id: "tone", prompt: "Which tone?", selectionMode: "single", required: true, options: [], allowOther: true }] } });
@@ -107,7 +107,7 @@ describe("the organization stream: runs", () => {
   });
 
   it("counts a question that does not stop the task in what the run left for a person", async () => {
-    const task = await aTask();
+    const task = await aTask({ assignee: { kind: "agent", id: agent.id } });
     const run = await startRun(ctx, companyId, agent.id, task.id);
     const stream = await openStream();
     const options = [{ id: "plain", label: "Plain" }, { id: "warm", label: "Warm" }];

@@ -316,7 +316,10 @@ it("resolves one editable product checkpoint for the stage owner and the chart t
     deliveryKey: crypto.randomUUID(),
   });
   expect(accepted.status, await accepted.clone().text()).toBe(200);
-  const late = await ask(review.id, key, scope);
+  const stale = await ask(review.id, key, scope);
+  expect(stale.status).toBe(403);
+  expect(await stale.json()).toMatchObject({ error: { code: "run_not_active" } });
+  const late = await ask(support.id, chartKey, scope);
   expect(late.status, await late.clone().text()).toBe(200);
   expect(await late.json()).toMatchObject({ requestThreadId: first.requestThreadId, disposition: "already_closed" });
 
