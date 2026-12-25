@@ -191,7 +191,7 @@ function TypeBoard({ tab, items, filter, onFilter, slug, galleryHref }: { tab: W
       <div className="max-h-[calc(100vh-14rem)] overflow-auto px-px pb-2" data-testid="work-board">
         <div className="flex min-w-max items-stretch gap-3">
           {lanes.map((lane) => (
-            <Lane key={lane.key} lane={lane} slug={slug} galleryHref={galleryHref} declared={tab.type.fields} />
+            <Lane shared={tab.type.completedBy === "internal_assignment"} key={lane.key} lane={lane} slug={slug} galleryHref={galleryHref} declared={tab.type.fields} />
           ))}
         </div>
       </div>
@@ -199,7 +199,7 @@ function TypeBoard({ tab, items, filter, onFilter, slug, galleryHref }: { tab: W
   );
 }
 
-function Lane({ lane, slug, galleryHref, declared }: { lane: WorkLane; slug: string; galleryHref: string | null; declared: WorkTab["type"]["fields"] }) {
+function Lane({ lane, slug, galleryHref, declared, shared }: { shared: boolean; lane: WorkLane; slug: string; galleryHref: string | null; declared: WorkTab["type"]["fields"] }) {
   const t = useTranslations("workBoard");
   const headingId = `work-lane-${lane.key}`;
   const pendingDelivery = lane.terminal && lane.cards.length > 0 && lane.cards.every(card =>
@@ -214,7 +214,7 @@ function Lane({ lane, slug, galleryHref, declared }: { lane: WorkLane; slug: str
           </h3>
           <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{lane.terminal ? t("openCount", { count: lane.cards.length }) : lane.cards.length}</span>
         </div>
-        {lane.stage?.ownerAgentName ? <p className="mt-1 truncate pl-3.5 text-[11px] text-muted-foreground">{t("owner", { name: lane.stage.ownerAgentName })}</p> : null}
+        {!shared && lane.stage?.ownerAgentName ? <p className="mt-1 truncate pl-3.5 text-[11px] text-muted-foreground">{t("owner", { name: lane.stage.ownerAgentName })}</p> : null}
       </div>
       {lane.cards.length > 0 && (
         <ul className="flex flex-col gap-2">

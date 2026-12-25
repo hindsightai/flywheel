@@ -2189,6 +2189,16 @@ it("a specialist saves independent results on a delegated task and completion pi
     }
     expect(await read()).toHaveLength(2);
     expect((await read()).every(x => !x.closedAt)).toBe(true);
+    const { readDashboardLifecycle } = await import("../../src/services/function-dashboard");
+    await lab.db.update(tasks).set({ status: "blocked", blockedReasonCode: "dependency" }).where(eq(tasks.id, made.taskIds[0]!));
+    const dashboard = () => readDashboardLifecycle(lab.db, company.id, made.businessFunctionId);
+    expect((await dashboard()).delivery).toMatchObject({ phase: "working", outputs: [
+      { title: "Site map" }, { title: "Safety checklist" },
+    ] });
+    const board = await lab.services.workProducts.list(company.id, { functionId: made.businessFunctionId, limit: 20 });
+    expect(board.items.map(item => item.workingNow?.agent.id)).toEqual([author.id, author.id]);
+    await lab.db.update(tasks).set({ blockedReasonCode: "deferred" }).where(eq(tasks.id, made.taskIds[0]!));
+    expect((await dashboard()).delivery?.phase).toBe("blocked");
     await lab.services.tasks.patch(company.id, job.id, { status: "done" }, actor);
     const saved = await read();
     expect(saved.every(x => x.closedAt && !x.sentOutAt && x.approvedRevisionId)).toBe(true);

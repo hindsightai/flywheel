@@ -1,4 +1,4 @@
-import {deliveryDocument,deliveryInventory,REVIEW,type ReviewRecord} from "./assignment-delivery";
+import { deliveryDocument, deliveryInventory, PREFIX, REVIEW, type ReviewRecord } from "./assignment-delivery";
 import { findPendingWakeForTask } from "../repos/wakes";
 import { openWorkSql } from "../repos/work-outcomes";
 import { and, asc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
@@ -289,18 +289,36 @@ export async function readDashboardLifecycle(db: Executor, companyId: string, id
           eq(inboxSubjects.origin, id), isNull(taskReadStates.lastReadAt)))
         .limit(1)
     : [];
-  const [active]=await db.select({task:tasks}).from(tasks).innerJoin(taskActivity,and(
-    eq(taskActivity.companyId,companyId),eq(taskActivity.taskId,tasks.id),eq(taskActivity.kind,"created"),
+  const [active] = await db.select({ task: tasks }).from(tasks).innerJoin(taskActivity, and(
+    eq(taskActivity.companyId, companyId), eq(taskActivity.taskId, tasks.id), eq(taskActivity.kind, "created"),
     sql`${taskActivity.data}->>'assignmentMode' = 'delivery-v1'`))
-    .where(and(scopedTask,ne(tasks.status,"done"),ne(tasks.status,"cancelled"))).limit(1);
-  let delivery:FunctionDashboardLifecycle["delivery"];
-  if(active){
-    const {task}=active;
-    const {items,spec}=await deliveryInventory(db,task);
-    const review=await deliveryDocument<ReviewRecord>(db,task,REVIEW);
-    delivery={identifier:task.identifier,title:task.title,
-      phase:task.status==="blocked"?"blocked":review?.value.status??(task.status==="todo"?"queued":"working"),
-      outputs:(spec?.outputs??[]).map(({key,title})=>({key,title,workProductId:items.find(i=>i.key===key&&!i.stopped)?.workProductId??null}))};
+    .where(and(scopedTask, ne(tasks.status, "done"), ne(tasks.status, "cancelled")))
+    .orderBy(asc(tasks.createdAt), asc(tasks.id)).limit(1);
+  let delivery: FunctionDashboardLifecycle["delivery"];
+  if (active) {
+    const { task } = active;
+    const { items, spec } = await deliveryInventory(db, task);
+    const review = await deliveryDocument<ReviewRecord>(db, task, REVIEW);
+    // Setup may have no products of its own. Show the visible children's work,
+    // without changing the parent's dependency or concealing a human gate.
+    const children = await db.select({ status: tasks.status, id: workProducts.id, title: workProducts.title })
+      .from(tasks).leftJoin(workProducts, and(eq(workProducts.companyId, companyId),
+        eq(workProducts.businessFunctionId, id), eq(workProducts.createdByTaskId, tasks.id),
+        isNull(workProducts.stopReason), sql`${workProducts.externalRef} like ${PREFIX + "%"}`))
+      .where(and(scopedTask, eq(tasks.parentTaskId, task.id), isNull(tasks.conversationAgentId), ne(tasks.status, "cancelled")))
+      .orderBy(asc(workProducts.createdAt), asc(workProducts.id));
+    const progressing = task.blockedReasonCode === "dependency" && children.some(c => c.status === "in_progress");
+    delivery = {
+      identifier: task.identifier, title: task.title,
+      phase: task.status === "blocked" ? (progressing ? "working" : "blocked") :
+        review?.value.status ?? (task.status === "todo" ? "queued" : "working"),
+      outputs: [
+        ...(spec?.outputs ?? []).map(({ key, title }) => ({
+          key, title, workProductId: items.find(i => i.key === key && !i.stopped)?.workProductId ?? null,
+        })),
+        ...children.flatMap(c => c.id && c.title ? [{ key: c.id, title: c.title, workProductId: c.id }] : []),
+      ],
+    };
   }
   return {
     ...(delivery && {delivery}),

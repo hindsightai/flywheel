@@ -1,5 +1,5 @@
 import { assignmentPhase } from "../repos/runs";
-import { REVIEW, type ReviewRecord } from "../repos/assignment-review";
+import { PREFIX, REVIEW, type ReviewRecord } from "../repos/assignment-review";
 import { agents, routines, routineTriggers, teams, deliverableTypes, businessFunctions, documentRevisions, workProductLookbacks, tasks } from "@hindsightai/db";
 import { isNotNull, ne, desc, inArray, notInArray, isNull, or } from "drizzle-orm";
 import { directionHash } from "../repos/assignment-replies";
@@ -15,7 +15,7 @@ import type { TaskRow } from "../repos/tasks";
 
 export const SPEC = "assignment-delivery-v1";
 export { REVIEW, type ReviewRecord } from "../repos/assignment-review";
-export const PREFIX = "delivery-v1/";
+export { PREFIX } from "../repos/assignment-review";
 export const digest = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
 export interface SpecRecord {
   spec: DeliverySpecV1;
