@@ -176,7 +176,7 @@ export function createCompanyService(deps: CompanyServiceDeps) {
       }
       // ON DELETE CASCADE removes members, agents, and every company-scoped row. A concurrent delete
       // may have won the race since load(); report that as 404 rather than a silent success.
-      if (!(await retryOnLockConflict(() => repo.deleteCompany(db, id)))) throw new NotFoundError("Organization not found", { companyId: id });
+      if (!(await retryOnLockConflict(() => db.transaction(tx => repo.deleteCompany(tx, id))))) throw new NotFoundError("Organization not found", { companyId: id });
       log.info("company deleted", { companyId: id, banksDeleted: deleted.length });
     },
 

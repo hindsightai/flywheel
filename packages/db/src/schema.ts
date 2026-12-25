@@ -6360,3 +6360,32 @@ export const workProductInternalReleases = flywheel.table("work_product_internal
   createdAt: createdAt(),
 }, t => [uniqueIndex("internal_release_approval_item").on(t.approvalId,t.itemKey),
   index("internal_release_item").on(t.companyId,t.itemKey)]);
+
+// A producer owns changes. A reference includes a specific approved revision
+// in a different task's review without conferring any rights on that task.
+export const taskResults = flywheel.table("task_results", {
+  companyId: companyId(),
+  taskId: uuid("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
+  resultKey: text("result_key").notNull(),
+  workProductId: uuid("work_product_id").notNull().references(() => workProducts.id, { onDelete: "cascade" }),
+  bindingKind: text("binding_kind").$type<"producer" | "reference">().notNull(),
+  referencedRevisionId: uuid("referenced_revision_id").references(() => documentRevisions.id),
+}, t => [
+  primaryKey({ columns: [t.companyId, t.taskId, t.resultKey] }),
+  unique("task_results_member").on(t.taskId, t.workProductId),
+  uniqueIndex("task_results_producer").on(t.workProductId).where(sql`${t.bindingKind} = 'producer'`),
+  index("task_results_product").on(t.workProductId),
+  check("task_results_kind", sql`(${t.bindingKind} = 'producer' and ${t.referencedRevisionId} is null) or
+    (${t.bindingKind} = 'reference' and ${t.referencedRevisionId} is not null)`),
+]);
+
+export const workProductRevisionSources = flywheel.table("work_product_revision_sources", {
+  companyId: companyId(),
+  outputRevisionId: uuid("output_revision_id").notNull().references(() => documentRevisions.id, { onDelete: "cascade" }),
+  ordinal: integer("ordinal").notNull(),
+  sourceRevisionId: uuid("source_revision_id").notNull().references(() => documentRevisions.id),
+}, t => [
+  primaryKey({ columns: [t.outputRevisionId, t.ordinal] }),
+  unique("revision_source_once").on(t.outputRevisionId, t.sourceRevisionId),
+  check("revision_source_valid", sql`${t.ordinal} >= 0 and ${t.outputRevisionId} <> ${t.sourceRevisionId}`),
+]);
