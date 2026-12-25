@@ -351,9 +351,11 @@ export function createTaskService(deps: TaskServiceDeps) {
     }
     // A cancelled setup task owes nothing. Done goes through the setup service, which starts the function itself.
     if (closed.status === "cancelled" && deps.setup) await deps.setup.startFunctionIfNothingOwed(tx, companyId, closed.businessFunctionId);
-    if (closed.parentTaskId) {
-      const parent = await repo.findTask(tx, companyId, closed.parentTaskId);
-      if (parent && parent.assigneeKind === "agent" && parent.assigneeId && !isClosed(parent.status) && (await repo.countOpenChildren(tx, companyId, parent.id)) === 0) {
+    // Serialize the last-child check. Two siblings finishing in separate
+    // transactions would otherwise each still see the other one as open.
+    const parent = closed.parentTaskId ? await repo.lockTask(tx, companyId, closed.parentTaskId) : null;
+    if (parent) {
+      if (parent.assigneeKind === "agent" && parent.assigneeId && !isClosed(parent.status) && (await repo.countOpenChildren(tx, companyId, parent.id)) === 0) {
         await deps.wakes.enqueue(tx, {
           companyId,
           agentId: parent.assigneeId,
@@ -391,7 +393,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     // The next owner already receives the assignment. A second, taskless run for
     // the filer would act on the same handoff without the new task's conversation.
     const handedOn = closed.status === "done" && await afterWorkProductTaskDone(tx, companyId, closed, actor);
-    if (!handedOn) await wakeFiler(tx, companyId, closed, actor, finish);
+    if (!handedOn) await returnDelegation(tx, companyId, closed, parent, actor, finish);
     // Part 3: the task of a getting-started step. Done moves the step on, and a cancel opens the step again.
     if (deps.setup?.stepTaskClosedWithin) await deps.setup.stepTaskClosedWithin(tx, companyId, closed, before);
   }
@@ -503,20 +505,22 @@ export function createTaskService(deps: TaskServiceDeps) {
     return inserted.id;
   }
 
-  /**
-   * The agent that filed a task for another agent learns when it closes.
-   *
-   * On 2026-11-18 a Producer filed a topic list for its Researcher with no parent, then closed its own plan task. The
-   * Researcher finished the list, and nothing woke the Producer. The team had no open task and slept. The wake binds
-   * no task, because the filed task is closed, and its payload names the task. A filer whose own open task is the
-   * parent hears through the parent. A task with no agent assignee is a request, and its answer wakes the asker.
-   */
-  async function wakeFiler(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor, finish: string): Promise<void> {
+  // An open parent already owns the handback. Once setup has closed,
+  // report the group of delegated assignments once, without reopening setup.
+  async function returnDelegation(tx: Executor, companyId: string, closed: repo.TaskRow, parent: repo.TaskRow | null, actor: RequestActor, finish: string): Promise<void> {
     if (closed.createdByKind !== "agent" || !closed.createdById) return;
     if (closed.assigneeKind !== "agent" || !closed.assigneeId || closed.assigneeId === closed.createdById) return;
-    if (closed.parentTaskId) {
-      const parent = await repo.findTask(tx, companyId, closed.parentTaskId);
-      if (parent && !isClosed(parent.status) && parent.assigneeKind === "agent" && parent.assigneeId === closed.createdById) return;
+    const summary = ({ id, identifier, title, status }: repo.TaskRow) => ({ id, identifier, title, status });
+    let payload: Record<string, unknown> = { filedTask: summary(closed) };
+    if (parent?.assigneeKind === "agent" && parent.assigneeId === closed.createdById) {
+      if (!isClosed(parent.status)) return;
+      if (!closed.workProductId) {
+        const group = (await repo.listChildren(tx, companyId, parent.id)).filter(child =>
+          child.createdByKind === "agent" && child.createdById === closed.createdById &&
+          child.assigneeKind === "agent" && child.assigneeId !== closed.createdById && !child.workProductId);
+        if (group.some(child => !isClosed(child.status))) return;
+        if (group.length > 1) payload = { filedTasks: group.map(summary), parentTaskId: parent.id };
+      }
     }
     /*
      * A filer that the closed task's own run handed new work hears through that task. On 2026-11-21 the Editor finished
@@ -544,7 +548,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       reason: closed.status === "cancelled" ? "cancelled" : "children_completed",
       detail: `filed:${finish}`,
       requestedBy: actor,
-      payload: { filedTask: { id: closed.id, identifier: closed.identifier, title: closed.title, status: closed.status } },
+      payload,
     });
   }
 

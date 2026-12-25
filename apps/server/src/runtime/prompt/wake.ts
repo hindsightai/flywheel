@@ -86,7 +86,9 @@ export function wakeSection(input: PromptInput): string[] {
   const lines: string[] = [];
   // A task this agent filed for another agent closed. The wake binds no task, so the payload names it.
   const filed = typeof payload.filedTask === "object" && payload.filedTask !== null ? (payload.filedTask as Record<string, unknown>) : null;
-  const filedWords = filed ? `A task you filed ${filed.status === "cancelled" ? "was cancelled" : "is done"}: ${String(filed.identifier ?? "?")} ${JSON.stringify(String(filed.title ?? ""))}.` : null;
+  const filedWords = Array.isArray(payload.filedTasks)
+    ? "Your delegated assignments finished. Check their results together and act only on outstanding obligations.\n" + JSON.stringify(payload.filedTasks)
+    : filed ? `A task you filed ${filed.status === "cancelled" ? "was cancelled" : "is done"}: ${String(filed.identifier ?? "?")} ${JSON.stringify(String(filed.title ?? ""))}.` : null;
   const carryOn = input.wakeReason === "continuation" && payload.carryOn === true ? CARRY_ON_FACT : null;
   const blockedForTheLead = input.wakeReason === "supervision" && input.wake?.by ? BLOCKED_FOR_THE_LEAD_FACT : null;
   const answeredAfterDone = input.wakeReason === "question_answered" && payload.answeredAfterDone === true ? ANSWERED_AFTER_DONE_FACT : null;
