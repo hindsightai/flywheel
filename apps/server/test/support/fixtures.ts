@@ -172,6 +172,13 @@ export async function startRun(ctx: TestContext, companyId: string, agentId: str
   return ctx.runtime.runs.start(created.id);
 }
 
+/** Direct service tests use the same live run and issued key as an authenticated route. */
+export async function startPrincipal(ctx: TestContext, companyId: string, agentId: string, taskId: string) {
+  const run = await startRun(ctx, companyId, agentId, taskId);
+  const key = await ctx.services.keys.issueForAgent(companyId, agentId, `run ${run.id}`, "run");
+  return { kind: "agent" as const, companyId, agentId, taskId, runId: run.id, keyId: key.id, claims: ["*"] };
+}
+
 /** Finish a run the way the executor would, so the cost and budget listeners fire. Usage defaults to one priced Opus 5 turn. */
 export async function finishRun(
   ctx: TestContext,

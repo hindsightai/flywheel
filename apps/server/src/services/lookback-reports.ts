@@ -176,6 +176,13 @@ export function createLookbackReports(deps: {
       );
       if (!closed) throw new ConflictError("The review task has already closed.");
       return { disposition: input.disposition, revisionId };
+    }).catch(async error => {
+      if (!(error instanceof ForbiddenError) || error.code !== "run_not_active") throw error;
+      // A concurrent completion closes the task before the second writer can
+      // acquire it. After rollback the loser has only the ordinary receipt read.
+      const saved = await assignedLookback(deps.db, principal);
+      if (!saved.disposition || saved.workProductId !== initial.workProductId || saved.generation !== initial.generation) throw error;
+      return { disposition: saved.disposition, revisionId: saved.reportRevisionId };
     });
   }
 
