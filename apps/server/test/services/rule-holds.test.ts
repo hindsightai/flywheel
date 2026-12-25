@@ -766,6 +766,8 @@ describe("an agent marking a deliverable task done", () => {
     expect((await decide(requestId, "reject", { reason: "Wrong subject." })).status).toBe(200);
     expect(await requestOf(requestId)).toMatchObject({ status: "rejected", result: { note: "Wrong subject.", effectState: "failed", effectError: "The boss refused it, so the act did not happen." } });
     expect((await taskOf(video.id)).status).toBe("in_review");
+    const [held] = await ctx.db.select().from(workProducts).where(eq(workProducts.id, video.workProductId!));
+    expect(held).toMatchObject({ sentOutAt: null, closedAt: null });
     expect(await currentRule(functionId)).toMatchObject({ cleanInARow: 0, changesAsked: 1 });
   });
 

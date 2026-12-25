@@ -98,7 +98,8 @@ it("reads median days from deal creation to closure and leaves an empty sample u
   const fn = await install("order-to-cash");
   const duration = (await listMeasures(ctx.db, org, fn)).find(m => m.key === "days-from-deal-creation-to-closure")!;
   await expect(ctx.services.facts.recount(org, duration.id)).rejects.toThrow(/sample/);
-  const [type] = await ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.businessFunctionId, fn));
+  const [type] = await ctx.db.select().from(deliverableTypes)
+    .where(and(eq(deliverableTypes.businessFunctionId, fn), eq(deliverableTypes.key, "deal")));
   for (const days of [2, 4, 21]) {
     await ctx.db.insert(workProducts).values({ id: newId(), companyId: org, businessFunctionId: fn, typeId: type!.id, source: "person", title: "Synthetic deal", createdAt: new Date("2026-11-01T12:00:00Z"), closedAt: new Date(Date.UTC(2026, 10, 1 + days, 12)) });
   }

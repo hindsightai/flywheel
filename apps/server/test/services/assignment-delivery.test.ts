@@ -617,7 +617,17 @@ it("keeps a recurring service active without manufacturing work products", async
       phase: "ongoing",
       startedWork: { kind: "task", id: taskId },
     });
-    expect((await lab.services.routines.runNow(id, routineId, { kind: "user", id: lab.operator.id })).outcome).toBe("materialised");
+    const check = await lab.services.routines.runNow(id, routineId, { kind: "user", id: lab.operator.id });
+    expect(check.outcome).toBe("materialised");
+    const audit = await startRun(lab, id, auditor.id, check.taskId!);
+    const credential = await lab.services.keys.issueForAgent(id, auditor.id, "audit", "standing");
+    const complete = await lab.request("PATCH", `/api/v1/companies/${id}/tasks/${check.taskId}`, {
+      status: "done", resolution: "All recorded quantities reconcile. No discrepancies.",
+    }, boundAgent(credential.token, audit.id));
+    expect(complete.status, await complete.clone().text()).toBe(200);
+    await finishRun(lab, audit.id);
+    expect(await readDashboardLifecycle(lab.db, id, made.businessFunctionId)).toMatchObject({ phase: "ongoing" });
+    expect(await lab.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.companyId, id))).toEqual([]);
     expect(await lab.db.select().from(workProducts).where(eq(workProducts.companyId, id))).toEqual([]);
   } finally {
     await lab.close();
