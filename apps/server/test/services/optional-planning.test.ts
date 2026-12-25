@@ -3,12 +3,12 @@ import { readFile } from "node:fs/promises";
 import { eq, sql } from "drizzle-orm";
 import { businessFunctions, routines, routineTriggers } from "@hindsightai/db";
 import { readDashboardLifecycle } from "../../src/services/function-dashboard";
-import { createDefaultInstallContext } from "../support/harness";
+import { createTestContext } from "../support/harness";
 import { createCompany, startRun, boundAgent } from "../support/fixtures";
 
 for (const entry of ["start-from-nothing", "write-and-send-the-newsletter"]) {
   it(entry + " can operate and revise strategy without commissioning a plan", async () => {
-    const lab = await createDefaultInstallContext({}, { databaseSuffix: "optionalplans" });
+    const lab = await createTestContext({}, { databaseSuffix: "optionalplans" });
     try {
       const { id } = await createCompany(lab);
       const by = { kind: "user" as const, id: lab.operator.id };

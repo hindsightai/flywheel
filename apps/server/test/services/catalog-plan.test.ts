@@ -1,8 +1,8 @@
 import { and, eq } from "drizzle-orm";
-import { agents, deliverableTypes, measures, pipelineStages, routines, tasks } from "@hindsightai/db";
-import { WATCH_COMPETITORS, findSolution, type SolutionInstantiated } from "@hindsightai/shared";
+import { agents, measures, pipelineStages, routines, tasks } from "@hindsightai/db";
+import { WATCH_COMPETITORS, type SolutionInstantiated } from "@hindsightai/shared";
 import { createCompany } from "../support/fixtures";
-import { createTestContext, type TestContext } from "../support/harness";
+import { createLegacyWorkflowContext, type TestContext } from "../support/harness";
 import { leadOfInstall } from "../support/open-the-plan";
 import { ROUTINE_HAS_NO_OWNER, ROUTINE_WAITS_FOR_PLAN } from "../../src/services/routines";
 
@@ -16,7 +16,8 @@ import { ROUTINE_HAS_NO_OWNER, ROUTINE_WAITS_FOR_PLAN } from "../../src/services
 let ctx: TestContext;
 let companyId: string;
 beforeAll(async () => {
-  ctx = await createTestContext({}, { databaseSuffix: "catalog_plan" });
+  // Legacy fixture for plan documents, roles and acceptance.
+  ctx = await createLegacyWorkflowContext({}, { databaseSuffix: "catalog_plan" });
 }, 120_000);
 beforeEach(async () => {
   await ctx.reset();

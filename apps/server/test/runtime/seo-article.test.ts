@@ -6,7 +6,7 @@ import { findSolution, type ScheduleResult } from "@hindsightai/shared";
 import { generateAgentKey } from "../../src/auth/agent-keys";
 import type { PromptInput } from "../../src/runtime/prompt";
 import { boundAgent, createCompany, finishRun, startRun } from "../support/fixtures";
-import { createTestContext, type TestContext } from "../support/harness";
+import { createLegacyWorkflowContext, type TestContext } from "../support/harness";
 import { openThePlan } from "../support/open-the-plan";
 import { allowed } from "./prompt/allowed-text";
 import { outsideFences } from "./prompt/base";
@@ -24,7 +24,8 @@ vi.mock(import("../../src/runtime/prompt"), async (original) => {
 let ctx: TestContext;
 let companyId: string;
 beforeAll(async () => {
-  ctx = await createTestContext({}, { runtime: "manual" });
+  // Legacy fixture for catalog role and stage skills provisioned on install.
+  ctx = await createLegacyWorkflowContext({}, { runtime: "manual" });
 });
 beforeEach(async () => {
   await ctx.reset();

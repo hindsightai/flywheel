@@ -3,12 +3,13 @@ import { eq } from "drizzle-orm";
 import { agents, goals, hypotheses, newId, rules, taskInteractions, tasks } from "@hindsightai/db";
 import { findSolution } from "@hindsightai/shared";
 import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, finishRun, hireAgent, startRun, UNKNOWN_ID, wakesFor } from "../support/fixtures";
-import { createTestContext, type TestContext } from "../support/harness";
+import { createLegacyWorkflowContext, type TestContext } from "../support/harness";
 import { leadOfInstall, openThePlan } from "../support/open-the-plan";
 
 let ctx: TestContext;
 beforeAll(async () => {
-  ctx = await createTestContext();
+  // Legacy fixture for plan documents, roles and acceptance.
+  ctx = await createLegacyWorkflowContext();
 });
 afterAll(() => ctx.close());
 beforeEach(() => ctx.reset());

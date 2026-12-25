@@ -8,7 +8,7 @@ import type { WorkProductOutcome } from "../../src/services/stage-moves";
 import { listWorkProductActivity } from "../../src/repos/work-products";
 
 /** The team, the function and the 2 types that the tests of the work products use. The hooks fill the object before each test. */
-export function setUpArticleStages() {
+export function setUpArticleStages(createContext = createTestContext) {
   let ctx: TestContext;
   let companyId: string;
   let writer: { id: string };
@@ -20,7 +20,7 @@ export function setUpArticleStages() {
   const by = () => ({ kind: "user" as const, id: ctx.operator.id });
 
   beforeAll(async () => {
-    ctx = await createTestContext({}, { runtime: "manual" });
+    ctx = await createContext({}, { runtime: "manual" });
   });
   beforeEach(async () => {
     await ctx.reset();

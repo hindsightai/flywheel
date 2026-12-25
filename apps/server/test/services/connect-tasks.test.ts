@@ -2,7 +2,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { accessRequests, agents, browserIdentities, documents, newId, tasks, toolApplications, toolConnections, toolInvocations } from "@hindsightai/db";
 import type { Actor } from "@hindsightai/shared";
 import { createCompany } from "../support/fixtures";
-import { createTestContext, silentLog, type TestContext } from "../support/harness";
+import { createLegacyWorkflowContext, silentLog, type TestContext } from "../support/harness";
 import { createFactService } from "../../src/services/facts";
 
 let ctx: TestContext;
@@ -14,7 +14,8 @@ let teamId: string;
 
 beforeAll(async () => {
   // Its own database: one pick is one long transaction that holds the company row lock.
-  ctx = await createTestContext({}, { databaseSuffix: "connecttasks" });
+  // Legacy fixture for kickoff steps and setup requests created on install.
+  ctx = await createLegacyWorkflowContext({}, { databaseSuffix: "connecttasks" });
 }, 120_000);
 beforeEach(async () => {
   await ctx.reset();

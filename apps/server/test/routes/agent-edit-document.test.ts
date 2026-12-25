@@ -3,7 +3,7 @@ import { agentApiKeys, documentRevisions, documents, teams } from "@hindsightai/
 import type { SourceTrust } from "@hindsightai/shared";
 import { generateAgentKey } from "../../src/auth/agent-keys";
 import { asAgent, boundAgent, createCompany, createTask, hireAgent, startRun, UNKNOWN_ID } from "../support/fixtures";
-import { createTestContext, type TestContext } from "../support/harness";
+import { createLegacyWorkflowContext, type TestContext } from "../support/harness";
 import { seedPlan } from "../support/open-the-plan";
 
 type Hired = { id: string; apiKey: { token: string } };
@@ -14,7 +14,8 @@ let writer: Hired;
 let task: { id: string };
 let auth: Record<string, string>;
 beforeAll(async () => {
-  ctx = await createTestContext();
+  // Legacy fixture for the protected plan document.
+  ctx = await createLegacyWorkflowContext();
 });
 beforeEach(async () => {
   await ctx.reset();

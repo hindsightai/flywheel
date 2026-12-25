@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { accessRequests } from "@hindsightai/db";
 import { asAgent, createCompany, createTask, finishRun, hireAgent, startRun } from "../support/fixtures";
-import { createTestContext, type TestContext } from "../support/harness";
+import { createLegacyWorkflowContext, type TestContext } from "../support/harness";
 import { HOLDING_JOB, holdTheStart, withEntry } from "../support/held-start";
 import { setupRequestsOf } from "../support/setup-requests";
 
@@ -14,7 +14,8 @@ const askToApprove = async (companyId: string, agentId: string, taskId?: string)
 };
 
 beforeAll(async () => {
-  ctx = await createTestContext();
+  // Legacy fixture for kickoff steps and setup requests created on install.
+  ctx = await createLegacyWorkflowContext();
 });
 afterAll(() => ctx.close());
 beforeEach(() => ctx.reset());

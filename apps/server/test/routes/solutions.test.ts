@@ -5,7 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { accessRequests, agents, agentWakeupRequests, packageProvisioningIntents, packageInstallations, businessFunctions, deliverableTypes, documentRevisions, documents, measures, northStars, pipelineStages, pipelines, routines, rules, taskInteractions, tasks, teams } from "@hindsightai/db";
 import { MeasureDefine, RUN_A_YOUTUBE_CHANNEL, SOLUTIONS, STANDARD_GUARDRAILS } from "@hindsightai/shared";
 import { aSandboxEnvironment, createCompany, createTeam, UNKNOWN_ID } from "../support/fixtures";
-import { createTestContext, type TestContext } from "../support/harness";
+import { createLegacyWorkflowContext, type TestContext } from "../support/harness";
 import { purposeOfPlan } from "../../src/services/team-banks";
 import { openThePlan, seedPlan } from "../support/open-the-plan";
 import { HOLDING_JOB, holdTheStart, withEntry } from "../support/held-start";
@@ -17,7 +17,8 @@ beforeAll(async () => {
   // Its own database: one pick is a single transaction of some forty statements, and it holds the company
   // row lock across every one of them. A suite sharing the database would stall on its own `reset()`
   // truncate while that lock is held, and the failure reads as an unrelated timeout.
-  ctx = await createTestContext({}, { databaseSuffix: "solutionroutes" });
+  // Legacy fixture for plan-first catalog contracts and provisioning.
+  ctx = await createLegacyWorkflowContext({}, { databaseSuffix: "solutionroutes" });
 }, 120_000);
 beforeEach(async () => {
   await ctx.reset();
