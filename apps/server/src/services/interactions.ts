@@ -623,7 +623,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         ? await reopenWithin(tx, companyId, decision.row.id, { title: payload.title, payload })
         : await refreshApprovalWithin(tx, decision.row.id, payload);
       // A release is presented with the revision and destination by the review publisher.
-      if (request.kind !== "release") {
+      if (request.kind !== "release" && decision.kind !== "refresh") {
         const source = { kind: "interaction", id: interaction.id };
         const thread = await findRequestThreadBySource(tx, companyId, source);
         if (thread) {

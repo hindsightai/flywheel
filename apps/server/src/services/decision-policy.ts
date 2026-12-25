@@ -510,6 +510,14 @@ export async function resolveGovernedDecision(tx: Executor, companyId: string, r
   };
   if (request.kind === "runtime" || isDeepStrictEqual(commitment(previous), commitment(shown)))
     return { kind: "reuse" as const, row };
+  // Schedule context and additional explanations may change while the
+  // proposed goal, its actor, rule and exact target remain the same.
+  if (effect.kind === "set_goal" && previous.effect.kind === "set_goal") {
+    const context = { ...shown, detail: previous.detail,
+      effect: { ...effect, reason: previous.effect.reason, asks: previous.effect.asks } };
+    if (isDeepStrictEqual(commitment(previous), commitment(context)))
+      return { kind: "refresh" as const, row, payload: shown };
+  }
   if (request.kind === "release") {
     const thread = await findRequestThreadBySource(tx, companyId, { kind: "interaction", id: row.id });
     if (thread && await getOpenRequestAttempt(tx, thread.id)) return { kind: "reuse" as const, row };
