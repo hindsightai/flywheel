@@ -17,6 +17,8 @@ export const TaskStatus = z.enum(TASK_STATUSES);
 export type TaskStatus = z.infer<typeof TaskStatus>;
 
 /** Only parent-mode children hold their coordinator open. A structural link can be independent. */
+export const ResultAudience = z.enum(["recipient", "team"]);
+export type ResultAudience = z.infer<typeof ResultAudience>;
 export const TaskReturnMode = z.enum(["parent", "record"]);
 export type TaskReturnMode = z.infer<typeof TaskReturnMode>;
 
@@ -194,6 +196,7 @@ const TaskCreateShape = z
     teamId: Id.optional(),
     parentTaskId: Id.nullable().default(null),
     returnMode: TaskReturnMode.optional(),
+    resultAudience: ResultAudience.optional(),
     dueDate: CalendarDate.nullable().default(null),
     /** Part 3: the function this work belongs to. */
     businessFunctionId: Id.nullable().default(null),
