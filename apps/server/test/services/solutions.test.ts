@@ -2242,5 +2242,10 @@ it("a specialist saves independent results on a delegated task and completion pi
     expect(updated?.evidenceKey).toBe(original.evidenceKey);
     const { captureLookbackWithin } = await import("../../src/services/work-product-lookbacks");
     expect(await lab.db.transaction(tx => captureLookbackWithin(tx, first))).toBe(false);
+    const { deliveredResults } = await import("../../src/services/assignment-delivery");
+    const [parent] = await lab.db.select().from(tasks).where(eq(tasks.id, made.taskIds[0]!));
+    const links = await deliveredResults(lab.db, parent!);
+    expect(links).toHaveLength(2);
+    expect(links).toContainEqual(expect.objectContaining({ workProductId: first.id, revisionId: version }));
   } finally { await lab.close(); }
 });

@@ -1,12 +1,12 @@
 import { assignmentPhase } from "../repos/runs";
 import { PREFIX, REVIEW, type ReviewRecord } from "../repos/assignment-review";
-import { agents, routines, routineTriggers, teams, deliverableTypes, businessFunctions, documentRevisions, workProductLookbacks, tasks } from "@hindsightai/db";
+import { requestReviewObligations, agents, routines, routineTriggers, teams, deliverableTypes, businessFunctions, documentRevisions, workProductLookbacks, tasks } from "@hindsightai/db";
 import { isNotNull, ne, desc, inArray, notInArray, isNull, or } from "drizzle-orm";
 import { directionHash } from "../repos/assignment-replies";
 export { directionHash } from "../repos/assignment-replies";
 import { mailRecipient } from "../repos/mail-recipient";
 import { createHash } from "node:crypto";
-import { and, eq, asc, sql, like } from "drizzle-orm";
+import { and, eq, asc, sql, like, notExists } from "drizzle-orm";
 import { documents, workProducts, artifacts, assets, type Executor } from "@hindsightai/db";
 import type { DeliverySpecV1 } from "@hindsightai/shared";
 import { ConflictError } from "../errors";
@@ -38,6 +38,26 @@ export function taskResults(tx: Executor, task: TaskRow) {
     .where(and(eq(workProducts.companyId, task.companyId), eq(workProducts.createdByTaskId, task.id),
       like(workProducts.externalRef, PREFIX + "%"), isNull(workProducts.stopReason)))
     .orderBy(asc(workProducts.id));
+}
+
+// Build one receipt from the actual internal releases, including the team's
+// finished child assignments. Never attach private mail or a second review.
+export function deliveredResults(tx: Executor, task: TaskRow) {
+  const gate = requestReviewObligations;
+  return tx.select({ title: workProducts.title, workProductId: workProducts.id,
+    revisionId: documentRevisions.id, mediaArtifactId: documentRevisions.mediaArtifactId })
+    .from(workProducts)
+    .innerJoin(tasks, eq(tasks.id, workProducts.createdByTaskId))
+    .innerJoin(documentRevisions, eq(documentRevisions.id, workProducts.approvedRevisionId))
+    .where(and(eq(workProducts.companyId, task.companyId), eq(tasks.companyId, task.companyId),
+      eq(documentRevisions.companyId, task.companyId), eq(workProducts.businessFunctionId, task.businessFunctionId!),
+      eq(tasks.businessFunctionId, task.businessFunctionId!), isNull(tasks.conversationAgentId), isNull(mailRecipient),
+      or(eq(tasks.id, task.id), and(eq(tasks.parentTaskId, task.id), eq(tasks.status, "done"))),
+      like(workProducts.externalRef, PREFIX + "%"), isNotNull(workProducts.closedAt), isNull(workProducts.stopReason),
+      isNull(workProducts.sentOutAt), notExists(tx.select({ id: gate.threadId }).from(gate).where(and(
+        eq(gate.companyId, task.companyId), eq(gate.workProductId, workProducts.id),
+        eq(gate.revisionId, documentRevisions.id), inArray(gate.status, ["ready", "approved", "revising"]))))))
+    .orderBy(asc(workProducts.createdAt), asc(workProducts.id));
 }
 
 export async function prepareDelivery(tx: Executor, task: TaskRow, openFile?: (id: string) => Promise<ReadableStream<Uint8Array>>) {

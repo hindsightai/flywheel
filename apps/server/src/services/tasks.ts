@@ -1,9 +1,9 @@
 import { researchSourceInstructions, requireResearchRead, validateResearchSource, type ResearchPermissions } from "./task-research-source";
-import { prepareDelivery, taskResults } from "./assignment-delivery";
+import { deliveredResults, prepareDelivery, taskResults } from "./assignment-delivery";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { taskRequiresReview, withdrawReviewsForTask } from "../repos/request-reviews";
-import { documentRevisions, inboxSubjects, requestReviewObligations, taskRelations, agentWakeupRequests, decisions, taskNamespaces, workProductLookbacks, newId, runs, taskActivity, taskComments, tasks as taskRows, type Database, type Executor, type Tx } from "@hindsightai/db";
+import { inboxSubjects, taskRelations, agentWakeupRequests, decisions, taskNamespaces, workProductLookbacks, newId, runs, taskActivity, taskComments, tasks as taskRows, type Database, type Executor, type Tx } from "@hindsightai/db";
 import { and, desc, eq, gte, isNull, inArray, notExists, notInArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type {
@@ -570,21 +570,8 @@ export function createTaskService(deps: TaskServiceDeps) {
         throw new ConflictError("The requester paused this assignment.");
       await deps.moves.afterTaskDoneWithin(tx, closed, actor, delivery);
       if (subject && closed.assigneeId) {
-        const deliveredWork = [];
-        for (const item of delivery.results) {
-          if (!item.revisionId) continue;
-          const [reviewed] = await tx.select({ id: requestReviewObligations.threadId }).from(requestReviewObligations)
-            .where(and(eq(requestReviewObligations.companyId, companyId),
-              eq(requestReviewObligations.workProductId, item.workProductId),
-              eq(requestReviewObligations.revisionId, item.revisionId),
-              inArray(requestReviewObligations.status, ["ready", "approved", "revising"])));
-          if (reviewed) continue;
-          const [revision] = await tx.select({ mediaArtifactId: documentRevisions.mediaArtifactId })
-            .from(documentRevisions).where(eq(documentRevisions.id, item.revisionId));
-          deliveredWork.push({ title: item.title, workProductId: item.workProductId,
-            revisionId: item.revisionId, mediaArtifactId: revision?.mediaArtifactId ?? null });
-        }
-        if (!delivery.results.length && delivery.spec) {
+        const deliveredWork = await deliveredResults(tx, closed);
+        if (!deliveredWork.length && !delivery.results.length && delivery.spec) {
           const memberCount = delivery.spec.agentIds?.length ?? 0;
           const routineCount = delivery.spec.routineIds?.length ?? 0;
           const confirmed = [
