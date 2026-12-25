@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
-import { newId, workProductLookbacks, finalStagePolicies, evidenceTypes, evidenceTypeVersions, accessRequests, agentSkills, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, skills, taskInteractions, tasks, teams, users, workProducts } from "@hindsightai/db";
+import { inboxSubjects, taskComments, newId, workProductLookbacks, finalStagePolicies, evidenceTypes, evidenceTypeVersions, accessRequests, agentSkills, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, skills, taskInteractions, tasks, teams, users, workProducts } from "@hindsightai/db";
 import { ORDER_TO_CASH, ORGANIZATION_DEFAULT_RULES, ORGANIZATION_GUARDRAILS, RUN_A_YOUTUBE_CHANNEL, STANDARD_GUARDRAILS, Solution, WATCH_COMPETITORS, findSolution, pacingOf, teamSizeOf, type SolutionInstantiate, type SolutionInstantiated } from "@hindsightai/shared";
 import {createMailThreads} from "../../src/services/mail-threads";
 import {createMailFeedback} from "../../src/services/mail-feedback";
@@ -2244,10 +2244,19 @@ it("a specialist saves independent results on a delegated task and completion pi
     expect(updated?.evidenceKey).toBe(original.evidenceKey);
     const { captureLookbackWithin } = await import("../../src/services/work-product-lookbacks");
     expect(await lab.db.transaction(tx => captureLookbackWithin(tx, first))).toBe(false);
-    const { deliveredResults } = await import("../../src/services/assignment-delivery");
+    const { notifyDelivery } = await import("../../src/services/delivery-receipt");
     const [parent] = await lab.db.select().from(tasks).where(eq(tasks.id, made.taskIds[0]!));
-    const links = await deliveredResults(lab.db, parent!);
+    const [thread] = await lab.db.select().from(inboxSubjects).where(eq(inboxSubjects.assignmentId, parent!.id));
+    // The coordinator owns no results itself. A repeated closure must not resend
+    // child revisions or falsely announce a new setup.
+    const notify = () => lab.db.transaction(tx => notifyDelivery(tx, parent!, thread!.taskId, { agentIds: [author.id] }));
+    await notify();
+    const messages = () => lab.db.select().from(taskComments).where(eq(taskComments.taskId, thread!.taskId));
+    const firstMessages = await messages();
+    const links = firstMessages.flatMap(m => m.deliveredWork ?? []);
     expect(links).toHaveLength(2);
     expect(links).toContainEqual(expect.objectContaining({ workProductId: first.id, revisionId: version }));
+    await notify();
+    expect(await messages()).toHaveLength(firstMessages.length);
   } finally { await lab.close(); }
 });

@@ -1,11 +1,11 @@
 import { revokeTaskRuns } from "../auth/run-authority";
 import { returnDelegation } from "./delegation";
 import { researchSourceInstructions, requireResearchRead, validateResearchSource, type ResearchPermissions } from "./task-research-source";
-import { deliveredResults, prepareDelivery, taskResults } from "./assignment-delivery";
+import { finishAssignment, taskResults } from "./assignment-delivery";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { taskRequiresReview, withdrawReviewsForTask } from "../repos/request-reviews";
-import { inboxSubjects, taskRelations, agentWakeupRequests, decisions, taskNamespaces, workProductLookbacks, newId, runs, taskActivity, taskComments, tasks as taskRows, type Database, type Executor, type Tx } from "@hindsightai/db";
+import { taskRelations, agentWakeupRequests, decisions, taskNamespaces, workProductLookbacks, newId, runs, taskActivity, taskComments, tasks as taskRows, type Database, type Executor, type Tx } from "@hindsightai/db";
 import { and, desc, eq, gte, isNull, inArray, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type {
@@ -488,37 +488,7 @@ export function createTaskService(deps: TaskServiceDeps) {
    */
   async function afterWorkProductTaskDone(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor): Promise<boolean> {
     if (!closed.workProductId) {
-      if (!closed.businessFunctionId || closed.conversationAgentId) return false;
-      const delivery = await prepareDelivery(tx, closed, deps.openDeliveryFile);
-      if (!delivery) return false;
-      const [subject] = await tx.select().from(inboxSubjects).where(and(
-        eq(inboxSubjects.companyId, companyId), eq(inboxSubjects.assignmentId, closed.id),
-      ));
-      if (subject && (await relations.listOpenBlockersForTask(tx, companyId, closed.id)).some(b => b.id === subject.taskId))
-        throw new ConflictError("The requester paused this assignment.");
-      await deps.moves.afterTaskDoneWithin(tx, closed, actor, delivery);
-      if (subject && closed.assigneeId) {
-        const correction = delivery.results.some(item => item.closed);
-        const deliveredWork = await deliveredResults(tx, closed, correction ? subject.taskId : undefined);
-        if (!deliveredWork.length && !delivery.results.length && delivery.spec) {
-          const memberCount = delivery.spec.agentIds?.length ?? 0;
-          const routineCount = delivery.spec.routineIds?.length ?? 0;
-          const confirmed = [
-            memberCount && `${memberCount} additional team member${memberCount === 1 ? "" : "s"}`,
-            routineCount && `${routineCount} scheduled routine${routineCount === 1 ? "" : "s"}`,
-          ].filter(Boolean).join(" and ");
-          await comments.insertComment(tx, { id: newId(), companyId, taskId: subject.taskId,
-            authorKind: "agent", authorId: closed.assigneeId,
-            body: `Setup is complete with ${confirmed}. Reply here to change how the team works.` });
-        } else if (deliveredWork.length) {
-          const title = deliveredWork.length === 1 ? deliveredWork[0]!.title : `${deliveredWork.length} results`;
-          await tx.update(taskRows).set({ title: ("Ready · " + title).slice(0, 160), updatedAt: new Date() })
-            .where(eq(taskRows.id, subject.taskId));
-          await comments.insertComment(tx, { id: newId(), companyId, taskId: subject.taskId,
-            authorKind: "agent", authorId: closed.assigneeId, deliveredWork,
-            body: correction ? "I updated the work below. Reply here with any feedback." : "Your work is ready. Reply here with anything you’d like me to change." });
-        }
-      }
+      await finishAssignment(tx, closed, actor, deps.moves, deps.openDeliveryFile);
       return false;
     }
     const move = await deps.moves.afterTaskDoneWithin(tx, closed, actor);

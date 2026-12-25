@@ -1,12 +1,16 @@
+import { notifyDelivery } from "./delivery-receipt";
+import type { StageMoves } from "./stage-moves";
+import type { RequestActor } from "../auth/current-actor";
+import { listOpenBlockersForTask } from "../repos/task-relations";
 import { assignmentPhase } from "../repos/runs";
 import { PREFIX, REVIEW, type ReviewRecord } from "../repos/assignment-review";
-import { taskComments, requestReviewObligations, agents, routines, routineTriggers, teams, deliverableTypes, businessFunctions, documentRevisions, workProductLookbacks, tasks } from "@hindsightai/db";
+import { inboxSubjects, agents, routines, routineTriggers, teams, deliverableTypes, businessFunctions, documentRevisions, workProductLookbacks, tasks } from "@hindsightai/db";
 import { isNotNull, ne, desc, inArray, notInArray, isNull, or } from "drizzle-orm";
 import { directionHash } from "../repos/assignment-replies";
 export { directionHash } from "../repos/assignment-replies";
 import { mailRecipient } from "../repos/mail-recipient";
 import { createHash } from "node:crypto";
-import { and, eq, asc, sql, like, notExists } from "drizzle-orm";
+import { and, eq, asc, sql, like } from "drizzle-orm";
 import { documents, workProducts, artifacts, assets, type Executor } from "@hindsightai/db";
 import type { DeliverySpecV1 } from "@hindsightai/shared";
 import { ConflictError } from "../errors";
@@ -40,30 +44,21 @@ export function taskResults(tx: Executor, task: TaskRow) {
     .orderBy(asc(workProducts.id));
 }
 
-// Build one receipt from the actual internal releases, including the team's
-// finished child assignments. Never attach private mail or a second review.
-export function deliveredResults(tx: Executor, task: TaskRow, previousThread?: string) {
-  const gate = requestReviewObligations;
-  return tx.select({ title: workProducts.title, workProductId: workProducts.id,
-    revisionId: documentRevisions.id, mediaArtifactId: documentRevisions.mediaArtifactId })
-    .from(workProducts)
-    .innerJoin(tasks, eq(tasks.id, workProducts.createdByTaskId))
-    .innerJoin(documentRevisions, eq(documentRevisions.id, workProducts.approvedRevisionId))
-    .where(and(eq(workProducts.companyId, task.companyId), eq(tasks.companyId, task.companyId),
-      eq(documentRevisions.companyId, task.companyId), eq(workProducts.businessFunctionId, task.businessFunctionId!),
-      eq(tasks.businessFunctionId, task.businessFunctionId!), isNull(tasks.conversationAgentId), isNull(mailRecipient),
-      previousThread ? notExists(tx.select({ id: taskComments.id }).from(taskComments).where(and(
-        eq(taskComments.companyId, task.companyId), eq(taskComments.taskId, previousThread),
-        sql`${taskComments.deliveredWork} @> jsonb_build_array(jsonb_build_object('revisionId', ${documentRevisions.id}))`))) : undefined,
-      or(eq(tasks.id, task.id), and(eq(tasks.parentTaskId, task.id), eq(tasks.status, "done"))),
-      like(workProducts.externalRef, PREFIX + "%"), isNotNull(workProducts.closedAt), isNull(workProducts.stopReason),
-      isNull(workProducts.sentOutAt), notExists(tx.select({ id: gate.threadId }).from(gate).where(and(
-        eq(gate.companyId, task.companyId), eq(gate.workProductId, workProducts.id),
-        eq(gate.revisionId, documentRevisions.id), inArray(gate.status, ["ready", "approved", "revising"]))))))
-    .orderBy(asc(workProducts.createdAt), asc(workProducts.id));
+// Validation, release and the receipt share the closing task transaction.
+export async function finishAssignment(tx: Executor, task: TaskRow, actor: RequestActor,
+  moves: Pick<StageMoves, "afterTaskDoneWithin">, openFile?: (id: string) => Promise<ReadableStream<Uint8Array>>) {
+  if (!task.businessFunctionId || task.conversationAgentId) return;
+  const delivery = await prepareDelivery(tx, task, openFile);
+  if (!delivery) return;
+  const [subject] = await tx.select({ taskId: inboxSubjects.taskId }).from(inboxSubjects).where(and(
+    eq(inboxSubjects.companyId, task.companyId), eq(inboxSubjects.assignmentId, task.id)));
+  if (subject && (await listOpenBlockersForTask(tx, task.companyId, task.id)).some(b => b.id === subject.taskId))
+    throw new ConflictError("The requester paused this assignment.");
+  await moves.afterTaskDoneWithin(tx, task, actor, delivery);
+  if (subject) await notifyDelivery(tx, task, subject.taskId, delivery.results.length ? undefined : delivery.spec);
 }
 
-export async function prepareDelivery(tx: Executor, task: TaskRow, openFile?: (id: string) => Promise<ReadableStream<Uint8Array>>) {
+async function prepareDelivery(tx: Executor, task: TaskRow, openFile?: (id: string) => Promise<ReadableStream<Uint8Array>>) {
   const reviewed = !!(await assignmentPhase(tx, task.companyId, task.id));
   if (!reviewed && !(await taskResults(tx, task)).length) return null;
   const inventory = await deliveryInventory(tx, task, true);
