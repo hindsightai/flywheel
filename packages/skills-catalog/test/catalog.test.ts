@@ -192,7 +192,7 @@ describe("the shipped skills", () => {
    */
   it("teach an agent to read the rules first and to post the steps of a task in its thread", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "starting-and-ending-a-task")!;
-    expect(String(skill.frontmatter.version)).toBe("30");
+    expect(String(skill.frontmatter.version)).toBe("31");
     expect(String(skill.frontmatter.description)).toMatch(/^Open this when |^Open this before /);
     const body = skill.files[0]!.body;
     expect(body).toContain("The maker attached a document because the task needs it. Read it with `get_document` before the step that needs it.");
@@ -218,8 +218,9 @@ describe("the shipped skills", () => {
     const body = shippedSkills().find((candidate) => candidate.slug === "starting-and-ending-a-task")!.files[0]!.body;
     const section = body.slice(body.indexOf("## Choices you make yourself"), body.indexOf("## Before your run ends"));
     expect(section).toContain("which tool to use, how to build a thing, and how to do a step. Do not ask the boss about these choices.");
-    expect(section).toContain("money above the budget;");
-    expect(section).toContain("a matter of the boss's own taste or business.");
+    expect(section).toContain("Respect the budget, account permissions, rules and decisions the boss reserved.");
+    expect(section).not.toContain("a matter of the boss's own taste or business.");
+    expect(section).toContain("Do not create a task to get approval the boss never required.");
     expect(section).not.toMatch(/video|render|channel|subscriber/i);
   });
 
@@ -615,7 +616,7 @@ describe("the shipped skills", () => {
    */
   it("teach the agent to read the thread first, pick the tool by what it needs, and ask before an act a rule asks about", () => {
     const asking = shippedSkills().find((candidate) => candidate.slug === "asking-the-person-to-answer-or-approve")!;
-    expect(String(asking.frontmatter.version)).toBe("24");
+    expect(String(asking.frontmatter.version)).toBe("25");
     expect(String(asking.frontmatter.description)).toMatch(/^Open this when /);
     const body = asking.files[0]!.body;
     expect(body).toContain("When no decision turns on it, do not ask.");
@@ -626,16 +627,16 @@ describe("the shipped skills", () => {
       "Ask when your work reaches a point that only the boss can settle.",
       "Don't ask something you could find out yourself.",
       "Ask one question at a time, two at most.",
-      "find the one or two that change what you do next",
+      "Name the next authorized action that depends on the answer.",
       "Build them from what you found, so each one is a real possibility.",
       'The boss can always pick "Something else" and write an answer.',
       "Say in one line what you found that led to the question.",
       "Never ask the boss to describe or define something from nothing.",
       "describe two or three outcomes that pull in different directions",
       "Read the answer narrowly. It tells you what to guard against.",
-      "you can come back to it once you have real things to show",
-      "Pick the answer you think is most likely, say in your work that it's a guess, and carry on.",
-      "Go back and fix whatever the answer changes.",
+      "Do not repeat an unanswered question",
+      "do that without sending a question.",
+      "If the answer changes the work, open a follow-up task.",
       "Set `stopsTheTask` to true only when the work truly can't go on without the answer.",
     ]) expect(body, method).toContain(method);
     expect(body).not.toContain("Put all your questions into one");
