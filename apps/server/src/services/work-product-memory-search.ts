@@ -32,7 +32,7 @@ import { getWorkMemoryPolicy, isWorkMemoryCurrent } from "./work-product-memory"
 
 type Principal = AgentPrincipal & { runId: string };
 type Case = typeof cases.$inferSelect;
-const denied = () => new ForbiddenError("This search requires a lead, stage owner or active specialist delegated by the lead.");
+const denied = () => new ForbiddenError("This search requires an active assignment as lead, stage owner or a specialist delegated by the lead.");
 
 export async function authorizedWorkAssignment(tx: Executor, principal: Principal) {
   const { companyId, taskId, agentId } = principal;

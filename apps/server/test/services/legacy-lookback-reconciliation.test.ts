@@ -1,3 +1,4 @@
+import { startRun } from "../support/fixtures";
 import { findCompanyById } from "../../src/repos/companies";
 import { and, eq } from "drizzle-orm";
 import { businessFunctions, documentRevisions, legacyLookbackDocuments as legacy, newId, workProductLookbacks as receipts, workProductMemoryCases as cases } from "@hindsightai/db";
@@ -15,7 +16,7 @@ async function oldFinding() {
   await db.transaction(tx => t.ctx.services.stageMoves.stopWithin(tx, { companyId: t.companyId, workProductId: work.id, reason: "Duplicate", by: t.by(), taskId: null }));
   await dispatchPendingLookbacks(db, t.ctx.services.tasks, t.ctx.services.skills);
   const [r] = await db.select().from(receipts).where(eq(receipts.workProductId, work.id));
-  const principal = { kind: "agent" as const, agentId: t.writer.id, companyId: t.companyId, taskId: r!.leadTaskId!, runId: newId(), keyId: newId(), claims: [] };
+  const principal = { kind: "agent" as const, agentId: t.writer.id, companyId: t.companyId, taskId: r!.leadTaskId!, runId: (await startRun(t.ctx, t.companyId, t.writer.id, r!.leadTaskId!)).id, keyId: newId(), claims: [] };
   const { revisionId } = await t.ctx.services.lookbackReports.complete(principal, { disposition: "finding", findings: [{
     report: "This concept repeated earlier work.", sourceRefs: [`work_product:${work.id}`], stageIds: [],
   }] });

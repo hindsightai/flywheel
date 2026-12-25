@@ -1,5 +1,5 @@
 import { researchSourceInstructions, requireResearchRead, validateResearchSource, type ResearchPermissions } from "./task-research-source";
-import { deliveryDocument, deliveryInventory, inspectDelivery, REVIEW, type ReviewRecord } from "./assignment-delivery";
+import { prepareDelivery, taskResults } from "./assignment-delivery";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { taskRequiresReview, withdrawReviewsForTask } from "../repos/request-reviews";
@@ -51,7 +51,7 @@ import { findCheckout, toTaskCheckout } from "../repos/checkouts";
 import { findCompanyById, lockCompany, setCompanyNextTaskNumber } from "../repos/companies";
 import { countRevisionsForRun, deleteDocumentsByOwner } from "../repos/documents";
 import { approvePendingOnTask, listInteractionsForTask, personOwesOnTask, toTaskInteraction, withdrawPendingForTask, type InteractionRow } from "../repos/interactions";
-import { assignmentPhase, countNoProgressContinuations } from "../repos/runs";
+import { countNoProgressContinuations } from "../repos/runs";
 import { insertActivity, listActivityForRun, listActivityForTask, toTaskActivity, type ActivityRow } from "../repos/task-activity";
 import * as comments from "../repos/task-comments";
 import * as relations from "../repos/task-relations";
@@ -561,40 +561,18 @@ export function createTaskService(deps: TaskServiceDeps) {
   async function afterWorkProductTaskDone(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor): Promise<boolean> {
     if (!closed.workProductId) {
       if (!closed.businessFunctionId || closed.conversationAgentId) return false;
-      const reviewed = await assignmentPhase(tx, companyId, closed.id);
-      const inventory = await deliveryInventory(tx, closed, true);
-      const results = inventory.items.filter(item => !item.stopped && !item.closed);
-      if (!reviewed && !results.length) return false;
-      if (results.some(item => !item.readable)) throw new ConflictError("Save each result in the required format before finishing.");
-      if (reviewed) {
-      const review=(await deliveryDocument<ReviewRecord>(tx,closed,REVIEW))?.value;
-      if(review?.status!=="accepted") throw new ConflictError("Delivery review is required before closing.");
-      const current=await inspectDelivery(tx,closed,inventory);
-      if(current.snapshot!==review.snapshot) throw new ConflictError("Delivery changed. Request a fresh review.");
-      }
-      for(const item of inventory.items){
-        if(item.stopped || !item.file) continue;
-        try {
-          const reader=(await deps.openDeliveryFile!(item.file.assetId)).getReader();
-          const hash=createHash("sha256");
-          for(;;){
-            const part=await reader.read();
-            if(part.done) break;
-            hash.update(part.value);
-          }
-          if(hash.digest("hex")!==item.file.sha256) throw new Error("File changed");
-        } catch {throw new ConflictError("Restore the reviewed file for "+item.key);}
-      }
+      const delivery = await prepareDelivery(tx, closed, deps.openDeliveryFile);
+      if (!delivery) return false;
       const [subject] = await tx.select().from(inboxSubjects).where(and(
         eq(inboxSubjects.companyId, companyId), eq(inboxSubjects.assignmentId, closed.id),
       ));
       if (subject && (await relations.listOpenBlockersForTask(tx, companyId, closed.id)).some(b => b.id === subject.taskId))
         throw new ConflictError("The requester paused this assignment.");
-      await deps.moves.afterTaskDoneWithin(tx, closed, actor, { results, reviewed: !!reviewed });
+      await deps.moves.afterTaskDoneWithin(tx, closed, actor, delivery);
       if (subject && closed.assigneeId) {
         const deliveredWork = [];
-        for (const item of inventory.items) {
-          if (item.stopped || !item.revisionId) continue;
+        for (const item of delivery.results) {
+          if (!item.revisionId) continue;
           const [reviewed] = await tx.select({ id: requestReviewObligations.threadId }).from(requestReviewObligations)
             .where(and(eq(requestReviewObligations.companyId, companyId),
               eq(requestReviewObligations.workProductId, item.workProductId),
@@ -606,9 +584,9 @@ export function createTaskService(deps: TaskServiceDeps) {
           deliveredWork.push({ title: item.title, workProductId: item.workProductId,
             revisionId: item.revisionId, mediaArtifactId: revision?.mediaArtifactId ?? null });
         }
-        if (!inventory.items.some(item => !item.stopped) && inventory.spec) {
-          const memberCount = inventory.spec.agentIds?.length ?? 0;
-          const routineCount = inventory.spec.routineIds?.length ?? 0;
+        if (!delivery.results.length && delivery.spec) {
+          const memberCount = delivery.spec.agentIds?.length ?? 0;
+          const routineCount = delivery.spec.routineIds?.length ?? 0;
           const confirmed = [
             memberCount && `${memberCount} additional team member${memberCount === 1 ? "" : "s"}`,
             routineCount && `${routineCount} scheduled routine${routineCount === 1 ? "" : "s"}`,
@@ -912,7 +890,7 @@ export function createTaskService(deps: TaskServiceDeps) {
           ...repo.toTask(row),
           ...extra,
           ...(!row.workProductId && row.businessFunctionId && !row.conversationAgentId
-            ? { results: (await deliveryInventory(tx, row)).items.filter(i => !i.stopped).map(i => ({ id: i.workProductId, title: i.title })) }
+            ? { results: await taskResults(tx, row) }
             : {}),
           parent: parent ? repo.toTaskSummary(parent) : null,
           children: children.map((child) => ({ ...repo.toTaskSummary(child), waitsFor: childBlockers.filter((pair) => pair.taskId === child.id).map((pair) => pair.blockerId) })),
