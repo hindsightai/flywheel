@@ -16,7 +16,7 @@ export const DeliverySpecV1 = z
     outcome: text,
     recipient: text,
     intendedUse: text,
-    outputs: z.array(item).max(100).describe("Only independently usable results for the recipient. Use [] for operational setup alone."),
+    outputs: z.array(item).max(100).describe("One entry per independently usable item, even when items share a format. Use one for an integrated result and [] for setup alone."),
     agentIds: z.array(z.uuid()).max(100).optional().describe("Actual additional team members required by this request, excluding the lead."),
     routineIds: z.array(z.uuid()).max(100).optional().describe("Active scheduled routines created by the team for this function. Exclude built-in routines."),
   })
