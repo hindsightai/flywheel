@@ -1,3 +1,4 @@
+import { captureLookbackWithin } from "./work-product-lookbacks";
 import type { DeliveryAction } from "@hindsightai/shared";
 import { documents } from "@hindsightai/db";
 import { findCompanyById } from "../repos/companies";
@@ -406,12 +407,23 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       file?: { path: string; sha256: string; kind: Artifact["kind"]; commit(tx: Executor): Promise<{ id: string }>; namesHash: boolean } }) {
     const locked = await findWorkProduct(tx, p.companyId, workProduct.id, { lock: true });
     if (!locked) throw new NotFoundError("Work product not found");
+    const correction = !!locked.closedAt && locked.externalRef?.startsWith(PREFIX);
     if (locked.externalRef?.startsWith(PREFIX)) {
       const producer = p.taskId && locked.createdByTaskId === p.taskId && await findTask(tx, p.companyId, p.taskId);
       if (!producer || producer.assigneeId !== p.agentId || producer.assigneeKind !== "agent" ||
           producer.businessFunctionId !== locked.businessFunctionId || producer.status !== "in_progress" ||
-          locked.closedAt || locked.sentOutAt || locked.finalPolicyId)
-        throw new ConflictError("Edit this draft from its active assignment.");
+          locked.sentOutAt || locked.finalPolicyId || locked.deliveryAuthorization)
+        throw new ConflictError("Edit this result from its original assignment. Reopen that task for corrections.");
+      if (locked.closedAt) {
+        // A follow-up task cannot bypass a release or a reviewed delivery.
+        // Only a new run on the reopened producer can correct internal text.
+        const run = await findRunById(tx, p.runId);
+        const type = await findDeliverableType(tx, p.companyId, locked.typeId);
+        if (run?.taskId !== producer.id || run.createdAt < locked.closedAt ||
+            type?.completedBy !== "internal_assignment" || type.deliverableMedia ||
+            !input.body?.trim() || handover || await assignmentPhase(tx, p.companyId, producer.id))
+          throw new ConflictError("This finished revision requires its original delivery workflow.");
+      }
     } else {
       await assertMay(p, locked, "writes its deliverable", tx);
     }
@@ -434,6 +446,9 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       return previous;
     }
     await assertDeliverableBase(tx, currentRevisionId, input.baseRevisionId);
+    if (correction && (!currentRevisionId || currentRevisionId !== locked.approvedRevisionId ||
+        (await findRevisionById(tx, p.companyId, currentRevisionId))?.mediaArtifactId))
+      throw new ConflictError("Only the current internal text revision can be corrected.");
     if (handover) {
       const type = await findDeliverableType(tx, p.companyId, locked.typeId);
       const graph = type?.isDeliverable && await graphOf(tx, type);
@@ -457,6 +472,11 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     if (artifact && !file) await tx.insert(artifacts).values({ ...artifact, kind: "document", documentId: row.id });
     const receipt = { documentId: row.id, revisionId: row.currentRevisionId!, agentId: p.agentId, operationId: input.operationId, fingerprint, artifactId };
     await tx.insert(documentWriteOperations).values(receipt);
+    if (correction) {
+      await tx.update(workProducts).set({ approvedRevisionId: receipt.revisionId, updatedAt: new Date() })
+        .where(eq(workProducts.id, locked.id));
+      await captureLookbackWithin(tx, locked);
+    }
     if (!currentRevisionId && locked.externalRef?.startsWith("inbox-result:") && locked.createdByTaskId === p.taskId) {
       await deps.workProducts.finishInboxResultWithin(tx, locked, {kind:"agent", id:p.agentId, runId:p.runId});
     }

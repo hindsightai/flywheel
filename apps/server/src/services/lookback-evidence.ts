@@ -425,6 +425,12 @@ export async function lookbackEvidence(
     receipt.stages.map((s) => `${s.name} (${s.id}) — ${reached.has(s.id) ? "reached" : "no recorded entry"}`),
   );
   if (work.origin && work.externalRef?.startsWith(PREFIX)) {
+    // An ordinary producer has no assignment review document. Its task
+    // remains a valid source, without importing the other outputs' evidence.
+    const [origin] = await tx.select({ id: tasks.id, identifier: tasks.identifier, title: tasks.title })
+      .from(tasks).where(and(eq(tasks.id, work.origin), eq(tasks.companyId, companyId),
+        eq(tasks.businessFunctionId, businessFunctionId), publicTask));
+    if (origin && !producers.some(t => t.id === origin.id)) producers.push(origin);
     // Use the historical revision at closure. Later edits cannot rewrite this case.
     const [record] = await tx.select({ body: documentRevisions.body, identifier: tasks.identifier })
       .from(tasks).innerJoin(documents, and(eq(documents.ownerId, tasks.id), eq(documents.ownerKind, "task"),
@@ -437,7 +443,6 @@ export async function lookbackEvidence(
       const review = JSON.parse(record.body) as ReviewRecord;
       const entry = review.inventory.find(i => i.workProductId === workProductId);
       if (entry && review.status === "accepted") list("Assignment delivery", [
-        ref("task", work.origin, "tasks/" + work.origin) + " " + record.identifier,
         review.inventory.length + " verified results. This result: " + entry.key + ", revision " + entry.revisionId,
         "Reviewer assessment: " + summary(review.assessment ?? null),
         "Delivery is not evidence of business impact. Check measured outcomes separately.",
