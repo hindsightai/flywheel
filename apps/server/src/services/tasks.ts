@@ -1,10 +1,11 @@
+import { returnDelegation } from "./delegation";
 import { researchSourceInstructions, requireResearchRead, validateResearchSource, type ResearchPermissions } from "./task-research-source";
 import { deliveredResults, prepareDelivery, taskResults } from "./assignment-delivery";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { taskRequiresReview, withdrawReviewsForTask } from "../repos/request-reviews";
 import { inboxSubjects, taskRelations, agentWakeupRequests, decisions, taskNamespaces, workProductLookbacks, newId, runs, taskActivity, taskComments, tasks as taskRows, type Database, type Executor, type Tx } from "@hindsightai/db";
-import { and, desc, eq, gte, isNull, inArray, notExists, notInArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, isNull, inArray, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type {
   Actor,
@@ -56,6 +57,7 @@ import { insertActivity, listActivityForRun, listActivityForTask, toTaskActivity
 import * as comments from "../repos/task-comments";
 import * as relations from "../repos/task-relations";
 import * as repo from "../repos/tasks";
+import { isClosed } from "../repos/tasks";
 import { validateActor } from "./actors";
 import { reasonKindOf } from "./change-reasons";
 import { validateTaskFields } from "./deliverable-fields";
@@ -152,9 +154,6 @@ export interface ChannelPublishSeam {
   publishComment(companyId: string, taskId: string, comment: TaskComment): Promise<void>;
 }
 
-const CLOSED: readonly TaskStatus[] = ["done", "cancelled"];
-
-const isClosed = (status: TaskStatus) => CLOSED.includes(status);
 const SCHEDULED_NEEDS_START = "A scheduled task needs a start time. Put work on the schedule with schedule_work.";
 const START_ONLY_WHEN_SCHEDULED = "Only a scheduled task has a start time. Set the status to scheduled with it.";
 const START_HAS_PASSED = "This start time has passed. Give a time after now.";
@@ -351,22 +350,6 @@ export function createTaskService(deps: TaskServiceDeps) {
     }
     // A cancelled setup task owes nothing. Done goes through the setup service, which starts the function itself.
     if (closed.status === "cancelled" && deps.setup) await deps.setup.startFunctionIfNothingOwed(tx, companyId, closed.businessFunctionId);
-    // Serialize the last-child check. Two siblings finishing in separate
-    // transactions would otherwise each still see the other one as open.
-    const parent = closed.parentTaskId ? await repo.lockTask(tx, companyId, closed.parentTaskId) : null;
-    if (parent) {
-      if (parent.assigneeKind === "agent" && parent.assigneeId && !isClosed(parent.status) && (await repo.countOpenChildren(tx, companyId, parent.id)) === 0) {
-        await deps.wakes.enqueue(tx, {
-          companyId,
-          agentId: parent.assigneeId,
-          taskId: parent.id,
-          reason: closed.status === "cancelled" ? "cancelled" : "children_completed",
-          detail: finish,
-          requestedBy: actor,
-          payload: { childTaskId: closed.id },
-        });
-      }
-    }
     for (const blocked of await relations.listBlockedByTask(tx, companyId, closed.id)) {
       if (blocked.assigneeKind !== "agent" || !blocked.assigneeId || isClosed(blocked.status)) continue;
       const stillOpen = await relations.listOpenBlockersForTask(tx, companyId, blocked.id);
@@ -393,7 +376,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     // The next owner already receives the assignment. A second, taskless run for
     // the filer would act on the same handoff without the new task's conversation.
     const handedOn = closed.status === "done" && await afterWorkProductTaskDone(tx, companyId, closed, actor);
-    if (!handedOn) await returnDelegation(tx, companyId, closed, parent, actor, finish);
+    await returnDelegation(tx, deps.wakes, closed, actor, finish, handedOn);
     // Part 3: the task of a getting-started step. Done moves the step on, and a cancel opens the step again.
     if (deps.setup?.stepTaskClosedWithin) await deps.setup.stepTaskClosedWithin(tx, companyId, closed, before);
   }
@@ -503,53 +486,6 @@ export function createTaskService(deps: TaskServiceDeps) {
     await record(tx, companyId, inserted.taskId, actor, event);
     await record(tx, companyId, inserted.relatedTaskId, actor, event);
     return inserted.id;
-  }
-
-  // An open parent already owns the handback. Once setup has closed,
-  // report the group of delegated assignments once, without reopening setup.
-  async function returnDelegation(tx: Executor, companyId: string, closed: repo.TaskRow, parent: repo.TaskRow | null, actor: RequestActor, finish: string): Promise<void> {
-    if (closed.createdByKind !== "agent" || !closed.createdById) return;
-    if (closed.assigneeKind !== "agent" || !closed.assigneeId || closed.assigneeId === closed.createdById) return;
-    const summary = ({ id, identifier, title, status }: repo.TaskRow) => ({ id, identifier, title, status });
-    let payload: Record<string, unknown> = { filedTask: summary(closed) };
-    if (parent?.assigneeKind === "agent" && parent.assigneeId === closed.createdById) {
-      if (!isClosed(parent.status)) return;
-      if (!closed.workProductId) {
-        const group = (await repo.listChildren(tx, companyId, parent.id)).filter(child =>
-          child.createdByKind === "agent" && child.createdById === closed.createdById &&
-          child.assigneeKind === "agent" && child.assigneeId !== closed.createdById && !child.workProductId);
-        if (group.some(child => !isClosed(child.status))) return;
-        if (group.length > 1) payload = { filedTasks: group.map(summary), parentTaskId: parent.id };
-      }
-    }
-    /*
-     * A filer that the closed task's own run handed new work hears through that task. On 2026-11-21 the Editor finished
-     * the Reviewer's fix task and opened the next review for the Reviewer. The Reviewer was also woken for the finished
-     * fix. Two Reviewer runs judged draft 8 at once: one passed it, one sent it back (MYORGA-658).
-     */
-    const [handedOn] = await tx
-      .select({ id: taskRows.id })
-      .from(taskRows)
-      .where(
-        and(
-          eq(taskRows.companyId, companyId),
-          eq(taskRows.assigneeKind, "agent"),
-          eq(taskRows.assigneeId, closed.createdById),
-          notInArray(taskRows.status, ["done", "cancelled"]),
-          inArray(taskRows.createdByRunId, tx.select({ id: runs.id }).from(runs).where(and(eq(runs.companyId, companyId), eq(runs.taskId, closed.id)))),
-        ),
-      )
-      .limit(1);
-    if (handedOn) return;
-    await deps.wakes.enqueue(tx, {
-      companyId,
-      agentId: closed.createdById,
-      taskId: null,
-      reason: closed.status === "cancelled" ? "cancelled" : "children_completed",
-      detail: `filed:${finish}`,
-      requestedBy: actor,
-      payload,
-    });
   }
 
   /**
