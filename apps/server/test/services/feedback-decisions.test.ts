@@ -1,3 +1,4 @@
+import { seedApproval } from "../support/decisions";
 import { repairFeedbackDelivery } from "../../src/services/feedback-decision-delivery";
 import { businessFunctions, newId, taskComments, rules } from "@hindsightai/db";
 import { RoutineCreate } from "@hindsightai/shared";
@@ -188,8 +189,7 @@ it("accepts a held skill only after the approval applied its exact revision", as
   const slug = "review-final-text";
   const body = "---\nname: " + slug + "\ndescription: Review the final text.\n---\n\nSend the final text.";
   const ask = await t.ctx.db.transaction((tx) =>
-    t.ctx.services.interactions.requestApprovalWithin(
-      tx,
+    seedApproval(t.ctx, tx,
       t.companyId,
       p.taskId,
       {
@@ -577,8 +577,7 @@ it.each(["applied", "refused", "unapplied"] as const)("settles a pre-upgrade pen
   const retired = { path: "obsolete.md", body: "Wait until Friday to read the counters." };
   const skill = await t.ctx.services.skills.create(p.companyId, { files: [main, retired] }, t.by(), { teamId: fn!.teamId });
   const ask = await t.ctx.db.transaction((tx) =>
-    t.ctx.services.interactions.requestApprovalWithin(
-      tx,
+    seedApproval(t.ctx, tx,
       p.companyId,
       p.taskId,
       {

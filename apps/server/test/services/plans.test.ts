@@ -1,3 +1,4 @@
+import { seedApproval } from "../support/decisions";
 import { and, eq } from "drizzle-orm";
 import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, documentRevisions, documents, hypotheses, newId, northStars, rules, taskActivity, taskInteractions, tasks, teams } from "@hindsightai/db";
 import { AGENT_ROLE_CHARTERS, MeasureDefine, START_FROM_NOTHING, WATCH_COMPETITORS } from "@hindsightai/shared";
@@ -162,7 +163,7 @@ describe("one plan decision across tasks", () => {
   it("retires a legacy sibling on acceptance without withdrawing unrelated approvals", async () => {
     const team = await setup();
     const first = await (await team.requestApproval()).json();
-    const open = (payload: typeof first.payload) => ctx.db.transaction(tx => ctx.services.interactions.requestApprovalWithin(tx, companyId, team.other.id, payload, { kind: "agent", id: team.lead }));
+    const open = (payload: typeof first.payload) => ctx.db.transaction(tx => seedApproval(ctx, tx, companyId, team.other.id, payload, { kind: "agent", id: team.lead }));
     const duplicate = await open(first.payload);
     const unrelated = await open({ title: "Review sources" });
     const path = await team.thread(duplicate.id);

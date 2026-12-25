@@ -885,10 +885,8 @@ describe("an agent marking a deliverable task done", () => {
         db: ctx.db,
         log: silentLog,
         requests: {
-          requestApprovalWithin: real.requestApprovalWithin,
-          reopenWithin: real.reopenWithin,
+          governWithin: real.governWithin,
           publishExistingReviewWithin: real.publishExistingReviewWithin,
-          refreshApprovalWithin: real.refreshApprovalWithin,
           approveIfStillPending: async (...args) => {
             await real.requestChange(companyId, requestId, { note: "Cut the first ten seconds." }, person());
             return real.approveIfStillPending(...args);

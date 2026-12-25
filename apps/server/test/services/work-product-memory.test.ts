@@ -1,3 +1,4 @@
+import { seedApproval } from "../support/decisions";
 import {
   businessFunctions,
   workProductMemoryCases,
@@ -186,8 +187,7 @@ it.each(["before", "after"] as const)(
     );
     const ask = (taskId: string) =>
       t.ctx.db.transaction((tx) =>
-        t.ctx.services.interactions.requestApprovalWithin(
-          tx,
+        seedApproval(t.ctx, tx,
           t.companyId,
           taskId,
           {
@@ -317,8 +317,7 @@ it("keeps the lead's separately written Brief pending when the approval names an
   );
   const { workProduct, openedTask } = await t.anArticle();
   const ask = await t.ctx.db.transaction((tx) =>
-    t.ctx.services.interactions.requestApprovalWithin(
-      tx,
+    seedApproval(t.ctx, tx,
       t.companyId,
       openedTask!.id,
       { title: "Approve a concept", decisionKey: "concept", revisionId: newId() },

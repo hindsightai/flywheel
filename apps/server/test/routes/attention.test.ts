@@ -1,3 +1,4 @@
+import { requestedInteraction } from "../support/decisions";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { announcements, newId, routineTriggers, tasks, taskInboxArchives } from "@hindsightai/db";
@@ -135,7 +136,7 @@ describe("badges and the attention feed", () => {
     const agent = (await hireAgent(ctx, companyId, { role: "engineer", name: "Nora" })) as { id: string };
     const task = (await createTask(ctx, companyId, { title: "Post", assignee: { kind: "agent", id: agent.id } })) as { id: string };
     expect((await get("/sidebar-badges")).approvals).toBe(0);
-    await ctx.services.interactions.requestFromAgent(companyId, agent.id, task.id, null, { title: "Post the card" });
+    await ctx.services.interactions.requestFromAgent(companyId, agent.id, task.id, null, { title: "Post the card" }).then(requestedInteraction);
     expect((await get("/sidebar-badges")).approvals).toBe(1);
   });
 

@@ -113,7 +113,7 @@ describe("requesting review", () => {
   async function aReview(title = "Thirty cited profiles") {
     const c = (await createCompany(ctx, { name: "Review Routing", slug: "review-routing" })) as { id: string };
     const worker = (await hireAgent(ctx, c.id, { role: "researcher", name: "Dendrology Lead" })) as { id: string; apiKey: { token: string } };
-    const task = (await (await ctx.request("POST", `/api/v1/companies/${c.id}/tasks`, { title, assignee: { kind: "agent", id: worker.id } })).json()) as { id: string; identifier: string };
+    const task = (await (await ctx.request("POST", `/api/v1/companies/${c.id}/tasks`, { requireAcceptance: true, title, assignee: { kind: "agent", id: worker.id } })).json()) as { id: string; identifier: string };
     const run = await startRun(ctx, c.id, worker.id, task.id);
     const key = boundAgent(worker.apiKey.token, run.id);
     const asked = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, { summary: "Thirty profiles, each with a source." }, key);
@@ -131,7 +131,7 @@ describe("requesting review", () => {
 
   it("commits the authored review atomically and retries after the source task is renamed", async () => {
     const worker = await hireAgent(ctx, companyId, { role: "researcher", name: "Writer" });
-    const task = await createTask(ctx, companyId, { title: "Review the profile", assignee: { kind: "agent", id: worker.id } });
+    const task = await createTask(ctx, companyId, { requireAcceptance: true, title: "Review the profile", assignee: { kind: "agent", id: worker.id } });
     const run = await startRun(ctx, companyId, worker.id, task.id);
     const key = boundAgent(worker.apiKey.token, run.id);
     const path = `/api/v1/agents/me/tasks/${task.id}/request-review`;
@@ -162,7 +162,7 @@ describe("requesting review", () => {
     const team = await createTeam(ctx, companyId, { name: title, slug: title === "Quarterly budget" ? "budget-planning" : "editorial" });
     const worker = await hireAgent(ctx, companyId, { role: "researcher", name: "Lead" });
     await ctx.db.update(agents).set({ teamId: team.id }).where(eq(agents.id, worker.id));
-    const task = await createTask(ctx, companyId, { title: "Review " + title, teamId: team.id, assignee: { kind: "agent", id: worker.id } });
+    const task = await createTask(ctx, companyId, { requireAcceptance: true, title: "Review " + title, teamId: team.id, assignee: { kind: "agent", id: worker.id } });
     const taskOwned = title === "Editorial style guide";
     const create = await ctx.request("POST", base + "/documents", { ownerKind: taskOwned ? "task" : "company", ownerId: taskOwned ? task.id : companyId, title, body: "Original revision." });
     expect(create.status).toBe(201);
@@ -172,7 +172,7 @@ describe("requesting review", () => {
     const endpoint = `/api/v1/agents/me/tasks/${task.id}/request-review`;
     const key = boundAgent(worker.apiKey.token, run.id);
     const draft = { subject: title, body: "Please review the attached document.", deliveryKey: newId() };
-    const send = (message: typeof draft & { revisionId?: string }) => ctx.request("POST", endpoint, { summary: "Ready for review.", draft: message }, key);
+    const send = (message: typeof draft & { revisionId?: string; threadId?: string; expectedAttemptId?: string }) => ctx.request("POST", endpoint, { summary: "Ready for review.", draft: message }, key);
     expect((await send({ ...draft, revisionId: newId() })).status).toBe(409);
     const legacy = !taskOwned;
     const sent = legacy ? await ctx.request("POST", endpoint, { summary: "Ready for review." }, key) : await send(draft);
@@ -193,7 +193,9 @@ describe("requesting review", () => {
     expect(reference.status).toBe(201);
     const ambiguous = await send({ ...draft, deliveryKey: newId() });
     expect(ambiguous.status).toBe(400);
-    const sentAgain = await send({ ...draft, deliveryKey: newId(), revisionId: latest.currentRevisionId });
+    const revised = { ...draft, deliveryKey: newId(), revisionId: latest.currentRevisionId };
+    expect((await send(revised)).status).toBe(409);
+    const sentAgain = await send({ ...revised, threadId: thread.id, expectedAttemptId: thread.currentAttemptId });
     expect(sentAgain.status, await sentAgain.clone().text()).toBe(200);
     const renewed = await (await ctx.request("GET", threadPath)).json();
     expect(renewed.messages).toMatchObject([{ document: { body: "Original revision." } }, { document: { body: "Changed revision.", revisionNumber: 2 } }]);
@@ -232,9 +234,9 @@ describe("requesting review", () => {
     const after = (await (await ctx.request("GET", `/api/v1/companies/${c}/tasks/${task.id}/interactions`)).json()).items as Array<{ status: string }>;
     expect(after.map((r) => r.status)).toEqual(["accepted"]);
 
-    // A run that starts after the approval saw it, and may ask again.
+    // A later run cannot reopen the completed task by requesting a new review.
     const later = await startRun(ctx, c, worker.id, task.id);
-    expect((await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, { summary: "A new fault." }, boundAgent(worker.apiKey.token, later.id))).status).toBe(200);
+    expect((await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, { summary: "A new fault." }, boundAgent(worker.apiKey.token, later.id))).status).toBe(409);
   });
 });
 

@@ -11,12 +11,9 @@ import { unverifiedLegacyHandoff } from "../repos/unverified-handoffs";
 import { pinCurrentEvidencePolicy } from "./work-evidence";
 import { deliveryAuthorization } from "./rule-holds";
 import { createHash, randomUUID } from "node:crypto";
-import { alias } from "drizzle-orm/pg-core";
-import { requireIndependentReviewTask, resolveReviewScope } from "./product-review-scope";
-import type { RequiredResearchSource, DirectionAccount, RequestEffect, RequestMessageDraft, ReviewScope } from "@hindsightai/shared";
-import { tasks, taskComments, agentWakeupRequests, artifacts, assets, runs, deliverableTypes, documentWriteOperations, documentRevisions, newId, workProductCommissions, workProducts, type Database, type Executor } from "@hindsightai/db";
-import { checkpointBeforeReview, checkpointOwedWithin } from "./getting-started";
-import { and, asc, eq, inArray, lte, notExists, sql } from "drizzle-orm";
+import type { RequiredResearchSource, DirectionAccount, RequestMessageDraft, ReviewScope } from "@hindsightai/shared";
+import { tasks, agentWakeupRequests, artifacts, assets, runs, deliverableTypes, documentWriteOperations, documentRevisions, newId, workProductCommissions, workProducts, type Database, type Executor } from "@hindsightai/db";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { WORK_PRODUCT_DELIVERABLE_KEY, type AgentDeliverableRead } from "@hindsightai/shared";
 import type { Actor, AgentInbox, AgentMe, Artifact, AttachedCount, TaskAttachment, DocumentDetail, DocumentEdited, DocumentOwnerKind, QueuedComment, QueuedCommentCreate, Task, TaskCheckout, TaskComment, TaskDetail, WakeupResult, WorkProductDetail, WorkProductList } from "@hindsightai/shared";
 import type { AgentPrincipal, RequestActor } from "../auth/current-actor";
@@ -28,10 +25,8 @@ import { findAgent } from "../repos/agents";
 import { findDeliverableType, findFunctionForUpdate, type DeliverableTypeRow } from "../repos/business-functions";
 import { listMeasures } from "../repos/facts";
 import { functionOfTask, functionsOfItsTeam, leadOfFunction, scopeOfCall, teamsLedBy } from "../repos/function-of-task";
-import { priorAuthoredRequest } from "./request-thread-authorship";
 import { findAgentAccessRequestForTask } from "../repos/access-requests";
-import { findOpenApproveForTaskEffect, findPendingForTask, lastReviewAcceptedAt } from "../repos/interactions";
-import { acceptedCheckpoint, reviewForThread } from "../repos/request-reviews";
+import { findPendingForTask } from "../repos/interactions";
 import { deleteCheckout, findCheckout, isStaleCheckout, lockCheckout, toTaskCheckout, tryInsertCheckout, updateCheckoutRun } from "../repos/checkouts";
 import { discardQueued, insertQueuedComment, listQueuedForTask, markDelivered, nextPosition, queuedForDelivery, setPositions, toQueuedComment } from "../repos/queued-comments";
 import { CODEX_UID_MAP_ERROR } from "../runtime/runtime-faults";
@@ -40,7 +35,7 @@ import { insertActivity } from "../repos/task-activity";
 import { taskHasOtherWorkHold } from "../repos/task-work-holds";
 import { findOpenBlocker } from "../repos/task-blockers";
 import { listOpenBlockersForTask, listRelationsForTask, referencedOpenTasks } from "../repos/task-relations";
-import { countOpenChildren, findTask, isAgentCapacityWait, lockTask, listChildren, listAssignedTasksForAgent, toTask, toTaskSummary, updateTask, type TaskChanges, type TaskRow } from "../repos/tasks";
+import { countOpenChildren, findTask, isAgentCapacityWait, lockTask, listAssignedTasksForAgent, toTask, toTaskSummary, updateTask, type TaskChanges, type TaskRow } from "../repos/tasks";
 import { findWorkProduct, insertWorkProductActivity, isTerminal, openTasksOf, stagesOfPipeline as stagesOfType } from "../repos/work-products";
 import type { RunService } from "../runtime/runs";
 import { open, realpath, rm } from "node:fs/promises";
@@ -62,12 +57,10 @@ import { identityFieldOf } from "./deliverable-fields";
 import { type TaskHoldSeam, STARTS_AT_ITS_TIME, type TaskService } from "./tasks";
 import type { TrustService } from "./trust";
 import type { WakeService } from "./wakes";
-import { graphOf, nextStageFor, waitsForStage, waitsForStageRefusal, wouldSendOut } from "./stage-graph";
-import { nextTaskRefusal } from "./stage-refusals";
+import { graphOf, nextStageFor, waitsForStage, waitsForStageRefusal } from "./stage-graph";
 import type { StageMoves, WrittenStageTask } from "./stage-moves";
 import { attachedCountOf } from "./attached-documents";
 import { WorkProductCapacityError, type WorkProductService } from "./work-products";
-import { assertChangedFile, assertVersionMediaWithin } from "./version-media";
 
 /** An agent principal inside a running run: every action route requires it (`requireRun`). */
 export type BoundAgent = AgentPrincipal & { runId: string };
@@ -1411,118 +1404,15 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       if (failedRuleKeys.length) deps.reviews?.afterFailures(p.companyId, failedRuleKeys);
       return task;
     },
-    /**
-     * Task 3.15: the work is ready for a person.
-     *
-     * The task moves to in review, the summary is a comment, and a pending `approve` request asks the person to
-     * review it. Their yes marks the task done. A change asked wakes the agent with the note. A second request
-     * after a change puts the same request in front of the person again.
-     */
-    async requestReview(p: BoundAgent, taskId: string, summary: string, draft?: RequestMessageDraft, scope?: ReviewScope): Promise<Task & { requestThreadId?: string; requestAttemptId?: string; receiptId?: string; disposition?: "already_closed" }> {
-      const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
-      /*
-       * Run six: the stale card sweep ran on day one with no card, and asked the person to review an empty report.
-       * A routine's run that filed no work has nothing for the person to decide. It closes on its own. Work is a child
-       * task or a work product the run created.
-       */
-      const sourceId = taskId;
-      if (scope && !draft) throw new ValidationError("Include the inbox draft for this scoped review.");
-      if (scope?.kind === "product_checkpoint" && draft?.revisionId) {
-        const accepted = await acceptedCheckpoint(db, p.companyId, p.agentId, sourceId, scope, draft.revisionId, draft.threadId);
-        if (accepted) return { ...await deps.tasks.getPlain(p.companyId, sourceId), ...accepted, disposition: "already_closed" };
-      }
-      const bound = scope ? await resolveReviewScope(db, p.companyId, p.agentId, sourceId, scope) : null;
-      const verifyScope = async (tx: Executor, expectedEffect?: "complete_task" | "send_out") => {
-        if (!scope || !bound) return;
-        const live = await resolveReviewScope(tx, p.companyId, p.agentId, sourceId, scope);
-        if (live.kind === "task_artifact" && bound.kind === "task_artifact" && live.document?.revisionId !== bound.document?.revisionId) throw new ConflictError("The artifact changed. Read its current revision and request review again.");
-        if (live.kind === "product_checkpoint" && expectedEffect) {
-          const held = await findOpenApproveForTaskEffect(tx, p.companyId, "send_out", live.task.id);
-          const prior = draft?.threadId ? await reviewForThread(tx, p.companyId, draft.threadId) : null;
-          const kind = prior?.taskId === live.task.id ? prior.effectKind : held || await wouldSendOut(tx, live.task) ? "send_out" : "complete_task";
-          if (kind !== expectedEffect) throw new ConflictError("The checkpoint changed. Read the current product stage before requesting review.");
-        }
-        if (live.task.id !== bound.task.id || live.task.assigneeId !== bound.task.assigneeId) throw new ConflictError("The stage assignment changed. Read the current checkpoint and retry.");
-      };
-      if (bound?.kind === "task_artifact" && draft) {
-        const artifact = bound.artifact;
-        const title = clip(`Accept ${artifact.title}`, LABEL_200);
-        if (bound.document && draft.revisionId !== bound.document.revisionId) throw new ConflictError("Supply the current artifact document revision in draft.revisionId.");
-        const snapshot = bound.document ?? (artifact.body ? { title: artifact.title, body: artifact.body } : null);
-        const request = await deps.requests.requestFromAgent(p.companyId, p.agentId, sourceId, p.runId, {
-          title, detail: summary, decisionKey: `asset-${bound.document?.revisionId ?? artifact.id}`, reviewScope: scope, ...(bound.document ? { artifactRevisionId: bound.document.revisionId } : {}), initiatingTaskId: sourceId,
-          subject: { kind: "task_action", action: title, taskIdentifier: bound.task.identifier, taskTitle: bound.task.title, taskId: sourceId },
-          attachments: [{ artifactId: artifact.id, caption: artifact.title.slice(0, 200) }],
-        }, { draft: { ...draft, ...(snapshot ? { document: { title: snapshot.title, body: snapshot.body } } : {}) }, validateScope: verifyScope });
-        await mergeMarks(db, p.runId, { reviewRequested: true });
-        return { ...await deps.tasks.getPlain(p.companyId, sourceId), ...(request.requestThreadId ? { requestThreadId: request.requestThreadId } : {}) };
-      }
-      taskId = bound?.task.id ?? sourceId;
-      const owner = bound?.task.assigneeId ?? p.agentId;
-      const asked = bound?.task ?? await findTask(db, p.companyId, taskId);
-      if (!asked) throw new NotFoundError("Task not found");
-      const held = draft ? await findOpenApproveForTaskEffect(db, p.companyId, "send_out", taskId) : null;
-      const ruleId = held?.payload.ruleId;
-      const priorReview = draft?.threadId ? await reviewForThread(db, p.companyId, draft.threadId) : null;
-      const effectKind = priorReview?.taskId === taskId ? priorReview.effectKind
-        : draft && (held || await wouldSendOut(db, asked)) ? "send_out" : "complete_task";
-      const heldEffect = held?.payload.effect as RequestEffect | undefined;
-      const effect = effectKind === "send_out" && heldEffect?.kind === "send_out" ? heldEffect : { kind: effectKind, taskId };
-      const approval = { title: clip(`Review ${asked.title}`, LABEL_200), detail: summary, effect, ...(scope ? { reviewScope: scope, initiatingTaskId: sourceId, initiatingAgentId: p.agentId } : {}),
-        ...(typeof ruleId === "string" ? { ruleId } : {}) };
-
-      const command = { kind: "review" as const, summary, ...(scope ? { scope, sourceId } : {}) };
-      const prior = draft && !scope ? await db.transaction((tx) => priorAuthoredRequest(tx, { companyId: p.companyId, agentId: p.agentId, taskId }, draft, "interaction", command)) : null;
-      if (prior) return { ...await deps.tasks.getPlain(p.companyId, taskId), requestThreadId: prior.threadId };
-      const filedWork = async (id: string) =>
-        (await listChildren(db, p.companyId, id)).length > 0 ||
-        (await db.select({ id: workProducts.id }).from(workProducts).where(and(eq(workProducts.companyId, p.companyId), eq(workProducts.createdByTaskId, id))).limit(1)).length > 0;
-      if (asked?.routineRunId && !asked.workProductId && !(await filedWork(asked.id))) {
-        throw new ConflictError("This task is a routine's run, and it filed no work. Nothing waits on the boss. Say what you checked in a comment, then mark the task done with update_task.", { code: "nothing_to_review", taskId });
-      }
-      // Before the comment and the move to in review: the newest video must be the file the work names (MYORGA-801).
-      await assertVersionMediaWithin(db, p.companyId, taskId);
-      // After the person asked for a change, the request needs a new file, or a version that says sameFile (MYORGA-801).
-      await assertChangedFile(db, p.companyId, taskId);
-      // The yes of the person moves the work on. The task of the next stage comes before the request.
-      const noNext = asked ? await nextTaskRefusal(db, asked) : null;
-      if (noNext) throw new ConflictError(noNext.sentence, { code: "next_task_not_written", taskId, workProductId: noNext.workProductId, stageKey: noNext.stageKey, stageName: noNext.stageName });
-      // Part 3: the yes of a review marks the task done. A step whose checkpoint is owed asks for the checkpoint instead.
-      const owed = asked ? await checkpointOwedWithin(db, p.companyId, asked) : null;
-      if (owed) throw new ConflictError(checkpointBeforeReview(owed.key, owed.shows), { code: "checkpoint_unanswered", taskId, checkpoint: owed.key });
-      // The person approved this task while this run was going. The run did not see it, and asks for the same yes.
-      const run = await findRunById(db, p.runId);
-      const approvedAt = asked?.status === "done" ? await lastReviewAcceptedAt(db, p.companyId, taskId) : null;
-      const runStart = run?.startedAt ?? run?.createdAt;
-      if (approvedAt && runStart && approvedAt.getTime() >= runStart.getTime()) {
-        throw new ConflictError(`The boss approved this task at ${approvedAt.toISOString().slice(11, 16)} UTC, after your run started, and it is done. Do not ask again. If something changed after the approval, say what in a comment on the task.`, { code: "approved_during_run", taskId });
-      }
-      if (!scope && !(draft?.threadId && priorReview?.taskId === taskId)) {
-        await requireIndependentReviewTask(db, p.companyId, asked);
-      }
-      const review = { status: "in_review" as const };
-      const requested = await deps.requests.requestFromAgent(p.companyId, owner, taskId, p.runId, approval, {
-        draft, command, validateScope: tx => verifyScope(tx, effectKind),
-        after: async (tx, made) => {
-          if (made.status !== "pending") return;
-          await deps.tasks.patch(p.companyId, taskId, review, actor, { reviewRequest: true, transaction: tx });
-          await deps.tasks.addCommentInTx(tx, p.companyId, taskId, { body: summary }, actor, { silent: true });
-          if (draft && asked?.conversationAgentId === p.agentId && taskId === p.taskId && runStart) {
-            // The task lock from addCommentInTx serializes this delivery with a private reply.
-            // Claim only a turn this run could have seen. Ambiguous turns still need addressed replies.
-            const reply = alias(taskComments, "reply");
-            const questions = await tx.select({ id: taskComments.id }).from(taskComments)
-              .where(and(eq(taskComments.taskId, taskId), eq(taskComments.mailKind, "question"), lte(taskComments.createdAt, runStart),
-                notExists(tx.select({ id: reply.id }).from(reply).where(and(eq(reply.replyTo, taskComments.id),
-                  eq(reply.mailKind, "final"), sql`coalesce(${reply.sourceTrust}->>'state','') <> 'quarantined'`))))).limit(2).for("update");
-            if (questions.length === 1) await tx.update(taskComments).set({ mailKind: "reviewed_question" })
-              .where(eq(taskComments.id, questions[0]!.id));
-          }
-        },
-      });
-      await mergeMarks(db, p.runId, { reviewRequested: true });
-      const result = await deps.tasks.getPlain(p.companyId, taskId);
-      return requested.requestThreadId ? { ...result, requestThreadId: requested.requestThreadId } : result;
+    async requestReview(p: BoundAgent, taskId: string, summary: string, draft?: RequestMessageDraft, scope?: ReviewScope) {
+      const outcome = await deps.requests.requestFromAgent(p.companyId, p.agentId, taskId, p.runId,
+        { title: summary.slice(0, LABEL_200), detail: summary },
+        { draft, command: { kind: "review", summary, ...(scope && { scope, sourceId: taskId }) }, originTaskId: p.taskId });
+      const task = await deps.tasks.getPlain(p.companyId, outcome.taskId);
+      if (!("id" in outcome)) return { ...task, disposition: outcome.disposition };
+      const { requestThreadId, requestAttemptId, receiptId, disposition } = outcome;
+      return { ...task, ...(requestThreadId && { requestThreadId }), ...(requestAttemptId && { requestAttemptId }),
+        ...(receiptId && { receiptId }), ...(disposition && { disposition }) };
     },
     /**
      * block_task: status blocked, the reason as a comment, the checkout released.

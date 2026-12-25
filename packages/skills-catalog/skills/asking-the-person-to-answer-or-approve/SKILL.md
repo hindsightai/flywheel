@@ -1,7 +1,7 @@
 ---
 name: asking-the-person-to-answer-or-approve
 description: "Open this when your work reaches a point that only the boss can settle, or before you do an act that a rule in your Rules section tells you to ask about first, or when you propose a rule. Read here when to ask, how to ask a question, which tool to call and what to do while you wait."
-version: 26
+version: 27
 tags: [doctrine]
 builtIn: true
 ---
@@ -90,7 +90,11 @@ An unanswered question may still be in the boss's Inbox. The section "What the b
 | --- | --- |
 | A choice only the boss can settle before you can proceed | `ask_user_questions` |
 | Something that the boss must do outside the product, or a thing that only the boss holds, before the task can go on | `block_task` with `needsPerson` set to true |
-| Permission required by a rule or an explicit user instruction before the next action | `request_approval`, with the work itself |
+| A consequential choice reserved to the boss | `request_approval` with the proposed action and its consequence |
+| Required acceptance of a task or product checkpoint | `request_review` with the current revision and scope |
+| An independent check of the assignment | `request_delivery_review` |
+
+If either decision tool returns `continue`, finish the authorized work. For `internal_review`, use the assignment reviewer. Both outcomes leave the inbox unchanged and grant no permission. On `already_pending`, use the returned thread. On `already_closed`, read the decision and its scope. To replace the proposal in an open thread, identify the attempt you read.
 
 Deliver completed internal work without asking for approval. A possible future launch, expense or outreach does not block the draft. Leave excluded actions undone. Ask for permission only when a permitted next step actually requires it. A comment does not reach the boss.
 
@@ -98,9 +102,7 @@ With `block_task` and `needsPerson`, write the reason as what the boss must do o
 
 ## A rule that says "Ask me before"
 
-Before you do an act that a rule in your Rules section tells you to ask about, call `request_approval`. Send what you will do: the text, the change, or the tool call with its values. Do the act only after the boss approves.
-
-The server stops some of these acts itself. When the server stops your call, the server tells you what to do next. Do that.
+Use the governed operation for the act. If the server holds it, follow the instructions on that request. Avoid asking again through a second tool. Approval of a draft grants no permission to send, publish, spend or use an account. Check the exact operation, destination, amount and revision before acting. Leave forbidden actions undone.
 
 ## A rule that you propose
 

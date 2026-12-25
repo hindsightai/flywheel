@@ -1069,18 +1069,20 @@ describe("work products and their tasks", () => {
   });
 
   /** The battlecards run on 2026-10-31: the Writer asked with request_approval, then resolved, and the person approved each card twice. */
-  it("says that a deliverable goes out by the done on the task of its last step", () => {
-    expect(tool("request_approval").description).toContain("A deliverable goes out by the done on the task of its last step.");
+  it("keeps release authorization separate from content approval", () => {
+    expect(tool("request_approval").description).toContain("Approval of material never authorizes a separate release.");
   });
 
   /** Task 3.15: a person acts by approving or answering. Each tool says which, and where the person sees it. */
-  it("says request_review and request_approval ask the boss to approve, and a change asked wakes the agent", () => {
+  it("distinguishes internal review from human requests in both tools", () => {
     for (const name of ["request_review", "request_approval"]) {
       const description = tool(name).description;
       expect(description, name).toContain("inbox");
+      expect(description, name).toContain("internal_review");
+      expect(description, name).toContain("continue");
       expect(description, name).toContain("If the boss asks for a change, you are woken with the note.");
     }
-    expect(tool("request_review").description).toContain("The yes of the boss marks the task done.");
+    expect(tool("request_review").description).not.toContain("The yes of the boss marks the task done.");
   });
 
   /** Task 3.16: agents may hire unless a rule forbids it. */

@@ -604,6 +604,10 @@ export const TaskInteraction = z
   .meta({ id: "TaskInteraction" });
 export type TaskInteraction = z.infer<typeof TaskInteraction>;
 
+export const NoDecisionRequest = z.object({ taskId: Id, disposition: z.enum(["continue", "internal_review"]) });
+export const DecisionResult = z.union([TaskInteraction, NoDecisionRequest]);
+export type DecisionResult = z.infer<typeof DecisionResult>;
+
 /**
  * True when a request holds its task. A question that an agent asked without `stopsTheTask` carries
  * `blocksTask: false`. The person sees it and answers it, but it never blocks, holds, settles or hides anything about

@@ -1,3 +1,4 @@
+import { seedApproval } from "../support/decisions";
 import { Hono } from "hono";
 import { eq } from "drizzle-orm";
 import { deliverableTypes, newId, tasks, type Executor } from "@hindsightai/db";
@@ -206,8 +207,7 @@ describe("the organization stream: requests", () => {
     const task = await aTask();
     const stream = await openStream();
     await ctx.db.transaction((tx) =>
-      ctx.services.interactions.requestApprovalWithin(
-        tx,
+      seedApproval(ctx, tx,
         companyId,
         task.id,
         { title: "Hire Ada Park", effect: { kind: "hire_agent", agentId: agent.id }, subject: { kind: "hire", name: "Ada Park", role: "general", title: "Researcher", charter: "" } } as never,

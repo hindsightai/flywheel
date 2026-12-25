@@ -1,3 +1,4 @@
+import { seedApproval } from "../support/decisions";
 import { eq, sql } from "drizzle-orm";
 import { agents, businessFunctions, connectionGrants, newId, rules, taskInteractions, tasks, toolActionRequests, toolAuditEvents, toolCatalogEntries, toolConnections, toolInvocations, toolPermissions, toolPolicies } from "@hindsightai/db";
 import { vi } from "vitest";
@@ -850,7 +851,7 @@ describe("a rule holds an outside act", () => {
 
   it("refuses allow on a request that is not a held tool call", async () => {
     const { company, agent, task } = await aGrantedCatalog(ctx, ["create_page"], { withRun: true });
-    const request = await ctx.db.transaction((tx) => ctx.services.interactions.requestApprovalWithin(tx, company.id, task!.id, { title: "Post the launch note", detail: "It is ready." }, { kind: "agent", id: agent.id }));
+    const request = await ctx.db.transaction((tx) => seedApproval(ctx, tx, company.id, task!.id, { title: "Post the launch note", detail: "It is ready." }, { kind: "agent", id: agent.id }));
     const res = await ctx.request("POST", `/api/v1/companies/${company.id}/interactions/${request.id}/accept`, { allowTool: true });
     expect(res.status).toBe(400);
     expect((await res.json()).error.message).toBe("Only a held tool call can allow its tool.");

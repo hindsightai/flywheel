@@ -16,7 +16,7 @@ import { scopeOfCall, type CallScope } from "../repos/function-of-task";
 import type { TaskRow } from "../repos/tasks";
 import { findAgent } from "../repos/agents";
 import { findCompanyById } from "../repos/companies";
-import { findDeliveryApproval, newFileSinceApproval, findOpenApproveForTaskEffect, listOverdueRuleRequests, findInteraction, toTaskInteraction } from "../repos/interactions";
+import { findDeliveryApproval, newFileSinceApproval, findOpenApproveForTaskEffect, listOverdueRuleRequests } from "../repos/interactions";
 import type { HireHoldSeam } from "./agents";
 import type { InteractionService } from "./interactions";
 import { existingReviewThread } from "../repos/request-reviews";
@@ -32,7 +32,7 @@ export interface RuleHoldServiceDeps {
   db: Database;
   log: Logger;
   /** Part 3, Task 3.14: a held deliverable task waits on an `approve` request. The sweep approves through it too. */
-  requests: Pick<InteractionService, "requestApprovalWithin" | "reopenWithin" | "approveIfStillPending" | "refreshApprovalWithin" | "publishExistingReviewWithin">;
+  requests: Pick<InteractionService, "governWithin" | "approveIfStillPending" | "publishExistingReviewWithin">;
   /** Task A5: a tool set to Allow lets go the calls that wait for it. The rule service reads each one again. */
   heldCalls?: Pick<RuleService, "releaseCallsOfToolWithin" | "releaseCallsOfToolAfter"> | undefined;
 }
@@ -225,7 +225,7 @@ export async function holdsHire(db: Executor, input: { companyId: string; agentI
  * Task 3.16: where a held hire waits. The agent service asks through this seam, because the rules and the
  * request store are built after it.
  */
-export function createHireHolds(deps: { requests: Pick<InteractionService, "requestOnNewTaskWithin" | "settleHireWithin"> }): HireHoldSeam {
+export function createHireHolds(deps: { requests: Pick<InteractionService, "governWithin" | "settleHireWithin"> }): HireHoldSeam {
   return {
     ruleFor: (tx, companyId, requester) => holdsHire(tx, { companyId, agentId: requester.agentId, taskId: requester.taskId, place: NEW_ACT }),
     openWithin: async (tx, companyId, { agent, rule, rationale, requesterId, runId }) => {
@@ -233,14 +233,11 @@ export function createHireHolds(deps: { requests: Pick<InteractionService, "requ
       const hirer = (await findAgent(tx, companyId, requesterId))?.name ?? null;
       const title = heldRequestTitle({ kind: "hire", name: agent.name, title: agent.title, reason: null, ruleText: null }, hirer);
       const detail = rationale ? `${rationale}\n\nThe rule says: ${rule.text}` : `The rule says: ${rule.text}`;
-      return deps.requests.requestOnNewTaskWithin(
-        tx,
-        companyId,
-        { title, description: detail, businessFunctionId: rule.businessFunctionId },
-        { title, detail, effect: { kind: "hire_agent", agentId: agent.id }, ruleId: rule.ruleId, ...(rule.samplePlace !== null ? { samplePlace: rule.samplePlace } : {}), subject: { kind: "hire", name: agent.name, role: agent.role, title: agent.title, charter: agent.charter } },
-        { kind: "agent", id: requesterId },
-        runId,
-      );
+      const { interaction } = await deps.requests.governWithin(tx, companyId, { kind: "hire", open: null,
+        businessFunctionId: rule.businessFunctionId, actor: { kind: "agent", id: requesterId }, runId,
+        payload: { title, detail, effect: { kind: "hire_agent", agentId: agent.id }, ruleId: rule.ruleId, ...(rule.samplePlace !== null ? { samplePlace: rule.samplePlace } : {}), subject: { kind: "hire", name: agent.name, role: agent.role, title: agent.title, charter: agent.charter } },
+      });
+      return interaction;
     },
     settleHireWithin: (tx, companyId, agentId, outcome, by) => deps.requests.settleHireWithin(tx, companyId, agentId, outcome, by),
   };
@@ -688,35 +685,18 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
         ...(offer ?? { subject: reviewSubject, body: reviewBody, deliveryKey: newId() }), ...(thread ? { threadId: thread.id } : {}),
       }, { ruleId, requestId: request.id }, !offer);
     };
-    if (open) {
-      // A try after a change asked is the change made. The same request goes back to the person.
-      const thread = await findRequestThreadBySource(tx, companyId, { kind: "interaction", id: open.id });
-      const live = thread && await getOpenRequestAttempt(tx, thread.id);
-      if (open.status === "change_requested") {
-        await offerReview(await deps.requests.reopenWithin(tx, companyId, open.id));
-      } else if (!live) {
-        await deps.requests.refreshApprovalWithin(tx, companyId, open.id, open.payload as ApprovePayload);
-        const refreshed = await findInteraction(tx, companyId, open.id);
-        if (refreshed) await offerReview(toTaskInteraction(refreshed));
-      }
-      return { refusal, ruleId, requestId: open.id };
-    }
-    const opened = await deps.requests.requestApprovalWithin(
-      tx,
-      companyId,
-      task.id,
-      {
+    const { interaction: opened, kind } = await deps.requests.governWithin(tx, companyId, {
+      kind: "release", taskId: task.id, open, actor: authorId ? { kind: "agent", id: authorId } : null,
+      runId: actor?.runId ?? null, payload: open ? open.payload as ApprovePayload : {
         title: reviewSubject,
         detail: reviewBody,
         effect: { kind: "send_out", taskId: task.id, ...(move ? { move } : (policy?.final || forDispatch) ? { resumeDelivery: true } : {}) },
         ...(ruleId ? { ruleId } : {}),
         subject: { kind: "task_action", action: act, taskIdentifier: task.identifier, taskTitle: task.title, taskId: task.id },
       },
-      authorId ? { kind: "agent", id: authorId } : null,
-      actor?.runId ?? null,
-    );
+    });
     await offerReview(opened);
-    log.info("a rule held a deliverable task", { companyId, taskId: task.id, businessFunctionId: task.businessFunctionId, ruleId, requestId: opened.id });
+    if (kind === "request") log.info("a rule held a deliverable task", { companyId, taskId: task.id, businessFunctionId: task.businessFunctionId, ruleId, requestId: opened.id });
     return { refusal, ruleId, requestId: opened.id };
   }
 

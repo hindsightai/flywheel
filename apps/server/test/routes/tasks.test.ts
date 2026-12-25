@@ -1,3 +1,4 @@
+import { seedApproval } from "../support/decisions";
 import { asc, eq } from "drizzle-orm";
 import { agents as agentsTable, northStars as northStarsTable, taskActivity, tasks as tasksTable, workProducts } from "@hindsightai/db";
 import { MeasureDefine } from "@hindsightai/shared";
@@ -778,7 +779,7 @@ describe("done on the last task of a deliverable", () => {
 
   it("closing a task withdraws its pending requests, and Waiting on you leaves them out", async () => {
     const card = await aCard();
-    const request = await ctx.db.transaction((tx) => ctx.services.interactions.requestApprovalWithin(tx, companyId, card.id, { title: "Post the card" }, { kind: "agent", id: writer.id }));
+    const request = await ctx.db.transaction((tx) => seedApproval(ctx, tx, companyId, card.id, { title: "Post the card" }, { kind: "agent", id: writer.id }));
     const listed = async () => {
       const waiting = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/waiting`)).json()) as Record<string, unknown>;
       return JSON.stringify(waiting).includes(request.id);
