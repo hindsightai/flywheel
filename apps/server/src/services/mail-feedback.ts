@@ -1,3 +1,4 @@
+import { feedbackEndedAt } from "../repos/request-feedback";
 import { mailVisibleTo } from "../repos/mail-recipient";
 import { and, desc, eq, or, sql } from "drizzle-orm";
 import {
@@ -8,7 +9,6 @@ import {
   tasks,
   documents,
   functionMilestones,
-  taskActivity,
   taskInteractions,
   type Database,
   type Executor,
@@ -26,15 +26,12 @@ export function createMailFeedback(db: Database, service: TaskService) {
         role: agents.title,
         request: taskInteractions,
         setupSlot: tasks.setupSlotKey,
-        taskStatus: tasks.status,
         identifier: tasks.identifier,
         milestoneAt: sql<
           string | null
         >`(select m.reached_at from ${functionMilestones} m where m.business_function_id=${tasks.businessFunctionId} and m.key=${taskInteractions.payload}->'feedback'->>'untilMilestone')`,
         superseded: sql<boolean>`(${taskInteractions.payload}->'feedback'->'revision') is not null and not exists (select 1 from ${documents} d where d.company_id=${tasks.companyId} and d.id::text=${taskInteractions.payload}->'feedback'->'revision'->>'documentId' and d.current_revision_id::text=${taskInteractions.payload}->'feedback'->'revision'->>'revisionId')`,
-        completedAt: sql<
-          string | null
-        >`(select min(a.created_at) from ${taskActivity} a where a.task_id=${tasks.id} and a.kind='status_changed' and a.data->>'after' in ('done','cancelled') and a.created_at>=${taskInteractions.createdAt})`,
+        completedAt: feedbackEndedAt,
         receipt: inboxFeedbackReceipts,
       })
       .from(taskInteractions)
@@ -54,13 +51,13 @@ export function createMailFeedback(db: Database, service: TaskService) {
       .orderBy(desc(taskInteractions.createdAt));
   }
   function item(row: Awaited<ReturnType<typeof query>>[number]): FeedbackItem {
-    const { request, receipt, taskStatus } = row;
+    const { request, receipt } = row;
     const context = FeedbackContext.safeParse(request.payload.feedback).data;
     let closeReason: string | null = null;
     let closedAt: Date | null = null;
-    if (row.completedAt || taskStatus === "done" || taskStatus === "cancelled") {
+    if (row.completedAt) {
       closeReason = "Work finished";
-      closedAt = row.completedAt ? new Date(row.completedAt) : null;
+      closedAt = new Date(row.completedAt);
     } else if (row.superseded) closeReason = "Revision replaced";
     else if (row.milestoneAt) {
       closeReason = "Milestone reached";

@@ -195,22 +195,40 @@ describe("request thread decisions", () => {
     expect((await ctx.db.select().from(requestThreads).where(eq(requestThreads.id, threadId)))[0]!.handoff?.ownerMessageId).toBe(reply.messageId);
   });
 
-  it("keeps expired questions in history without unread mail and refuses new questions on the finished task", async () => {
+  it.each(["respond", "dismiss", "comment", "window"])("keeps an existing nonblocking decision available after completion (%s)", async mode => {
     const agent = await hireAgent(ctx, companyId, { role: "engineer", name: "Lead" });
     const task = await createTask(ctx, companyId, { title: "Review the service schedule", assignee: { kind: "agent", id: agent.id } });
     const draft = { subject: "Which schedule?", body: "Which schedule should the team use?", deliveryKey: newId() };
     const ask = (deliveryKey: string) => ctx.services.interactions.ask(companyId, agent.id, task.id, null, {
-      kind: "questions", title: draft.subject, payload: { blocksTask: false, questions: [
-        { id: "schedule", prompt: draft.body, selectionMode: "single", required: true, allowOther: true, options: [] },
+      kind: "questions", title: draft.subject, payload: { blocksTask: false, ...(mode === "window" && { feedback: { currentCourse: "Preparing the schedule" } }), questions: [
+        { id: "schedule", prompt: draft.body, selectionMode: "single", required: true, allowOther: true, options: [{ id: "early", label: "Early" }, { id: "late", label: "Late" }] },
       ] },
     }, { draft: { ...draft, deliveryKey } });
     const sent = await ask(draft.deliveryKey);
     const path = base() + "/mailbox/conversations/" + sent.requestThreadId;
     expect(await (await ctx.request("GET", path)).json()).toMatchObject({ hasOpenAttempt: true, unread: true });
     expect((await ctx.request("PATCH", base() + "/tasks/" + task.id, { status: "done", resolution: "Schedule delivered." })).status).toBe(200);
-    expect(await (await ctx.request("GET", path)).json()).toMatchObject({ hasOpenAttempt: false, unread: false, expiredFeedback: true });
+    const detail = await (await ctx.request("GET", path)).json();
+    if (mode === "window") {
+      expect(detail).toMatchObject({ hasOpenAttempt: false, unread: false, expiredFeedback: true });
+      return;
+    }
+    expect(detail).toMatchObject({ hasOpenAttempt: true, unread: true, needsAction: false });
+    const feedback = base() + "/mailbox/feedback";
+    const item = async () => (await (await ctx.request("GET", feedback)).json()).items.find((r: { id: string }) => r.id === sent.id);
+    expect(await item()).toMatchObject({ outcome: null });
     expect(await ask(draft.deliveryKey)).toMatchObject({ id: sent.id });
     await expect(ask(newId())).rejects.toThrow("This task has closed.");
+    const answer = mode === "respond"
+      ? await ctx.request("POST", path + "/act", { attemptId: detail.currentAttemptId, action: "respond", deliveryKey: newId(),
+          input: { answers: [{ questionId: "schedule", optionIds: ["early"] }] } })
+      : await ctx.request("POST", feedback + "/" + sent.id, { body: mode === "dismiss" ? null : "Use the early schedule." });
+    expect(answer.ok, await answer.clone().text()).toBe(true);
+    expect((await item()).outcome).toBe(mode === "dismiss" ? "dismissed" : "answered");
+    expect((await (await ctx.request("GET", path)).json()).hasOpenAttempt).toBe(false);
+    expect((await ctx.db.select().from(tasks).where(eq(tasks.id, task.id)))[0]!.status).toBe("done");
+    const late = (await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, task.id))).filter(w => w.status === "pending" && w.reason === "question_answered" && w.payload.answeredAfterDone);
+    expect(late).toHaveLength(mode === "dismiss" ? 0 : 1);
     expect(await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, task.id))).toHaveLength(1);
   });
 

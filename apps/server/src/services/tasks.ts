@@ -974,6 +974,15 @@ export function createTaskService(deps: TaskServiceDeps) {
      * for a person's task, or else to the agent that last ran on it. With no agent to wake, the task stays closed,
      * because nobody would do the work. A comment by an agent, or one with no author, opens nothing.
      */
+    if (task.status === "done" && options.feedbackRecipient && actor?.kind === "user" && !silent) {
+      const owned = task.assigneeKind === "agent" && task.assigneeId === options.feedbackRecipient;
+      await deps.wakes.enqueue(tx, {
+        companyId, agentId: options.feedbackRecipient, taskId: owned ? taskId : null, reason: "question_answered",
+        detail: inserted.id, requestedBy: actor,
+        payload: { commentIds: [inserted.id], ...(owned ? { answeredAfterDone: true } : { feedbackTaskId: taskId, feedbackBody: input.body }) },
+      });
+      return comments.toTaskComment(inserted);
+    }
     if (isClosed(task.status)) {
       const reopener = !silent && actor?.kind === "user" ? await agentToReopenFor(tx, companyId, task) : null;
       if (!reopener) return comments.toTaskComment(inserted);
