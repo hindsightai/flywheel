@@ -1368,7 +1368,8 @@ describe("the tools a team's lead shapes its work with", () => {
     ]);
     const [browser] = await callOf("declare_measure", { businessFunctionId: "f1", key: "visits", name: "Visits", unit: "count", source: "browser", origin: "https://stats.example.test", reason: "The boss reads it there." });
     expect(browser?.body).toMatchObject({ source: "browser", origin: "https://stats.example.test", from: "stats.example.test" });
-    expect(z.object(tool("declare_measure").input).safeParse({ businessFunctionId: "f1", key: "k", name: "K", source: "connector", sourceBinding: { capability: "payment", accountId: "bank-1" }, reason: "r" }).success).toBe(true);
+    expect(z.object(tool("declare_measure").input).safeParse({ businessFunctionId: "f1", key: "weekly_total", name: "Weekly total", source: "agent", reason: "r" }).success).toBe(false);
+    expect(z.object(tool("declare_measure").input).safeParse({ businessFunctionId: "f1", key: "key", name: "K", source: "connector", sourceBinding: { capability: "payment", accountId: "bank-1" }, reason: "r" }).success).toBe(true);
   });
 
   it("declare_measure sends settleDays, and declare_deliverable_type sends resultAfterHours, when the agent gives them (PRD 4.5)", async () => {
@@ -1378,7 +1379,7 @@ describe("the tools a team's lead shapes its work with", () => {
     expect(type?.body).toMatchObject({ resultAfterHours: 48 });
     expect(tool("declare_measure").description).toContain("settleDays");
     expect(tool("declare_measure").description).toContain("yes_no");
-    expect(z.object(tool("declare_measure").input).safeParse({ businessFunctionId: "f1", key: "k", name: "K", unit: "yes_no", source: "agent", reason: "r" }).success).toBe(true);
+    expect(z.object(tool("declare_measure").input).safeParse({ businessFunctionId: "f1", key: "key", name: "K", unit: "yes_no", source: "agent", reason: "r" }).success).toBe(true);
     expect(tool("record_reading").description).toContain("1 for yes or 0 for no");
     expect(tool("declare_deliverable_type").description).toContain("resultAfterHours");
     const [early] = await callOf("declare_deliverable_type", { businessFunctionId: "f1", key: "summary", label: "Summary", resultAfterHours: 168, resultReadsAtHours: [24, 72, 168], reason: "The boss wants the first numbers after one day." });
