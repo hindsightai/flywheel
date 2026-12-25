@@ -1,8 +1,9 @@
+import { resolveProducer, validateResultWrite, workProductOfCall } from "./result-writer";
+import { producerOf, validateSources } from "../repos/task-results";
 import type { DeliveryAction } from "@hindsightai/shared";
-import { documents } from "@hindsightai/db";
 import { findCompanyById } from "../repos/companies";
 import { assignmentPhase } from "../repos/runs";
-import { taskResults, priorFindings, REVIEW, directionHash, inspectDelivery, type ReviewRecord, SPEC, PREFIX, digest, deliveryInventory, deliveryDocument, type SpecRecord } from "./assignment-delivery";
+import { priorFindings, REVIEW, directionHash, inspectDelivery, type ReviewRecord, SPEC, digest, deliveryInventory, deliveryDocument, type SpecRecord } from "./assignment-delivery";
 import { productBaselines } from "../repos/owner-decision-baselines";
 import { notifyOrganization } from "../repos/organization-notify";
 import { findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
@@ -15,7 +16,7 @@ import { requireIndependentReviewTask, resolveReviewScope } from "./product-revi
 import type { RequiredResearchSource, DirectionAccount, RequestEffect, RequestMessageDraft, ReviewScope } from "@hindsightai/shared";
 import { tasks, taskComments, agentWakeupRequests, artifacts, assets, runs, deliverableTypes, documentWriteOperations, documentRevisions, newId, workProductCommissions, workProducts, type Database, type Executor } from "@hindsightai/db";
 import { checkpointBeforeReview, checkpointOwedWithin } from "./getting-started";
-import { and, asc, eq, inArray, lte, ne, notExists, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, lte, notExists, sql } from "drizzle-orm";
 import { WORK_PRODUCT_DELIVERABLE_KEY, type AgentDeliverableRead } from "@hindsightai/shared";
 import type { Actor, AgentInbox, AgentMe, Artifact, AttachedCount, TaskAttachment, DocumentDetail, DocumentEdited, DocumentOwnerKind, QueuedComment, QueuedCommentCreate, Task, TaskCheckout, TaskComment, TaskDetail, WakeupResult, WorkProductDetail, WorkProductList } from "@hindsightai/shared";
 import type { AgentPrincipal, RequestActor } from "../auth/current-actor";
@@ -375,26 +376,15 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
   const assertMayMove = (p: AgentPrincipal, workProduct: { id: string; businessFunctionId: string; stageId: string | null; typeId: string }) => assertMay(p, workProduct, "moves it");
 
   /** The work product a deliverable call names, else the work product of the run's task. */
-  async function workProductOfCall(p: AgentPrincipal, workProductId: string | undefined) {
-    const task = !workProductId && p.taskId ? await findTask(db, p.companyId, p.taskId) : null;
-    const results = task && !task.workProductId && !task.conversationAgentId ? await taskResults(db, task) : [];
-    if (results.length > 1) throw new ValidationError("This task has several results. Name one with workProductId.", { results });
-    const id = workProductId ?? task?.workProductId ?? results[0]?.id;
-    if (!id) throw new ValidationError("Your task is not part of a work product. Name the work product with workProductId.", { fields: [{ path: "workProductId", message: "required when the task has no work product" }] });
-    const workProduct = await findWorkProduct(db, p.companyId, id);
-    if (!workProduct) throw new NotFoundError("Work product not found", { field: "workProductId", workProductId: id });
-    return workProduct;
-  }
-
   /** What `read_deliverable` and `write_deliverable` answer. A revision number shows that version's body. */
-  async function deliverableOf(p: AgentPrincipal, product: { id: string; createdByTaskId: string | null; externalRef: string | null }, revision?: number): Promise<DeliverableRead> {
+  async function deliverableOf(p: AgentPrincipal, product: { id: string; createdByTaskId: string | null }, revision?: number): Promise<DeliverableRead> {
     const workProductId = product.id;
     const detail = await deps.workProducts.get(p.companyId, workProductId);
     const deliverable = detail.deliverable;
     const currentRevisionId = deliverable?.revisions[0]?.id ?? null;
     const sameTeam = (await functionsOfItsTeam(db, p.companyId, p.agentId)).includes(detail.function.id);
     const decisions = sameTeam ? await productBaselines(db, p.companyId, workProductId) : [];
-    const producerTaskId = sameTeam && product.externalRef?.startsWith(PREFIX) && product.createdByTaskId;
+    const producerTaskId = sameTeam && (await producerOf(db,p.companyId,product.id))?.mode === "assignment" && product.createdByTaskId;
     const result = { ...(producerTaskId && { producerTaskId }), ...(decisions.length > 0 && { ownerDecisions: decisions }), workProductId, workProductTitle: detail.title, currentRevisionId, bodyRevisionId: currentRevisionId, deliverable };
     if (!deliverable || revision === undefined || revision === deliverable.revisions[0]?.number) return result;
     const old = await deps.documents.revision(p.companyId, deliverable.documentId, revision);
@@ -406,32 +396,14 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
    * document, with the title given, else the work product's title.
    */
   async function writeDeliverableWithin(tx: Executor, p: BoundAgent, workProduct: { id: string; title: string },
-    input: WritePreconditions & { title?: string | undefined; body?: string | undefined; note: string; sameFile?: boolean | undefined; reviewedAssignment?: true },
+    input: WritePreconditions & { title?: string | undefined; body?: string | undefined; note: string; sameFile?: boolean | undefined; declared?: { key: string; sourceRevisionIds: string[] } },
     handover?: { title: string; taskId: string | null; documentId?: string | undefined;
       file?: { path: string; sha256: string; kind: Artifact["kind"]; commit(tx: Executor): Promise<{ id: string }>; namesHash: boolean } }) {
     const locked = await findWorkProduct(tx, p.companyId, workProduct.id, { lock: true });
     if (!locked) throw new NotFoundError("Work product not found");
     await assertItsTeam(p, locked.businessFunctionId, tx);
-    const correction = !!locked.closedAt && locked.externalRef?.startsWith(PREFIX);
-    if (locked.externalRef?.startsWith(PREFIX)) {
-      const producer = p.taskId && locked.createdByTaskId === p.taskId && await findTask(tx, p.companyId, p.taskId);
-      if (!producer || producer.assigneeId !== p.agentId || producer.assigneeKind !== "agent" ||
-          producer.businessFunctionId !== locked.businessFunctionId || producer.status !== "in_progress" ||
-          locked.sentOutAt || locked.finalPolicyId || locked.deliveryAuthorization)
-        throw new ConflictError("Edit this result from its original assignment. Reopen that task for corrections.", { producerTaskId: locked.createdByTaskId });
-      if (locked.closedAt) {
-        // A follow-up task cannot bypass a release or a reviewed delivery.
-        // Only a new run on the reopened producer can correct internal text.
-        const run = await findRunById(tx, p.runId);
-        const type = await findDeliverableType(tx, p.companyId, locked.typeId);
-        if (run?.taskId !== producer.id || run.createdAt < locked.closedAt ||
-            type?.completedBy !== "internal_assignment" || type.deliverableMedia ||
-            !input.body?.trim() || handover || !!input.reviewedAssignment !== !!(await assignmentPhase(tx, p.companyId, producer.id)))
-          throw new ConflictError("This finished revision requires its original delivery workflow.");
-      }
-    } else {
-      await assertMay(p, locked, "writes its deliverable", tx);
-    }
+    const { binding, correction } = await validateResultWrite(tx, p, locked, input.declared?.key, !!input.body?.trim() && !handover);
+    if (binding?.mode !== "assignment") await assertMay(p, locked, "writes its deliverable", tx);
     if (locked.stopReason) throw new ConflictError("The server wrote no version. That work product is stopped.", { code: "work_product_stopped", workProductId: workProduct.id, stopReason: locked.stopReason });
     const doc = await findDocumentByOwnerKey(tx, p.companyId, "work_product", locked.id, WORK_PRODUCT_DELIVERABLE_KEY);
     const currentRevisionId = doc?.currentRevisionId ?? null;
@@ -450,7 +422,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       return previous;
     }
     await assertDeliverableBase(tx, currentRevisionId, input.baseRevisionId);
-    if (correction && (!currentRevisionId || (!input.reviewedAssignment && currentRevisionId !== locked.approvedRevisionId) ||
+    if (correction && (!currentRevisionId ||
         (await findRevisionById(tx, p.companyId, currentRevisionId))?.mediaArtifactId))
       throw new ConflictError("Only the current internal text revision can be corrected.");
     if (handover) {
@@ -472,15 +444,11 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     const { row } = await deps.documents.upsertWithin(tx, p.companyId,
       { ownerKind: "work_product", ownerId: locked.id, key: WORK_PRODUCT_DELIVERABLE_KEY, title: input.title?.trim() || locked.title, body, summary: input.note.trim() },
       { kind: "agent", id: p.agentId, runId: p.runId },
-      { taskId: p.taskId, baseRevisionId: input.baseRevisionId, directionAccounts: input.directionAccounts, sourceTrust: stamp ?? undefined, ...(file && artifact ? { mediaArtifactId: artifact.id } : {}), sameFile: input.sameFile });
+      { taskId: p.taskId, sourceRevisionIds: input.declared?.sourceRevisionIds, baseRevisionId: input.baseRevisionId, directionAccounts: input.directionAccounts, sourceTrust: stamp ?? undefined, ...(file && artifact ? { mediaArtifactId: artifact.id } : {}), sameFile: input.sameFile });
     if (artifact && !file) await tx.insert(artifacts).values({ ...artifact, kind: "document", documentId: row.id });
     const receipt = { documentId: row.id, revisionId: row.currentRevisionId!, agentId: p.agentId, operationId: input.operationId, fingerprint, artifactId };
     await tx.insert(documentWriteOperations).values(receipt);
-    if (correction && !input.reviewedAssignment) {
-      await tx.update(workProducts).set({ approvedRevisionId: receipt.revisionId, updatedAt: new Date() })
-        .where(eq(workProducts.id, locked.id));
-    }
-    if (!currentRevisionId && locked.externalRef?.startsWith("inbox-result:") && locked.createdByTaskId === p.taskId) {
+    if (!currentRevisionId && binding?.mode === "conversation" && binding.taskId === p.taskId) {
       await deps.workProducts.finishInboxResultWithin(tx, locked, {kind:"agent", id:p.agentId, runId:p.runId});
     }
     await notifyOrganization(tx, { source: "revision", companyId: p.companyId, id: receipt.revisionId });
@@ -781,24 +749,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
                digest(prior.value.spec.routineIds ?? []) !== digest(record.spec.routineIds ?? [])))
             throw new ConflictError("Request changes from the owner to revise staffing or scheduled responsibilities.");
           for (const output of record.spec.outputs)
-            for (const id of output.sourceRevisionIds) {
-              const [source] = await tx
-                .select({ id: documents.id })
-                .from(documents)
-                .innerJoin(documentRevisions, eq(documents.id, documentRevisions.documentId))
-                .where(
-                  and(
-                    eq(documentRevisions.id, id),
-                    eq(documents.currentRevisionId, id),
-                    eq(documents.companyId, p.companyId),
-                    eq(documents.ownerKind, "task"),
-                    eq(documents.ownerId, taskId),
-                    ne(documents.key, REVIEW),
-                    ne(documents.key, SPEC),
-                  ),
-                );
-              if (!source) throw new ConflictError("Use a source revision from this task.");
-            }
+            await validateSources(tx, p.companyId, taskId, output.sourceRevisionIds);
           const { row } = await deps.documents.upsertWithin(
             tx,
             p.companyId,
@@ -830,39 +781,16 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
           throw new ConflictError("Declare the output key and title in set_delivery_spec first.");
         if (!inventory.spec && input.initialSpec)
           await setSpec({ spec: input.initialSpec, baseRevisionId: null, operationId: input.operationId, reason: "Initial delivery" });
-        const ref = PREFIX + input.key;
-        const [prior] = await tx
-          .select()
-          .from(workProducts)
-          .where(and(eq(workProducts.companyId, p.companyId), eq(workProducts.createdByTaskId, taskId), eq(workProducts.externalRef, ref)));
-        if (prior && (prior.stopReason || prior.finalPolicyId || (prior.closedAt && prior.title !== input.title)))
-          throw new ConflictError("This work product is no longer editable here.");
-        const target =
-          prior ??
-          (
-            await deps.workProducts.createWithin(tx, {
-              companyId: p.companyId,
-              functionId,
-              typeId: type.id,
-              title: input.title,
-              source: "agent",
-              by,
-              createdByTaskId: taskId,
-              externalRef: ref,
-              sharedAssignment: true,
-              task: null,
-              scheduled: null,
-            })
-          ).workProduct;
+        const target = await resolveProducer(tx, deps.workProducts, p, taskId, functionId, type.id, input.key, input.title);
         if (target.finalPolicyId) throw new ConflictError("Use the configured review workflow.");
         const receipt = await writeDeliverableWithin(
           tx,
           p,
           target,
-          { ...input, body: input.body ?? input.description, reviewedAssignment: true },
+          { ...input, body: input.body ?? input.description, declared: expected },
           file ? { file, title: input.title, taskId } : undefined,
         );
-        if (prior && prior.title !== input.title)
+        if (target.title !== input.title)
           await tx
             .update(workProducts)
             .set({ title: input.title })
@@ -1264,7 +1192,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         try {
           const inbox = !input.task && type.completedBy === "internal_assignment" && task?.conversationAgentId === p.agentId && !task.workProductId;
           const created = await deps.workProducts.createWithin(tx, {
-            ...(inbox && { sharedAssignment: true, externalRef: "inbox-result:" + newId() }),
+            ...(inbox && { resultKey: newId() }),
             companyId: p.companyId, functionId: type.businessFunctionId, typeId: type.id, title: input.title, fields: input.fields, source: "agent", by: actor, createdByTaskId: p.taskId, commitmentApprovalId, task: input.task ?? null, scheduled: null });
           return { id: created.workProduct.id, reused: false };
         } catch (error) {
@@ -1290,7 +1218,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const workProduct = await findWorkProduct(db, p.companyId, id);
       if (!workProduct) throw new NotFoundError("Work product not found", { workProductId: id });
       await assertItsTeam(p, workProduct.businessFunctionId);
-      if (workProduct.externalRef?.startsWith(PREFIX)) throw new ConflictError("Complete the reviewed assignment to deliver this result.");
+      if ((await producerOf(db,p.companyId,workProduct.id))?.mode === "assignment") throw new ConflictError("Complete the reviewed assignment to deliver this result.");
       await assertMayMove(p, workProduct);
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       const taskId = p.taskId;
@@ -1371,7 +1299,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
 
     /** `read_deliverable`: the work product's deliverable document and its versions, newest first. */
     async readDeliverable(p: AgentPrincipal, input: { workProductId?: string | undefined; revision?: number | undefined }): Promise<DeliverableRead> {
-      const workProduct = await workProductOfCall(p, input.workProductId);
+      const workProduct = await workProductOfCall(db, p, input.workProductId);
       return deliverableOf(p, workProduct, input.revision);
     },
 
@@ -1382,7 +1310,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     async writeDeliverable(p: BoundAgent, input: WriteDeliverableInput): Promise<DeliverableRead> {
       if (p.taskId && await assignmentPhase(db,p.companyId,p.taskId))
         throw new ConflictError("Use save_work_product on this assignment.");
-      const explicit = input.additionalResult ? null : await workProductOfCall(p, input.workProductId);
+      const explicit = input.additionalResult ? null : await workProductOfCall(db, p, input.workProductId);
       const { receipt, target } = await db.transaction(async tx => {
         let target = explicit;
         if (!target) {
@@ -1400,14 +1328,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
           const basis = producer ? await assignmentType(tx, p.companyId, producer) :
             primary ? { businessFunctionId: primary.businessFunctionId, id: primary.typeId } : await typeOfNewWorkProduct(p, {}, true);
           await assertItsTeam(p, basis.businessFunctionId, tx);
-          const ref = (producer ? PREFIX : inbox ? "inbox-result:" : "assignment-result:") + input.operationId;
-          const [existing] = await tx.select().from(workProducts).where(and(eq(workProducts.companyId, p.companyId),
-            eq(workProducts.createdByTaskId, task.id), eq(workProducts.externalRef, ref)));
-          target = existing ?? (await deps.workProducts.createWithin(tx, {
-            companyId: p.companyId, functionId: basis.businessFunctionId, typeId: basis.id,
-            title: input.title, source: "agent", by: { kind: "agent", id: p.agentId, runId: p.runId },
-            createdByTaskId: task.id, externalRef: ref, task: null, scheduled: null, sharedAssignment: true,
-          })).workProduct;
+          target = await resolveProducer(tx, deps.workProducts, p, task.id, basis.businessFunctionId, basis.id, input.operationId, input.title);
         }
         return { receipt: await writeDeliverableWithin(tx, p, target, input), target };
       });

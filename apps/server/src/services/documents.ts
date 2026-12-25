@@ -1,3 +1,4 @@
+import { bindSources, sourceIds } from "../repos/task-results";
 import { isDeepStrictEqual } from "node:util";
 import { productBaselines } from "../repos/owner-decision-baselines";
 import { assertProtectedSelection } from "./owner-review-view";
@@ -124,7 +125,7 @@ async function ownerExists(db: Executor, companyId: string, ownerKind: DocumentO
 }
 
 /** Spec §5: documents have no foreign key to their owner, so the owner is resolved here and must belong to the company. */
-export async function validateOwner(db: Executor, companyId: string, ownerKind: DocumentOwnerKind, ownerId: string): Promise<void> {
+async function validateOwner(db: Executor, companyId: string, ownerKind: DocumentOwnerKind, ownerId: string): Promise<void> {
   if (!(await ownerExists(db, companyId, ownerKind, ownerId))) {
     throw new NotFoundError("Document owner not found in this organization", { field: "ownerId", ownerKind, ownerId });
   }
@@ -151,6 +152,7 @@ export interface DocumentWriteOptions {
   mediaArtifactId?: string | undefined;
   /** True: the writer says this version changes the text only and keeps the file on purpose. */
   sameFile?: boolean | undefined;
+  sourceRevisionIds?: string[] | undefined;
   /** What belongs in the document. Only a create keeps it: an entry's install and an import give it. */
   purpose?: string | null | undefined;
   /** The most characters its body may hold. Only a create keeps it. */
@@ -278,6 +280,8 @@ export function createDocumentService(deps: DocumentServiceDeps) {
       ...(options.mediaArtifactId !== undefined ? { mediaArtifactId: options.mediaArtifactId } : {}),
       ...(options.sameFile ? { sameFile: true } : {}),
     });
+    if (options.sourceRevisionIds && options.taskId)
+      await bindSources(tx, companyId, options.taskId, revision.id, options.sourceRevisionIds);
     const current = await repo.setCurrentRevision(tx, id, revision.id);
     if (!current) throw new Error("document vanished inside its own transaction");
     log.info("document created", { companyId, documentId: id, ownerKind: current.ownerKind, ownerId: current.ownerId, key });
@@ -312,7 +316,9 @@ export function createDocumentService(deps: DocumentServiceDeps) {
     }
     assertWithinLimit(doc, input.body, { actor, before: current?.body.length ?? 0 });
     const newAccount = options.directionAccounts?.length && !isDeepStrictEqual(options.directionAccounts, current?.directionAccounts);
-    if (current && current.body === input.body && options.mediaArtifactId === undefined && !options.sameFile && !newAccount)
+    const sourcesChanged = current && options.sourceRevisionIds &&
+      !isDeepStrictEqual(options.sourceRevisionIds, await sourceIds(tx, companyId, current.id));
+    if (current && current.body === input.body && options.mediaArtifactId === undefined && !options.sameFile && !newAccount && !sourcesChanged)
       return { row: doc, revised: false };
     const revision = await repo.insertRevision(tx, {
       id: newId(),
@@ -331,6 +337,8 @@ export function createDocumentService(deps: DocumentServiceDeps) {
       ...(options.sameFile ? { sameFile: true } : {}),
     });
     if (options.sourceTrust) await repo.setDocumentSourceTrust(tx, companyId, doc.id, options.sourceTrust);
+    if (options.sourceRevisionIds && options.taskId)
+      await bindSources(tx, companyId, options.taskId, revision.id, options.sourceRevisionIds);
     const after = await repo.setCurrentRevision(tx, doc.id, revision.id);
     if (!after) throw new Error("document vanished under its own lock");
     return { row: after, revised: true };

@@ -7,11 +7,11 @@ export type RunPolicy =
 
 export const STANDARD_RUN = { kind: "standard", skillMode: "standard" } as const;
 
-/** The creation event selects the protocol. The agent's editable text plays no part. */
-export function classifyExecution(created: Record<string, unknown>, review: unknown, current: boolean): RunPolicy {
-  if (created.assignmentMode === undefined)
+/** Creation selects the protocol. Corrections to previously delivered child results inherit review. The agent's editable text plays no part. */
+export function classifyExecution(created: Record<string, unknown>, review: unknown, current: boolean, deliveredChild = false): RunPolicy {
+  if (created.assignmentMode === undefined && !deliveredChild)
     return created.directAssignment === true ? { kind: "standard", skillMode: "legacy-direct" } : STANDARD_RUN;
-  if (created.directAssignment !== true || created.assignmentMode !== "delivery-v1")
+  if (created.assignmentMode !== undefined && (created.directAssignment !== true || created.assignmentMode !== "delivery-v1"))
     throw new ConflictError("Unsupported assignment mode. Check the task creation record before retrying.");
   const state = ReviewRecord.optional().safeParse(review);
   if (!state.success) throw new ConflictError("Invalid assignment review. Check the current review revision before retrying.");

@@ -1,3 +1,4 @@
+import { taskResults as resultBindings } from "@hindsightai/db";
 import { revokeTaskRuns } from "../auth/run-authority";
 import { returnDelegation } from "./delegation";
 import { researchSourceInstructions, requireResearchRead, validateResearchSource, type ResearchPermissions } from "./task-research-source";
@@ -1655,6 +1656,9 @@ export function createTaskService(deps: TaskServiceDeps) {
             data: { relationId: relation.id, kind: relation.kind, taskId: relation.taskId, relatedTaskId: relation.relatedTaskId },
           });
         }
+        const [binding] = await tx.select({ key: resultBindings.resultKey }).from(resultBindings)
+          .where(and(eq(resultBindings.companyId, companyId), eq(resultBindings.taskId, id))).limit(1);
+        if (binding) throw new ConflictError("Keep the task to preserve its result history.");
         await deleteDocumentsByOwner(tx, companyId, "task", id);
         if (!(await repo.deleteTask(tx, companyId, id))) throw new NotFoundError("Task not found", { companyId, taskId: id });
         // A deleted setup task owes nothing. Its request went with it, so the function may start.

@@ -1,4 +1,5 @@
-import { deliveryDocument, deliveryInventory, PREFIX, REVIEW, type ReviewRecord } from "./assignment-delivery";
+import { assignmentResult } from "../repos/task-results";
+import { deliveryDocument, deliveryInventory, REVIEW, type ReviewRecord } from "./assignment-delivery";
 import { findPendingWakeForTask } from "../repos/wakes";
 import { openWorkSql } from "../repos/work-outcomes";
 import { and, asc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
@@ -304,7 +305,7 @@ export async function readDashboardLifecycle(db: Executor, companyId: string, id
     const children = await db.select({ status: tasks.status, id: workProducts.id, title: workProducts.title })
       .from(tasks).leftJoin(workProducts, and(eq(workProducts.companyId, companyId),
         eq(workProducts.businessFunctionId, id), eq(workProducts.createdByTaskId, tasks.id),
-        isNull(workProducts.stopReason), sql`${workProducts.externalRef} like ${PREFIX + "%"}`))
+        isNull(workProducts.stopReason), assignmentResult))
       .where(and(scopedTask, eq(tasks.parentTaskId, task.id), isNull(tasks.conversationAgentId), ne(tasks.status, "cancelled")))
       .orderBy(asc(workProducts.createdAt), asc(workProducts.id));
     const progressing = task.blockedReasonCode === "dependency" && children.some(c => c.status === "in_progress");

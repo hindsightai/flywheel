@@ -1,4 +1,4 @@
-import { PREFIX } from "./assignment-review";
+import { assignmentResult } from "../repos/task-results";
 import { mailRecipient } from "./mail-recipient";
 import { openWorkSql, workOutcomeSql } from "./work-outcomes";
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
@@ -172,7 +172,7 @@ export async function tasksOfWorkProducts(db: Executor, companyId: string, workP
       eq(tasks.workProductId, workProducts.id),
       and(eq(tasks.id, workProducts.createdByTaskId), isNull(tasks.workProductId),
         eq(tasks.businessFunctionId, workProducts.businessFunctionId), isNull(tasks.conversationAgentId),
-        isNull(mailRecipient), sql`${workProducts.externalRef} like ${PREFIX + "%"}`),
+        isNull(mailRecipient), assignmentResult),
     )))
     .where(and(eq(workProducts.companyId, companyId), inArray(workProducts.id, [...workProductIds])))
     .orderBy(asc(tasks.createdAt), asc(tasks.id));

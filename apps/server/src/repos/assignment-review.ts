@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const PREFIX = "delivery-v1/";
+export const SPEC = "assignment-delivery-v1";
 export const REVIEW = "assignment-review-v1";
 
 // One shape for the record the delivery service writes and the worker reads.
