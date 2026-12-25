@@ -30,6 +30,7 @@ import { compatibleExecution, executionRecord, STANDARD_RUN, type RunPolicy } fr
 import { assignmentPhase, executionForTask, findRunById, listOpenRuntimeFaults, listPastDeadline, listRecentRunsForTask, recordRuntimeFault, updateRun, type RunRow } from "../repos/runs";
 import { deleteSession, findSession, lastSessionRecordOf, upsertSession } from "../repos/sessions";
 import { assignmentReplies } from "../repos/assignment-replies";
+import { acceptanceTurn } from "../repos/request-reviews";
 import { listCommentsForTask } from "../repos/task-comments";
 import { listDoneBlockersForTask, reviewsAwaitingRevision } from "../repos/task-relations";
 import { findRoutineOfRun, findTask, lockTask, isAgentCapacityWait, listChildren, listTasksBlockedByCodes, openConnectTasksOf, type TaskRow } from "../repos/tasks";
@@ -711,10 +712,11 @@ export function createExecutor(deps: ExecutorDeps) {
         thread.push({ author: await label("user", reply.userId), body: reply.body, createdAt: reply.createdAt.toISOString() });
       }
     }
+    const approvalTurn = task?.conversationAgentId === agent.id ? await acceptanceTurn(db, run.companyId, task.id) : null;
     const input: PromptInput = {
       ...(task?.conversationAgentId === agent.id && comments.some(c => c.mailKind === "question" || c.mailKind === "reviewed_question") ? {
         privateTurns: comments.filter(c => c.mailKind === "question" && !comments.some(reply => reply.replyTo === c.id && reply.mailKind === "final" && reply.sourceTrust?.state !== "quarantined"))
-          .map(c => ({ id: c.id, body: deps.trust.bodyForAgent(c.body, c.sourceTrust ?? null, agent.id) })),
+          .map(c => ({ id: c.id, ...(c.id === approvalTurn && { requireAcceptance: true }), body: deps.trust.bodyForAgent(c.body, c.sourceTrust ?? null, agent.id) })),
       } : {}),
       agent: { name: agent.name, slug: agent.slug, title: agent.title, charter: agent.charter },
       execution: policy,

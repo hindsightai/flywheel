@@ -173,6 +173,9 @@ it("restores a new message draft and sends it to the selected agent with its ass
   expect(option.querySelector("img")).toHaveAttribute("src", image);
   await user.click(option);
   expect(picker.querySelector("img")).toHaveAttribute("src", image);
+  const approval = screen.getByRole("checkbox", { name: "Require my approval to finish this work" });
+  expect(approval).not.toBeChecked();
+  await user.click(approval);
   await user.type(screen.getByLabelText("Subject"), "Publishing schedule");
   await user.type(screen.getByLabelText("Message", { exact: true }), "When does it go live?");
   await user.click(screen.getByRole("button", { name: "Close" }));
@@ -185,10 +188,11 @@ it("restores a new message draft and sends it to the selected agent with its ass
   globalThis.__hosTestSearch += "&item=compose";
   second.rerender(<MailboxPage />);
   expect(screen.getByLabelText("Subject")).toHaveValue("Publishing schedule");
+  expect(screen.getByRole("checkbox", { name: "Require my approval to finish this work" })).toBeChecked();
   expect(screen.getByLabelText("Message", { exact: true })).toHaveValue("When does it go live?");
   await user.click(screen.getByRole("button", { name: "Send message" }));
   await waitFor(() => expect(calls.find(call => call.method === "POST" && call.url.endsWith("/threads"))?.body).toMatchObject({
-    agentId: recipient.id, subject: "Publishing schedule", body: "When does it go live?", deliveryKey: expect.any(String),
+    agentId: recipient.id, requireAcceptance: true, subject: "Publishing schedule", body: "When does it go live?", deliveryKey: expect.any(String),
   }));
   await waitFor(() => expect(screen.queryByText("Draft saved in this tab")).toBeNull());
 });

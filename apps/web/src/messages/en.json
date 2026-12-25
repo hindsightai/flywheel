@@ -181,6 +181,7 @@
     "closeComposer": "Close",
     "addSubject": "Add a subject",
     "writeMessage": "Write your message…",
+    "requireAcceptance": "Require my approval to finish this work",
     "updateSubject": "Team update",
     "updateBody": "How are we doing, and what’s coming up next?",
     "newMessage": "New message",

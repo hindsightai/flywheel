@@ -51,7 +51,7 @@ import * as repo from "../repos/interactions";
 import { countActivityOfKind, insertActivity } from "../repos/task-activity";
 import { listOpenBlockersForTask } from "../repos/task-relations";
 import { findTask, lockTask } from "../repos/tasks";
-import { reviewGate, existingReviewThread, moveReviewToReworker, recordReadyReview, recordReviewHandoff, reviewForInteraction, settleReview, withdrawObsoleteDeliveryReviews } from "../repos/request-reviews";
+import { acceptanceTurn, reviewGate, existingReviewThread, moveReviewToReworker, recordReadyReview, recordReviewHandoff, reviewForInteraction, settleReview, withdrawObsoleteDeliveryReviews } from "../repos/request-reviews";
 import { deliverableReviewEvidence, currentDeliverableRevisionOfTask } from "../repos/work-product-reads";
 import type { AccessRequestRow } from "../repos/access-requests";
 import type { ApprovalDecision, RequestEffectsSeam } from "./approval-effects";
@@ -1133,10 +1133,12 @@ export function createInteractionService(deps: InteractionServiceDeps) {
           await deps.tasks.addCommentInTx(tx, companyId, taskId, { body: summary }, actor, { silent: true });
           if (draft && asked?.conversationAgentId === submittingAgentId && taskId === hooks.originTaskId && runStart) {
             // The task lock from addCommentInTx serializes this delivery with a private reply.
-            // Claim only a turn this run could have seen. Ambiguous turns still need addressed replies.
+            // An explicit user gate identifies its original turn. Otherwise ambiguous turns still need addressed replies.
+            const original = await acceptanceTurn(tx, companyId, taskId);
             const reply = alias(taskComments, "reply");
             const questions = await tx.select({ id: taskComments.id }).from(taskComments)
               .where(and(eq(taskComments.taskId, taskId), eq(taskComments.mailKind, "question"), lte(taskComments.createdAt, runStart),
+                original ? eq(taskComments.id, original) : undefined,
                 notExists(tx.select({ id: reply.id }).from(reply).where(and(eq(reply.replyTo, taskComments.id),
                   eq(reply.mailKind, "final"), sql`coalesce(${reply.sourceTrust}->>'state','') <> 'quarantined'`))))).limit(2).for("update");
             if (questions.length === 1) await tx.update(taskComments).set({ mailKind: "reviewed_question" })

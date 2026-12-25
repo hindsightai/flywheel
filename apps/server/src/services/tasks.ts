@@ -5,7 +5,7 @@ import { researchSourceInstructions, requireResearchRead, validateResearchSource
 import { finishAssignment, taskResults } from "./assignment-delivery";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { userRequiresAcceptance, taskRequiresReview, withdrawReviewsForTask } from "../repos/request-reviews";
+import { acceptanceTurn, userRequiresAcceptance, taskRequiresReview, withdrawReviewsForTask } from "../repos/request-reviews";
 import { taskRelations, agentWakeupRequests, decisions, taskNamespaces, workProductLookbacks, newId, runs, taskActivity, taskComments, tasks as taskRows, type Database, type Executor, type Tx } from "@hindsightai/db";
 import { and, desc, eq, gte, inArray, isNull, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -884,6 +884,8 @@ export function createTaskService(deps: TaskServiceDeps) {
           return comments.toTaskComment(prior);
         }
         if (turn.mailKind === "reviewed_question") throw new ConflictError("Your review request already answered this inbox message. Wait for the person to review it.");
+        if (addressed.intent === "final" && turn.id === await acceptanceTurn(tx, companyId, taskId))
+          throw new ConflictError("The sender requires approval. Submit the work with request_review and a draft.");
         const [final] = await tx.select({ id: taskComments.id }).from(taskComments)
           .where(and(eq(taskComments.taskId, taskId), eq(taskComments.replyTo, turn.id), eq(taskComments.mailKind, "final"), sql`coalesce(${taskComments.sourceTrust}->>'state','') <> 'quarantined'`));
         if (final) throw new ConflictError("This inbox message has already been answered.");

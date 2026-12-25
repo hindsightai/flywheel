@@ -1,4 +1,4 @@
-import { taskActivity } from "@hindsightai/db";
+import { inboxSubjects, taskActivity } from "@hindsightai/db";
 import type { ReviewScope } from "@hindsightai/shared";
 import { deliveryScopeForProduct } from "../services/delivery-scope";
 import { closeRequestAttemptForSource, requestThreadVisibleTo, type RequestThreadActor } from "./request-threads";
@@ -189,6 +189,14 @@ export async function userRequiresAcceptance(db: Executor, companyId: string, ta
     .where(and(eq(taskActivity.companyId, companyId), eq(taskActivity.taskId, taskId),
       eq(taskActivity.kind, "created"), eq(taskActivity.actorKind, "user")));
   return created?.data.requireAcceptance === true;
+}
+
+/** A private approval concerns the original request. Later questions can receive plain replies. */
+export async function acceptanceTurn(db: Executor, companyId: string, taskId: string) {
+  if (!await userRequiresAcceptance(db, companyId, taskId)) return null;
+  const [subject] = await db.select({ origin: inboxSubjects.origin }).from(inboxSubjects)
+    .where(and(eq(inboxSubjects.companyId, companyId), eq(inboxSubjects.taskId, taskId)));
+  return subject?.origin ?? null;
 }
 
 export async function taskRequiresReview(db: Executor, companyId: string, taskId: string): Promise<boolean> {

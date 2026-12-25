@@ -21,6 +21,12 @@ describe("why the run started", () => {
 describe("the other texts of a wake", () => {
   const run = (over: Partial<Parameters<typeof buildRunPrompt>[0]>) => buildRunPrompt({ ...base, ...over }).prompt;
 
+  it("identifies only the private turn that explicitly requires approval", () => {
+    const prompt = run({ privateTurns: [{ id: "first", body: "Prepare it.", requireAcceptance: true }, { id: "second", body: "When?" }] });
+    expect(prompt).toContain("Use request_review with a draft for turnId first");
+    expect(prompt).not.toContain("Use request_review with a draft for turnId second");
+  });
+
   it("identifies the original approval on a capacity retry", () => {
     const section = sectionNamed(run({ wakeReason: "continuation", wakePayload: { capacityFunctionId: "function", commitmentApprovalId: "original-approval" } }), "## Why you run");
     expect(section).toContain("finished-work capacity");

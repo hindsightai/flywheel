@@ -1,3 +1,4 @@
+import { acceptanceTurn, userRequiresAcceptance } from "../repos/request-reviews";
 import type { NoteRouter } from "./feedback-router";
 import { alias } from "drizzle-orm/pg-core";
 import type { RunService } from "../runtime/runs";
@@ -51,7 +52,8 @@ export function createMailThreads(db: Database, service: TaskService, wakes?: Pi
       return service.addCommentInTx(tx, companyId, id, { body: input.body }, { kind: "user", id: userId }, { deliveryId: input.deliveryKey, silent: true });
     const [owner] = await tx.select({ harness: agents.harness }).from(tasks)
       .innerJoin(agents, eq(agents.id, tasks.conversationAgentId)).where(and(owned(companyId, userId), eq(tasks.id, id)));
-    const explicit = !!wakes && (owner?.harness?.kind === "claude_local" || owner?.harness?.kind === "codex_local");
+    const explicit = !!wakes && (owner?.harness?.kind === "claude_local" || owner?.harness?.kind === "codex_local" ||
+      input.deliveryKey === await acceptanceTurn(tx, companyId, id));
     return service.addCommentInTx(tx, companyId, id, { body: input.body }, { kind: "user", id: userId }, { deliveryId: input.deliveryKey, ...(explicit ? { mailKind: "question" as const } : {}) });
   }
   async function replyWithin(tx: Tx, companyId: string, userId: string, id: string, input: z.infer<typeof MailReply>, afterCommit: Array<() => void>) {
@@ -193,7 +195,8 @@ export function createMailThreads(db: Database, service: TaskService, wakes?: Pi
           .from(inboxSubjects)
           .where(and(eq(inboxSubjects.companyId, companyId), eq(inboxSubjects.userId, userId), eq(inboxSubjects.origin, input.deliveryKey)));
         const prior = origin ? await find(tx, companyId, userId, origin.id) : null;
-        if (prior && (prior.title !== input.subject || prior.conversationAgentId !== input.agentId))
+        if (prior && (prior.title !== input.subject || prior.conversationAgentId !== input.agentId ||
+            await userRequiresAcceptance(tx, companyId, prior.id) !== !!input.requireAcceptance))
           throw new ConflictError("Message delivery key already used");
         const [agent] = await tx
           .select()
@@ -207,6 +210,7 @@ export function createMailThreads(db: Database, service: TaskService, wakes?: Pi
             companyId,
             {
               title: input.subject,
+              ...(input.requireAcceptance && { requireAcceptance: true }),
               description: "",
               status: "in_review",
               priority: 0,
