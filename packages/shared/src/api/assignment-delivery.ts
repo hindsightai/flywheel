@@ -18,7 +18,7 @@ export const DeliverySpecV1 = z
     intendedUse: text,
     outputs: z.array(item).max(100).describe("Only independently usable results for the recipient. Use [] for operational setup alone."),
     agentIds: z.array(z.uuid()).max(100).optional().describe("Actual additional team members required by this request, excluding the lead."),
-    routineIds: z.array(z.uuid()).max(100).optional().describe("Active routines implementing continuing responsibilities for this function."),
+    routineIds: z.array(z.uuid()).max(100).optional().describe("Active scheduled routines created by the team for this function. Exclude built-in routines."),
   })
   .refine((s) => s.outputs.length || s.agentIds?.length || s.routineIds?.length, "Supply a usable result, staffed team or active routine")
   .refine((s) => new Set(s.outputs.map((o) => o.key)).size === s.outputs.length, "Each output needs a distinct key");

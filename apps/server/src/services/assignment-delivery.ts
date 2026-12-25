@@ -155,13 +155,18 @@ async function verifyOperations(tx: Executor, task: TaskRow, spec: DeliverySpecV
     if (staff.length !== spec.agentIds.length) throw new ConflictError("Supply distinct active team members other than the lead.");
   }
   if (spec.routineIds?.length) {
-    const scheduled = await tx.select({ id: routines.id }).from(routines)
+    const scheduled = await tx.selectDistinct({ id: routines.id, name: routines.name, keptKey: routines.keptKey }).from(routines)
       .innerJoin(agents, and(eq(agents.id, routines.agentId), active))
       .innerJoin(routineTriggers, and(eq(routineTriggers.routineId, routines.id), eq(routineTriggers.companyId, task.companyId),
         eq(routineTriggers.enabled, true), eq(routineTriggers.kind, "schedule"), isNotNull(routineTriggers.nextDueAt)))
       .where(and(eq(routines.companyId, task.companyId), eq(routines.businessFunctionId, task.businessFunctionId!),
-        inArray(routines.id, spec.routineIds), isNull(routines.keptKey), eq(routines.enabled, true)));
-    if (new Set(scheduled.map(r => r.id)).size !== spec.routineIds.length)
+        inArray(routines.id, spec.routineIds), eq(routines.enabled, true)));
+    const builtIn = scheduled.filter(row => row.keptKey !== null);
+    if (builtIn.length) {
+      throw new ConflictError(`Remove built-in routines from the delivery specification: ${builtIn.map(row => row.name).join(", ")}. Keep them enabled. Only team-created routines count toward delivery.`,
+        { builtInRoutineIds: builtIn.map(row => row.id) });
+    }
+    if (scheduled.length !== spec.routineIds.length)
       throw new ConflictError("Each routine needs a live schedule and an active owner on this team.");
   }
 }
