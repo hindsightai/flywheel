@@ -926,14 +926,14 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "declare_measure",
     title: "Declare a number",
     description:
-      "Declare a number your team reports from now on. Only the team lead may do this. Give businessFunctionId for your team's function. Give key and name. Give meaning for the question, subject and kind of reading. Give calculation for the aggregation, reporting timezone and unit, and windowDays for the comparison period. Give the unit yes_no for a fact that is true or not. For count and connector sources, sourceBinding identifies the operation, permitted account and field mapping. Supply predecessorMeasureId and a new key when changing the definition of an existing series. Give source: agent for a number an agent reads, or browser for a number read on one page in the browser. Give origin, the page's address, for browser. Give settleDays when a reading on no work product changes for some days after it is read: the days before it is final. Give the reason: what the boss asked or what the work needs. The tool record_reading takes the key as measureKey, and create_task takes it as moves.",
+      "Declare a number your team reports from now on. Only the team lead may do this. Give businessFunctionId for your team's function. Use a lowercase, hyphen-separated key and a readable name. Give meaning for the question, subject and kind of reading. Give calculation for the aggregation, reporting timezone and unit, and windowDays for the comparison period. Give the unit yes_no for a fact that is true or not. For count and connector sources, sourceBinding identifies the operation, permitted account and field mapping. Supply predecessorMeasureId and a new key when changing the definition of an existing series. Give source: agent for a number an agent reads, or browser for a number read on one page in the browser. Give origin, the page's address, for browser. Give settleDays when a reading on no work product changes for some days after it is read: the days before it is final. Give the reason: what the boss asked or what the work needs. The tool record_reading takes the key as measureKey, and create_task takes it as moves.",
     input: {
       businessFunctionId: Id,
       meaning: MeasureMeaning.optional(),
       calculation: MetricCalculation.optional(),
       timezone: MetricTimezone.optional(),
       windowDays: z.number().int().min(1).max(3650).optional(),
-      key: z.string().min(1).max(64),
+      key: Slug,
       name: z.string().min(1).max(120),
       unit: z.enum(MEASURE_UNITS).default("count"),
       source: z.enum(["agent", "browser", "connector", "count"]),
