@@ -2637,9 +2637,6 @@ export function createBrowserService(deps: BrowserServiceDeps) {
   }
 
   /** The open handle of a browser a person is looking at, or a sentence saying why there is none. */
-  async function personHandle(companyId: string, taskId: string, browserId: string): Promise<LocalBrowserSession> {
-    return (await personBrowser(companyId, taskId, browserId)).handle;
-  }
   async function personBrowser(companyId: string, taskId: string, browserId: string): Promise<{ s: SessionRow; handle: LocalBrowserSession }> {
     const { s } = await humanBrowser(companyId, taskId, browserId);
     if (s.provider !== "self_hosted") throw new ConflictError("This browser is driven at the provider; use its live view");

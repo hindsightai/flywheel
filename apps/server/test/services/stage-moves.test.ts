@@ -651,7 +651,9 @@ describe("the result check", () => {
   /** The article goes through Draft and Review to Published. */
   async function sendOut(workProductId: string, firstTaskId: string) {
     const review = (await done(firstTaskId))!.openedTask!;
-    return (await done(review.id))!.workProduct;
+    const published = (await done(review.id))!.workProduct;
+    expect(published.id).toBe(workProductId);
+    return published;
   }
 
   it("schedules publication reads from the confirmed publication and dates the first milestone by observation", async () => {

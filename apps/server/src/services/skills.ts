@@ -250,7 +250,7 @@ export function createSkillService(deps: SkillServiceDeps) {
     return new Map(accepted.map(row => [row.skillId, row.version]));
   }
 
-  async function assemble(companyId: string, rows: SkillRow[], userId: string | null): Promise<Skill[]> {
+  async function assemble(rows: SkillRow[], userId: string | null): Promise<Skill[]> {
     if (rows.length === 0) return [];
     const ids = rows.map((row) => row.id);
     const holders = await db.select({ skillId: agentSkills.skillId, agentId: agentSkills.agentId }).from(agentSkills).where(inArray(agentSkills.skillId, ids)).orderBy(asc(agentSkills.createdAt));
@@ -316,7 +316,7 @@ export function createSkillService(deps: SkillServiceDeps) {
   }
 
   async function one(companyId: string, skillId: string, userId: string | null): Promise<Skill> {
-    const found = (await assemble(companyId, [await loadRow(companyId, skillId)], userId))[0];
+    const found = (await assemble([await loadRow(companyId, skillId)], userId))[0];
     if (!found) throw new NotFoundError("Skill not found", { skillId });
     return found;
   }
@@ -958,7 +958,7 @@ export function createSkillService(deps: SkillServiceDeps) {
       const teamId = await teamOfKnownAgent(companyId, agentId);
       const own = teamId ? await db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, teamId))) : [];
       const every = (await skillsOfEveryAgent(db, companyId, teamId, catalog, log)).filter((skill) => skill.teamId === null);
-      return { items: await assemble(companyId, [...own, ...every].sort((a, b) => a.slug.localeCompare(b.slug)), null) };
+      return { items: await assemble([...own, ...every].sort((a, b) => a.slug.localeCompare(b.slug)), null) };
     },
 
     /**
@@ -1028,7 +1028,7 @@ export function createSkillService(deps: SkillServiceDeps) {
     async list(companyId: string, userId: string | null, filter: { teamId?: string | undefined } = {}): Promise<Skill[]> {
       await requireCompany(companyId);
       const where = filter.teamId ? and(eq(skills.companyId, companyId), eq(skills.teamId, filter.teamId)) : eq(skills.companyId, companyId);
-      return assemble(companyId, await db.select().from(skills).where(where).orderBy(asc(skills.slug)), userId);
+      return assemble(await db.select().from(skills).where(where).orderBy(asc(skills.slug)), userId);
     },
 
     async get(companyId: string, skillId: string, userId: string | null): Promise<SkillDetail> {
@@ -1238,11 +1238,11 @@ export function createSkillService(deps: SkillServiceDeps) {
       const every = (await skillsOfEveryAgent(db, companyId, teamId, catalog, log)).filter((skill) => !givenIds.has(skill.id));
       const everyIds = new Set(every.map((skill) => skill.id));
       const required = [...bySlug.values()].filter((row) => requiredBy.has(row.id) && !everyIds.has(row.id)).sort((a, b) => a.slug.localeCompare(b.slug));
-      const assembledRequired = await assemble(companyId, required, userId);
+      const assembledRequired = await assemble(required, userId);
       return {
-        items: await assemble(companyId, given, userId),
+        items: await assemble(given, userId),
         required: assembledRequired.map((skill) => ({ skill, requiredBy: [...(requiredBy.get(skill.id) ?? [])].sort() })),
-        everyAgent: await assemble(companyId, every, userId),
+        everyAgent: await assemble(every, userId),
       };
     },
 

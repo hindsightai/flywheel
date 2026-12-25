@@ -808,7 +808,6 @@ describe("done on the last task of a deliverable", () => {
 describe("a filer creates its team's work product without the delegation claim", () => {
   type Hired = { id: string; apiKey: { token: string } };
   let cardTypeId: string;
-  let functionId: string;
   let writer: Hired;
   let outsider: Hired;
   const noDelegation = async (agentId: string) => {
@@ -832,7 +831,6 @@ describe("a filer creates its team's work product without the delegation claim",
       traits: { reviewableOutput: true },
       deliverableTypes: [{ key: "battlecard", label: "Battlecard", isDeliverable: true, fields: [{ name: "competitor", kind: "text", required: true, identity: true }] }],
     });
-    functionId = made.id;
     cardTypeId = made.deliverableTypes[0]!.id;
     // The catalog hire stamps the role key. Both agents hold the filer's role, so only the team decides below.
     await ctx.db.update(agentsTable).set({ solutionRoleKey: "writer" }).where(eq(agentsTable.companyId, companyId));
@@ -871,7 +869,6 @@ describe("a filer creates its team's work product without the delegation claim",
  */
 describe("a root task an agent starts on its own", () => {
   let lead: { id: string; apiKey: { token: string } };
-  let typeId: string;
   let measureId: string;
   let fnId: string;
   let key: Record<string, string>;
@@ -885,7 +882,6 @@ describe("a root task an agent starts on its own", () => {
       slug: "channel",
       deliverableTypes: [{ key: "short-video", label: "Short video", fields: [{ name: "title", kind: "text", required: true }] }],
     });
-    typeId = fn.deliverableTypes[0]!.id;
     fnId = fn.id;
     measureId = (await ctx.services.facts.define(companyId, fn.id, MeasureDefine.parse({ key: "video-views", name: "Video views", source: "agent", from: "YouTube Studio" }))).id;
     await ctx.services.facts.define(companyId, fn.id, MeasureDefine.parse({ key: "watch-time", name: "Watch time", source: "agent", from: "YouTube Studio" }));

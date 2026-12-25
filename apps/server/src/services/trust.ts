@@ -1,5 +1,5 @@
 import { and, eq, isNotNull, sql } from "drizzle-orm";
-import { agentPermissionChanges, documents, newId, taskComments, tasks, type Database, type Executor } from "@hindsightai/db";
+import { agentPermissionChanges, documents, newId, taskComments, type Database, type Executor } from "@hindsightai/db";
 import {
   canAssignTasks,
   capClaims,

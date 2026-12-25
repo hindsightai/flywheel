@@ -642,7 +642,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
   }
 
   /** Part C5b: the read before the deciding transaction for each held act that needs one. Null for the others. */
-  async function prepareHeld(companyId: string, effect: RequestEffect): Promise<PreparedAct | null> {
+  async function prepareHeld(effect: RequestEffect): Promise<PreparedAct | null> {
     try {
       if (effect.kind === "create_function" && effect.create.what === "install") return { kind: "install", ready: await solutionsOrThrow().prepareInstall(SolutionInstantiate.parse(effect.create.pick)) };
       return null;

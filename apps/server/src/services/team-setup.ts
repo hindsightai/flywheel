@@ -1,6 +1,6 @@
 import { ownerHandoffsByStage } from "./delivery-scope";
 import { and, desc, eq, gte, inArray, isNotNull, isNull, notInArray, or, sql } from "drizzle-orm";
-import { businessFunctions, decisions, deliverableTypes, newId, pipelineStages, pipelineTransitions, pipelines, skills, tasks, workProducts, type Database } from "@hindsightai/db";
+import { businessFunctions, decisions, deliverableTypes, newId, pipelineStages, pipelines, skills, tasks, workProducts, type Database } from "@hindsightai/db";
 import { PERSON_NOTES_PAGE, type AgentStageAdd, type AgentStageRemove, type AgentStageUpdate, type PersonNote, type PersonNoteList, type PersonNotesQuery, type PipelineStagePatch, type StageDefinition, type StageDefinitionList, type TeamRuleList } from "@hindsightai/shared";
 import type { AgentPrincipal } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
