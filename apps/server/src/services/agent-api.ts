@@ -1,4 +1,3 @@
-import { captureLookbackWithin } from "./work-product-lookbacks";
 import type { DeliveryAction } from "@hindsightai/shared";
 import { documents } from "@hindsightai/db";
 import { findCompanyById } from "../repos/companies";
@@ -478,7 +477,6 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     if (correction) {
       await tx.update(workProducts).set({ approvedRevisionId: receipt.revisionId, updatedAt: new Date() })
         .where(eq(workProducts.id, locked.id));
-      await captureLookbackWithin(tx, locked);
     }
     if (!currentRevisionId && locked.externalRef?.startsWith("inbox-result:") && locked.createdByTaskId === p.taskId) {
       await deps.workProducts.finishInboxResultWithin(tx, locked, {kind:"agent", id:p.agentId, runId:p.runId});
