@@ -18,37 +18,166 @@ Keep one server, the existing database, scheduler, Inbox, work products and look
 
 ## 1. Before and after
 
-### Current control flow
+Each pair follows the same operation from the same entry point. Solid arrows show calls or control flow. Dotted arrows show data reads. The left side describes the baseline. The right side names the proposed calls. The source map below links each path to the implementation.
 
-These are selected call edges, not a single request. Dashed edges describe reads. Follow the source index below for exceptions.
+### 1A. Approval and review requests
 
-```mermaid
-flowchart TD
-  %% Requests
-    A[agent-governance approvals] --> I[interactions.requestFromAgent]
-    B[agent-api.requestReview] --> X[derive send_out or complete_task]
-    X --> I
-    I --> P[resolveDecisionOwner]
-    I --> AP[authoredApproval]
-    I --> O[other pending paths]
-```
-
-**Task completion**
+**Before · 66ca376cf**
 
 ```mermaid
 flowchart TD
-    C[tasks.onClosed] --> D[dependencies]
-    C --> H[afterWorkProductTaskDone]
-    H --> F[finishAssignment]
-    H --> S[afterTaskDoneWithin]
-    F --> S
-    F --> N[notifyDelivery]
-    N -. direct child search .-> W[(work_products)]
-    C --> R[returnDelegation]
-    R --> T[parent task wake]
-    R --> U[taskless wake]
-    R -. successor inference .-> G[hasOpenSuccessor]
+  A[agent-governance approvals] --> I[requestFromAgent]
+  B[agent-api.requestReview] --> X[Select effect in adapter]
+  X --> I
+  I --> P[resolveDecisionOwner]
+  P --> K[Pending effect lookup]
+  K --> M[pinDecisionMaterial]
+  M --> AP[authoredApproval]
+  M --> O[Other pending paths]
+  AP --> R[Reuse or open attempt]
+  O --> R
 ```
+
+**After · proposed**
+
+```mermaid
+flowchart TD
+  A[agent-governance approvals] --> I[requestFromAgent]
+  B[agent-api.requestReview] --> I
+  I --> Q[resolveDecision]
+  Q --> P[resolveDecisionOwner]
+  P --> M[pinDecisionMaterial]
+  M --> K[Check gate and slot once]
+  K --> R[Reuse or open attempt]
+  K --> N[No human request]
+```
+
+**Removed** — effect selection in the review adapter and competing ordinary pending lookups. The policy may also refuse the action or route internal review. Neither outcome creates an Inbox approval. Separate release and access gates remain.
+
+### 1B. Task completion
+
+**Before · 66ca376cf**
+
+```mermaid
+flowchart TD
+  C[tasks.onClosed] --> D[Release dependencies]
+  C --> H[afterWorkProductTaskDone]
+  H --> F[finishAssignment]
+  H --> S[afterTaskDoneWithin]
+  F --> S
+  F --> N[notifyDelivery]
+  N -. releasedResults .-> W[(Parent and child products)]
+  C --> R[returnDelegation]
+  R --> U[Parent or filer wake]
+```
+
+**After · proposed**
+
+```mermaid
+flowchart TD
+  C[tasks.onClosed] --> D[Release dependencies]
+  C --> H[afterWorkProductTaskDone]
+  H --> F[finishAssignment]
+  H --> S[afterTaskDoneWithin]
+  F --> V[finishResults]
+  V --> S
+  V --> N[notifyDelivery]
+  C --> R[completeDelegation]
+  R --> U[Task wake or no wake]
+```
+
+**Removed** — the notification’s second inventory query and the implicit filer wake. Stage work still uses the stage machine. The next two pairs expand the return and release branches. Arrows show distinct responsibilities, not parallel transactions.
+
+### 1C. Returning a delegated task
+
+**Before · 66ca376cf**
+
+```mermaid
+flowchart TD
+  C[tasks.onClosed] --> R[returnDelegation]
+  R --> P{Open agent parent?}
+  P -->|Yes| G[countOpenChildren]
+  G -->|Last child| W[wakes.enqueue on parent]
+  P -->|No| F[Check creator and siblings]
+  F -. successor lookup .-> S[hasOpenSuccessor]
+  F -->|Eligible filer| U[wakes.enqueue without task]
+```
+
+**After · proposed**
+
+```mermaid
+flowchart TD
+  C[tasks.onClosed] --> R[completeDelegation]
+  R --> P{Return mode?}
+  P -->|Parent| G[countOpenChildren]
+  G -->|Last required child| W[wakes.enqueue on parent]
+  P -->|Record| F[Store outcome only]
+  R -->|Transferred| S[Use existing successor task]
+```
+
+**Removed** — the grouped creator scan, successor inference and taskless return. Both versions wait when required children remain. The proposed version checks the return obligation when creating, transferring and closing a task.
+
+### 1D. Reviewing and delivering an assignment
+
+**Before · 66ca376cf**
+
+```mermaid
+flowchart TD
+  A[finishAssignment] --> V[prepareDelivery]
+  V --> I[deliveryInventory]
+  I -. externalRef prefix .-> P[(Producer products)]
+  V --> S[afterTaskDoneWithin]
+  S --> N[notifyDelivery]
+  N --> R[releasedResults]
+  R -. child search .-> B[(Additional approved products)]
+  R --> T[insertComment]
+```
+
+**After · proposed**
+
+```mermaid
+flowchart TD
+  A[finishAssignment] --> V[prepareDelivery]
+  V --> I[resolveResults]
+  I -. producers and references .-> P[(task_results)]
+  V --> F[finishResults]
+  F --> S[afterTaskDoneWithin]
+  S --> N[notifyDelivery]
+  N --> T[insertComment]
+```
+
+**Removed** — prefix dispatch and late discovery of child products. The reviewed set constrains the receipt. A reference can appear in the message without being released twice. In both diagrams the caller resumes after stage processing.
+
+### 1E. Authority for a run-bound mutation
+
+**Before · 66ca376cf**
+
+```mermaid
+flowchart TD
+  A[Authenticated agent command] --> P[requireActiveRun / admit]
+  P --> T[Mutation transaction]
+  T -->|Document| D[lockForWrite]
+  D --> L[requireActiveRun / lock]
+  L --> W[Write after target checks]
+  T -->|Other commands| O[Command-specific checks]
+  O --> W
+```
+
+**After · proposed**
+
+```mermaid
+flowchart TD
+  A[Authenticated agent command] --> P[requireActiveRun / admit]
+  P --> T[Mutation transaction]
+  T --> M[authorizeMutation]
+  M --> L[requireActiveRun / lock]
+  L --> D[Verify destination grant]
+  D --> W[Write after target checks]
+```
+
+**Removed** — each command choosing whether to recheck a run before writing. An invalid origin rejects the mutation. Both versions retain the distributed lease fence and resource-specific permissions.
+
+### Source map for the before diagrams
 
 | Question | Current evidence in source | Why this matters |
 |---|---|---|
@@ -57,24 +186,9 @@ flowchart TD
 | Is a person required? | [agent-governance.ts](../apps/server/src/routes/agent-governance.ts#L237) submits approval. [agent-api.ts](../apps/server/src/services/agent-api.ts#L1500) handles scope, prior acceptance, held release, routine checks and effect. [interactions.ts](../apps/server/src/services/interactions.ts#L1331) also checks pending effects, prior commands and thread state. [decision-policy.ts](../apps/server/src/services/decision-policy.ts) does not decide necessity. | Two tools may describe the same commitment. The accepted action must be fixed by server state. |
 | What was delivered? | [agent-api.ts](../apps/server/src/services/agent-api.ts#L632) owns the review protocol and keyed creation. L1382 resolves additional results. Both already reuse `writeDeliverableWithin` at L408. [assignment-delivery.ts](../apps/server/src/services/assignment-delivery.ts) builds inventory. [stage-moves.ts](../apps/server/src/services/stage-moves.ts#L467) separately handles assignment completion, correction and stage siblings. [delivery-receipt.ts](../apps/server/src/services/delivery-receipt.ts) joins the parent and finished direct children. | A parent with no local products can pass review without its snapshot covering what the user actually receives. Rewriting the low-level writer alone would miss this. |
 
-### Target ownership
+### Contract map for the after diagrams
 
-```mermaid
-flowchart TD
-  API[HTTP and MCP adapters] --> CMD[Existing command transaction]
-  CMD --> A[Authority checks origin]
-  CMD --> T[Task state and blockers]
-  CMD --> Q[Resolve decision]
-  Q --> I[Persist attempt]
-  T --> W[Work verifies exact result set]
-  W --> S[Release or correct]
-  S --> L[Existing lookback capture]
-  W --> N[Format receipt]
-  T --> D[Resolve return task]
-  D --> K[Wake and admit]
-```
-
-Each arrow represents a direct call or a returned value within the current application. Only call the relevant owners. Saving a document does not run a scheduler or start a decision. The existing caller owns commit and rollback. No nested service commits.
+The existing caller owns commit and rollback. No nested service commits.
 
 | Owner | Proposed contract | Must never do |
 |---|---|---|
@@ -186,11 +300,40 @@ Update [schema.ts](../packages/db/src/schema.ts) and generate migrations after c
 
 ### Save, review and release
 
+**Before · 66ca376cf**
+
 ```mermaid
 sequenceDiagram
   participant A as Agent adapter
   participant W as Work
-  participant R as Result bindings
+  participant R as Result storage
+  participant S as Stage moves
+  participant I as Inbox
+  A->>W: Save with operation ID and expected base
+  W->>R: Resolve product by external reference
+  A->>W: Request review
+  W->>R: Read assignment inventory
+  W-->>A: Snapshot of local products
+  A->>W: Finish against accepted snapshot
+  W->>R: Recheck local inventory under lock
+  alt Changed or missing local item
+    W-->>A: Conflict with no partial closure
+  else Valid
+    W->>S: Release produced items only
+    S-->>W: Pinned releases
+    W->>I: Notify for assignment
+    I->>R: Query approved parent and child products
+    R-->>I: Links may exceed reviewed inventory
+  end
+```
+
+**After · proposed**
+
+```mermaid
+sequenceDiagram
+  participant A as Agent adapter
+  participant W as Work
+  participant R as Result storage
   participant S as Stage moves
   participant I as Inbox
   A->>W: Save with operation ID and expected base
