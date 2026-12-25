@@ -1,3 +1,4 @@
+import { REVIEW } from "../repos/assignment-review";
 import { agents, routines, routineTriggers, teams, deliverableTypes, businessFunctions, documentRevisions, workProductLookbacks, tasks } from "@hindsightai/db";
 import { isNotNull, ne, desc, inArray, notInArray, isNull, or } from "drizzle-orm";
 import { directionHash } from "../repos/assignment-replies";
@@ -13,7 +14,7 @@ import { findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
 import type { TaskRow } from "../repos/tasks";
 
 export const SPEC = "assignment-delivery-v1";
-export const REVIEW = "assignment-review-v1";
+export { REVIEW, type ReviewRecord } from "../repos/assignment-review";
 export const PREFIX = "delivery-v1/";
 export const digest = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
 export interface SpecRecord {
@@ -76,20 +77,6 @@ export async function deliveryInventory(tx: Executor, task: TaskRow, lock = fals
     revisionId: record?.revisionId ?? null,
     items,
   };
-}
-
-export interface ReviewRecord {
-  status: "reviewing" | "accepted" | "changes" | "unresolved";
-  generation: number;
-  ownerRun: string;
-  reviewerRun?: string;
-  assessment?: string;
-  corrections: number;
-  direction: string;
-  snapshot: string;
-  specRevisionId: string;
-  inventory: Array<{ key: string; workProductId: string; revisionId: string | null; sha256: string | null }>;
-  reads: Record<string, string>;
 }
 
 // Check live state at submission, acceptance and closure. A charter or proposed schedule is not execution.

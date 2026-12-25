@@ -22,6 +22,7 @@ export async function deleteSession(db: Executor, agentId: string, taskId: strin
 
 /** What the last run of a session left in it. */
 export interface SessionRecord {
+  execution: unknown;
   /** The hash of the charter the session last received (run six, fault 5). */
   systemPromptHash: string | null;
   /** The fingerprints of the skills, documents and comments the session holds. Null when no run said. */
@@ -34,17 +35,18 @@ export interface SessionRecord {
  * The record of the newest run of a session. Each run records the hash of the system prompt it was built with, what
  * its prompt left in the session, and the size of the session at its end. Null when no run of the session says.
  */
-export async function lastSessionRecordOf(db: Executor, agentId: string, sessionId: string): Promise<SessionRecord | null> {
+export async function lastSessionRecordOf(db: Executor, session: SessionRow): Promise<SessionRecord | null> {
   const [row] = await db
     .select({ result: runs.result })
     .from(runs)
-    .where(and(eq(runs.agentId, agentId), eq(runs.sessionId, sessionId), sql`${runs.result} ? 'systemPromptHash'`))
+    .where(and(eq(runs.agentId, session.agentId), eq(runs.taskId, session.taskId), eq(runs.sessionId, session.sessionId), sql`${runs.result} ? 'systemPromptHash'`))
     .orderBy(desc(runs.createdAt))
     .limit(1);
   if (!row) return null;
   const result = (row.result ?? {}) as Record<string, unknown>;
   const held = Array.isArray(result.promptHeld) ? result.promptHeld.filter((id): id is string => typeof id === "string") : null;
   return {
+    execution: result.execution,
     systemPromptHash: typeof result.systemPromptHash === "string" ? result.systemPromptHash : null,
     held,
     contextTokens: typeof result.contextTokens === "number" ? result.contextTokens : null,

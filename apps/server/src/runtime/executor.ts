@@ -14,7 +14,7 @@ import type { AdapterRegistry } from "../adapters/registry";
 import type { Config } from "../config";
 import { ConflictError } from "../errors";
 import type { Logger } from "../log";
-import { findAgent, listAgents, type AgentRow } from "../repos/agents";
+import { agentForRun, findAgent, listAgents, type AgentRow } from "../repos/agents";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
 import { findRevisionById, listDocumentLinesByOwner, listDocumentsByOwner } from "../repos/documents";
 import { findWorkProduct } from "../repos/work-products";
@@ -26,8 +26,8 @@ import { webToolAccessOfAgent } from "../services/web-tools";
 import { agentWaitsOnPerson, findOpenApproveForEffect, listInteractionsForTask, listRequestsAskedFromTask, toTaskInteraction } from "../repos/interactions";
 import { keyOfRule, listActiveRules, stageKeyOf } from "../repos/rules";
 import { deliveryDocument, directionHash, REVIEW, type ReviewRecord } from "../services/assignment-delivery";
-import { DELIVERY_REVIEWER, DELIVERY_OWNER, ASSIGNMENT_CHARTER, LEGACY_ASSIGNMENT_CHARTER } from "../services/single-owner";
-import { assignmentPhase, findRunById, listOpenRuntimeFaults, listPastDeadline, listRecentRunsForTask, recordRuntimeFault, updateRun, type RunRow } from "../repos/runs";
+import { compatibleExecution, executionRecord, STANDARD_RUN, type RunPolicy } from "./execution-policy";
+import { assignmentPhase, executionForTask, findRunById, listOpenRuntimeFaults, listPastDeadline, listRecentRunsForTask, recordRuntimeFault, updateRun, type RunRow } from "../repos/runs";
 import { deleteSession, findSession, lastSessionRecordOf, upsertSession } from "../repos/sessions";
 import { assignmentReplies } from "../repos/assignment-replies";
 import { listCommentsForTask } from "../repos/task-comments";
@@ -99,7 +99,7 @@ export interface ExecutorDeps {
   /** The prompt is the agent's largest read, so another reviewed agent's unpublished words are replaced here too. */
   trust: Pick<TrustService, "bodyForAgent" | "noteForAgent" | "hiddenFromAgent">;
   /** P6b W12: the skills an agent has been given, rendered into its prompt. Absent in a few older tests. */
-  skills?: { forAgent(companyId: string, agentId: string, run?: { personTaskId?: string; routineId?: string | null; stageSkillId?: string | null; nextStageSkillIds?: readonly string[] }): Promise<PromptSkill[]> } | undefined;
+  skills?: { forAgent(companyId: string, agentId: string, run?: { skillMode?: RunPolicy["skillMode"]; routineId?: string | null; stageSkillId?: string | null; nextStageSkillIds?: readonly string[] }): Promise<PromptSkill[]> } | undefined;
   /** The connections an agent can reach, listed in its prompt. Absent in a few older tests. */
   connections?: Pick<ConnectionReachService, "listForAgent"> | undefined;
   /** Part E, Task E3b: a runtime fault with a known fix reaches the person as one card. Absent in older tests. */
@@ -190,7 +190,8 @@ export function createExecutor(deps: ExecutorDeps) {
     if (stopping) return;
     const run = await findRunById(db, runId);
     if (!run || run.status !== "queued") return;
-    const agent = await findAgent(db, run.companyId, run.agentId);
+    const snapshot = await agentForRun(db, run.companyId, run.agentId);
+    const agent = snapshot?.agent;
     const company = await findCompanyById(db, run.companyId);
     const adapter = agent?.harness ? deps.registry.get(agent.harness.kind) : null;
     if (!agent || !company || !agent.harness || !adapter) {
@@ -231,9 +232,10 @@ export function createExecutor(deps: ExecutorDeps) {
       // The tool server reads these claims.
       const claims = await grantedClaims(db, run.companyId, agent);
       const built = await asCurrentOwner(db, runId, () => buildContext(run, agent, company));
-      const deliveryMode = built.phase?.kind === "owner" || built.phase?.kind === "deliveryReview";
+      const deliveryMode = built.policy.kind === "delivery";
+      const execution = executionRecord(built.policy, snapshot.revision);
       // The harness sends the definitions of the tools with each prompt. The event holds their size beside the size of the prompt.
-      await deps.runs.appendEvent(runId, "system", { message: "prompt built", ...built.metrics, toolDefinitionChars: toolDefinitionChars(claims,deliveryMode) });
+      await deps.runs.appendEvent(runId, "system", { message: "prompt built", execution, ...built.metrics, toolDefinitionChars: toolDefinitionChars(claims,deliveryMode) });
       const env: Record<string, string> = {
         // The company's provider credentials first, so nothing can shadow the run's own identity below.
         ...(await loadHarnessSecrets(deps.secrets, run.companyId)),
@@ -322,18 +324,21 @@ export function createExecutor(deps: ExecutorDeps) {
         await finalize(runId, { ...failed("environment_unavailable", error), failureCode: "runtime_fault" }, false, false, environmentName);
         return;
       }
-      const session = built.phase?.kind === "deliveryReview" || run.forceFreshSession || !run.taskId ? null : await findSession(db, agent.id, run.taskId);
+      const session = (built.policy.kind === "delivery" && built.policy.phase === "deliveryReview") || run.forceFreshSession || !run.taskId ? null : await findSession(db, agent.id, run.taskId);
       // Run six: a harness takes the charter only at a session's start. A resume carries it again when it changed.
       const systemPromptHash = createHash("sha256").update(built.systemPrompt).digest("hex");
       const resumable = session && session.harness === harness.kind ? session : null;
-      const record = resumable ? await lastSessionRecordOf(db, agent.id, resumable.sessionId) : null;
+      const record = resumable ? await lastSessionRecordOf(db, resumable) : null;
       // A big session costs its whole size again on every turn. Past the limit the run starts a new session, and the
       // full prompt carries the task's thread, documents and results into it. A session whose last run recorded
       // neither its size nor what it holds is from before this rule, so it starts again too, once.
       const tooBig = record?.contextTokens != null && record.contextTokens > SESSION_MAX_CONTEXT_TOKENS;
       const unmeasured = record !== null && record.held === null;
       if (resumable && (tooBig || unmeasured)) await deps.runs.appendEvent(runId, "system", { message: "session not resumed", sessionId: resumable.sessionId, reason: tooBig ? "too_big" : "unmeasured", contextTokens: record!.contextTokens, limit: SESSION_MAX_CONTEXT_TOKENS });
-      const offered = tooBig || unmeasured ? null : resumable;
+      const incompatible = !!resumable && !compatibleExecution(record?.execution, built.policy);
+      if (incompatible && !tooBig && !unmeasured)
+        await deps.runs.appendEvent(runId, "system", { message: "session not resumed", sessionId: resumable.sessionId, reason: "execution_policy" });
+      const offered = tooBig || unmeasured || incompatible ? null : resumable;
       const systemPromptChanged = offered ? record?.systemPromptHash !== systemPromptHash : false;
       // A resume sends only what the session does not hold. A session with no record of what it holds gets everything.
       const resumeBuilt = offered && record?.held ? buildRunPrompt({ ...built.input, held: record.held }) : null;
@@ -410,12 +415,12 @@ export function createExecutor(deps: ExecutorDeps) {
       // compaction the CLI's summary replaced the messages, so the session holds nothing for certain.
       const resumedIt = executed.result.resumeAttempted === true && executed.result.resumeFallback !== true;
       const promptHeld = executed.result.compacted === true ? [] : resumedIt && resumeBuilt ? resumeBuilt.held : built.held;
-      const finished = { ...executed, result: { ...executed.result, systemPromptHash, promptHeld } };
+      const finished = { ...executed, result: { ...executed.result, execution, systemPromptHash, promptHeld } };
       // A run the limit ended is no cancel. It fails with `deadline`, and `limitHit` tells the retry rule to stop.
       const result: FinalizeResult = limitHit ? { ...finished, failureCode: "deadline", failureMessage: `The run passed the limit of its role: ${role.timeoutSec} seconds.`, retryNotBefore: null, result: { ...finished.result, limitHit: true } } : finished;
       // The deadline is now + 60 s once the provider has settled; finalize must commit before it.
       await asCurrentOwner(db, runId, () => deps.runs.setDeadline(runId, new Date(Date.now() + FINALIZE_DEADLINE_MS)));
-      await finalize(runId, result, producedOutput, limitHit ? false : controller.signal.aborted, environmentName);
+      await finalize(runId, result, producedOutput, limitHit ? false : controller.signal.aborted, environmentName, built.policy);
     } catch (err) {
       log.error("run execution threw", { runId, error: err instanceof Error ? err.message : String(err) });
       if (stopping || lostClaims.has(runId)) return;
@@ -496,6 +501,8 @@ export function createExecutor(deps: ExecutorDeps) {
       // Queued comments become real comments by their author before the prompt is built (Task 7).
       delivered = await db.transaction((tx) => deps.agentApi.deliverQueued(tx, run.companyId, task.id, run.id));
     }
+    const policy = task && !task.workProductId && !task.conversationAgentId && !task.routineRunId
+      ? await executionForTask(db, run.companyId, task.id, task) : STANDARD_RUN;
     const comments = task ? await listCommentsForTask(db, run.companyId, task.id) : [];
     const wakeIds = new Set([...(payload.commentIds ?? []), ...delivered.map((c) => c.id)]);
     const wakeComments = [];
@@ -628,7 +635,7 @@ export function createExecutor(deps: ExecutorDeps) {
     // The tools this agent can reach load beside them. A failure is logged and the prompt has no tools section.
     const [givenSkills, connections] = await Promise.all([
       deps.skills
-        ? deps.skills.forAgent(run.companyId, agent.id, { ...(task?.fromPerson && { personTaskId: task.id }), routineId, stageSkillId, nextStageSkillIds }).catch((err) => {
+        ? deps.skills.forAgent(run.companyId, agent.id, { skillMode: policy.skillMode, routineId, stageSkillId, nextStageSkillIds }).catch((err) => {
             throw new Error(`The skills of ${agent.name} could not be read, so the run did not start: ${err instanceof Error ? err.message : String(err)}`);
           })
         : [],
@@ -699,24 +706,18 @@ export function createExecutor(deps: ExecutorDeps) {
     // The web tools of this run: the setting of the agent's team on the Tools page, read when the run starts.
     const webTools = await webToolAccessOfAgent(db, run.companyId, agent);
     const sharedDir = ensureCompanySharedDir({ instanceDir: deps.config.instanceDir, companyId: run.companyId });
-    const phase = task && !task.workProductId && !task.conversationAgentId
-      ? await assignmentPhase(db, run.companyId, task.id)
-      : null;
-    if (task && (phase?.kind === "owner" || phase?.kind === "deliveryReview")) {
+    if (task && policy.kind === "delivery") {
       for (const reply of await assignmentReplies(db, run.companyId, task.id, agent.id)) {
         thread.push({ author: await label("user", reply.userId), body: reply.body, createdAt: reply.createdAt.toISOString() });
       }
     }
-    const deliveryCharter = phase?.kind === "owner" ? DELIVERY_OWNER : phase?.kind === "deliveryReview" ? DELIVERY_REVIEWER : null;
-    const charter = deliveryCharter
-      ? [deliveryCharter, agent.charter !== ASSIGNMENT_CHARTER && agent.charter !== LEGACY_ASSIGNMENT_CHARTER && agent.charter].filter(Boolean).join("\n")
-      : agent.charter;
     const input: PromptInput = {
       ...(task?.conversationAgentId === agent.id && comments.some(c => c.mailKind === "question" || c.mailKind === "reviewed_question") ? {
         privateTurns: comments.filter(c => c.mailKind === "question" && !comments.some(reply => reply.replyTo === c.id && reply.mailKind === "final" && reply.sourceTrust?.state !== "quarantined"))
           .map(c => ({ id: c.id, body: deps.trust.bodyForAgent(c.body, c.sourceTrust ?? null, agent.id) })),
       } : {}),
-      agent: { name: agent.name, slug: agent.slug, title: agent.title, charter },
+      agent: { name: agent.name, slug: agent.slug, title: agent.title, charter: agent.charter },
+      execution: policy,
       company: { name: company.name },
       task: task
         ? {
@@ -769,7 +770,7 @@ export function createExecutor(deps: ExecutorDeps) {
     // Keep the task description paired with its actual author, including on resume.
     // A direct brief is also copied into the function's answers when installed.
     // Reference only an identical final section. Keep edited answers and extra context intact.
-    if (phase && input.task?.description.trim()) {
+    if (policy.kind === "delivery" && input.task?.description.trim()) {
       const duplicate = "\n\n## What the boss wants\n" + input.task.description;
       input.documents = input.documents.map(doc =>
         doc.source === "answers" && doc.body.trimEnd().endsWith(duplicate)
@@ -778,14 +779,14 @@ export function createExecutor(deps: ExecutorDeps) {
           : doc);
     }
     const rendered = buildRunPrompt(input);
-    return { ...rendered, phase, input, task, shellRecovery: wake?.payload.shellRecovery === true, wakeCommentId: payload.commentIds?.at(-1) ?? null, skillsDir, webTools };
+    return { ...rendered, policy, input, task, shellRecovery: wake?.payload.shellRecovery === true, wakeCommentId: payload.commentIds?.at(-1) ?? null, skillsDir, webTools };
   }
 
-  async function finalize(runId: string, result: FinalizeResult, producedOutput: boolean, aborted: boolean, environmentName: string | null = null): Promise<void> {
-    await asCurrentOwner(db, runId, () => finalizeOwned(runId, result, producedOutput, aborted, environmentName), true);
+  async function finalize(runId: string, result: FinalizeResult, producedOutput: boolean, aborted: boolean, environmentName: string | null = null, execution?: RunPolicy): Promise<void> {
+    await asCurrentOwner(db, runId, () => finalizeOwned(runId, result, producedOutput, aborted, environmentName, execution), true);
   }
 
-  async function finalizeOwned(runId: string, result: FinalizeResult, producedOutput: boolean, aborted: boolean, environmentName: string | null = null): Promise<void> {
+  async function finalizeOwned(runId: string, result: FinalizeResult, producedOutput: boolean, aborted: boolean, environmentName: string | null = null, execution?: RunPolicy): Promise<void> {
     const run = await findRunById(db, runId);
     if (!run || run.status !== "running") return;
     aborted ||= run.cancelRequestedAt !== null;
@@ -805,7 +806,10 @@ export function createExecutor(deps: ExecutorDeps) {
     // A person asking for a change clears the wait, so a run that ignores that request still gets a continuation.
     const decided = decideOutcome(effects, task?.status ?? null, failureCode !== null);
     const outcome = (run.marks.browserCapacityWaitId || isAgentCapacityWait(task)) && failureCode === null && task?.status !== "done" && task?.status !== "cancelled" ? "blocked" : decided;
-    if (result.sessionId && run.taskId && harness) {
+    if (run.taskId && execution?.kind === "delivery" && execution.phase === "deliveryReview") {
+      // A review is auditable on its run, but neither it nor the pre-review owner is resumable.
+      await deleteSession(db, agent.id, run.taskId);
+    } else if (result.sessionId && run.taskId && harness) {
       // The directory the run used. The sweep and the orphan path do not know it, so they keep the stored one.
       const cwd = typeof harness.config.cwd === "string" ? harness.config.cwd : ((await findSession(db, agent.id, run.taskId))?.cwd ?? null);
       await upsertSession(db, { agentId: agent.id, taskId: run.taskId, companyId: run.companyId, harness: harness.kind, sessionId: result.sessionId, cwd });

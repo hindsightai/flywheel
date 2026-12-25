@@ -1,12 +1,13 @@
 import { it, expect } from "vitest";
 import { createTestContext } from "../support/harness";
 import { createCompany, boundAgent, startRun, finishRun } from "../support/fixtures";
-import { agents, routines, routineTriggers, agentWakeupRequests, businessFunctions, tasks, workProducts, newId, workProductLookbacks } from "@hindsightai/db";
+import { agents, runs, routines, routineTriggers, agentWakeupRequests, businessFunctions, tasks, workProducts, newId, workProductLookbacks } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { readDashboardLifecycle } from "../../src/services/function-dashboard";
 import { assignmentReplies } from "../../src/repos/assignment-replies";
 import { priorFindings } from "../../src/services/assignment-delivery";
 import { lookbackEvidence } from "../../src/services/lookback-evidence";
+import { findSession } from "../../src/repos/sessions";
 import { assignmentPhase } from "../../src/repos/runs";
 import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -163,8 +164,10 @@ it("hands a saved article to a fresh reviewer through the real wake queue and st
       },
       { kind: "user", id: lab.operator.id },
     );
-    lab.fakeAdapter.behave({ sleepMs: 60000, noComment: true });
+    const identity = "Own the accuracy of the field guide.";
+    await lab.services.agents.patch(id, made.agentIds[0]!, { charter: identity }, { kind: "user", id: lab.operator.id });
     const start = async (n: number) => {
+      lab.fakeAdapter.behave({ sleepMs: 60000, noComment: true, sessionId: "turn-" + n });
       await lab.runtime.tick();
       await expect
         .poll(() => lab.fakeAdapter.calls.filter((c) => c.env.FLYWHEEL_TASK_ID === made.taskIds[0]).length, { timeout: 3000 })
@@ -173,6 +176,9 @@ it("hands a saved article to a fresh reviewer through the real wake queue and st
       expect(run.env.FLYWHEEL_DELIVERY_RUN).toBe("1");
       expect(run.prompt).toContain("Write an article about the river crossing.");
       expect(run.systemPrompt + " " + run.prompt).toContain(n % 2 ? "Own the requested outcome" : "Identify all requirements independently");
+      expect(run.systemPrompt).toContain(identity);
+      expect(run.systemPrompt!.indexOf(identity)).toBeLessThan(run.systemPrompt!.indexOf(n % 2 ? "Own the requested outcome" : "Identify all requirements"));
+      expect(run.systemPrompt).not.toContain(n % 2 ? "Identify all requirements" : "Own the requested outcome");
       if (n > 1) expect(run.session).toBeNull();
       return async (body: Record<string, unknown>) => {
         const r = await lab.request(
@@ -211,13 +217,26 @@ it("hands a saved article to a fresh reviewer through the real wake queue and st
       revision = article.revisionId;
       await owner({ action: "request_delivery_review" });
       await end();
+      expect(await findSession(lab.db, made.agentIds[0]!, made.taskIds[0]!)).toMatchObject({ sessionId: "turn-" + (i * 2 + 1) });
       const review = await start(i * 2 + 2);
       await review({ action: "read_delivery", key: "article" });
       expect((await review({ action: "record_delivery_review", decision: "changes", assessment: "Missing access hours." })).status).toBe(
         i ? "unresolved" : "changes",
       );
       await end();
+      expect(await findSession(lab.db, made.agentIds[0]!, made.taskIds[0]!)).toBeNull();
     }
+    const history = await lab.db.select({ result: runs.result }).from(runs).where(eq(runs.taskId, made.taskIds[0]!)).orderBy(runs.createdAt);
+    const records = history.map(r => r.result?.execution);
+    expect(records).toMatchObject([
+      { phase: "owner", generation: 0 },
+      { phase: "deliveryReview", generation: 1 },
+      { phase: "owner", generation: 1 },
+      { phase: "deliveryReview", generation: 2 },
+    ]);
+    const revisionIds = records.map(record => (record as { charterRevisionId: string }).charterRevisionId);
+    expect(revisionIds[0]).toBeTruthy();
+    expect(new Set(revisionIds).size).toBe(1);
     await lab.runtime.tick(new Date(Date.now() + 60000));
     expect(lab.fakeAdapter.calls.filter((c) => c.env.FLYWHEEL_TASK_ID === made.taskIds[0])).toHaveLength(4);
   } finally {
