@@ -2189,6 +2189,10 @@ it("a specialist saves independent results on a delegated task and completion pi
     }
     expect(await read()).toHaveLength(2);
     expect((await read()).every(x => !x.closedAt)).toBe(true);
+    const memory = (id: string) => lab.request("GET", "/api/v1/agents/me/similar-work/" + id + "/context", undefined, headers);
+    const own = await memory((await read())[0]!.id);
+    expect(own.status, await own.clone().text()).toBe(200);
+    expect((await memory(newId())).status).toBe(403);
     const { readDashboardLifecycle } = await import("../../src/services/function-dashboard");
     await lab.db.update(tasks).set({ status: "blocked", blockedReasonCode: "dependency" }).where(eq(tasks.id, made.taskIds[0]!));
     const dashboard = () => readDashboardLifecycle(lab.db, company.id, made.businessFunctionId);

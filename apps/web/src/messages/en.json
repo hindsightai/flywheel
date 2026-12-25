@@ -8,7 +8,7 @@
     "blocked": "Blocked",
     "queued": "Queued",
     "planned": "Planned",
-    "open": "Open draft",
+    "open": "Open",
     "task": "View task"
   },
   "slackInboxAlerts": {
