@@ -2202,6 +2202,27 @@ it("a specialist saves independent results on a delegated task and completion pi
     await lab.services.tasks.patch(company.id, job.id, { status: "done" }, actor);
     const saved = await read();
     expect(saved.every(x => x.closedAt && !x.sentOutAt && x.approvedRevisionId)).toBe(true);
-    expect(await lab.db.select().from(workProductLookbacks).where(inArray(workProductLookbacks.workProductId, saved.map(x => x.id)))).toHaveLength(2);
+    const receipts = await lab.db.select().from(workProductLookbacks).where(inArray(workProductLookbacks.workProductId, saved.map(x => x.id)));
+    expect(receipts).toHaveLength(2);
+    const { lookbackEvidence } = await import("../../src/services/work-product-lookbacks");
+    expect((await lookbackEvidence(lab.db, receipts[0]!)).sourceRefs).toContain("task:" + job.id);
+    const first = saved[0]!;
+    const correction = { workProductId: first.id, baseRevisionId: first.approvedRevisionId,
+      operationId: newId(), body: "Check both gates.", note: "Include the second entrance." };
+    const revise = (key: Record<string, string>) => lab.request("PUT", "/api/v1/agents/me/deliverable", correction, key);
+    expect((await revise(headers)).status).toBe(409);
+    await lab.services.tasks.patch(company.id, job.id, { status: "todo" }, actor);
+    await lab.services.tasks.patch(company.id, job.id, { status: "in_progress" }, actor);
+    const correctionHeaders = boundAgent(author.apiKey.token, (await startRun(lab, company.id, author.id, job.id)).id);
+    const corrected = await revise(correctionHeaders);
+    expect(corrected.status, await corrected.clone().text()).toBe(200);
+    const version = (await corrected.json()).bodyRevisionId;
+    expect(version).not.toBe(first.approvedRevisionId);
+    expect((await revise(correctionHeaders)).status).toBe(200);
+    await lab.services.tasks.patch(company.id, job.id, { status: "done" }, actor);
+    expect(await read()).toHaveLength(2);
+    expect((await read()).find(w => w.id === first.id)).toMatchObject({ approvedRevisionId: version, sentOutAt: null });
+    const [updated] = await lab.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.workProductId, first.id));
+    expect(updated?.evidenceKey).toContain(version);
   } finally { await lab.close(); }
 });
