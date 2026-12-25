@@ -5,7 +5,6 @@ import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { AggregatorProvider, ConnectorAppSyncState, ConnectorCategory, InstalledServiceAccounts, LOCAL_BROWSER_IDENTITY, ConnectorConnectRequest, ConnectorConnectResult, ConnectorPage, ConnectorRoute, ConnectorSource } from "@hindsightai/shared";
 import type { CurrentUserResolver } from "../auth/current-user";
 import type { AppEnv } from "../env";
-import type { Executor } from "@hindsightai/db";
 import type { ConnectTasksService } from "../services/connect-tasks";
 import type { ConnectorAppsService } from "../services/connector-apps";
 import type { ConnectorConnectService } from "../services/connector-connect";
@@ -111,7 +110,7 @@ const appsSyncRoute = createRoute({
   responses: { 202: { description: "The check has started, or one was already current", content: { "application/json": { schema: ConnectorAppSyncState } } }, 404: errorResponse("Organization not found") },
 });
 
-export function connectorRoutes(deps: { capabilities: CapabilityDeps; db: Executor; connectTasks: Pick<ConnectTasksService, "connectedWithin">; connectors: ConnectorsService; connectorConnect: ConnectorConnectService; accessRequests?: Pick<AccessRequestService, "beginConnector" | "noteConnectorConnected">; connectorDirect: ConnectorDirectService; connectorApps: ConnectorAppsService; currentUser: CurrentUserResolver }) {
+export function connectorRoutes(deps: { capabilities: CapabilityDeps; connectTasks: Pick<ConnectTasksService, "connected">; connectors: ConnectorsService; connectorConnect: ConnectorConnectService; accessRequests?: Pick<AccessRequestService, "beginConnector" | "noteConnectorConnected">; connectorDirect: ConnectorDirectService; connectorApps: ConnectorAppsService; currentUser: CurrentUserResolver }) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(createRoute({
     method: "get", path: "/api/v1/companies/{companyId}/connectors/accounts", tags,
@@ -145,7 +144,7 @@ export function connectorRoutes(deps: { capabilities: CapabilityDeps; db: Execut
     }
     const result = "provider" in body ? await deps.connectorConnect.connect(companyId, user.id, identity, body.provider, { another: body.another, alias: body.alias }) : await deps.connectorDirect.connect(companyId, identity, body);
     // §4.3: a connect task closes when the server reads its tool as connected.
-    if (result.status === "connected") await deps.connectTasks.connectedWithin(deps.db, companyId, identity, { kind: "user", id: user.id }, "organization");
+    if (result.status === "connected") await deps.connectTasks.connected(companyId, identity, { kind: "user", id: user.id }, "organization");
     return c.json(result, 200);
   });
   app.openapi(statusRoute, async (c) => {
@@ -156,7 +155,7 @@ export function connectorRoutes(deps: { capabilities: CapabilityDeps; db: Execut
     const result = await deps.connectorConnect.status(companyId, user.id, identity, provider);
     const accessHandoffMatched = await deps.accessRequests?.noteConnectorConnected(companyId, user.id, result);
     // A tool authorized while the person was away closes its connect task, as a connect does.
-    if (result.status === "connected") await deps.connectTasks.connectedWithin(deps.db, companyId, identity, { kind: "user", id: user.id }, "organization");
+    if (result.status === "connected") await deps.connectTasks.connected(companyId, identity, { kind: "user", id: user.id }, "organization");
     return c.json(accessHandoffMatched ? { ...result, accessHandoffMatched } : result, 200);
   });
   app.openapi(appsStateRoute, async (c) => {

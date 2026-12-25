@@ -233,7 +233,7 @@ export function createFactService(deps: FactServiceDeps) {
     const through = proof.source;
     try {
       await (tx as Database).transaction((savepoint) =>
-        deps.connectTasks!.readThroughWithin(savepoint, companyId, measure.businessFunctionId, { origin: through === "browser" ? measure.origin : null, identities: proof.identities }, through, { kind: "agent", id: actor.id }),
+        deps.connectTasks!.readThroughWithin(savepoint, companyId, measure.businessFunctionId, { origin: through === "browser" ? measure.origin : null, identities: proof.identities }, through, actor),
       );
     } catch (err) {
       log.warn("a reading could not close its setup task", { companyId, measureId: measure.id, error: err instanceof Error ? err.message : String(err) });
