@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { documents } from "@hindsightai/db";
+import { agentWakeupRequests, documents, runs, tasks } from "@hindsightai/db";
 import type { Actor } from "@hindsightai/shared";
 import { asAgent, boundAgent, createCompany, createTask, hireAgent, startRun, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -95,11 +95,44 @@ describe("a question on a task that closes", () => {
     expect(after.status).toBe("done");
   });
 
-  it("lets a run on the done task open a new task for what the answer changes", async () => {
+  async function answerRun() {
+    const guess = await ask("Which one do we lead with?");
+    await run();
     await close("done");
-    const onDone = await startRun(ctx, companyId, agent.id, task.id);
-    const opened = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Placeholder follow-up" }, boundAgent(agent.apiKey.token, onDone.id));
+    expect((await respond(guess)).status).toBe(200);
+    // Let the scheduler claim the actual answer. Hold the executor at the start of its run.
+    const launch = vi.spyOn(ctx.runtime.executor, "launch").mockImplementation(async id => { await ctx.runtime.runs.start(id); });
+    try {
+      await ctx.runtime.tick();
+    } finally {
+      launch.mockRestore();
+    }
+    const [wake] = await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.taskId, task.id),
+      eq(agentWakeupRequests.reason, "question_answered"), eq(agentWakeupRequests.status, "claimed")));
+    expect(wake?.payload).toMatchObject({ interactionId: guess, answeredAfterDone: true });
+    return wake!.runId!;
+  }
+
+  const followUp = (id: string) => ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Placeholder follow-up" }, boundAgent(agent.apiKey.token, id));
+
+  it("lets the answer run open a traceable follow-up without asking a closed coordinator for a return", async () => {
+    const id = await answerRun();
+    const opened = await followUp(id);
     expect(opened.status, await opened.clone().text()).toBe(201);
+    expect(await opened.json()).toMatchObject({ parentTaskId: task.id, returnMode: "record" });
+    const comment = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/comments`, { body: "Editing the old task" }, boundAgent(agent.apiKey.token, id));
+    expect(comment.status).toBe(403);
+  });
+
+  it.each(["manual", "unlinked", "stale", "revoked", "cancelled"])("denies a %s run any follow-up", async kind => {
+    const id = await answerRun();
+    if (kind === "stale") await ctx.db.update(agentWakeupRequests).set({ createdAt: new Date(0) }).where(eq(agentWakeupRequests.runId, id));
+    if (kind === "revoked") await ctx.db.update(runs).set({ cancelRequestedAt: new Date() }).where(eq(runs.id, id));
+    if (kind === "cancelled") await ctx.db.update(tasks).set({ status: "cancelled" }).where(eq(tasks.id, task.id));
+    if (kind === "unlinked") await ctx.db.update(agentWakeupRequests).set({ runId: null }).where(eq(agentWakeupRequests.runId, id));
+    const attempted = kind === "manual" ? (await startRun(ctx, companyId, agent.id, task.id)).id : id;
+    expect((await followUp(attempted)).status).toBe(403);
+    expect(await ctx.db.select().from(tasks).where(eq(tasks.title, "Placeholder follow-up"))).toHaveLength(0);
   });
 
   it("drops every other wake on a done task, as before", async () => {
