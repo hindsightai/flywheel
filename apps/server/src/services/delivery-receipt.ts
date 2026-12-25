@@ -1,6 +1,6 @@
-import { inboxSubjects, newId, taskComments, tasks, type Executor } from "@hindsightai/db";
+import { documentRevisions, inboxSubjects, newId, taskComments, tasks, type Executor } from "@hindsightai/db";
 import type { DeliverySpecV1 } from "@hindsightai/shared";
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
 import { insertComment } from "../repos/task-comments";
 import type { TaskRow } from "../repos/tasks";
 
@@ -31,10 +31,25 @@ export async function notifyDelivery(tx: Executor, task: TaskRow, taskId: string
   }
   const history = await tx.select({ links: taskComments.deliveredWork }).from(taskComments)
     .where(and(eq(taskComments.companyId, task.companyId), eq(taskComments.taskId, taskId),
-      isNotNull(taskComments.deliveredWork)));
+      isNotNull(taskComments.deliveredWork)))
+    .orderBy(asc(taskComments.createdAt), asc(taskComments.id));
   const previous = history.flatMap(row => row.links ?? []);
-  const sent = new Set(previous.map(link => link.revisionId));
-  const deliveredWork = released.filter(link => !sent.has(link.revisionId));
+  // A new evidence binding requires review even when the recipient sees the same work.
+  // Compare against the last delivery per product so a later revert is still announced.
+  const last = new Map(previous.map(link => [link.workProductId, link]));
+  const compare = released.flatMap(link => {
+    const prior = last.get(link.workProductId);
+    return prior && prior.revisionId !== link.revisionId ? [prior.revisionId, link.revisionId] : [];
+  });
+  const revisions = compare.length ? await tx.select({ id: documentRevisions.id, body: documentRevisions.body })
+    .from(documentRevisions).where(and(eq(documentRevisions.companyId, task.companyId), inArray(documentRevisions.id, compare))) : [];
+  const bodies = new Map(revisions.map(row => [row.id, row.body]));
+  const deliveredWork = released.filter(link => {
+    const prior = last.get(link.workProductId);
+    if (!prior || prior.title !== link.title || prior.mediaArtifactId !== link.mediaArtifactId) return true;
+    if (prior.revisionId === link.revisionId) return false;
+    return !bodies.has(prior.revisionId) || bodies.get(prior.revisionId) !== bodies.get(link.revisionId);
+  });
   if (!deliveredWork.length) return;
   const correction = previous.length > 0;
   const title = deliveredWork.length === 1 ? deliveredWork[0]!.title : `${deliveredWork.length} results`;
