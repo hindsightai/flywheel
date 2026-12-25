@@ -406,7 +406,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
    * document, with the title given, else the work product's title.
    */
   async function writeDeliverableWithin(tx: Executor, p: BoundAgent, workProduct: { id: string; title: string },
-    input: WritePreconditions & { title?: string | undefined; body?: string | undefined; note: string; sameFile?: boolean | undefined },
+    input: WritePreconditions & { title?: string | undefined; body?: string | undefined; note: string; sameFile?: boolean | undefined; reviewedAssignment?: true },
     handover?: { title: string; taskId: string | null; documentId?: string | undefined;
       file?: { path: string; sha256: string; kind: Artifact["kind"]; commit(tx: Executor): Promise<{ id: string }>; namesHash: boolean } }) {
     const locked = await findWorkProduct(tx, p.companyId, workProduct.id, { lock: true });
@@ -426,7 +426,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         const type = await findDeliverableType(tx, p.companyId, locked.typeId);
         if (run?.taskId !== producer.id || run.createdAt < locked.closedAt ||
             type?.completedBy !== "internal_assignment" || type.deliverableMedia ||
-            !input.body?.trim() || handover || await assignmentPhase(tx, p.companyId, producer.id))
+            !input.body?.trim() || handover || !!input.reviewedAssignment !== !!(await assignmentPhase(tx, p.companyId, producer.id)))
           throw new ConflictError("This finished revision requires its original delivery workflow.");
       }
     } else {
@@ -450,7 +450,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       return previous;
     }
     await assertDeliverableBase(tx, currentRevisionId, input.baseRevisionId);
-    if (correction && (!currentRevisionId || currentRevisionId !== locked.approvedRevisionId ||
+    if (correction && (!currentRevisionId || (!input.reviewedAssignment && currentRevisionId !== locked.approvedRevisionId) ||
         (await findRevisionById(tx, p.companyId, currentRevisionId))?.mediaArtifactId))
       throw new ConflictError("Only the current internal text revision can be corrected.");
     if (handover) {
@@ -476,7 +476,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     if (artifact && !file) await tx.insert(artifacts).values({ ...artifact, kind: "document", documentId: row.id });
     const receipt = { documentId: row.id, revisionId: row.currentRevisionId!, agentId: p.agentId, operationId: input.operationId, fingerprint, artifactId };
     await tx.insert(documentWriteOperations).values(receipt);
-    if (correction) {
+    if (correction && !input.reviewedAssignment) {
       await tx.update(workProducts).set({ approvedRevisionId: receipt.revisionId, updatedAt: new Date() })
         .where(eq(workProducts.id, locked.id));
     }
@@ -835,7 +835,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
           .select()
           .from(workProducts)
           .where(and(eq(workProducts.companyId, p.companyId), eq(workProducts.createdByTaskId, taskId), eq(workProducts.externalRef, ref)));
-        if (prior && (prior.closedAt || prior.stopReason || prior.finalPolicyId))
+        if (prior && (prior.stopReason || prior.finalPolicyId || (prior.closedAt && prior.title !== input.title)))
           throw new ConflictError("This work product is no longer editable here.");
         const target =
           prior ??
@@ -859,7 +859,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
           tx,
           p,
           target,
-          { ...input, body: input.body ?? input.description },
+          { ...input, body: input.body ?? input.description, reviewedAssignment: true },
           file ? { file, title: input.title, taskId } : undefined,
         );
         if (prior && prior.title !== input.title)

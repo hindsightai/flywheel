@@ -1,7 +1,7 @@
 import { it, expect } from "vitest";
 import { createTestContext } from "../support/harness";
 import { createCompany, boundAgent, startRun, finishRun } from "../support/fixtures";
-import { agents, runs, routines, routineTriggers, agentWakeupRequests, businessFunctions, tasks, workProducts, newId, workProductLookbacks } from "@hindsightai/db";
+import { taskComments, agents, runs, routines, routineTriggers, agentWakeupRequests, businessFunctions, tasks, workProducts, newId, workProductLookbacks } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { readDashboardLifecycle } from "../../src/services/function-dashboard";
 import { assignmentReplies } from "../../src/repos/assignment-replies";
@@ -124,6 +124,32 @@ it("starts one task with zero products and resumes without a draft after flag ro
       expect(JSON.stringify(evidence.facts)).toContain(approve.assessment);
     }
     expect(await finish()).toBe(false);
+    // Two lookbacks can ask for changes on one completed set. A late
+    // reopen must not demote the author already addressing the first.
+    await finishRun(lab, reviewer.id);
+    await lab.services.tasks.patch(id, task!.id, { status: "todo" }, by);
+    const writer = await startRun(lab, id, by.id, task!.id);
+    const peer = await startRun(lab, id, by.id, cases[0]!.leadTaskId!);
+    await lab.services.tasks.patch(id, task!.id, { status: "todo" }, { ...by, runId: peer.id });
+    expect((await lab.services.tasks.get(id, task!.id)).status).toBe("in_progress");
+    expect(await assignmentPhase(lab.db, id, task!.id)).toMatchObject({ kind: "owner" });
+    const corrected = await call({ ...save, operationId: newId(), baseRevisionId: a.revisionId, body: "Enter south." }, writer.id);
+    const pin = async () => (await lab.db.select().from(workProducts).where(eq(workProducts.id, a.workProductId)))[0]!.approvedRevisionId;
+    expect(await pin()).toBe(a.revisionId);
+    await expect(finish()).rejects.toThrow(/delivery changed/i);
+    await call(handoff, writer.id);
+    await finishRun(lab, writer.id);
+    const check = await startRun(lab, id, by.id, task!.id);
+    for (const item of outputs) await call({ action: "read_delivery", key: item.key }, check.id);
+    await call(approve, check.id);
+    await finish();
+    expect(await pin()).toBe(corrected.revisionId);
+    expect((await lab.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.companyId, id))).map(x => x.leadTaskId).sort())
+      .toEqual(cases.map(x => x.leadTaskId).sort());
+    const receipts = (await lab.db.select().from(taskComments).where(eq(taskComments.companyId, id)))
+      .filter(c => c.deliveredWork).sort((a, b) => a.id.localeCompare(b.id));
+    expect(receipts).toHaveLength(2);
+    expect(receipts[1]!.deliveredWork).toEqual([expect.objectContaining({ workProductId: a.workProductId, revisionId: corrected.revisionId })]);
     const finding = await lab.services.documents.create(
       id,
       {
