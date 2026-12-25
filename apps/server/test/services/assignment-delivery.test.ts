@@ -531,6 +531,13 @@ it("keeps a recurring service active without manufacturing work products", async
         schedule: { kind: "cron", expression: "0 9 * * 1", timeZone: "UTC" },
         nextDueAt: new Date(Date.now() + 86400000),
       });
+    await lab.db.update(routines).set({ keptKey: "managed" }).where(eq(routines.id, routineId));
+    const managed = await send(request);
+    expect(managed.status).toBe(409);
+    expect(await managed.json()).toMatchObject({ error: {
+      message: expect.stringContaining("Stock check"), details: { builtInRoutineIds: [routineId] },
+    } });
+    await lab.db.update(routines).set({ keptKey: null }).where(eq(routines.id, routineId));
     expect((await send(request)).status).toBe(200);
     await finishRun(lab, owner.id);
     const reviewer = await startRun(lab, id, agentId, taskId);
