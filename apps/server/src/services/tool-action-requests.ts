@@ -42,7 +42,7 @@ export interface ToolActionRequestDeps {
    * Task 3.16: a held call waits on an `approve` request, on a task of its own. The request records the decision
    * this service makes, so the person reads one store.
    */
-  requests: Pick<InteractionService, "requestOnNewTaskWithin" | "settleHeldCallWithin">;
+  requests: Pick<InteractionService, "governWithin" | "settleHeldCallWithin">;
   /** The decision a waiting call is read again with. */
   toolPolicies: Pick<ToolPoliciesService, "decide" | "counters">;
   /** Steps 4–6 of the call, the same ones an allowed call runs through. */
@@ -301,7 +301,10 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
         const only = allow.ok && allow.plan.rules.length === 1 ? allow.plan.rules[0]! : null;
         if (only?.tool.toolName && offerableToolName(only.tool.toolName)) payload.call.allowTool = { tool: only.tool, text: only.text };
         // No run on the request: the decision on a held call wakes the agent from the call's own row, on the task the call was made from.
-        const made = await deps.requests.requestOnNewTaskWithin(tx, input.companyId, { title: payload.title, description: payload.detail ?? "", businessFunctionId: scope.businessFunctionId }, payload, { kind: "agent", id: input.agentId }, null);
+        const { interaction: made } = await deps.requests.governWithin(tx, input.companyId, {
+          kind: "tool", open: null, businessFunctionId: scope.businessFunctionId, payload,
+          actor: { kind: "agent", id: input.agentId }, runId: null,
+        });
         const own = await findTask(tx, input.companyId, made.taskId);
         heldTask = own ? { id: own.id, identifier: own.identifier } : null;
         // Again, now that the request exists: the sentence names the call by the request's label.

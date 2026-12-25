@@ -245,12 +245,12 @@ describe("agent action routes", () => {
     expect((await missing.json()).error.details.fields[0].path).toBe("ownerId");
     expect((await me("/documents", { ownerKind: "routine", ownerId: UNKNOWN_ID, key: "brief", title: "Brief", body: "x" })).status).toBe(404);
   });
-  it("request_review comments, moves the task to in_review, and marks the run", async () => {
+  it("an ungated review leaves the task, comments and run unchanged", async () => {
     const res = await me(`/tasks/${task.id}/request-review`, { summary: "Ready for a look." });
     expect(res.status).toBe(200);
-    expect((await res.json()).status).toBe("in_review");
-    expect((await ctx.runtime.runs.get(companyId, runId)).marks).toMatchObject({ reviewRequested: true });
-    expect((await thread()).some((i: { comment?: { body: string } }) => i.comment?.body === "Ready for a look.")).toBe(true);
+    expect(await res.json()).toMatchObject({ status: "in_progress", disposition: "continue" });
+    expect((await ctx.runtime.runs.get(companyId, runId)).marks).not.toMatchObject({ reviewRequested: true });
+    expect((await thread()).some((i: { comment?: { body: string } }) => i.comment?.body === "Ready for a look.")).toBe(false);
   });
   /** Walk of 2026-11-03: a Reviewer blocked a draft and asked the Editor in a comment. Nothing woke the Editor. */
   it("block_task wakes the lead of the task's function with the reason, and names the lead on the task", async () => {

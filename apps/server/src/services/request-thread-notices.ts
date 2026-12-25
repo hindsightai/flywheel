@@ -127,8 +127,12 @@ export function requestNotice(row: MailboxRow): Notice {
 
 /** An authoritative new episode can reuse the thread without reviving its previous attempt. */
 export async function republishSystemNotice(tx: Tx, thread: typeof requestThreads.$inferSelect, row: MailboxRow) {
+  return replaceSystemAttempt(tx, thread, requestNotice(row));
+}
+
+export async function replaceSystemAttempt(tx: Tx, thread: typeof requestThreads.$inferSelect,
+  { source, subject, body, actions }: Notice) {
   const { id: threadId, companyId, teamId } = thread;
-  const { source, subject, body, actions } = requestNotice(row);
   const [team] = teamId ? await tx.select({ name: teams.name }).from(teams)
     .where(and(eq(teams.companyId, companyId), eq(teams.id, teamId))) : [];
   await closeRequestAttemptForSource(tx, companyId, source, "superseded", "replaced");

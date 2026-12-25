@@ -1,3 +1,4 @@
+import { requestedInteraction } from "../support/decisions";
 import { createHmac } from "node:crypto";
 import { toUser } from "../../src/repos/users";
 import { eq } from "drizzle-orm";
@@ -542,7 +543,7 @@ describe("replies to personal inbox alerts", () => {
 
   async function request(kind: "questions" | "approve") {
     const { company, agent, endpoint } = await aChannel();
-    const task = await createTask(ctx, company.id, { title: "Prepare issue", assignee: { kind: "agent", id: agent.id } });
+    const task = await createTask(ctx, company.id, { title: "Prepare issue", requireAcceptance: kind === "approve", assignee: { kind: "agent", id: agent.id } });
     const title = kind === "questions" ? "Which schedule?" : "Approve the issue?";
     const draft = { draft: { subject: title, body: title, deliveryKey: newId() } };
     const interaction = kind === "questions"
@@ -550,7 +551,7 @@ describe("replies to personal inbox alerts", () => {
         kind, title, payload: { questions: [{ id: "day", prompt: title, selectionMode: "single", required: true, allowOther: true, options: [] }] },
       }, draft)
       : await ctx.services.interactions.requestFromAgent(company.id, agent.id, task.id, null,
-        { title, effect: { kind: "complete_task", taskId: task.id } }, draft);
+        { title }, { ...draft, command: { kind: "review", summary: title } }).then(requestedInteraction);
     const threadId = interaction.requestThreadId!;
     const attempt = (await getOpenRequestAttempt(ctx.db, threadId))!;
     await mapped(company.id, endpoint.id, "thread", threadId, attempt.messageId);

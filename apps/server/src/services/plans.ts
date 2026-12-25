@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import { resolvePlanDelivery } from "./delivery-scope";
 import { functionDefinition } from "../repos/function-definition";
 import { and, desc, eq, isNotNull, lt, or, sql } from "drizzle-orm";
-import { businessFunctions, newId, requestThreads, taskInteractions, teams, type Database, type Executor, type Tx } from "@hindsightai/db";
+import { businessFunctions, newId, taskInteractions, teams, type Database, type Executor, type Tx } from "@hindsightai/db";
 import { PLAN_DOCUMENT, AGENT_ROLES, PLAN_MAX_CHARS, type SolutionRole, type ApprovePayload, type BusinessFunctionPlan, type PlanAcceptedNow, type PlanApprovalCreate, type PlanHire, type PlanWrite, type PlanWritten, type RequestEffect, type TaskInteraction } from "@hindsightai/shared";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -15,10 +15,8 @@ import * as documentRepo from "../repos/documents";
 import { withOpenRequestAndFunction } from "./held-acts";
 import { retryOnLockConflict } from "../db/errors";
 import { findRun } from "../repos/runs";
-import { appendRequestAttempt, appendRequestMessage, closeRequestAttemptForSource, findRequestThreadBySource } from "../repos/request-threads";
-import { planDecisionText, planNotice } from "./request-thread-notices";
-import { interactionRequestActions } from "./request-thread-authorship";
-import { findOpenApproveForEffect, toTaskInteraction, updateInteraction, type InteractionRow } from "../repos/interactions";
+import { planDecisionText } from "./request-thread-notices";
+import { findOpenApproveForEffect, toTaskInteraction, type InteractionRow } from "../repos/interactions";
 import { insertActivity } from "../repos/task-activity";
 import { moveTeamSlug, teamSlugsTaken } from "../repos/teams";
 import { listHoldingRules, NO_RULES, type RuleRow } from "../repos/rules";
@@ -203,7 +201,7 @@ export interface PlanServiceDeps {
   log: Logger;
   documents: Pick<DocumentService, "get">;
   agentApi: Pick<AgentApiService, "upsertDocument">;
-  interactions: Pick<InteractionService, "requestApprovalWithin" | "reopenWithin">;
+  interactions: Pick<InteractionService, "governWithin">;
 }
 
 export function createPlanService(deps: PlanServiceDeps) {
@@ -265,23 +263,11 @@ export function createPlanService(deps: PlanServiceDeps) {
   }
 
   // The function owns the decision. Keep its original task for delivery, even when another run revises the plan.
-  async function replacePlanDecision(tx: Tx, open: InteractionRow, payload: ApprovePayload) {
-    const { companyId, id } = open;
-    if (open.status === "pending" && isDeepStrictEqual(open.payload, payload)) return toTaskInteraction(open);
-    const request = open.status === "change_requested"
-      ? await deps.interactions.reopenWithin(tx, companyId, id, { title: payload.title, payload })
-      : toTaskInteraction((await updateInteraction(tx, id, { title: payload.title, payload }, "pending"))!);
-    const source = { kind: "interaction", id };
-    const thread = await findRequestThreadBySource(tx, companyId, source);
-    if (!thread || payload.subject?.kind !== "plan" || payload.effect?.kind !== "accept_plan") return request;
-    const revision = await documentRepo.findRevisionById(tx, companyId, payload.effect.revisionId);
-    const body = planNotice(payload, revision?.summary) ?? payload.detail ?? payload.title;
-    await closeRequestAttemptForSource(tx, companyId, source, "superseded", "replaced");
-    await tx.update(requestThreads).set({ subject: payload.title }).where(eq(requestThreads.id, thread.id));
-    const message = await appendRequestMessage(tx, companyId, thread.id, {
-      deliveryKey: newId(), sender: { kind: "system", id: null, role: "System", team: null }, body,
+  async function submitPlanDecision(tx: Tx, p: BoundAgent, taskId: string, open: InteractionRow | null, payload: ApprovePayload) {
+    const companyId = p.companyId;
+    const { interaction: request } = await deps.interactions.governWithin(tx, companyId, {
+      kind: "plan", open, taskId, actor: { kind: "agent", id: p.agentId }, runId: p.runId, payload,
     });
-    await appendRequestAttempt(tx, { threadId: thread.id, messageId: message.id, actions: interactionRequestActions(request), source });
     return request;
   }
 
@@ -293,6 +279,7 @@ export function createPlanService(deps: PlanServiceDeps) {
     return db.transaction(async (tx) => {
       const fn = await findFunctionForUpdate(tx, companyId, businessFunctionId);
       if (!fn || fn.optionalPlanning || fn.planAcceptedAt) return null;
+      if (await planHold(tx, companyId, fn.id)) throw new ConflictError("Plan approval rules changed. Read the current rules before continuing.");
       const payload = await approvalPayloadOf(companyId, fn, tx);
       if (payload.effect?.kind !== "accept_plan") return null;
       await acceptWithin(tx, companyId, payload.effect);
@@ -391,8 +378,10 @@ export function createPlanService(deps: PlanServiceDeps) {
       const acceptedNow = !fn.planAcceptedAt && !rule ? await acceptAtOnce(p.companyId, fn.id) : null;
       if (rule) {
         await retryOnLockConflict(() => withOpenRequestAndFunction(db, p.companyId, fn.id, "accept_plan", async (tx, current, open) => {
-          if (current.planAcceptedAt || open?.status !== "pending") return;
-          await replacePlanDecision(tx, open, await approvalPayloadOf(p.companyId, current, tx, rule));
+          if (current.optionalPlanning || current.planAcceptedAt || open?.status !== "pending") return;
+          const active = await planHold(tx, p.companyId, current.id);
+          if (!active) throw new ConflictError("Plan approval rules changed. Read the current rules before continuing.");
+          await submitPlanDecision(tx, p, open.taskId, open, await approvalPayloadOf(p.companyId, current, tx, active));
         }));
       }
       await reach(db, log, p.companyId, fn.id, "plan_written", { revisionNumber: written.currentRevision?.revisionNumber ?? null });
@@ -445,9 +434,10 @@ export function createPlanService(deps: PlanServiceDeps) {
           const run = await findRun(tx, p.companyId, p.runId);
           if (run?.startedAt && run.startedAt < open.resolvedAt) return toTaskInteraction(open);
         }
-        const payload = await approvalPayloadOf(p.companyId, current, tx, rule);
-        return open ? replacePlanDecision(tx, open, payload)
-          : deps.interactions.requestApprovalWithin(tx, p.companyId, taskId, payload, { kind: "agent", id: p.agentId }, p.runId);
+        const active = await planHold(tx, p.companyId, current.id);
+        if (current.optionalPlanning || !active) throw new ConflictError("Plan approval rules changed. Read the current rules before continuing.");
+        const payload = await approvalPayloadOf(p.companyId, current, tx, active);
+        return submitPlanDecision(tx, p, taskId, open, payload);
       }));
       log.info("the lead asked the person to accept the plan", { companyId: p.companyId, businessFunctionId: fn.id, requestId: request.id });
       return request;

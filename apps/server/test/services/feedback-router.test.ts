@@ -1,3 +1,4 @@
+import { seedApproval } from "../support/decisions";
 import { and, eq } from "drizzle-orm";
 import { agents, decisions, feedbackDecisions, newId, pipelineStages, ruleHits, rules, taskComments, taskInteractions, taskRelations, tasks, teams, agentWakeupRequests } from "@hindsightai/db";
 import { InteractionCreate, TaskCreate, type Task } from "@hindsightai/shared";
@@ -81,7 +82,7 @@ describe("the boss replies in the inbox", () => {
   it("keeps recipient-scoped feedback out of the shared lead task", async () => {
     answer("general", 0.99);
     const task = await aTask(writer.id);
-    const approval = await ctx.db.transaction(tx => ctx.services.interactions.requestApprovalWithin(tx, companyId, task.id,
+    const approval = await ctx.db.transaction(tx => seedApproval(ctx, tx, companyId, task.id,
       { title: "Private quote", effect: { kind: "complete_task", taskId: task.id } }, { kind: "agent", id: writer.id }));
     const thread = await createRequestThread(ctx.db, { companyId, teamId, sourceTaskId: task.id, ownerAgentId: writer.id,
       recipientUserId: ctx.operator.id, subject: "Private quote", readCapability: "decisions:answer",
@@ -113,7 +114,7 @@ describe("the boss replies in the inbox", () => {
     answer(choice, confidence);
     const owner = ownedByLead ? lead : writer;
     const task = taskless ? null : await aTask(owner.id);
-    const approval = task && await ctx.db.transaction((tx) => ctx.services.interactions.requestApprovalWithin(tx, companyId, task.id, {
+    const approval = task && await ctx.db.transaction((tx) => seedApproval(ctx, tx, companyId, task.id, {
       title: "Approve this cut?", effect: { kind: "complete_task", taskId: task.id },
     }, { kind: "agent", id: owner.id }));
     const thread = await createRequestThread(ctx.db, {
@@ -449,7 +450,7 @@ describe("the places where the boss writes", () => {
   it("the note of a review verdict goes through route", async () => {
     answer("this-work");
     const task = await aTask();
-    const request = await ctx.db.transaction((tx) => ctx.services.interactions.requestApprovalWithin(tx, companyId, task.id, { title: "Look at it", detail: "It is ready." }, { kind: "agent", id: writer.id }));
+    const request = await ctx.db.transaction((tx) => seedApproval(ctx, tx, companyId, task.id, { title: "Look at it", detail: "It is ready." }, { kind: "agent", id: writer.id }));
     const accepted = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request.id}/accept`, { note: "Note sixteen." });
     expect(accepted.status).toBe(200);
     const sourceId = `verdict:${task.id}:r1`;
@@ -462,7 +463,7 @@ describe("the places where the boss writes", () => {
   it("a change that the boss asks on a request of the team lead stays with the lead: the router sorts nothing and opens no task", async () => {
     answer("general");
     const task = await aTask(lead.id);
-    const request = await ctx.db.transaction((tx) => ctx.services.interactions.requestApprovalWithin(tx, companyId, task.id, { title: "Look at it", detail: "It is ready." }, { kind: "agent", id: lead.id }));
+    const request = await ctx.db.transaction((tx) => seedApproval(ctx, tx, companyId, task.id, { title: "Look at it", detail: "It is ready." }, { kind: "agent", id: lead.id }));
     const sentBack = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request.id}/request-change`, { note: "Note twenty-two." });
     expect(sentBack.status).toBe(200);
     const sourceId = `verdict:${task.id}:r1`;
@@ -477,7 +478,7 @@ describe("the places where the boss writes", () => {
   it("a change that the boss asks on a request of another agent goes to the team lead when D1 sorts it as how the team works", async () => {
     answer("general");
     const task = await aTask();
-    const request = await ctx.db.transaction((tx) => ctx.services.interactions.requestApprovalWithin(tx, companyId, task.id, { title: "Look at it", detail: "It is ready." }, { kind: "agent", id: writer.id }));
+    const request = await ctx.db.transaction((tx) => seedApproval(ctx, tx, companyId, task.id, { title: "Look at it", detail: "It is ready." }, { kind: "agent", id: writer.id }));
     const sentBack = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request.id}/request-change`, { note: "Note twenty-three." });
     expect(sentBack.status).toBe(200);
     const sourceId = `verdict:${task.id}:r1`;
@@ -487,7 +488,7 @@ describe("the places where the boss writes", () => {
   it("a yes with a note on a request of the team lead goes through route, because no wake gives the lead the note as a change to make", async () => {
     answer("general");
     const task = await aTask(lead.id);
-    const request = await ctx.db.transaction((tx) => ctx.services.interactions.requestApprovalWithin(tx, companyId, task.id, { title: "Look at it", detail: "It is ready." }, { kind: "agent", id: lead.id }));
+    const request = await ctx.db.transaction((tx) => seedApproval(ctx, tx, companyId, task.id, { title: "Look at it", detail: "It is ready." }, { kind: "agent", id: lead.id }));
     const accepted = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request.id}/accept`, { note: "Note twenty-four." });
     expect(accepted.status).toBe(200);
     expect(await until(() => leadTasks(`verdict:${task.id}:r1`), (list) => list.length > 0)).toHaveLength(1);
@@ -569,7 +570,7 @@ describe("a note that sends back the work of a stage", () => {
     return task!;
   }
   async function sendBack(task: { id: string }, agentId: string, note: string) {
-    const request = await ctx.db.transaction((tx) => ctx.services.interactions.requestApprovalWithin(tx, companyId, task.id, { title: "Look at it", detail: "It is ready." }, { kind: "agent", id: agentId }));
+    const request = await ctx.db.transaction((tx) => seedApproval(ctx, tx, companyId, task.id, { title: "Look at it", detail: "It is ready." }, { kind: "agent", id: agentId }));
     const res = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request.id}/request-change`, { note });
     expect(res.status, await res.clone().text()).toBe(200);
     return `verdict:${task.id}:r1`;
@@ -737,7 +738,7 @@ describe("a note that sends back the work of a stage", () => {
     const task = await aDraft(writer.id);
     const first = await sendBack(task, writer.id, "Note thirty-eight.");
     await tick();
-    const again = await ctx.db.transaction((tx) => ctx.services.interactions.requestApprovalWithin(tx, companyId, task.id, { title: "Look again", detail: "It is ready." }, { kind: "agent", id: writer.id }));
+    const again = await ctx.db.transaction((tx) => seedApproval(ctx, tx, companyId, task.id, { title: "Look again", detail: "It is ready." }, { kind: "agent", id: writer.id }));
     expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${again.id}/request-change`, { note: "Note thirty-nine." })).status).toBe(200);
     const second = `verdict:${task.id}:r2`;
     const [one] = await leadTasks(first);

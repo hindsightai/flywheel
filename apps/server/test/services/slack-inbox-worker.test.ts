@@ -1,3 +1,4 @@
+import { requestedInteraction } from "../support/decisions";
 import { accessRequests, agentWakeupRequests, chatEndpoints, chatExternalPrincipals, chatIdentityLinks, newId, requestThreadAttempts, slackInboxDeliveries, slackInboxMirrors, slackInboxPreferences, taskComments, users } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { appendRequestMessage, createRequestThread } from "../../src/repos/request-threads";
@@ -45,7 +46,7 @@ it("alerts once per actionable decision and keeps cover corrections on the origi
   const ask = (subject: string, body: string, replacement?: { threadId: string; attemptId: string }) =>
     ctx.services.interactions.requestFromAgent(f.company.id, f.agent.id, task.id, null, { title: subject }, {
       draft: { deliveryKey: newId(), subject, body, threadId: replacement?.threadId }, replacesAttemptId: replacement?.attemptId,
-    });
+    }).then(requestedInteraction);
   const first = await ask("Supplier quoet?", "Accept the supplier's quote for $120?");
   const target = { threadId: first.requestThreadId!, attemptId: first.requestAttemptId! };
   expect((await ask("Approve the quote?", "The supplier is ready.")).requestAttemptId).toBe(target.attemptId);

@@ -56,7 +56,6 @@ import type {
   SkillWrite,
   Task,
   TaskCreateArgs,
-  TaskInteraction,
   TeamSkillList,
   TeamSkillFileRead,
   TeamSkillRead,
@@ -72,7 +71,7 @@ import { isUniqueViolation } from "../db/errors";
 import { ConflictError, DomainError, NotFoundError, ValidationError } from "../errors";
 import { findCompanyById, listCompanyIds, lockCompany } from "../repos/companies";
 import { leadOfFunction } from "../repos/function-of-task";
-import { findOpenSkillWrite, findInteraction, toTaskInteraction } from "../repos/interactions";
+import { findOpenSkillWrite } from "../repos/interactions";
 import { listHoldingRules, NO_RULES } from "../repos/rules";
 import { NEW_ACT, placeOfRequest, sampledHold, strictestOf, type SamplePlace } from "./rule-holds";
 import type { Logger } from "../log";
@@ -104,7 +103,7 @@ export interface SkillServiceDeps {
   solutionCatalog: () => CatalogSkill[];
   now?: () => Date;
   /** Part C2: a rule with the act `change_skill` holds an agent's write on an `approve` request. */
-  requests?: Pick<InteractionService, "requestOnNewTaskWithin" | "reopenWithin" | "refreshApprovalWithin"> | undefined;
+  requests?: Pick<InteractionService, "governWithin"> | undefined;
 }
 
 /** Part C2: what a held skill change carries, and what the yes writes. */
@@ -734,6 +733,7 @@ export function createSkillService(deps: SkillServiceDeps) {
     const mayHold = !(await shownAtStepCheckpoint(companyId, author, input.slug));
 
     const outcome = await db.transaction(async (tx) => {
+      await lockCompany(tx, companyId, "no key update");
       // A second ask of the same write keeps the place of the request that waits.
       const waiting = await findOpenSkillWrite(tx, companyId, teamId, input.slug, true);
       const hold = mayHold && deps.requests ? await skillChangeRule(tx, companyId, teamId, waiting ? placeOfRequest(waiting.payload) : NEW_ACT) : null;
@@ -763,15 +763,10 @@ export function createSkillService(deps: SkillServiceDeps) {
       const detail = `${base ? "The change" : "The new skill"}: ${write.reason}\n\nThe rule says: ${hold.rule.text}`;
       const previousBody = proposalBase ? filesAsText(await filesOf(proposalBase.currentVersionId, tx)) : null;
       const payload: ApprovePayload = { title, detail, effect: write, ruleId: hold.rule.id, ...(hold.rule.samplePlace !== null ? { samplePlace: hold.rule.samplePlace } : {}), subject: { kind: "document", title: `The skill ${input.slug}`, body: filesAsText(files), previousBody, documentId: null } };
-      const open = waiting;
-      let request: TaskInteraction;
-      if (open?.status === "change_requested") request = await deps.requests.reopenWithin(tx, companyId, open.id, { title, payload: { ...payload, closesTask: true } });
-      else if (open) {
-        await deps.requests.refreshApprovalWithin(tx, companyId, open.id, { ...payload, closesTask: true });
-        request = toTaskInteraction((await findInteraction(tx, companyId, open.id))!);
-      } else {
-        request = await deps.requests.requestOnNewTaskWithin(tx, companyId, { title, description: detail, businessFunctionId: hold.functionIds.length === 1 ? hold.functionIds[0]! : null }, payload, { kind: "agent", id: author.agentId }, author.runId);
-      }
+      const { interaction: request } = await deps.requests.governWithin(tx, companyId, {
+        kind: "skill", open: waiting, actor: { kind: "agent", id: author.agentId }, runId: author.runId,
+        businessFunctionId: hold.functionIds.length === 1 ? hold.functionIds[0]! : null, payload,
+      });
       return { written: null, request, ruleText: hold.rule.text };
     });
 

@@ -1,3 +1,4 @@
+import { seedApproval } from "../support/decisions";
 import { appendRequestMessage, appendRequestAttempt, createRequestThread } from "../../src/repos/request-threads";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
@@ -118,7 +119,7 @@ describe("request thread decisions", () => {
   async function requestThread(discretionary = false) {
     const agent = await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" });
     const task = await createTask(ctx, companyId, { title: "Review", assignee: { kind: "agent", id: agent.id } });
-    const source = await ctx.db.transaction((tx) => ctx.services.interactions.requestApprovalWithin(tx, companyId, task.id, {
+    const source = await ctx.db.transaction((tx) => seedApproval(ctx, tx, companyId, task.id, {
       title: "Go?", ...(discretionary ? {} : { effect: { kind: "complete_task" as const, taskId: task.id } }),
     }, { kind: "agent", id: agent.id }));
     const thread = await createRequestThread(ctx.db, {

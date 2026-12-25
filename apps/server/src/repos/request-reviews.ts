@@ -1,3 +1,4 @@
+import { taskActivity } from "@hindsightai/db";
 import type { ReviewScope } from "@hindsightai/shared";
 import { deliveryScopeForProduct } from "../services/delivery-scope";
 import { closeRequestAttemptForSource, requestThreadVisibleTo, type RequestThreadActor } from "./request-threads";
@@ -19,7 +20,7 @@ export async function acceptedCheckpoint(db: Executor, companyId: string, agentI
     if (!at.task.parentTaskId) break;
     at = await taskOf(at.task.parentTaskId);
   }
-  const rows = await db.select({ requestThreadId: requestThreads.id, receiptId: requestThreadMessages.id,
+  const rows = await db.select({ interactionId: taskInteractions.id, requestThreadId: requestThreads.id, receiptId: requestThreadMessages.id,
     requestAttemptId: requestThreadAttempts.id }).from(requestReviewObligations)
     .innerJoin(requestThreads, eq(requestThreads.id, requestReviewObligations.threadId))
     .innerJoin(taskInteractions, eq(taskInteractions.id, requestReviewObligations.interactionId))
@@ -180,6 +181,14 @@ export async function withdrawObsoleteDeliveryReviews(db: Executor, companyId: s
       .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.id, id), eq(taskInteractions.status, "pending")));
     await settleReview(db, companyId, id, "withdrawn");
   }
+}
+
+/** An agent cannot grant itself a human gate by editing the task or drafting a request. */
+export async function userRequiresAcceptance(db: Executor, companyId: string, taskId: string) {
+  const [created] = await db.select({ data: taskActivity.data }).from(taskActivity)
+    .where(and(eq(taskActivity.companyId, companyId), eq(taskActivity.taskId, taskId),
+      eq(taskActivity.kind, "created"), eq(taskActivity.actorKind, "user")));
+  return created?.data.requireAcceptance === true;
 }
 
 export async function taskRequiresReview(db: Executor, companyId: string, taskId: string): Promise<boolean> {

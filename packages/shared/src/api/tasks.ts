@@ -169,6 +169,8 @@ export type TaskChild = z.infer<typeof TaskChild>;
 /** `created_by` is the resolved current user, never part of the body. The identifier is allocated by the server. */
 const TaskCreateShape = z
   .object({
+    /** A user reserves task completion for their own acceptance. */
+    requireAcceptance: z.boolean().optional(),
     delegateResearch: z.boolean().optional(),
     requiredSource: RequiredResearchSource.optional(),
     title: TaskTitle,

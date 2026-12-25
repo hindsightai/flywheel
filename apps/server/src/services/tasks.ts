@@ -5,7 +5,7 @@ import { researchSourceInstructions, requireResearchRead, validateResearchSource
 import { finishAssignment, taskResults } from "./assignment-delivery";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { taskRequiresReview, withdrawReviewsForTask } from "../repos/request-reviews";
+import { userRequiresAcceptance, taskRequiresReview, withdrawReviewsForTask } from "../repos/request-reviews";
 import { taskRelations, agentWakeupRequests, decisions, taskNamespaces, workProductLookbacks, newId, runs, taskActivity, taskComments, tasks as taskRows, type Database, type Executor, type Tx } from "@hindsightai/db";
 import { and, desc, eq, gte, isNull, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -1091,6 +1091,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     await record(tx, companyId, id, actor, {
       kind: "created",
       data: { identifier, status: input.status, priority: input.priority, assignee: assigneeActor,
+        ...(actor?.kind === "user" && input.requireAcceptance && { requireAcceptance: true }),
         ...(extra.assignmentMode && { assignmentMode: extra.assignmentMode }),
         ...(extra.directAssignment && { directAssignment: true }),
         ...(extra.teamBrowserSignIn ? { teamBrowserSignIn: true } : {}),
@@ -1270,7 +1271,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         if (actor.kind === "agent" && !cancelsOwnConnect && patch.status !== undefined && isClosed(patch.status) && !isClosed(asked.status) && (await personOwesOnTask(tx, companyId, id))) {
           throw new ConflictError("This task waits on the boss. You cannot close it.", { code: "waits_on_person", taskId: id });
         }
-        if (actor.kind === "agent" && patch.status === "done" && !isClosed(asked.status) && await taskRequiresReview(tx, companyId, id)) {
+        if (actor.kind === "agent" && patch.status === "done" && !isClosed(asked.status) && (await userRequiresAcceptance(tx, companyId, id) || await taskRequiresReview(tx, companyId, id))) {
           throw new ConflictError("This work still requires explicit approval. Request review when the version is ready.", { code: "waits_on_person", taskId: id });
         }
         if (agentCancels && !cancelsOwn) throw new ForbiddenError(CANCEL_WITH_THE_TOOL, { code: "cancel_not_allowed", taskId: id });

@@ -1,10 +1,9 @@
 import { isNewTeamName } from "@hindsightai/shared";
 import { retryOnLockConflict } from "../db/errors";
 import { and, asc, eq, notInArray } from "drizzle-orm";
-import { businessFunctions, functionPathSteps, goals, newId, requestThreads, requestThreadSources, routines, tasks, teams, type Database, type Executor, type Tx } from "@hindsightai/db";
+import { businessFunctions, functionPathSteps, goals, newId, requestThreadSources, routines, tasks, teams, type Database, type Executor, type Tx } from "@hindsightai/db";
 import {
   ApprovePayload,
-  detailBeforeRule,
   BusinessFunctionCreate,
   pacingWords,
   mergePacing,
@@ -37,7 +36,7 @@ import {
   type TeamCreateByAgent,
   type TestingChange,
 } from "@hindsightai/shared";
-import { appendRequestAttempt, appendRequestMessage, closeRequestAttemptForSource, findRequestThreadBySource } from "../repos/request-threads";
+import { appendRequestAttempt, appendRequestMessage, closeRequestAttemptForSource } from "../repos/request-threads";
 import { interactionRequestActions } from "./request-thread-authorship";
 import { replyEffectForRun, recordReplyEffect } from "./request-reply-effects";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
@@ -483,7 +482,7 @@ interface HeldActServiceDeps {
   db: Database;
   log: Logger;
   tasks: Pick<TaskService, "patch" | "cancelWithin" | "createWithin">;
-  requests: Pick<InteractionService, "requestApprovalWithin" | "requestOnNewTaskWithin" | "refreshApprovalWithin" | "reopenWithin">;
+  requests: Pick<InteractionService, "governWithin">;
   /** An item on the schedule with a type creates its work product. A cancel of the item stops it. */
   workProducts: Pick<WorkProductService, "createWithin" | "openWithIdentity" | "checkNew">;
   moves: Pick<StageMoves, "stopWithin">;
@@ -521,14 +520,9 @@ export function createHeldActService(deps: HeldActServiceDeps) {
   async function openWithin(tx: Executor, agent: ActingAgent, input: { title: string; detail: string; businessFunctionId: string | null; effect: HeldActEffect; rule: HoldingRule; subject?: ApprovePayload["subject"] }, open: InteractionRow | null, priorTaskId?: string): Promise<TaskInteraction> {
     const { companyId, agentId } = agent;
     const payload: ApprovePayload = { title: input.title.slice(0, 200), detail: `${input.detail}\n\n${RULE_SAYS}${input.rule.text}`, effect: input.effect, ruleId: input.rule.id, ...(input.rule.act && input.rule.act !== input.effect.kind ? { ruleAct: input.rule.act } : {}), ...(input.rule.samplePlace !== null ? { samplePlace: input.rule.samplePlace } : {}), ...(input.subject ? { subject: input.subject } : {}) };
-    // The boss sent the request back with a note. The next ask is the change made, so the request waits on the boss again.
-    if (open?.status === "change_requested") return deps.requests.reopenWithin(tx, companyId, open.id, { title: payload.title, payload: { ...payload, closesTask: true } });
-    if (open) {
-      await deps.requests.refreshApprovalWithin(tx, companyId, open.id, { ...payload, closesTask: true });
-      return toTaskInteraction((await findInteraction(tx, companyId, open.id))!);
-    }
-    if (priorTaskId) return deps.requests.requestApprovalWithin(tx, companyId, priorTaskId, { ...payload, closesTask: true }, { kind: "agent", id: agentId }, agent.runId);
-    return deps.requests.requestOnNewTaskWithin(tx, companyId, { title: payload.title, description: payload.detail ?? "", businessFunctionId: input.businessFunctionId }, payload, { kind: "agent", id: agentId }, agent.runId);
+    const result = await deps.requests.governWithin(tx, companyId, { kind: "held_act", businessFunctionId: input.businessFunctionId,
+      payload, open, priorTaskId, actor: { kind: "agent", id: agentId }, runId: agent.runId });
+    return result.interaction;
   }
 
   /**
@@ -554,7 +548,8 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           const warnings = await goalWarningsOf(tx, companyId, { id: goal.id, endOn: effect.change?.endOn ?? goal.endOn });
           const { detail } = await goalAsksInWords(tx, companyId, goal, effect.asks, warnings, effect.change);
           const at = payload.detail?.lastIndexOf(`\n\n${RULE_SAYS}`) ?? -1;
-          await deps.requests.refreshApprovalWithin(tx, companyId, open.id, { ...payload, detail: `${detail}${at >= 0 ? payload.detail!.slice(at) : ""}` });
+          await deps.requests.governWithin(tx, companyId, { kind: "held_act", open, businessFunctionId: goal.businessFunctionId,
+            payload: { ...payload, detail: `${detail}${at >= 0 ? payload.detail!.slice(at) : ""}` }, actor: null, runId: null });
         });
       } catch (err) {
         log.warn("the request of a goal did not take its scheduled work", { companyId, goalId, reason: err instanceof Error ? err.message : String(err) });
@@ -713,8 +708,14 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       const functionId = await functionIdOfTask(db, companyId, task);
       if (!functionId || (await leadOfFunction(db, companyId, functionId)) !== agentId) throw new ForbiddenError(ONLY_THE_LEAD_CANCELS, { code: "forbidden", taskId });
       const request = await db.transaction(async (tx) => {
+        await lockCompany(tx, companyId);
+        const current = await lockTask(tx, companyId, taskId);
+        if (!current || current.status === "done" || current.status === "cancelled")
+          throw new ConflictError(TASK_CLOSED, { code: "task_closed", taskId });
+        if (await functionIdOfTask(tx, companyId, current) !== functionId || await leadOfFunction(tx, companyId, functionId) !== agentId)
+          throw new ForbiddenError(ONLY_THE_LEAD_CANCELS, { code: "forbidden", taskId });
         const open = await findOpenApproveForEffect(tx, companyId, "cancel_task", "taskId", taskId);
-        const rule = await cancelHold(tx, companyId, task, agentId, placeOf(open));
+        const rule = await cancelHold(tx, companyId, current, agentId, placeOf(open));
         if (!rule) {
           if (await personOwesOnTask(tx, companyId, taskId)) throw new ConflictError(WAITS_ON_PERSON, { code: "waits_on_person", taskId });
           if (!(await deps.tasks.cancelWithin(tx, companyId, taskId, { kind: "agent", id: agentId }, reason))) throw new ConflictError(TASK_CLOSED, { code: "task_closed", taskId });
@@ -726,12 +727,12 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           agent,
           {
             // The boss reads what stops, not a task number (2 Dec 2026, MYORGA-440).
-            title: `Stop the work "${task.title.length > 150 ? `${task.title.slice(0, 149)}…` : task.title}"`,
-            detail: `The lead asks to cancel ${task.identifier} "${task.title}". The reason: ${reason}`,
+            title: `Stop the work "${current.title.length > 150 ? `${current.title.slice(0, 149)}…` : current.title}"`,
+            detail: `The lead asks to cancel ${current.identifier} "${current.title}". The reason: ${reason}`,
             businessFunctionId: functionId,
             effect: { kind: "cancel_task", taskId, agentId, reason },
             rule,
-            subject: { kind: "task_action", action, taskIdentifier: task.identifier, taskTitle: task.title, taskId },
+            subject: { kind: "task_action", action, taskIdentifier: current.identifier, taskTitle: current.title, taskId },
           },
           open,
         ).then((made) => ({ made, rule }));
@@ -755,6 +756,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       const fn = await findFunction(db, companyId, input.businessFunctionId);
       if (!fn) throw new NotFoundError("Business function not found", { businessFunctionId: input.businessFunctionId });
       const outcome = await db.transaction(async (tx) => {
+        await lockCompany(tx, companyId);
         const open = await findOpenApproveForEffect(tx, companyId, "change_testing", "businessFunctionId", fn.id);
         if (!open && fn.hasArms === input.tests && fn.testsAsked === null) return { kind: "same" as const };
         const rule = await actHold(tx, companyId, fn.id, "change_testing", placeOf(open));
@@ -857,7 +859,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         const name = team && !isNewTeamName(team.name) ? team.name : fn.name;
         const made = await openWithin(tx, agent, { title: `${current ? "Change the north star:" : "Review the North Star for"} ${name}`, detail: northStarProposalWords({ name }, !current), businessFunctionId: fn.id, effect: { kind: "change_north_star", businessFunctionId: fn.id, change, agentId, reason, asks }, rule, subject }, open, reply?.proposal?.taskId);
         const source = { kind: "interaction", id: made.id };
-        const threadId = open ? (await findRequestThreadBySource(tx, companyId, source))?.id : reply?.proposal && reply.threadId;
+        const threadId = !open && reply?.proposal && reply.threadId;
         if (threadId) {
           await tx.insert(requestThreadSources).values({ companyId, threadId, sourceKind: source.kind, sourceId: source.id }).onConflictDoNothing();
           await closeRequestAttemptForSource(tx, companyId, source, "superseded", "replaced");
@@ -1002,26 +1004,6 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           const change = mergeFields(waiting ? waiting.change : null, fields);
           const warnings = await goalWarningsOf(tx, companyId, { id: row.id, endOn: change?.endOn ?? row.endOn });
           const made = await openWithin(tx, agent, { ...await goalAsksInWords(tx, companyId, row, asks, warnings, change), businessFunctionId: fn.id, effect: { kind: "set_goal", businessFunctionId: fn.id, goalId, change, agentId, reason, asks }, rule }, open);
-          // A decision about the previous terms cannot authorize the changed goal.
-          const prior = waiting?.change;
-          const changed = !sameFields({
-            target: prior?.target ?? row.target,
-            endOn: prior?.endOn ?? row.endOn,
-            approach: prior?.approach ?? row.approach,
-          }, fields);
-          if (open && (open.status === "change_requested" || changed)) {
-            const source = { kind: "interaction", id: made.id };
-            const thread = await findRequestThreadBySource(tx, companyId, source);
-            if (thread) {
-              await closeRequestAttemptForSource(tx, companyId, source, "superseded", "replaced");
-              await tx.update(requestThreads).set({ subject: made.title }).where(eq(requestThreads.id, thread.id));
-              const message = await appendRequestMessage(tx, companyId, thread.id, {
-                deliveryKey: newId(), sender: { kind: "system", id: null, role: "System", team: null },
-                body: detailBeforeRule((made.payload as ApprovePayload).detail) ?? made.title,
-              });
-              await appendRequestAttempt(tx, { threadId: thread.id, messageId: message.id, actions: interactionRequestActions(made), source });
-            }
-          }
           return { kind: "held" as const, made, rule, goal: toGoal(row), warnings };
         },
         { field: "goalId", value: goalId },
@@ -1166,6 +1148,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       const work = await workToHandOn(db, companyId, targetId);
       if (work) throw new ConflictError(work, { code: "work_to_hand_on", agentId: targetId });
       const outcome = await db.transaction(async (tx) => {
+        await lockCompany(tx, companyId);
         const open = await findOpenApproveForEffect(tx, companyId, "retire_agent", "retireAgentId", targetId);
         const rule = await actHold(tx, companyId, scope.functionIds, "retire_agent", placeOf(open));
         if (!rule) {

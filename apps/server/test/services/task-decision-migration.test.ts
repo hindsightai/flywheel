@@ -1,3 +1,4 @@
+import { requestedInteraction } from "../support/decisions";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { MIGRATIONS_DIR, newId } from "@hindsightai/db";
@@ -13,9 +14,9 @@ it("binds an identifiable legacy decision while leaving ambiguous conversations 
   const agent = await hireAgent(ctx, org.id, { name: "Purchasing", role: "engineer" }) as { id: string };
   const task = async () => (await createTask(ctx, org.id, { title: "Evaluate a supplier", assignee: { kind: "agent", id: agent.id } }) as { id: string }).id;
   const ask = (taskId: string, independentPurpose?: string) => ctx.services.interactions.requestFromAgent(org.id, agent.id, taskId, null,
-    { title: "Approve the quote?", ...(independentPurpose && { independentPurpose }) }, {
+    { title: "Approve the quote?", ...(independentPurpose && { independentPurpose, subject: { kind: "document" as const, title: "Terms", body: "Separate payment terms.", previousBody: null, documentId: null } }) }, {
       draft: { subject: "Approve the quote?", body: "Please review the proposed quote.", deliveryKey: newId() },
-    });
+    }).then(requestedInteraction);
   const soleTask = await task();
   const two = await task();
   const sole = await ask(soleTask);

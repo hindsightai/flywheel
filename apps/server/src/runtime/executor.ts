@@ -23,7 +23,7 @@ import { functionOfTask, leadOfPipeline, pipelineOfFunction, scopeOfCall, stages
 import { accountAnswersOfTask } from "../services/access-requests";
 import { slotOfTask } from "../services/connect-tasks";
 import { webToolAccessOfAgent } from "../services/web-tools";
-import { agentWaitsOnPerson, findOpenApproveForEffect, listInteractionsForTask, listRequestsAskedFromTask, toTaskInteraction } from "../repos/interactions";
+import { agentWaitsOnPerson, listInteractionsForTask, listRequestsAskedFromTask, toTaskInteraction } from "../repos/interactions";
 import { keyOfRule, listActiveRules, stageKeyOf } from "../repos/rules";
 import { deliveryDocument, directionHash, REVIEW, type ReviewRecord } from "../services/assignment-delivery";
 import { compatibleExecution, executionRecord, STANDARD_RUN, type RunPolicy } from "./execution-policy";
@@ -103,7 +103,7 @@ export interface ExecutorDeps {
   /** The connections an agent can reach, listed in its prompt. Absent in a few older tests. */
   connections?: Pick<ConnectionReachService, "listForAgent"> | undefined;
   /** Part E, Task E3b: a runtime fault with a known fix reaches the person as one card. Absent in older tests. */
-  interactions?: Pick<InteractionService, "requestApprovalWithin"> | undefined;
+  interactions?: Pick<InteractionService, "governWithin"> | undefined;
   /** Media parity, Task B3: where a catalog role's env values and MCP servers come from. Absent: a role that names one fails its run. */
   roleConnections?: RoleConnections | undefined;
 }
@@ -995,8 +995,9 @@ export function createExecutor(deps: ExecutorDeps) {
     if (!fix || !interactions) return;
     try {
       await db.transaction(async (tx) => {
-        if (await findOpenApproveForEffect(tx, run.companyId, "turn_on_shell_network", "agentId", fix.agentId)) return;
-        await interactions.requestApprovalWithin(tx, run.companyId, task.id, { title: `${fix.agentName} cannot run commands on this server. Turn on network access for its shell?`, effect: { kind: "turn_on_shell_network", agentId: fix.agentId, agentName: fix.agentName, taskId: task.id, error: fault.error, ...(harnessKind ? { harnessKind } : {}) } }, null, run.id);
+        await interactions.governWithin(tx, run.companyId, { kind: "runtime", taskId: task.id,
+          actor: null, runId: run.id, open: null, payload: { title: `${fix.agentName} cannot run commands on this server. Turn on network access for its shell?`, effect: { kind: "turn_on_shell_network", agentId: fix.agentId, agentName: fix.agentName, taskId: task.id, error: fault.error, ...(harnessKind ? { harnessKind } : {}) } }
+        });
       });
     } catch (err) {
       log.warn("the card for a runtime fix was not made", { runId: run.id, taskId: task.id, error: err instanceof Error ? err.message : String(err) });

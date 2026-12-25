@@ -8,8 +8,8 @@
     "sha256": "28ca9dd4d38509decb7bdb3bc0892322f0148340f113a93760a7557a9d993d95"
   },
   "asking-the-person-to-answer-or-approve": {
-    "version": "26",
-    "sha256": "fca03a61728c0cd26039de88b81212ad948eb24ad0289a9831deebc283dd9cf2"
+    "version": "27",
+    "sha256": "6df8140ad7c7abecc530122055b0fc94aa4dabdafb64e795149676b62e679bb3"
   },
   "asking-the-person-to-connect-a-tool": {
     "version": "11",

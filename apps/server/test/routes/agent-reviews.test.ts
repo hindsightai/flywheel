@@ -1,3 +1,4 @@
+import { seedApproval } from "../support/decisions";
 import { and, eq } from "drizzle-orm";
 import { artifacts, businessFunctions, evidenceTypes, evidenceTypeVersions, finalStagePolicies, requestReviewObligations, ruleHits, tasks } from "@hindsightai/db";
 import { manualPublicationEvidence, type Pipeline, type Task, type WorkProductDetail } from "@hindsightai/shared";
@@ -422,7 +423,7 @@ it("binds a legacy pasted report to its own canonical document before returning 
   const { card, review, key } = await aCardInReview();
   const oldBody = "The original report without a revision ID.";
   const threadId = await ctx.db.transaction(async tx => {
-    const legacy = await ctx.services.interactions.requestApprovalWithin(tx, companyId, review.id, {
+    const legacy = await seedApproval(ctx, tx, companyId, review.id, {
       title: "Review the report", subject: { kind: "document", documentId: null, title: card.title, body: oldBody, previousBody: null },
     }, { kind: "agent", id: analyst.id }, null);
     return (await ctx.services.interactions.publishExistingReviewWithin(tx, companyId, analyst.id, legacy, {

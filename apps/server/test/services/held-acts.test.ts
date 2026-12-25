@@ -69,6 +69,14 @@ describe("cancel_task", () => {
     expect(await taskRow(taskId)).toMatchObject({ status: "cancelled", resolution: "The page was merged into another one." });
   });
 
+  it("holds concurrent submissions of the same cancel only once", async () => {
+    await guardrail("cancel_task");
+    const taskId = await aTaskBy(person());
+    const responses = await Promise.all([cancel(lead, taskId), cancel(lead, taskId)]);
+    for (const response of responses) expect(response.status, await response.clone().text()).toBe(202);
+    expect(await requestsFor("cancel_task")).toHaveLength(1);
+  });
+
   it("under the guardrail the lead's cancel waits for the boss, quotes the rule, and a yes cancels the task", async () => {
     const rule = await guardrail("cancel_task");
     const taskId = await aTaskBy(person());
@@ -84,7 +92,7 @@ describe("cancel_task", () => {
 
     // A second ask finds the request that waits.
     expect((await cancel(lead, taskId)).status).toBe(202);
-    expect(await requestsFor("cancel_task")).toHaveLength(1);
+    expect(await requestsFor("cancel_task")).toEqual([request]);
 
     expect((await ctx.request("POST", `${base()}/interactions/${request!.id}/accept`, {})).status).toBe(200);
     expect(await taskRow(taskId)).toMatchObject({ status: "cancelled", resolution: "The page was merged into another one." });

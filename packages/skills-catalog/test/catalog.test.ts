@@ -616,7 +616,7 @@ describe("the shipped skills", () => {
    */
   it("teach the agent to read the thread first, pick the tool by what it needs, and ask before an act a rule asks about", () => {
     const asking = shippedSkills().find((candidate) => candidate.slug === "asking-the-person-to-answer-or-approve")!;
-    expect(String(asking.frontmatter.version)).toBe("26");
+    expect(String(asking.frontmatter.version)).toBe("27");
     expect(String(asking.frontmatter.description)).toMatch(/^Open this when /);
     const body = asking.files[0]!.body;
     expect(body).toContain("When no decision turns on it, do not ask.");
@@ -644,8 +644,8 @@ describe("the shipped skills", () => {
     expect(body).not.toContain("\u2014");
     expect(body).toContain("Read the thread of the task. When the thread has the answer, do not ask.");
     expect(body).toContain("Deliver completed internal work without asking for approval.");
-    expect(body).toContain("| Permission required by a rule or an explicit user instruction before the next action | `request_approval`, with the work itself |");
-    expect(body).toContain("Before you do an act that a rule in your Rules section tells you to ask about, call `request_approval`.");
+    expect(body).toContain("| A consequential choice reserved to the boss | `request_approval` with the proposed action and its consequence |");
+    expect(body).toContain("Avoid asking again through a second tool.");
     expect(body).toContain("Do not ask about your workspace, your files, your shell, your sandbox, a token or a connection.");
     expect(body).not.toMatch(/```|example|for instance|such as|e\.g\./im);
   });

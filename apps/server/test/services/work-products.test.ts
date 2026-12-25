@@ -1,5 +1,6 @@
+import { requestedInteraction, seedApproval } from "../support/decisions";
 import { eq } from "drizzle-orm";
-import { assets, artifacts, deliverableTypes, pipelineStages, workProducts, newId, requestReviewObligations, taskInteractions } from "@hindsightai/db";
+import { assets, artifacts, deliverableTypes, pipelineStages, tasks, workProducts, newId, requestReviewObligations, taskInteractions } from "@hindsightai/db";
 import { WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsightai/shared";
 import { createRequestThreadReads, createRequestThreadWithin } from "../../src/repos/request-threads";
 import type { TestContext } from "../support/harness";
@@ -45,6 +46,7 @@ describe("a version-bound inbox review", () => {
     const { workProduct: work } = await t.anArticle("Article preview");
     const [task] = await t.tasksOf(work.id);
     if (!task) throw new Error("Article task was not opened");
+    const next = await t.aWrittenTask(work.id, stages.get("review")!, t.editor.id);
     const agent = { kind: "agent" as const, id: t.writer.id };
     const auth = { companyId, userId: ctx.operator.id, role: "owner" as const };
     let baseRevisionId: string | null = null;
@@ -70,11 +72,12 @@ describe("a version-bound inbox review", () => {
       });
       return { id, requestThreadId: thread.id };
     });
-    const ask = (path: string | null, threadId?: string, decisionKey?: string) => ctx.services.interactions.requestFromAgent(companyId, agent.id, task.id, null, {
-      title: "Review the article", ...(decisionKey ? { decisionKey } : {}), effect: { kind: "complete_task", taskId: task.id },
-    }, { draft: { deliveryKey: newId(), subject: "Article review", body: "Please review this draft.", threadId, ...(path ? { previewUrl: `https://site.example.test/${path}/posts/article?draft=1` } : {}) } });
+    const ask = (path: string | null, threadId?: string, decisionKey?: string, expectedAttemptId?: string) => ctx.services.interactions.requestFromAgent(companyId, agent.id, task.id, null, {
+      title: "Review the article", ...(decisionKey ? { decisionKey } : {}),
+    }, { command: { kind: "review", summary: "Review the article", scope: { kind: "product_checkpoint", workProductId: work.id, stageId: work.stageId! } },
+      draft: { revisionId: baseRevisionId!, expectedAttemptId, deliveryKey: newId(), subject: "Article review", body: "Please review this draft.", threadId, ...(path ? { previewUrl: `https://site.example.test/${path}/posts/article?draft=1` } : {}) } }).then(requestedInteraction);
     const reads = createRequestThreadReads(ctx.db);
-    return { stages, work, task, auth, write, ask, reads, legacyApproval };
+    return { next, work, task, auth, write, ask, reads, legacyApproval };
   }
 
   it.each(["request_revision", "approve"])("submits %s against the original work product when the approval contains only its text", async outcome => {
@@ -102,7 +105,7 @@ describe("a version-bound inbox review", () => {
   });
 
   it("approves the exact reviewer text, keeps the original message, and pins the decision receipt to the edited revision", async () => {
-    const { stages, work, auth, write, ask, reads } = await reviewFixture();
+    const { work, auth, write, ask, reads } = await reviewFixture();
     const original = await write("# Offer");
     const first = await ask("optional-preview");
     const path = `/api/v1/companies/${companyId}/interactions/${first.id}/document-review`;
@@ -111,7 +114,6 @@ describe("a version-bound inbox review", () => {
     expect((await ctx.services.workProducts.get(companyId, work.id, auth)).pendingDocumentReview).toMatchObject({
       threadId: first.requestThreadId, attemptId: target.attemptId, revisionId: target.revisionId, revisionNumber: 1,
     });
-    await t.aWrittenTask(work.id, stages.get("review")!, t.editor.id);
     const res = await ctx.request("POST", path, { revisionId: target.revisionId, attemptId: target.attemptId, submissionId: newId(),
       outcome: "approve", body: "# Conditional offer", comments: [{ body: "Keep this heading", source: "draft", quote: "Conditional", start: 2, end: 13, prefix: "# ", suffix: " offer" }] });
     expect(res.status, await res.clone().text()).toBe(200);
@@ -127,9 +129,10 @@ describe("a version-bound inbox review", () => {
   });
 
   it("rolls back a reviewer edit when the approved action cannot advance the work", async () => {
-    const { work, write, ask } = await reviewFixture();
+    const { work, write, ask, next } = await reviewFixture();
     const original = await write("Original offer");
     const first = await ask(null);
+    await ctx.db.update(tasks).set({ status: "cancelled" }).where(eq(tasks.id, next.id));
     const path = `/api/v1/companies/${companyId}/interactions/${first.id}/document-review`;
     const { target } = await (await ctx.request("GET", path)).json();
     const result = await ctx.request("POST", path, { revisionId: target.revisionId, attemptId: target.attemptId, submissionId: newId(),
@@ -149,14 +152,13 @@ describe("a version-bound inbox review", () => {
   });
 
   it("preserves an explicitly accepted full document until the owner accepts an exact replacement", async () => {
-    const { work, stages, write, ask, reads, auth } = await reviewFixture();
+    const { work, next, write, ask, reads, auth } = await reviewFixture();
     await ctx.db.update(pipelineStages).set({ review: { material: "revision", decisionScope: "exact_material",
       authorizationLabel: "Accept the signed wording", ownerView: { primary: "document" } } }).where(eq(pipelineStages.id, work.stageId!));
     const original = "Delivery within seven working days.";
     const revised = "Delivery within three working days.";
     const version = await write(original);
     const first = await ask(null);
-    const next = await t.aWrittenTask(work.id, stages.get("review")!, t.editor.id);
     const path = `/api/v1/companies/${companyId}/mailbox/conversations/${first.requestThreadId}/act`;
     const accept = async () => ctx.request("POST", path, { action: "approve", deliveryKey: newId(),
       attemptId: (await reads.detail(auth, first.requestThreadId!))?.currentAttemptId });
@@ -167,7 +169,7 @@ describe("a version-bound inbox review", () => {
     const amended = await ctx.services.interactions.requestFromAgent(companyId, t.editor.id, next.id, null, {
       title: "Shorten the delivery term?", amendment: { baselineId: receipt.id, proposed: "Three days", evidence: "Confirmed by supplier", ifDeclined: "Keep seven days" },
     }, { draft: { threadId: first.requestThreadId, body: "Revised delivery term", subject: "Delivery term", deliveryKey: newId(),
-      document: { title: "Revised terms", body: revised } } });
+      document: { title: "Revised terms", body: revised } } }).then(requestedInteraction);
     expect(amended.requestThreadId).toBe(first.requestThreadId);
     await expect(write(revised)).rejects.toThrow("owner");
     expect((await accept()).status).toBe(200);
@@ -176,7 +178,7 @@ describe("a version-bound inbox review", () => {
   });
 
   it("preserves an approved file across note edits and binds the replacement file to an amendment", async () => {
-    const { work, task, stages, write, ask, reads, auth } = await reviewFixture();
+    const { work, task, next, write, ask, reads, auth } = await reviewFixture();
     await ctx.db.update(pipelineStages).set({ review: { material: "revision", decisionScope: "exact_material",
       authorizationLabel: "Approve proof", ownerView: { primary: "asset" } } }).where(eq(pipelineStages.id, work.stageId!));
     const file = async (name: string) => {
@@ -190,7 +192,6 @@ describe("a version-bound inbox review", () => {
     const secondFile = await file("Revised proof");
     await write("Production notes", firstFile.id);
     const first = await ask(null);
-    const next = await t.aWrittenTask(work.id, stages.get("review")!, t.editor.id);
     const accept = async () => ctx.request("POST", `/api/v1/companies/${companyId}/mailbox/conversations/${first.requestThreadId}/act`,
       { action: "approve", deliveryKey: newId(), attemptId: (await reads.detail(auth, first.requestThreadId!))?.currentAttemptId });
     expect((await accept()).status).toBe(200);
@@ -201,7 +202,7 @@ describe("a version-bound inbox review", () => {
     const amendment = { baselineId: receipt.id, proposed: "Use the corrected proof", evidence: "The old proof clipped a footnote", ifDeclined: "Use the first proof" };
     const offer = (id: string) => ctx.services.interactions.requestFromAgent(companyId, t.editor.id, next.id, null, {
       title: "Approve the corrected proof?", amendment, attachments: [{ artifactId: id, caption: "Proposed proof" }],
-    }, { draft: { threadId: first.requestThreadId, subject: "Revised proof", body: "Review the new file", deliveryKey: newId() } });
+    }, { draft: { threadId: first.requestThreadId, subject: "Revised proof", body: "Review the new file", deliveryKey: newId() } }).then(requestedInteraction);
     const pending = await offer(secondFile.id);
     expect((await offer(secondFile.id)).id).toBe(pending.id);
     await expect(offer(firstFile.id)).rejects.toThrow("open amendment");
@@ -223,7 +224,8 @@ describe("a version-bound inbox review", () => {
       shownRevisionId: original?.messages[0]?.review?.revisionId,
     });
     expect(feedback.status).toBe(409);
-    const replacement = await ask(null);
+    await expect(ask(null)).rejects.toMatchObject({ status: 409 });
+    const replacement = await ask(null, original!.id, undefined, original!.currentAttemptId!);
     expect(replacement.requestThreadId).toBe(first.requestThreadId);
     const current = await reads.detail(auth, first.requestThreadId!);
     expect(current?.currentAttemptId).not.toBe(original?.currentAttemptId);
@@ -255,11 +257,12 @@ describe("a version-bound inbox review", () => {
   });
 
   it("rejects a stale legacy approval when the same revision was reissued", async () => {
-    const { stages, work, auth, write, ask, reads } = await reviewFixture();
+    const { auth, write, ask, reads } = await reviewFixture();
 
     const draft = await write("# Draft");
     const first = await ask("deploy-a");
-    const second = await ask("deploy-b", first.requestThreadId);
+    await expect(ask("deploy-b", first.requestThreadId)).rejects.toMatchObject({ status: 409 });
+    const second = await ask("deploy-b", first.requestThreadId, undefined, first.requestAttemptId!);
     const thread = (await reads.detail(auth, first.requestThreadId!))!;
     expect(second.id).toBe(first.id);
     expect(thread.messages[0]?.review?.revisionId).toBe(thread.messages[1]?.review?.revisionId);
@@ -273,30 +276,34 @@ describe("a version-bound inbox review", () => {
     expect((await ctx.request("POST", `${endpoint}/accept`, { shownRevision: draft.row.currentRevisionId })).status).toBe(409);
     expect((await ctx.request("POST", `${endpoint}/reject`, { shownAttemptId: stale })).status).toBe(409);
     expect((await ctx.request("POST", `${endpoint}/request-change`, { note: "Still needs work", shownAttemptId: stale })).status).toBe(409);
-    await t.aWrittenTask(work.id, stages.get("review")!, t.editor.id);
     expect((await accept(thread.currentAttemptId!)).status).toBe(200);
   });
 
-  it("withdraws the approval requirement when the source task is closed directly after a reply", async () => {
-    const { stages, work, task, auth, write, ask, reads } = await reviewFixture();
-
-    await write("# Draft");
-    const first = await ask("deploy-a");
+  it("withdraws a legacy unscoped approval when the source task is closed directly after a reply", async () => {
+    const { task, auth, write, ask, reads } = await reviewFixture();
+    const draft = await write("# Draft");
+    const first = await ctx.db.transaction(async tx => {
+      const legacy = await seedApproval(ctx, tx, companyId, task.id, {
+        title: "Review the article", revisionId: draft.row.currentRevisionId!, effect: { kind: "complete_task", taskId: task.id },
+      }, { kind: "agent", id: t.writer.id });
+      return ctx.services.interactions.publishExistingReviewWithin(tx, companyId, t.writer.id, legacy, {
+        subject: "Article review", body: "Please review this draft.", deliveryKey: newId(),
+      }, {});
+    });
     const thread = (await reads.detail(auth, first.requestThreadId!))!;
     await ctx.services.requestThreadMutations.replyToRequest(thread.id, {
       deliveryKey: newId(), expectedAttemptId: thread.currentAttemptId, body: "Is the preview ready?",
     }, auth);
-    await t.aWrittenTask(work.id, stages.get("review")!, t.editor.id);
     await ctx.services.tasks.patch(companyId, task!.id, { status: "done" }, by());
     const [review] = await ctx.db.select().from(requestReviewObligations).where(eq(requestReviewObligations.threadId, thread.id));
     expect(review?.status).toBe("withdrawn");
     expect((await reads.detail(auth, thread.id))?.currentAttemptId).toBeNull();
-    await expect(ask("closed", thread.id)).rejects.toMatchObject({ status: 409 });
+    await expect(ask("closed", thread.id)).rejects.toMatchObject({ status: 403 });
     expect(await ctx.db.select().from(requestReviewObligations).where(eq(requestReviewObligations.threadId, thread.id))).toEqual([review]);
   });
 
   it("keeps the exact Markdown and deployment for earlier messages and rejects a stale review", async () => {
-    const { stages, work, auth, write, ask, reads } = await reviewFixture();
+    const { work, auth, write, ask, reads } = await reviewFixture();
 
     const a = await write("# First draft");
     const first = await ask("deploy-a");
@@ -306,14 +313,13 @@ describe("a version-bound inbox review", () => {
     } });
 
     const b = await write("# Revised draft");
-    await ask("deploy-b", firstThread.id);
+    await ask("deploy-b", firstThread.id, undefined, firstThread.currentAttemptId!);
     const second = (await reads.detail(auth, firstThread.id))!;
     expect(second.messages.map(({ review }) => review?.revisionId)).toEqual([a.row.currentRevisionId, b.row.currentRevisionId]);
     expect(second.messages[1]?.review).toMatchObject({ markdown: "# Revised draft", previewUrl: "https://site.example.test/deploy-b/posts/article?draft=1" });
     await expect(ctx.services.requestThreadMutations.actOnRequest(firstThread.id, {
       action: "approve", deliveryKey: newId(), attemptId: firstThread.currentAttemptId!,
     }, auth)).rejects.toMatchObject({ status: 409 });
-    await t.aWrittenTask(work.id, stages.get("review")!, t.editor.id);
     expect(await ctx.services.requestThreadMutations.actOnRequest(second.id, {
       action: "approve", deliveryKey: newId(), attemptId: second.currentAttemptId!,
     }, auth)).toMatchObject({ status: "accepted" });

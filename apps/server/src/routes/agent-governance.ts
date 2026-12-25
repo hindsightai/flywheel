@@ -13,6 +13,7 @@ import {
   CompanySecretProposalCreate,
   CompanySecretProposalList,
   InteractionAsk,
+  NoDecisionRequest,
   TaskInteraction,
   requestOfAsk,
 } from "@hindsightai/shared";
@@ -56,9 +57,10 @@ const askRoute = createRoute({
   method: "post",
   path: "/api/v1/agents/me/approvals",
   tags,
-  summary: "Ask the boss to approve something; the request waits on your task in Waiting on you",
+  summary: "Resolve an approval request or return the next step for internal work",
   request: { body: { required: true, content: { "application/json": { schema: ApproveRequestCreate } } } },
   responses: {
+    200: { description: "No human request", content: { "application/json": { schema: NoDecisionRequest } } },
     201: { description: "Requested", content: { "application/json": { schema: TaskInteraction } } },
     400: errorResponse("No task to put the request on"),
     401: errorResponse("No agent key"),
@@ -261,7 +263,7 @@ export function agentGovernanceRoutes(deps: AgentGovernanceRouteDeps) {
       },
       { ...checkpointHooks(p.companyId, p.agentId, taskId, body.checkpoint), draft: body.draft, replacesAttemptId: body.replacesAttemptId },
     );
-    return c.json(request, 201);
+    return "id" in request ? c.json(request, 201) : c.json(request, 200);
   });
   // Asking needs no claim. It is always on.
   app.openapi(askQuestionRoute, async (c) => {

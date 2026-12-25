@@ -283,7 +283,7 @@ export async function listUndelivered(db: Executor, before: Date, maxAttempts: n
 export const OPEN_APPROVE_STATUSES = ["pending", "change_requested"] as const satisfies readonly InteractionStatus[];
 
 /** Rows created by older clients before an authored conversation was published. */
-export async function unpublishedTaskApprovals(tx: Tx, companyId: string, taskId: string, agentId: string, checkpoint: string | null, subject: ApprovalSubject | undefined) {
+export async function unpublishedTaskApprovals(tx: Tx, companyId: string, taskId: string, agentId: string, checkpoint: string | null, subject: ApprovalSubject | undefined, effect: string | null) {
   return tx.select({ row: taskInteractions }).from(taskInteractions)
     .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.taskId, taskId),
       eq(taskInteractions.kind, "approve"), eq(taskInteractions.requestedByAgentId, agentId),
@@ -292,7 +292,7 @@ export async function unpublishedTaskApprovals(tx: Tx, companyId: string, taskId
           sql`${requestThreadSources.sourceId} = ${taskInteractions.id}::text`))),
       sql`${taskInteractions.payload}->>'checkpoint' is not distinct from ${checkpoint}::text`,
       sql`${taskInteractions.payload}->'subject' is not distinct from ${subject ? JSON.stringify(subject) : null}::jsonb`,
-      sql`${taskInteractions.payload}->'effect' is null and ${taskInteractions.payload}->'ruleId' is null
+      sql`${taskInteractions.payload}->'effect'->>'kind' is not distinct from ${effect}::text and ${taskInteractions.payload}->'ruleId' is null
         and ${taskInteractions.payload}->'reviewScope' is null and ${taskInteractions.payload}->'independentPurpose' is null
         and ${taskInteractions.payload}->'amendment' is null`))
     .orderBy(desc(taskInteractions.createdAt), desc(taskInteractions.id)).limit(2).for("update");
@@ -485,7 +485,7 @@ export async function authoredApprovals(db: Executor, companyId: string, taskId:
       eq(taskInteractions.kind, "approve"), isNotNull(taskInteractions.requestedByAgentId),
       sql`(${taskInteractions.payload}->'effect' is null or
            (${taskInteractions.payload}->'effect'->>'kind' = 'complete_task'
-            and ${taskInteractions.payload}->'reviewedDocument' is not null
+            and (${taskInteractions.payload}->'reviewedDocument' is not null or ${tasks.workProductId} is null)
             and ${taskInteractions.payload}->'reviewScope' is null))
           and ${taskInteractions.payload}->'ruleId' is null and ${taskInteractions.payload}->'amendment' is null`))
     .orderBy(desc(taskInteractions.createdAt), desc(taskInteractions.id));
@@ -501,8 +501,8 @@ export function lockOpenPlanRequests(tx: Executor, companyId: string, functionId
     .orderBy(asc(taskInteractions.createdAt), asc(taskInteractions.id)).for("update");
 }
 
-/** The open `approve` request an agent made on a task with no effect of the server's. Its next request reuses it. */
-export async function findOpenOwnApprove(db: Executor, companyId: string, taskId: string, agentId: string, effectKind: string | null, gate?: string | null): Promise<InteractionRow | null> {
+/** An unpublished product checkpoint can predate a thread binding. */
+export async function findOpenReview(db: Executor, companyId: string, taskId: string, agentId: string, effectKind: string, gate: string | null): Promise<InteractionRow | null> {
   const [row] = await db
     .select()
     .from(taskInteractions)
@@ -513,8 +513,8 @@ export async function findOpenOwnApprove(db: Executor, companyId: string, taskId
         eq(taskInteractions.kind, "approve"),
         eq(taskInteractions.requestedByAgentId, agentId),
         inArray(taskInteractions.status, [...OPEN_APPROVE_STATUSES]),
-        gate === undefined ? undefined : sql`coalesce(${taskInteractions.payload}->>'checkpoint', ${taskInteractions.payload}->>'decisionKey') is not distinct from ${gate}::text`,
-        effectKind === null ? sql`${taskInteractions.payload}->'effect' is null` : sql`${taskInteractions.payload}->'effect'->>'kind' = ${effectKind}`,
+        sql`coalesce(${taskInteractions.payload}->>'checkpoint', ${taskInteractions.payload}->>'decisionKey') is not distinct from ${gate}::text`,
+        sql`${taskInteractions.payload}->'effect'->>'kind' = ${effectKind}`,
       ),
     )
     .orderBy(asc(taskInteractions.createdAt), asc(taskInteractions.id))
