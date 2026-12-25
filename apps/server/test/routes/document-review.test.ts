@@ -14,7 +14,9 @@ async function requested() {
   const company = await createCompany(ctx);
   const agent = await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" });
   const task = await createTask(ctx, company.id, { title: "Review draft", requireAcceptance: true, assignee: { kind: "agent", id: agent.id } });
-  const doc = await ctx.services.documents.create(company.id, { ownerKind: "task", ownerId: task.id, key: "draft", title: "Draft", body: "A claim." }, { kind: "agent", id: agent.id });
+  const writing = await startRun(ctx, company.id, agent.id, task.id);
+  const doc = await ctx.services.documents.create(company.id, { ownerKind: "task", ownerId: task.id, key: "draft", title: "Draft", body: "A claim." }, { kind: "agent", id: agent.id, runId: writing.id });
+  await finishRun(ctx, writing.id);
   const [revision] = await ctx.db.select().from(documentRevisions).where(eq(documentRevisions.documentId, doc.id));
   const id = randomUUID();
   const revisionId = revision!.id;
@@ -100,7 +102,8 @@ it("hands the assigned agent the reviewer's text and keeps the response open for
   expect(submit.status, await submit.clone().text()).toBe(200);
   const interactionId = (await submit.json()).id;
   const api = "/api/v1/agents/me/document-reviews/" + interactionId;
-  const key = boundAgent(agent.apiKey.token, (await startRun(ctx, company.id, agent.id, task.id)).id);
+  const reviewing = await startRun(ctx, company.id, agent.id, task.id);
+  const key = boundAgent(agent.apiKey.token, reviewing.id);
   const review = await ctx.request("GET", api, undefined, key);
   expect(review.status, await review.clone().text()).toBe(200);
   const { reviewerRevisionId, annotations, body } = await review.json();
@@ -110,7 +113,7 @@ it("hands the assigned agent the reviewer's text and keeps the response open for
     annotationId, body: "Added a source and kept the qualifier.", responseKind: "addressed", responseRevisionId: revision,
   }, key);
   expect((await reply(reviewerRevisionId)).status).toBe(400);
-  await ctx.services.documents.revise(company.id, doc.id, { body: input.body + " Source supplied." }, { kind: "agent", id: agent.id });
+  await ctx.services.documents.revise(company.id, doc.id, { body: input.body + " Source supplied.", baseRevisionId: reviewerRevisionId }, { kind: "agent", id: agent.id, runId: reviewing.id });
   const revision = (await ctx.services.documents.get(company.id, doc.id)).currentRevisionId!;
   expect((await reply(revision)).status).toBe(201);
   expect(await ctx.services.annotations.list(company.id, doc.id)).toMatchObject([{ resolvedAt: null,
@@ -156,7 +159,7 @@ it.each([
   expect(install.status, await install.clone().text()).toBe(201);
   const { businessFunctionId, agentIds } = await install.json() as { businessFunctionId: string; agentIds: string[] };
   const agent = { kind: "agent" as const, id: agentIds[0]! };
-  const doc = await ctx.services.documents.create(companyId, { ownerKind: "company", ownerId: companyId, key: "proposal", title, body: "Confirm. Confirm." }, agent);
+  const doc = await ctx.services.documents.create(companyId, { ownerKind: "company", ownerId: companyId, key: "proposal", title, body: "Confirm. Confirm." }, { ...agent, runId: (await startRun(ctx, companyId, agent.id, null)).id });
   const task = await createTask(ctx, companyId, { businessFunctionId, title, requireAcceptance: true, assignee: agent, documentIds: [doc.id] });
   const request = await ctx.services.interactions.requestFromAgent(companyId, agent.id, task.id, null, {
     title,
@@ -172,7 +175,7 @@ it.each([
   expect(await ctx.db.select().from(documentRevisions).where(eq(documentRevisions.documentId, doc.id))).toHaveLength(1);
   expect(await ctx.services.annotations.list(companyId, doc.id)).toMatchObject([{ revisionNumber: 1, anchor: { start: 9 }, resolvedAt: null }]);
   const [thread] = await ctx.services.annotations.list(companyId, doc.id);
-  await ctx.services.documents.revise(companyId, doc.id, { body: "Confirm. Confirm the source." }, agent);
+  await ctx.services.documents.revise(companyId, doc.id, { body: "Confirm. Confirm the source.", baseRevisionId: doc.currentRevision.id }, { ...agent, runId: (await startRun(ctx, companyId, agent.id, task.id)).id });
   const [turn] = await ctx.db.select({ threadId: requestThreads.id, handoff: requestThreads.handoff }).from(requestThreads)
     .innerJoin(requestThreadAttempts, eq(requestThreadAttempts.threadId, requestThreads.id)).where(eq(requestThreadAttempts.id, target.attemptId));
   expect(turn?.handoff).toMatchObject({ intent: "request_changes", attemptId: target.attemptId });
@@ -202,7 +205,7 @@ it("requires review permission to open or submit an editable target", async () =
 
 it("pins a script approval separately from completion or approval of the rendered work", async () => {
   const { company, task, doc, agent } = await requested();
-  const script = await ctx.services.documents.create(company.id, { ownerKind: "task", ownerId: task.id, key: "script", title: "Script", body: "Opening." }, { kind: "agent", id: agent.id });
+  const script = await ctx.services.documents.create(company.id, { ownerKind: "task", ownerId: task.id, key: "script", title: "Script", body: "Opening." }, { kind: "agent", id: agent.id, runId: (await startRun(ctx, company.id, agent.id, task.id)).id });
   const approval = await ctx.services.interactions.requestFromAgent(company.id, agent.id, task.id, null, {
     title: "Review the script", decisionScope: "direction", subject: { kind: "document", documentId: script.id, title: script.title, body: "Opening.", previousBody: null },
   }, { draft: { deliveryKey: randomUUID(), subject: "Script approval", body: "Please review the script." } }).then(requestedInteraction);

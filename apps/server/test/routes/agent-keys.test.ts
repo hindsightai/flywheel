@@ -1,4 +1,4 @@
-import { createCompany, hireAgent } from "../support/fixtures";
+import { createCompany, hireAgent, createTask, startRun, finishRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -45,4 +45,18 @@ describe("agent API keys", () => {
     expect(res.status).toBe(403);
     expect((await res.json()).error.code).toBe("forbidden");
   });
+});
+
+it.each(["cancel", "reassign"] as const)("rejects a stale authenticated task command after %s and reopen", async (action) => {
+  const writer = await hireAgent(ctx, companyId, { name: "Counter", title: "Inventory" });
+  const task = await createTask(ctx, companyId, { title: "Reconcile", assignee: { kind: "agent", id: writer.id } });
+  const run = await startRun(ctx, companyId, writer.id, task.id);
+  const stale = { kind: "agent" as const, id: writer.id, runId: run.id };
+  const user = { kind: "user" as const, id: ctx.operator.id };
+  await ctx.services.tasks.patch(companyId, task.id, action === "cancel" ? { status: "cancelled" } : { assignee: null }, user);
+  await ctx.services.tasks.patch(companyId, task.id, { status: "todo", assignee: { kind: "agent", id: writer.id } }, user);
+  await expect(ctx.services.tasks.addComment(companyId, task.id, { body: "late" }, stale)).rejects.toThrow(/active/i);
+  await expect(ctx.services.tasks.patch(companyId, task.id, { title: "late" }, stale)).rejects.toThrow(/active/i);
+  expect((await ctx.services.tasks.getPlain(companyId, task.id)).title).toBe("Reconcile");
+  expect((await finishRun(ctx, run.id)).status).toBe("completed");
 });

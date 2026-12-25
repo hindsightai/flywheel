@@ -1,3 +1,4 @@
+import { authorizeMutation } from "../auth/run-authority";
 import { newId, type Database, type Executor } from "@hindsightai/db";
 import type { Kpi, KpiDefine, KpiEvaluation, KpiReading, KpiTargetSet, MeasureUnit, ProgressQuery } from "@hindsightai/shared";
 import { isUniqueViolation } from "../db/errors";
@@ -210,25 +211,28 @@ export function createKpiService(deps: KpiServiceDeps) {
      */
     async setTarget(companyId: string, input: KpiTargetSet, actor: RequestActor): Promise<Kpi> {
       await requireCompany(companyId);
-      await requireLeadWhenAgent(db, companyId, input.businessFunctionId, actor, input.reason);
-      const kpi = await repo.findKpiByKey(db, companyId, input.businessFunctionId, input.measureKey);
-      if (!kpi) throw new NotFoundError("This function does not report that number.", { field: "measureKey", measureKey: input.measureKey });
-      const measure = await repo.findMeasure(db, companyId, kpi.measureId);
-      if (measure) requireTargetCurrency(measure.unit, kpi.calculation?.currency);
-      if (measure && classified(measure, kpi)) {
-        const result = await metricSeries(db, measure, kpi, { companyId, functionId: input.businessFunctionId, asOf: now() });
-        const baseline = result.metric.headline;
-        if (!baseline) throw new ConflictError("Read the number before you set a target.", { field: "measureKey", measureKey: input.measureKey });
-        if (input.targetBy <= baseline.day) throw new ValidationError("Choose a day after the start value was read.", { field: "targetBy" });
-        return repo.toKpi(await repo.updateKpiTarget(db, kpi.id, { target: String(input.target), baseline: String(baseline.value), baselineAt: baseline.day, targetBy: input.targetBy }));
-      }
-      const newest = await repo.newestFunctionFact(db, kpi.measureId);
-      if (!newest) throw new ConflictError("Read the number before you set a target.", { field: "measureKey", measureKey: input.measureKey });
-      const baselineAt = dayIn(measure?.timezone ?? "UTC", newest.readAt);
-      if (input.targetBy <= baselineAt) throw new ValidationError("Choose a day after the start value was read.", { field: "targetBy" });
-      const row = await repo.updateKpiTarget(db, kpi.id, { target: String(input.target), baseline: String(Number(newest.value)), baselineAt, targetBy: input.targetBy });
-      log.info("kpi target set", { companyId, businessFunctionId: input.businessFunctionId, kpiId: kpi.id, key: kpi.key, target: input.target, targetBy: input.targetBy, actor: `${actor.kind}:${actor.id}`, reason: input.reason });
-      return repo.toKpi(row);
+      return db.transaction(async tx => {
+        await authorizeMutation(tx, actor, { companyId, functionIds: [input.businessFunctionId], standing: true });
+        await requireLeadWhenAgent(tx, companyId, input.businessFunctionId, actor, input.reason);
+        const kpi = await repo.findKpiByKey(tx, companyId, input.businessFunctionId, input.measureKey);
+        if (!kpi) throw new NotFoundError("This function does not report that number.", { field: "measureKey", measureKey: input.measureKey });
+        const measure = await repo.findMeasure(tx, companyId, kpi.measureId);
+        if (measure) requireTargetCurrency(measure.unit, kpi.calculation?.currency);
+        if (measure && classified(measure, kpi)) {
+          const result = await metricSeries(tx, measure, kpi, { companyId, functionId: input.businessFunctionId, asOf: now() });
+          const baseline = result.metric.headline;
+          if (!baseline) throw new ConflictError("Read the number before you set a target.", { field: "measureKey", measureKey: input.measureKey });
+          if (input.targetBy <= baseline.day) throw new ValidationError("Choose a day after the start value was read.", { field: "targetBy" });
+          return repo.toKpi(await repo.updateKpiTarget(tx, kpi.id, { target: String(input.target), baseline: String(baseline.value), baselineAt: baseline.day, targetBy: input.targetBy }));
+        }
+        const newest = await repo.newestFunctionFact(tx, kpi.measureId);
+        if (!newest) throw new ConflictError("Read the number before you set a target.", { field: "measureKey", measureKey: input.measureKey });
+        const baselineAt = dayIn(measure?.timezone ?? "UTC", newest.readAt);
+        if (input.targetBy <= baselineAt) throw new ValidationError("Choose a day after the start value was read.", { field: "targetBy" });
+        const row = await repo.updateKpiTarget(tx, kpi.id, { target: String(input.target), baseline: String(Number(newest.value)), baselineAt, targetBy: input.targetBy });
+        log.info("kpi target set", { companyId, businessFunctionId: input.businessFunctionId, kpiId: kpi.id, key: kpi.key, target: input.target, targetBy: input.targetBy, actor: `${actor.kind}:${actor.id}`, reason: input.reason });
+        return repo.toKpi(row);
+      });
     },
 
     /** What one KPI reads: the value, when it was read, what read it, and whether anything verified it. */

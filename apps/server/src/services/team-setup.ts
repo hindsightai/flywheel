@@ -1,3 +1,4 @@
+import { authorizeMutation } from "../auth/run-authority";
 import { ownerHandoffsByStage } from "./delivery-scope";
 import { and, desc, eq, gte, inArray, isNotNull, isNull, notInArray, or, sql } from "drizzle-orm";
 import { businessFunctions, decisions, deliverableTypes, newId, pipelineStages, pipelines, skills, tasks, workProducts, type Database } from "@hindsightai/db";
@@ -130,7 +131,7 @@ export function createTeamSetupService(deps: TeamSetupDeps) {
         ...(input.ownerAgentId !== undefined ? { ownerAgentId: input.ownerAgentId } : {}),
         ...(input.skillSlug !== undefined ? { skillId: input.skillSlug === null ? null : await skillOfSlug(p.companyId, fn.teamId, input.skillSlug) } : {}),
       };
-      await deps.pipelines.patchStage(p.companyId, stage.pipelineId, stage.stageId, patch, { expectedDescription: input.expectedDescription, actor: { kind: "agent", id: p.agentId }, taskId: p.taskId });
+      await deps.pipelines.patchStage(p.companyId, stage.pipelineId, stage.stageId, patch, { expectedDescription: input.expectedDescription, actor: { kind: "agent", id: p.agentId, runId: p.runId }, taskId: p.taskId });
       return (await stagesOf(p.companyId, fn)).find((after) => after.stageId === stage.stageId)!.definition;
     },
 
@@ -147,6 +148,8 @@ export function createTeamSetupService(deps: TeamSetupDeps) {
       const stageId = newId();
       try {
         await db.transaction(async (tx) => {
+          await authorizeMutation(tx, p, { companyId: p.companyId, functionIds: [fn.id] });
+        if (await leadOfFunction(tx, p.companyId, fn.id) !== p.agentId) throw new ForbiddenError(ONLY_THE_LEAD_CHANGES_THE_FLOW);
           // The lock keeps 2 changes of one flow apart.
           await tx.select({ id: pipelines.id }).from(pipelines).where(eq(pipelines.id, before.pipelineId)).for("update");
           const graph = (await graphOfPipeline(tx, before.pipelineId))!;
@@ -176,6 +179,8 @@ export function createTeamSetupService(deps: TeamSetupDeps) {
       const fn = await functionOfLead(p, input.businessFunctionId);
       const stage = stageWithKey(await stagesOf(p.companyId, fn), input.stageKey, input.typeKey);
       await db.transaction(async (tx) => {
+        await authorizeMutation(tx, p, { companyId: p.companyId, functionIds: [fn.id] });
+        if (await leadOfFunction(tx, p.companyId, fn.id) !== p.agentId) throw new ForbiddenError(ONLY_THE_LEAD_CHANGES_THE_FLOW);
         await tx.select({ id: pipelines.id }).from(pipelines).where(eq(pipelines.id, stage.pipelineId)).for("update");
         const graph = (await graphOfPipeline(tx, stage.pipelineId))!;
         const row = graph.stages.find((candidate) => candidate.id === stage.stageId)!;

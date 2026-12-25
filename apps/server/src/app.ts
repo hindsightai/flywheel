@@ -59,7 +59,7 @@ import { agentSurfaceGuard } from "./auth/agent-surface";
 import { taskIdentifierResolver } from "./auth/task-identifiers";
 import { agentActionAuditor } from "./auth/agent-audit";
 import { companyCapabilityGuard, registeredCompanyRoutes } from "./auth/capabilities";
-import { companyGuard, createActorResolver, createPrincipalResolver, fenceAgentWrites } from "./auth/current-actor";
+import { companyGuard, createActorResolver, createPrincipalResolver } from "./auth/current-actor";
 import { localOperator, type CurrentUserResolver } from "./auth/current-user";
 import type { SlotProvides, Slots } from "@hindsightai/shared";
 import { createOrganizationBanks } from "./slots/banks";
@@ -279,7 +279,6 @@ export interface RuntimeOptions {
 
 export type AppDeps = HealthDeps & {
   metricSourceFor?: MetricSourceFor | undefined;
-  runGuardDb?: Database | undefined;
   log: Logger;
   db: Database;
   /** The client for the configured Hindsight server and key. The MEMORY slot decides which organizations use it. */
@@ -1083,7 +1082,6 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.use("/api/v1/*", taskIdentifierResolver(deps.db, principal, async (request) => app.fetch(request)));
   app.use("/api/v1/*", agentActionAuditor(deps.db, principal, deps.log));
   app.use("/api/v1/*", agentSurfaceGuard(principal));
-  if (config.processRole === "api") app.use("/api/v1/*", fenceAgentWrites(deps.runGuardDb ?? deps.db, principal));
   app.use("/api/v1/companies/:companyId/*", companyGuard(principal));
   /**
    * P6b W1: the person-side gate, in front of every company-scoped route rather than inside forty of them.

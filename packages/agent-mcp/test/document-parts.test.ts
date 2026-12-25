@@ -38,12 +38,12 @@ it("rejects ambiguous and duplicate inputs before writing", async () => {
 it("assembles a review copy on the same task without changing the component documents", async () => {
   const upsert = CATALOG.find(t => t.name === "upsert_document")!;
   const api = vi.fn<ApiCall>().mockResolvedValueOnce(parts[0]).mockResolvedValueOnce(parts[1]);
-  const args = { key: "review-copy", title: "Shift", documentParts };
+  const args = { baseRevisionId: null, key: "review-copy", title: "Shift", documentParts };
   const invoke = (extra:object) => upsert.call(z.object(upsert.input).parse({...args, ...extra}), api as ApiCall, env);
   await expect(invoke({ownerKind:"company"})).rejects.toThrow("this task");
   await invoke({});
   expect(api).toHaveBeenLastCalledWith("POST","/api/v1/agents/me/documents",{
-    key:"review-copy", title:"Shift", ownerKind:"task", ownerId:"t",
+    baseRevisionId:null, key:"review-copy", title:"Shift", ownerKind:"task", ownerId:"t",
     body:"# Recovery\n\nInstructions for Recovery\n\n# Deployment\n\nInstructions for Deployment",
   });
 });

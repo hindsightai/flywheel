@@ -1,3 +1,4 @@
+import { authorizeMutation } from "../auth/run-authority";
 import { and, eq } from "drizzle-orm";
 import { companies, functionPathSteps, requestThreads, requestThreadAttempts, requestThreadMessages, taskInteractions, type Database } from "@hindsightai/db";
 import type { RequestMessageDraft } from "@hindsightai/shared";
@@ -27,6 +28,7 @@ export async function settleAgentReviewHandoff(db: Database, author: RequestAuth
   const { deliveryKey, ...content } = input;
   const commandHash = fingerprint(content);
   return retryOnLockConflict(() => db.transaction(async tx => {
+    await authorizeMutation(tx, { kind: "agent", id: agentId }, { companyId, taskIds: [author.taskId], standing: true });
     await lockCompany(tx, companyId);
     const [attempt] = await tx.select().from(requestThreadAttempts).where(and(eq(requestThreadAttempts.id, expectedAttemptId), eq(requestThreadAttempts.threadId, threadId)));
     const row = attempt?.sourceKind === "interaction" && attempt.sourceId && await lockInteraction(tx, companyId, attempt.sourceId);

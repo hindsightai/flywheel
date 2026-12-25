@@ -1,4 +1,5 @@
 import { requestedInteraction, seedApproval } from "../support/decisions";
+import { startRun } from "../support/fixtures";
 import { eq } from "drizzle-orm";
 import { assets, artifacts, deliverableTypes, pipelineStages, tasks, workProducts, newId, requestReviewObligations, taskInteractions } from "@hindsightai/db";
 import { WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsightai/shared";
@@ -46,15 +47,18 @@ describe("a version-bound inbox review", () => {
     const { workProduct: work } = await t.anArticle("Article preview");
     const [task] = await t.tasksOf(work.id);
     if (!task) throw new Error("Article task was not opened");
-    const next = await t.aWrittenTask(work.id, stages.get("review")!, t.editor.id);
-    const agent = { kind: "agent" as const, id: t.writer.id };
+    const agent = { kind: "agent" as const, id: t.writer.id, runId: (await startRun(ctx, companyId, t.writer.id, task.id)).id };
+    let current = { actor: agent, taskId: task.id };
+    const editOn = async (taskId: string) => {
+      current = { actor: { kind: "agent", id: t.editor.id, runId: (await startRun(ctx, companyId, t.editor.id, taskId)).id }, taskId };
+    };
     const auth = { companyId, userId: ctx.operator.id, role: "owner" as const };
     let baseRevisionId: string | null = null;
     const write = async (body: string, mediaArtifactId?: string) => {
       const result = await ctx.db.transaction((tx) => ctx.services.documents.upsertWithin(tx, companyId, {
         ownerKind: "work_product", ownerId: work.id, key: WORK_PRODUCT_DELIVERABLE_KEY,
         title: work.title, body, summary: "Updated the article",
-      }, agent, { taskId: task.id, baseRevisionId, ...(mediaArtifactId && { mediaArtifactId }) }));
+      }, current.actor, { taskId: current.taskId, baseRevisionId, ...(mediaArtifactId && { mediaArtifactId }) }));
       baseRevisionId = result.row.currentRevisionId;
       return result;
     };
@@ -77,7 +81,7 @@ describe("a version-bound inbox review", () => {
     }, { command: { kind: "review", summary: "Review the article", scope: { kind: "product_checkpoint", workProductId: work.id, stageId: work.stageId! } },
       draft: { revisionId: baseRevisionId!, expectedAttemptId, deliveryKey: newId(), subject: "Article review", body: "Please review this draft.", threadId, ...(path ? { previewUrl: `https://site.example.test/${path}/posts/article?draft=1` } : {}) } }).then(requestedInteraction);
     const reads = createRequestThreadReads(ctx.db);
-    return { next, work, task, auth, write, ask, reads, legacyApproval };
+    return { stages, work, task, auth, write, ask, reads, legacyApproval, editOn };
   }
 
   it.each(["request_revision", "approve"])("submits %s against the original work product when the approval contains only its text", async outcome => {
@@ -129,7 +133,8 @@ describe("a version-bound inbox review", () => {
   });
 
   it("rolls back a reviewer edit when the approved action cannot advance the work", async () => {
-    const { work, write, ask, next } = await reviewFixture();
+    const { work, write, ask, stages } = await reviewFixture();
+    const next = await t.aWrittenTask(work.id, stages.get("review")!, t.editor.id);
     const original = await write("Original offer");
     const first = await ask(null);
     await ctx.db.update(tasks).set({ status: "cancelled" }).where(eq(tasks.id, next.id));
@@ -152,7 +157,8 @@ describe("a version-bound inbox review", () => {
   });
 
   it("preserves an explicitly accepted full document until the owner accepts an exact replacement", async () => {
-    const { work, next, write, ask, reads, auth } = await reviewFixture();
+    const { work, stages, write, ask, reads, auth, editOn } = await reviewFixture();
+    const next = await t.aWrittenTask(work.id, stages.get("review")!, t.editor.id);
     await ctx.db.update(pipelineStages).set({ review: { material: "revision", decisionScope: "exact_material",
       authorizationLabel: "Accept the signed wording", ownerView: { primary: "document" } } }).where(eq(pipelineStages.id, work.stageId!));
     const original = "Delivery within seven working days.";
@@ -163,6 +169,7 @@ describe("a version-bound inbox review", () => {
     const accept = async () => ctx.request("POST", path, { action: "approve", deliveryKey: newId(),
       attemptId: (await reads.detail(auth, first.requestThreadId!))?.currentAttemptId });
     expect((await accept()).status).toBe(200);
+    await editOn(next.id);
     const receipt = (await reads.detail(auth, first.requestThreadId!))!.messages.at(-1)!;
     expect(receipt.receipt?.baseline?.material).toMatchObject({ kind: "document", revisionId: version.row.currentRevisionId });
     await expect(write(revised)).rejects.toThrow("owner");
@@ -178,7 +185,8 @@ describe("a version-bound inbox review", () => {
   });
 
   it("preserves an approved file across note edits and binds the replacement file to an amendment", async () => {
-    const { work, task, next, write, ask, reads, auth } = await reviewFixture();
+    const { work, task, stages, write, ask, reads, auth, editOn } = await reviewFixture();
+    const next = await t.aWrittenTask(work.id, stages.get("review")!, t.editor.id);
     await ctx.db.update(pipelineStages).set({ review: { material: "revision", decisionScope: "exact_material",
       authorizationLabel: "Approve proof", ownerView: { primary: "asset" } } }).where(eq(pipelineStages.id, work.stageId!));
     const file = async (name: string) => {
@@ -195,6 +203,7 @@ describe("a version-bound inbox review", () => {
     const accept = async () => ctx.request("POST", `/api/v1/companies/${companyId}/mailbox/conversations/${first.requestThreadId}/act`,
       { action: "approve", deliveryKey: newId(), attemptId: (await reads.detail(auth, first.requestThreadId!))?.currentAttemptId });
     expect((await accept()).status).toBe(200);
+    await editOn(next.id);
     const receipt = (await reads.detail(auth, first.requestThreadId!))!.messages.at(-1)!;
     expect(receipt.receipt?.baseline?.material).toMatchObject({ kind: "asset", assetId: firstFile.assetId, artifactId: firstFile.id });
     await expect(write("More production notes")).resolves.toBeDefined();

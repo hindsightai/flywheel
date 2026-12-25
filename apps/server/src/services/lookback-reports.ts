@@ -1,3 +1,4 @@
+import { authorizeMutation } from "../auth/run-authority";
 import { memoryContext } from "./work-product-memory-evidence";
 import { currentAccount, safeAccountText, accountCitations } from "./terminal-work-account";
 import { isVerifiedLegacyLookback } from "./legacy-lookback-identity";
@@ -22,7 +23,7 @@ import {
 import { DOCUMENT_MAX_CHARS, Id, type CompleteLookbackInput, type ReflectOnLookbacksInput } from "@hindsightai/shared";
 import type { AgentPrincipal } from "../auth/current-actor";
 import { ConflictError, ForbiddenError, ValidationError } from "../errors";
-import { findCompanyById, lockCompany } from "../repos/companies";
+import { findCompanyById } from "../repos/companies";
 import { leadOfFunction } from "../repos/function-of-task";
 import type { createDocumentService } from "./documents";
 import type { TaskService } from "./tasks";
@@ -83,8 +84,7 @@ export function createLookbackReports(deps: {
     if (initial.disposition) return { disposition: initial.disposition, revisionId: initial.reportRevisionId };
     const evidence = input.disposition === "finding" ? await lookbackEvidence(deps.db, initial) : null;
     return deps.db.transaction(async (tx) => {
-      await tx.select({ id: workProducts.id }).from(workProducts).where(eq(workProducts.id, initial.workProductId)).for("update");
-      await lockCompany(tx, principal.companyId);
+      await authorizeMutation(tx, principal, { companyId: principal.companyId, productIds: [initial.workProductId] });
       const receipt = await assignedLookback(tx, principal);
       if (receipt.disposition) return { disposition: receipt.disposition, revisionId: receipt.reportRevisionId };
       let accountRevisionId = receipt.accountRevisionId;

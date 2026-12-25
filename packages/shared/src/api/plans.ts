@@ -24,6 +24,7 @@ export type PlanHire = z.infer<typeof PlanHire>;
 export const PlanWrite = z
   .object({
     businessFunctionId: Id,
+    baseRevisionId: Id.nullable().optional(),
     body: z.string().max(PLAN_MAX_CHARS * 25),
     reason: z.string().max(500),
     /**

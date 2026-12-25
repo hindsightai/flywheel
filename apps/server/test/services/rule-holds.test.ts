@@ -550,7 +550,7 @@ describe("an agent marking a deliverable task done", () => {
   const submitChanges = async (video: Task, requestId: string) => {
     const [attempt] = await ctx.db.select().from(requestThreadAttempts).where(eq(requestThreadAttempts.sourceId, requestId));
     const work = await ctx.services.workProducts.get(companyId, video.workProductId!);
-    const revised = await ctx.services.documents.revise(companyId, work.deliverable!.documentId, { baseRevisionId: work.deliverable!.revisions[0]!.id, body: "Updated final copy." }, { kind: "agent", id: maker.id });
+    const revised = await ctx.services.documents.revise(companyId, work.deliverable!.documentId, { baseRevisionId: work.deliverable!.revisions[0]!.id, body: "Updated final copy." }, { kind: "agent", id: maker.id, runId: (await startRun(ctx, companyId, maker.id, video.id)).id });
     const [thread] = await ctx.db.select({ handoff: requestThreads.handoff }).from(requestThreads).where(eq(requestThreads.id, attempt!.threadId));
     return done(video.id, asAgent(maker.apiKey.token), { reviewOffer: {
       threadId: attempt!.threadId, expectedOwnerMessageId: thread?.handoff?.ownerMessageId, expectedAttemptId: attempt!.id, revisionId: revised.currentRevision.id,

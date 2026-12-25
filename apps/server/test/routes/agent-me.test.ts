@@ -353,7 +353,7 @@ describe("an agent changes the plan with a reason", () => {
     const otherTask = await createTask(ctx, companyId, { title: "Draft", assignee: { kind: "agent", id: other.id } });
     const otherRun = await startRun(ctx, companyId, other.id, otherTask.id);
     const send = (auth: Record<string, string>) => (extra: Record<string, unknown>, key = "plan") =>
-      ctx.request("POST", "/api/v1/agents/me/documents", { ownerKind: "pipeline", ownerId: made.pipelineId, key, title: "Plan", body: PLAN, ...extra }, auth);
+      ctx.request("POST", "/api/v1/agents/me/documents", { baseRevisionId: null, ownerKind: "pipeline", ownerId: made.pipelineId, key, title: "Plan", body: PLAN, ...extra }, auth);
     return { made, write: send(boundAgent(generated.token, leadRun.id)), writeAsOther: send(boundAgent(other.apiKey.token, otherRun.id)) };
   }
 
@@ -368,8 +368,8 @@ describe("an agent changes the plan with a reason", () => {
 
   it("takes the lead's change of the plan with a summary, as a new revision", async () => {
     const { made, write } = await theFunction();
-    await seedPlan(ctx, companyId, made.pipelineId);
-    const res = await write({ summary: "Two posts a day doubled the views last week." });
+    const before = await seedPlan(ctx, companyId, made.pipelineId);
+    const res = await write({ baseRevisionId: before.currentRevision.id, summary: "Two posts a day doubled the views last week." });
     expect(res.status).toBe(200);
     const doc = await res.json();
     expect(doc.currentRevision).toMatchObject({ revisionNumber: 2, summary: "Two posts a day doubled the views last week." });
@@ -393,7 +393,8 @@ describe("an agent changes the plan with a reason", () => {
 
   it("asks no reason of an agent's other documents", async () => {
     const { writeAsOther } = await theFunction();
-    expect((await writeAsOther({}, "release-record")).status).toBe(200);
+    const result = await writeAsOther({}, "additional-release-record");
+    expect(result.status, await result.clone().text()).toBe(200);
   });
 
   it("lets the boss save the plan with no summary", async () => {
@@ -417,13 +418,27 @@ describe("an agent changes its own charter with change_charter", () => {
     const editor = await hireAgent(ctx, companyId, { name: "Editor", title: "Editor", charter: "Edit hard." });
     const task = await createTask(ctx, companyId, { title: "Draft", assignee: { kind: "agent", id: writer.id } });
     const auth = boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, task.id)).id);
-    const change = (body: Record<string, unknown>) => ctx.request("POST", "/api/v1/agents/me/charter", body, auth);
+    const change = async (body: Record<string, unknown>) => {
+      const agentId = String(body.agentId ?? writer.id);
+      const current = body.body && agentId !== UNKNOWN_ID ? await documentOf(agentId) : null;
+      const base = current ? (await ctx.services.documents.get(companyId, current.id)).currentRevision.id : null;
+      return ctx.request("POST", "/api/v1/agents/me/charter", { baseRevisionId: base, ...body }, auth);
+    };
     const charterOf = async (agentId: string) => (await ctx.services.agents.get(companyId, agentId)).charter;
     const documentOf = async (agentId: string) => (await ctx.services.documents.list(companyId, "agent", agentId)).find((doc) => doc.key === "charter")!;
     return { writer, editor, change, charterOf, documentOf, auth };
   }
   const REASON = "Drafts that lead with the number got more replies.";
   const messageOf = async (res: Response) => ((await res.json()) as { error: { message: string } }).error.message;
+
+  it("requires the base for a full charter replacement and rejects stale edits", async () => {
+    const { change, auth, writer, documentOf } = await twoAgents();
+    const before = await ctx.services.documents.get(companyId, (await documentOf(writer.id)).id);
+    const body = { reason: REASON, body: "New charter" };
+    expect((await ctx.request("POST", "/api/v1/agents/me/charter", body, auth)).status).toBe(428);
+    expect((await change({ append: "Keep examples.", reason: REASON })).status).toBe(200);
+    expect((await change({ ...body, baseRevisionId: before.currentRevision.id })).status).toBe(409);
+  });
 
   it("takes a whole new charter as a new revision by the agent, and the column holds the new text", async () => {
     const { writer, change, charterOf, documentOf } = await twoAgents();

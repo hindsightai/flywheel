@@ -131,7 +131,7 @@ describe("edit_document has the trust rules of upsert_document", () => {
     const byEdit = await aDocument();
     await lowTrust(writer.id, [task.id]);
     expect((await edit(byEdit.id, { note: "A line.", append: "x" })).status).toBe(200);
-    expect((await upsert({ key: "notes", title: "Notes", body: "y" })).status).toBe(200);
+    expect((await upsert({ baseRevisionId: null, key: "notes", title: "Notes", body: "y" })).status).toBe(200);
     const byUpsert = (await ctx.services.documents.list(companyId, "task", task.id)).find((doc) => doc.key === "notes")!;
     const stamp = { state: "quarantined", sourceAgentId: writer.id, sourceRunId: auth["x-flywheel-run-id"] };
     expect(await stampOf(byEdit.id)).toMatchObject(stamp);
@@ -181,8 +181,9 @@ describe("edit_document has the trust rules of upsert_document", () => {
     }
     expect(await revisionCount(doc.id)).toBe(1);
     expect(await stampOf(doc.id)).toMatchObject({ state: "quarantined", sourceAgentId: intern.id });
-    // The agent that wrote the hidden text reads it, so it changes it.
+    // The author can read its hidden text. Editing also needs the destination grant.
     const internTask = await createTask(ctx, companyId, { title: "Intern work", assignee: { kind: "agent", id: intern.id } });
+    await lowTrust(intern.id, [task.id, internTask.id]);
     const internAuth = boundAgent(intern.apiKey.token, (await startRun(ctx, companyId, intern.id, internTask.id)).id);
     expect((await edit(doc.id, { note: "A line.", append: "x" }, internAuth)).status).toBe(200);
   });
@@ -235,7 +236,7 @@ describe("a document with a cap", () => {
     const byEdit = await edit(doc.id, { note: "More.", append: "y".repeat(20) });
     expect(byEdit.status).toBe(400);
     expect(await messageOf(byEdit)).toBe(OVER);
-    const byUpsert = await upsert({ ownerKind: "task", ownerId: task.id, key: "link-map", title: "Link map", body: "z".repeat(1001) });
+    const byUpsert = await upsert({ baseRevisionId: doc.currentRevision.id, ownerKind: "task", ownerId: task.id, key: "link-map", title: "Link map", body: "z".repeat(1001) });
     expect(byUpsert.status).toBe(400);
     expect(await messageOf(byUpsert)).toBe(OVER);
     expect(await revisionCount(doc.id)).toBe(1);
@@ -263,7 +264,7 @@ describe("a document with a cap", () => {
   it("refuses an agent's restore of a version longer than the cap and longer than the current text, and takes the boss's", async () => {
     const doc = await capped("x".repeat(3000));
     expect((await edit(doc.id, { note: "Shorter.", replace: { find: "x".repeat(3000), with: "x".repeat(500) } })).status).toBe(200);
-    await expect(ctx.services.documents.restore(companyId, doc.id, 1, { kind: "agent", id: writer.id })).rejects.toThrow(OVER);
+    await expect(ctx.services.documents.restore(companyId, doc.id, 1, { kind: "agent", id: writer.id, runId: auth["x-flywheel-run-id"] })).rejects.toThrow(OVER);
     expect(await revisionCount(doc.id)).toBe(2);
     await ctx.services.documents.restore(companyId, doc.id, 1, operator());
     expect((await current(doc.id)).body).toHaveLength(3000);
@@ -309,4 +310,25 @@ it("rejects a stale full replacement while allowing a change based on the new re
   }
   expect((await upsert({ ...update, baseRevisionId: latest.id })).status).toBe(200);
   expect((await current(doc.id)).body).toBe(update.body);
+});
+
+it("requires the writer's explicit base for both create and replace", async () => {
+  const input = { key: "count", title: "Count", body: "17" };
+  expect((await upsert(input)).status).toBe(428);
+  const created = await upsert({ ...input, baseRevisionId: null });
+  expect(created.status).toBe(200);
+  const doc = await created.json();
+  const missing = await upsert({ ...input, body: "18" });
+  expect(missing.status).toBe(428);
+  expect((await missing.json()).error.details.currentRevisionId).toBe(doc.currentRevision.id);
+  expect(await revisionCount(doc.id)).toBe(1);
+});
+
+it("requires a grant to the destination task even with an active origin", async () => {
+  const target = await createTask(ctx, companyId, { title: "Inventory count" });
+  const doc = await aDocument("17", target.id);
+  expect((await edit(doc.id, { append: "18", note: "Correction" })).status).toBe(403);
+  expect(await revisionCount(doc.id)).toBe(1);
+  await ctx.services.tasks.patch(companyId, target.id, { assignee: { kind: "agent", id: writer.id } }, operator());
+  expect((await edit(doc.id, { append: "18", note: "Correction" })).status).toBe(200);
 });

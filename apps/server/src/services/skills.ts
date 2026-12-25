@@ -1,3 +1,4 @@
+import { authorizeMutation } from "../auth/run-authority";
 import type { RunPolicy } from "../runtime/execution-policy";
 import { assignmentMethod } from "./single-owner";
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, notExists, sql, type SQL } from "drizzle-orm";
@@ -732,7 +733,7 @@ export function createSkillService(deps: SkillServiceDeps) {
     const mayHold = !(await shownAtStepCheckpoint(companyId, author, input.slug));
 
     const outcome = await db.transaction(async (tx) => {
-      await lockCompany(tx, companyId, "no key update");
+      await authorizeMutation(tx, { kind: "agent", id: author.agentId, runId: author.runId ?? undefined }, { companyId, standing: true });
       // A second ask of the same write keeps the place of the request that waits.
       const waiting = await findOpenSkillWrite(tx, companyId, teamId, input.slug, true);
       const hold = mayHold && deps.requests ? await skillChangeRule(tx, companyId, teamId, waiting ? placeOfRequest(waiting.payload) : NEW_ACT) : null;

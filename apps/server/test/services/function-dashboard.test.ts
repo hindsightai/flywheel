@@ -92,6 +92,7 @@ it("opens, writes and accepts the plan for a from-scratch team before starting i
     "/api/v1/agents/me/plan",
     {
       businessFunctionId: fn.id,
+      baseRevisionId: null,
       body: "# Claims plan\n\nResolve documented claims with the member.",
       reason: "Member claims need timely resolution.",
     },

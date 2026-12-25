@@ -1,3 +1,4 @@
+import { authorizeMutation } from "../auth/run-authority";
 import { isNewTeamName } from "@hindsightai/shared";
 import { isDeepStrictEqual } from "node:util";
 import { resolvePlanDelivery } from "./delivery-scope";
@@ -275,8 +276,10 @@ export function createPlanService(deps: PlanServiceDeps) {
    * Part C4: no rule holds the plan, so the server accepts the current revision at once. It does what a person's yes
    * does. It throws a ValidationError while the plan is not written. Null when the plan was accepted.
    */
-  async function acceptAtOnce(companyId: string, businessFunctionId: string): Promise<number | null> {
+  async function acceptAtOnce(p: BoundAgent, businessFunctionId: string): Promise<number | null> {
+    const { companyId } = p;
     return db.transaction(async (tx) => {
+      await authorizeMutation(tx, p, { companyId, functionIds: [businessFunctionId] });
       const fn = await findFunctionForUpdate(tx, companyId, businessFunctionId);
       if (!fn || fn.optionalPlanning || fn.planAcceptedAt) return null;
       if (await planHold(tx, companyId, fn.id)) throw new ConflictError("Plan approval rules changed. Read the current rules before continuing.");
@@ -366,18 +369,21 @@ export function createPlanService(deps: PlanServiceDeps) {
       // PRD 4.11: a link to a hypothesis, goal or test of another organization is refused before the write.
       const reason = await reasonColumnsOf(db, p.companyId, linkOf(input));
       // The document write commits on its own, with the reason link on its revision. If the refresh below fails, the next write or the next ask repairs the card.
-      const written = await deps.agentApi.upsertDocument(p, { ownerKind: "pipeline", ownerId: fn.pipelineId, key: PLAN_DOCUMENT.key, title: PLAN_DOCUMENT.title, body: input.body, summary: input.reason.trim() }, reason === NO_REASON_LINK ? {} : { reason });
+      const written = await deps.agentApi.upsertDocument(p, { ownerKind: "pipeline", ownerId: fn.pipelineId, key: PLAN_DOCUMENT.key, title: PLAN_DOCUMENT.title, baseRevisionId: input.baseRevisionId, body: input.body, summary: input.reason.trim() }, reason === NO_REASON_LINK ? {} : { reason });
       if (fn.optionalPlanning) return written;
       // UX fixes, Task 5: the lead's name for the function waits until the plan is accepted.
       // Teams that test, Task E3: the lead's answer waits here. The person's yes on the plan turns testing on.
       const saveTests = !fn.planAcceptedAt && input.tests !== undefined;
       // The lead's list of hires waits here too. The card that asks the boss shows it.
-      if (input.name || saveTests || hires) await db.update(businessFunctions).set({ ...(input.name ? { planName: input.name } : {}), ...(saveTests ? { testsAsked: input.tests! } : {}), ...(hires ? { planHires: hires } : {}), updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, p.companyId), eq(businessFunctions.id, fn.id)));
+      if (input.name || saveTests || hires) await db.transaction(async tx => {
+        await authorizeMutation(tx, p, { companyId: p.companyId, functionIds: [fn.id] });
+        await tx.update(businessFunctions).set({ ...(input.name ? { planName: input.name } : {}), ...(saveTests ? { testsAsked: input.tests! } : {}), ...(hires ? { planHires: hires } : {}), updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, p.companyId), eq(businessFunctions.id, fn.id)));
+      });
       const rule = fn.planAcceptedAt ? null : await planHold(db, p.companyId, fn.id);
       // Part C4: with no rule, the plan is accepted at once.
-      const acceptedNow = !fn.planAcceptedAt && !rule ? await acceptAtOnce(p.companyId, fn.id) : null;
+      const acceptedNow = !fn.planAcceptedAt && !rule ? await acceptAtOnce(p, fn.id) : null;
       if (rule) {
-        await retryOnLockConflict(() => withOpenRequestAndFunction(db, p.companyId, fn.id, "accept_plan", async (tx, current, open) => {
+        await retryOnLockConflict(() => withOpenRequestAndFunction(db, p, p.companyId, fn.id, "accept_plan", async (tx, current, open) => {
           if (current.optionalPlanning || current.planAcceptedAt || open?.status !== "pending") return;
           const active = await planHold(tx, p.companyId, current.id);
           if (!active) throw new ConflictError("Plan approval rules changed. Read the current rules before continuing.");
@@ -422,13 +428,13 @@ export function createPlanService(deps: PlanServiceDeps) {
       if (fn.planAcceptedAt) throw new ConflictError(`The plan was accepted on ${fn.planAcceptedAt.toISOString().slice(0, 10)}. A revision needs no approval. Revise it with write_plan and give the reason.`, { code: "plan_accepted" });
       const rule = await planHold(db, p.companyId, fn.id);
       if (!rule) {
-        const revisionNumber = await acceptAtOnce(p.companyId, fn.id);
+        const revisionNumber = await acceptAtOnce(p, fn.id);
         if (revisionNumber === null) throw new ConflictError("The plan was accepted already. A revision needs no approval. Revise it with write_plan and give the reason.", { code: "plan_accepted" });
         return { accepted: true, revisionNumber, message: PLAN_ACCEPTED_NOW };
       }
       if (!p.taskId) throw new ValidationError("Ask from a run on the task that writes the plan.", { field: "taskId" });
       const taskId = p.taskId;
-      const request = await retryOnLockConflict(() => withOpenRequestAndFunction(db, p.companyId, fn.id, "accept_plan", async (tx, current, open) => {
+      const request = await retryOnLockConflict(() => withOpenRequestAndFunction(db, p, p.companyId, fn.id, "accept_plan", async (tx, current, open) => {
         if (current.planAcceptedAt) throw new ConflictError("The plan was already accepted.", { code: "plan_accepted" });
         if (open?.status === "change_requested" && open.resolvedAt) {
           const run = await findRun(tx, p.companyId, p.runId);

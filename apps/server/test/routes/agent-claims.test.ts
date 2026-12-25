@@ -82,7 +82,7 @@ describe("claims at the route", () => {
     const run = await startRun(ctx, company.id, intern.id, mine.id);
     // The body may name any owner and the default is filled in by the service, so the boundary is checked where the
     // owner is known rather than at the route: the quarantine holds the output, the boundary says where it may land.
-    const body = { ownerKind: "task", key: "notes", title: "Notes", body: "Findings" };
+    const body = { baseRevisionId: null, ownerKind: "task", key: "notes", title: "Notes", body: "Findings" };
     const outside = await ctx.request("POST", "/api/v1/agents/me/documents", { ...body, ownerId: theirs.id }, boundAgent(intern.apiKey.token, run.id));
     expect(outside.status).toBe(403);
     expect(await outside.json()).toMatchObject({ error: { code: "outside_boundary", message: "Intern is only allowed to work on the tasks you listed for it." } });

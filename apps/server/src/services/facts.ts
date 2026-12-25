@@ -1,3 +1,4 @@
+import { authorizeMutation } from "../auth/run-authority";
 import { refreshWorkMemoryWithin } from "./work-product-memory";
 import { ingestSourceReportWithin, type MetricSourceFor } from "./catalog-source-reader";
 import { and, eq } from "drizzle-orm";
@@ -449,11 +450,17 @@ export function createFactService(deps: FactServiceDeps) {
       if (!binding?.accountId.trim() || (source.accountId && source.accountId !== binding.accountId)
         || (source.capability === "qualified_opportunity" && !(source.qualificationCriterion ?? binding.qualificationCriterion)?.trim())
         || (source.capability === "reconciled_balance" && !Object.keys(source.balanceLedgerForCurrency ?? binding.balanceLedgerForCurrency ?? {}).length)) {
-        if (!meaning.sourceStatus) await db.update(measures).set({ meaning: { ...meaning, sourceStatus: "unconfigured" } }).where(scope);
+        if (!meaning.sourceStatus) await db.transaction(async tx => {
+          await authorizeMutation(tx, { kind: "agent", id: agentId }, { companyId, standing: true });
+          const [current] = await tx.select().from(measures).where(scope).for("update");
+          if (current && isDeepStrictEqual(current.sourceBinding, source) && !current.meaning?.sourceStatus)
+            await tx.update(measures).set({ meaning: { ...meaning, sourceStatus: "unconfigured" } }).where(scope);
+        });
         throw new ValidationError(meaning.missingReason ?? "No authoritative reader is configured for this source and account.");
       }
       const reports = await binding.read();
       return db.transaction(async tx => {
+        await authorizeMutation(tx, { kind: "agent", id: agentId }, { companyId, standing: true });
         const [locked] = await tx.select().from(measures).where(scope).for("update");
         const effective: ConnectorMetricDeclaration = {
           ...source, accountId: binding.accountId,
@@ -472,6 +479,7 @@ export function createFactService(deps: FactServiceDeps) {
 
     async reportCheck(companyId: string, agentId: string, report: ResultCheckReport): Promise<ResultCheckReport> {
       return db.transaction(async (tx) => {
+        await authorizeMutation(tx, { kind: "agent", id: agentId }, { companyId, standing: true });
         const task = await findTask(tx, companyId, report.taskId);
         if (!task?.businessFunctionId || !task.resultOfWorkProductId) throw new NotFoundError("Result check not found.");
         if (task.assigneeKind !== "agent" || task.assigneeId !== agentId || !(await scopeOfCall(tx, companyId, { agentId, taskId: null })).functionIds.includes(task.businessFunctionId)) {
@@ -531,6 +539,7 @@ export function createFactService(deps: FactServiceDeps) {
       }
       const proof = await proofForAgent(companyId, actor, measure, input.value);
       return db.transaction(async (tx) => {
+        await authorizeMutation(tx, actor, { companyId, standing: true });
         const written = await recordWithin(tx, companyId, input, actor, proof.source);
         await settleSetupWithin(tx, companyId, measure, proof, actor);
         return written;
@@ -564,6 +573,7 @@ export function createFactService(deps: FactServiceDeps) {
       const proof = await proofForAgent(companyId, actor, measure, input.value);
       const record: FactRecord = { ...input, measureId: measure.id, taskId: input.taskId, workProductId, value: input.value, dimensions, sampleSize: input.sampleSize, readAt: input.readAt };
       const fact = await db.transaction(async (tx) => {
+        await authorizeMutation(tx, actor, { companyId, standing: true });
         const written = await recordWithin(tx, companyId, record, actor, proof.source);
         await settleSetupWithin(tx, companyId, measure, proof, actor);
         return written;
@@ -637,6 +647,7 @@ export function createFactService(deps: FactServiceDeps) {
       if (!(await findFunction(db, companyId, functionId))) throw new NotFoundError("Business function not found", { companyId, businessFunctionId: functionId });
       await requireLeadWhenAgent(db, companyId, functionId, actor, input.reason);
       const measure = await db.transaction(async (tx) => {
+        await authorizeMutation(tx, actor, { companyId, standing: true });
         const made = await defineWithin(tx, companyId, functionId, input, actor);
         const position = (await repo.listKpis(tx, companyId, functionId)).length;
         await defineKpiWithin(tx, companyId, functionId, { ...kpiOf(made, position), calculation: input.calculation ?? (made.meaning ? { kind: "latest", timezone: made.timezone, unit: made.unit } : null), ...(input.windowDays && { windowDays: input.windowDays }) });
@@ -648,6 +659,7 @@ export function createFactService(deps: FactServiceDeps) {
     async configureSource(companyId: string, functionId: string, input: { measureId: string; sourceBinding: ConnectorMetricDeclaration; reason: string }, actor: RequestActor) {
       await requireLeadWhenAgent(db, companyId, functionId, actor, input.reason);
       return db.transaction(async tx => {
+        await authorizeMutation(tx, actor, { companyId, standing: true });
         const scope = and(eq(measures.companyId, companyId), eq(measures.businessFunctionId, functionId), eq(measures.id, input.measureId));
         const [row] = await tx.select().from(measures).where(scope).for("update");
         if (!row) throw new NotFoundError("Measure not found in this function.");
@@ -665,6 +677,7 @@ export function createFactService(deps: FactServiceDeps) {
     async rename(companyId: string, functionId: string, input: { measureId: string; name: string; reason: string }, actor: RequestActor) {
       await requireLeadWhenAgent(db, companyId, functionId, actor, input.reason);
       return db.transaction(async tx => {
+        await authorizeMutation(tx, actor, { companyId, standing: true });
         const [row] = await tx.update(measures).set({ name: input.name, updatedAt: now(), reason: input.reason })
           .where(and(eq(measures.companyId, companyId), eq(measures.businessFunctionId, functionId), eq(measures.id, input.measureId))).returning();
         if (!row) throw new NotFoundError("Measure not found in this function.");

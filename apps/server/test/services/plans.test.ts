@@ -56,17 +56,17 @@ async function aTeamFromNothing(solutionKey: string = START_FROM_NOTHING.key, wa
   if (northStar) await confirmNorthStar(ctx, companyId, made.businessFunctionId);
   const [team] = await ctx.db.select({ leadAgentId: teams.leadAgentId }).from(teams).where(eq(teams.id, made.teamId));
   const lead = team!.leadAgentId!;
-  const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE)));
+  const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE), eq(tasks.businessFunctionId, made.businessFunctionId)));
   const generated = generateAgentKey();
   await ctx.db.insert(agentApiKeys).values({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f71", companyId, agentId: lead, name: "run", purpose: "run", keyPrefix: generated.prefix, keyHash: generated.hash, claims: ["*"] });
   const run = await startRun(ctx, companyId, lead, planTask!.id);
   const auth = boundAgent(generated.token, run.id);
-  const writePlan = (body: Record<string, unknown>) => ctx.request("POST", "/api/v1/agents/me/plan", { businessFunctionId: made.businessFunctionId, ...body }, auth);
+  const writePlan = async (body: Record<string, unknown>) => ctx.request("POST", "/api/v1/agents/me/plan", { businessFunctionId: made.businessFunctionId, baseRevisionId: (await plan()).document?.currentRevision?.id ?? null, ...body }, auth);
   const requestApproval = () => ctx.request("POST", "/api/v1/agents/me/plan/approval", { businessFunctionId: made.businessFunctionId }, auth);
   const hire = (body: Record<string, unknown>) => ctx.request("POST", "/api/v1/agents/me/hires", body, auth);
   const plan = async () => (await ctx.request("GET", `/api/v1/companies/${companyId}/business-functions/${made.businessFunctionId}/plan`)).json();
   const pipelineId = (await ctx.db.select({ pipelineId: businessFunctions.pipelineId }).from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId)))[0]!.pipelineId!;
-  const writeDocument = (key: string, title: string, body: string) => ctx.request("POST", "/api/v1/agents/me/documents", { ownerKind: "pipeline", ownerId: pipelineId, key, title, body, summary: "Written." }, auth);
+  const writeDocument = async (key: string, title: string, body: string) => ctx.request("POST", "/api/v1/agents/me/documents", { baseRevisionId: (await plan()).document?.currentRevision?.id ?? null, ownerKind: "pipeline", ownerId: pipelineId, key, title, body, summary: "Written." }, auth);
   return { made, lead, planTask: planTask!, auth, writePlan, requestApproval, hire, plan, writeDocument };
 }
 
@@ -328,7 +328,7 @@ describe("the lead writes the plan first", () => {
   it("the prompt of the first run of the lead gives the id of the function in the sections of the function and of the plan", async () => {
     const made = await ctx.services.solutions.instantiate(companyId, START_FROM_NOTHING.key, { name: "Built From A Brief", variables: {}, want: BRIEF, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
     await settleSetup(ctx, companyId, made.businessFunctionId);
-    const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE)));
+    const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE), eq(tasks.businessFunctionId, made.businessFunctionId)));
     await ctx.runtime.tick();
     await ctx.runtime.drain();
     const prompt = ctx.fakeAdapter.calls.find((call) => call.env.FLYWHEEL_TASK_ID === planTask!.id)!.prompt;
@@ -362,7 +362,7 @@ describe("the lead writes the plan first", () => {
   it("lists the skill that says what is normal in the work before the skill of the research, and gives no first look and no strategy document", async () => {
     const made = await ctx.services.solutions.instantiate(companyId, "automate-seo-strategy", { name: "", variables: {}, answers: { "your-site": "https://example.com" }, harness: { kind: "fake", model: null } }, by());
     await settleSetup(ctx, companyId, made.businessFunctionId);
-    const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE)));
+    const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE), eq(tasks.businessFunctionId, made.businessFunctionId)));
     const lines = planTask!.description.split("\n");
     expectFactLines(planTask!.description, "writing-the-first-plan");
     expect(lines.slice(-4)).toEqual(["- Skill: what-is-normal-in-search-traffic", "- Skill: researching-before-the-plan", "- Skill: writing-the-north-star", "- Skill: writing-the-first-plan"]);
@@ -373,7 +373,7 @@ describe("the lead writes the plan first", () => {
   it("lists each delivery of the entry with its kinds", async () => {
     const made = await ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "Battlecards", variables: {}, harness: { kind: "fake", model: null } }, by());
     await settleSetup(ctx, companyId, made.businessFunctionId);
-    const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE)));
+    const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE), eq(tasks.businessFunctionId, made.businessFunctionId)));
     const lines = planTask!.description.split("\n");
     expect(lines).toContain("- Deliveries:");
     expect(lines).toContain("  - Where sellers read (kind team-chat): Publish the card where the people who sell will see it.");
@@ -388,7 +388,7 @@ describe("the lead writes the plan first", () => {
     // The install sets no north star. The plan task opens when the boss confirms one at the end of the discovery.
     expect(await ctx.services.northStars.get(companyId, made.businessFunctionId)).toBeNull();
     await confirmNorthStar(ctx, companyId, made.businessFunctionId);
-    const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE)));
+    const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE), eq(tasks.businessFunctionId, made.businessFunctionId)));
     const lines = planTask!.description.split("\n");
     expect(lines).toContain("- Numbers the entry suggests for the north star:");
     expect(lines).toContain("  - video-views: The lifetime views of one published video as shown in Studio.");
@@ -398,7 +398,7 @@ describe("the lead writes the plan first", () => {
     const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "", variables: {}, harness: { kind: "fake", model: null } }, by());
     await settleSetup(ctx, companyId, made.businessFunctionId);
     await confirmNorthStar(ctx, companyId, made.businessFunctionId);
-    const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE)));
+    const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE), eq(tasks.businessFunctionId, made.businessFunctionId)));
     const lines = planTask!.description.split("\n");
     expect(lines).toContain("- Routines the entry suggests and did not create:");
     expect(lines.filter((line) => /^ {2}- (Report to the boss|Topic backlog|Channel scouting|Comment replies) \((Producer|Researcher|Publisher)\): /.test(line))).toHaveLength(4);
@@ -409,7 +409,7 @@ describe("the lead writes the plan first", () => {
   it("lists no suggested routines for an entry that suggests none", async () => {
     const made = await ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "Battlecards", variables: {}, harness: { kind: "fake", model: null } }, by());
     await settleSetup(ctx, companyId, made.businessFunctionId);
-    const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE)));
+    const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE), eq(tasks.businessFunctionId, made.businessFunctionId)));
     expect(planTask!.description).not.toContain("Routines the entry suggests");
   });
 });
@@ -569,7 +569,7 @@ describe("accepting the plan opens the work", () => {
   async function fromARunWithNoTask(team: Awaited<ReturnType<typeof aTeamFromNothing>>) {
     const run = await startRun(ctx, companyId, team.lead, null, "supervision");
     const auth = boundAgent(team.auth.authorization!.replace("Bearer ", ""), run.id);
-    return (body: Record<string, unknown>) => ctx.request("POST", "/api/v1/agents/me/plan", { businessFunctionId: team.made.businessFunctionId, ...body }, auth);
+    return async (body: Record<string, unknown>) => ctx.request("POST", "/api/v1/agents/me/plan", { businessFunctionId: team.made.businessFunctionId, baseRevisionId: (await team.plan()).document?.currentRevision?.id ?? null, ...body }, auth);
   }
 
   it("moves the waiting card to the new revision when a run with no task writes the plan", async () => {
@@ -600,7 +600,7 @@ describe("accepting the plan opens the work", () => {
     const team = await aTeamFromNothing();
     await team.writePlan({ body: aPlan("one"), reason: "First version." });
     const asked = await (await team.requestApproval()).json();
-    const res = await ctx.request("POST", "/api/v1/agents/me/documents", { ownerKind: "pipeline", ownerId: team.made.pipelineId, key: "plan", title: "Plan", body: aPlan("two"), summary: "The numbers changed." }, team.auth);
+    const res = await ctx.request("POST", "/api/v1/agents/me/documents", { baseRevisionId: (await team.plan()).document.currentRevision.id, ownerKind: "pipeline", ownerId: team.made.pipelineId, key: "plan", title: "Plan", body: aPlan("two"), summary: "The numbers changed." }, team.auth);
     expect(res.status).toBe(200);
     const card = (await team.plan()).request;
     expect(card).toMatchObject({ id: asked.id, status: "pending" });
