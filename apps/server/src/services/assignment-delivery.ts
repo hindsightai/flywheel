@@ -5,7 +5,7 @@ import type { RequestActor } from "../auth/current-actor";
 import { listOpenBlockersForTask } from "../repos/task-relations";
 import { assignmentPhase } from "../repos/runs";
 import { SPEC, REVIEW, type ReviewRecord } from "../repos/assignment-review";
-import { inboxSubjects, agents, routines, routineTriggers, teams, deliverableTypes, businessFunctions, documentRevisions, workProductLookbacks, tasks } from "@hindsightai/db";
+import { taskActivity, inboxSubjects, agents, routines, routineTriggers, teams, deliverableTypes, businessFunctions, documentRevisions, workProductLookbacks, tasks } from "@hindsightai/db";
 import { isNotNull, ne, desc, inArray, notInArray, isNull, or } from "drizzle-orm";
 import { directionHash } from "../repos/assignment-replies";
 export { directionHash } from "../repos/assignment-replies";
@@ -62,7 +62,7 @@ export async function finishAssignment(tx: Executor, task: TaskRow, actor: Reque
     title: item.title, workProductId: item.workProductId, revisionId: item.revisionId, mediaArtifactId: item.mediaArtifactId,
   }] : []);
   if (subject) await notifyDelivery(tx, task, subject.taskId, released, delivery.results.length ? undefined : delivery.spec);
-  if (task.parentTaskId && own.length) await collectResults(tx, task, own, released, delivery.reviewed);
+  if (own.length) await collectResults(tx, task, own, released, delivery.reviewed);
 
 }
 
@@ -133,7 +133,7 @@ export async function deliveryInventory(tx: Executor, task: TaskRow, lock = fals
     const file = asset && { assetId: asset.assetId, sha256: asset.sha256, filename: asset.filename };
     const matches = !requiredMedia || (!!asset && (requiredMedia === "file" || asset.contentType.startsWith(requiredMedia + "/")));
     items.push({
-      key, reference, visible, changed: product.approvedRevisionId !== id, mediaArtifactId: rev?.mediaArtifactId ?? null,
+      key, reference, producerTaskId: product.createdByTaskId, visible, changed: product.approvedRevisionId !== id, mediaArtifactId: rev?.mediaArtifactId ?? null,
       sourceRevisionIds: id ? await sourceIds(tx, task.companyId, id) : [],
       title: product.title,
       workProductId: product.id,
@@ -190,6 +190,14 @@ export async function inspectDelivery(tx: Executor, task: TaskRow, inventory: Aw
   const { spec, items, revisionId } = inventory;
   if (!spec || !revisionId) throw new ConflictError("Missing delivery specification.");
   await verifyOperations(tx, task, spec);
+  const promised = await tx.select({ id: tasks.id, identifier: tasks.identifier, status: tasks.status })
+    .from(tasks).innerJoin(taskActivity, and(eq(taskActivity.companyId, task.companyId),
+      eq(taskActivity.taskId, tasks.id), eq(taskActivity.kind, "created")))
+    .where(and(eq(tasks.companyId, task.companyId), eq(tasks.parentTaskId, task.id), ne(tasks.status, "cancelled"),
+      sql`${taskActivity.data}->>'resultAudience' = 'recipient'`));
+  for (const child of promised)
+    if (child.status !== "done" || !items.some(i => i.reference && i.producerTaskId === child.id && i.readable))
+      throw new ConflictError("Waiting for the promised result from " + child.identifier);
   if (inventory.untracked.length) throw new ConflictError("Resolve untracked assignment results before review.");
   for (const output of spec.outputs) {
     const found = items.filter((i) => i.key === output.key);
@@ -209,7 +217,7 @@ export async function inspectDelivery(tx: Executor, task: TaskRow, inventory: Aw
     specRevisionId: revisionId,
     inventory: items
       .filter((i) => !i.stopped)
-      .map((i) => ({ key: i.key, workProductId: i.workProductId, revisionId: i.revisionId, sha256: i.file?.sha256 ?? null })),
+      .map((i) => ({ key: i.key, ...(i.reference && {reference:true}), workProductId: i.workProductId, revisionId: i.revisionId, sha256: i.file?.sha256 ?? null })),
   };
 }
 
@@ -262,14 +270,25 @@ export async function priorFindings(tx: Executor, companyId: string, functionId:
 
 async function collectResults(tx: Executor, task: TaskRow, own: Awaited<ReturnType<typeof deliveryInventory>>["items"],
   released: Released[], reviewed: boolean) {
-  if (!task.parentTaskId || !task.businessFunctionId || !released.length) return;
-  const [parent] = await tx.select().from(tasks).where(and(eq(tasks.id, task.parentTaskId),
+  if (!task.businessFunctionId || !released.length) return;
+  const [created] = await tx.select({ data: taskActivity.data }).from(tasks)
+    .innerJoin(taskActivity, and(eq(taskActivity.companyId, task.companyId), eq(taskActivity.taskId, tasks.id),
+      eq(taskActivity.kind, "created")))
+    .where(and(eq(tasks.id, task.id), eq(tasks.companyId, task.companyId),
+      isNull(mailRecipient), isNull(tasks.conversationAgentId)));
+  if (!created) return;
+  // A correction belongs to its original recipient even after transfer or detachment.
+  const recipients = await tx.selectDistinct({ id: bindings.taskId }).from(bindings).where(and(
+    eq(bindings.companyId, task.companyId), eq(bindings.bindingKind, "reference"),
+    inArray(bindings.workProductId, released.map(link => link.workProductId))));
+  if (recipients.length > 1) throw new ConflictError("Results have conflicting delivery destinations.");
+  const destination = recipients[0]?.id ?? (created.data.resultAudience === "recipient" ? task.parentTaskId : null);
+  if (!destination) return;
+  const [parent] = await tx.select().from(tasks).where(and(eq(tasks.id, destination),
     eq(tasks.companyId, task.companyId), eq(tasks.businessFunctionId, task.businessFunctionId),
     isNull(tasks.conversationAgentId), isNull(mailRecipient), ne(tasks.status, "cancelled"))).for("update");
-  if (!parent || !(await assignmentPhase(tx, task.companyId, parent.id))) return;
-  const [publicChild] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.id, task.id),
-    eq(tasks.companyId, task.companyId), isNull(mailRecipient), isNull(tasks.conversationAgentId)));
-  if (!publicChild) return;
+  if (!parent || !(await assignmentPhase(tx, task.companyId, parent.id)))
+    throw new ConflictError("The receiving assignment is no longer available.");
   const changed: Released[] = [];
   for (const item of own) {
     const link = released.find(r => r.workProductId === item.workProductId);

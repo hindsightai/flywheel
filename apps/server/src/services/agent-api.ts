@@ -1,6 +1,6 @@
 import { resolveProducer, validateResultWrite, workProductOfCall } from "./result-writer";
 import { producerOf, validateSources } from "../repos/task-results";
-import type { DeliveryAction, DelegationTransfer, TaskReturnMode } from "@hindsightai/shared";
+import type { DeliveryAction, DelegationTransfer, ResultAudience, TaskReturnMode } from "@hindsightai/shared";
 import { findCompanyById, lockCompany } from "../repos/companies";
 import { assignmentPhase } from "../repos/runs";
 import { priorFindings, REVIEW, directionHash, inspectDelivery, type ReviewRecord, SPEC, digest, deliveryInventory, deliveryDocument, type SpecRecord } from "./assignment-delivery";
@@ -156,6 +156,7 @@ export interface CreateTaskInput {
   assigneeAgentId?: string | undefined;
   /** Omitted: a subtask of the bound task; null: a top-level task. */
   parentTaskId?: string | null | undefined;
+  resultAudience?: ResultAudience | undefined;
   returnMode?: TaskReturnMode | undefined;
   priority: number;
   blockedByTaskIds: string[];
@@ -637,7 +638,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         )
           throw new ConflictError("Only the active assignment owner can deliver.");
         await assertItsTeam(p, functionId, tx);
-        const inventory = await deliveryInventory(tx, task);
+        const inventory = await deliveryInventory(tx, task, true);
         const previous = (await deliveryDocument<ReviewRecord>(tx, task, REVIEW))?.value;
         const persist = async (review: ReviewRecord) => {
           await deps.documents.upsertWithin(
@@ -721,6 +722,9 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
             return result;
           }
           const info = await inspectDelivery(tx, task, inventory);
+          const before = previous.inventory.filter(item => item.reference);
+          const now = info.inventory.filter(item => item.reference);
+          if (digest(before) !== digest(now)) throw new ConflictError("Delegated results changed. Request a fresh review.");
           const required = input.requirements;
           if (!required?.length || required.includes("team") !== !!inventory.spec?.agentIds?.length ||
               required.includes("routine") !== !!inventory.spec?.routineIds?.length ||
@@ -1023,6 +1027,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         priority: input.priority,
         assignee: assigneeAgentId ? { kind: "agent", id: assigneeAgentId } : null,
         parentTaskId,
+        ...(input.resultAudience && { resultAudience: input.resultAudience }),
         ...(input.returnMode && { returnMode: input.returnMode }),
         dueDate: null,
         businessFunctionId: input.businessFunctionId ?? moves?.businessFunctionId ?? null,

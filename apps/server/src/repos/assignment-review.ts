@@ -15,6 +15,7 @@ export const ReviewRecord = z.object({
   snapshot: z.string().min(1),
   specRevisionId: z.string().min(1),
   inventory: z.array(z.object({
+    reference: z.boolean().optional(),
     key: z.string().min(1),
     workProductId: z.string().min(1),
     revisionId: z.string().nullable(),

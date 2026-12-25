@@ -1064,6 +1064,8 @@ export function createTaskService(deps: TaskServiceDeps) {
     // The product stage already waits for its own steps. A companion carries
     // a distinct return only when the caller asks for one.
     const stageStep = !!(input.workProductId || extra.workProduct) && !input.delegateResearch;
+    if (input.resultAudience === "recipient" && (!input.parentTaskId || stageStep || input.delegateResearch))
+      throw new ValidationError("A recipient result needs a coordinating assignment and its own production task.");
     const returnMode = input.returnMode ?? (input.parentTaskId && !stageStep ? "parent" : "record");
     if (input.parentTaskId) await lockCompany(tx, companyId);
     const parent = input.parentTaskId ? await validateParent(tx, companyId, [], input.parentTaskId, returnMode === "parent") : null;
@@ -1150,6 +1152,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     await record(tx, companyId, id, actor, {
       kind: "created",
       data: { identifier, status: input.status, priority: input.priority, assignee: assigneeActor, parentTaskId, returnMode,
+        ...(input.resultAudience && { resultAudience: input.resultAudience }),
         ...(actor?.kind === "user" && input.requireAcceptance && { requireAcceptance: true }),
         ...(extra.assignmentMode && { assignmentMode: extra.assignmentMode }),
         ...(extra.directAssignment && { directAssignment: true }),

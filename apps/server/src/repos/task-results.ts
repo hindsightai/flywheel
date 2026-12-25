@@ -1,4 +1,4 @@
-import { taskResults, tasks, workProducts, workProductRevisionSources, documents, type Executor } from "@hindsightai/db";
+import { taskResults, tasks, workProducts, workProductRevisionSources, documents, documentRevisions, type Executor } from "@hindsightai/db";
 import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { REVIEW, SPEC } from "./assignment-review";
 import { ConflictError } from "../errors";
@@ -29,7 +29,12 @@ export async function resultForWrite(tx: Executor, companyId: string, taskId: st
 
 export async function validateSources(tx: Executor, companyId: string, taskId: string, ids: string[]) {
   if (!ids.length) return;
-  const readable = await tx.select({ id: documents.currentRevisionId }).from(documents).where(and(
+  const readable = await tx.select({ id: documents.currentRevisionId }).from(documents)
+    .innerJoin(documentRevisions, and(eq(documentRevisions.id, documents.currentRevisionId),
+      eq(documentRevisions.documentId, documents.id), eq(documentRevisions.companyId, companyId)))
+    .where(and(
+    sql`${documents.sourceTrust}->>'state' is distinct from 'quarantined'`,
+    sql`length(trim(${documentRevisions.body})) > 0`,
     eq(documents.companyId, companyId), eq(documents.ownerKind, "task"), eq(documents.ownerId, taskId),
     notInArray(documents.key, [SPEC, REVIEW]), inArray(documents.currentRevisionId, ids))).for("share");
   if (readable.length !== ids.length) throw new ConflictError("Choose distinct, current source revisions from this task.");
