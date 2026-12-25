@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { announcements, newId, routineTriggers, tasks, taskInboxArchives } from "@hindsightai/db";
-import { asAgent, createCompany, createTask, hireAgent } from "../support/fixtures";
+import { createCompany, createTask, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -71,6 +71,15 @@ describe("the five inbox views", () => {
 });
 
 describe("archiving", () => {
+  it("cannot remove an archive through a different organization", async () => {
+    const other = await createCompany(ctx, { name: "Other", slug: "other" });
+    const task = await createTask(ctx, companyId, { title: "Stock", assignee: { kind: "user", id: ctx.operator.id } });
+    const path = (id: string) => `/api/v1/companies/${id}/tasks/${task.id}/inbox-archive`;
+    expect((await ctx.request("POST", path(companyId))).status).toBe(204);
+    await ctx.request("DELETE", path(other.id));
+    expect(await ctx.db.select().from(taskInboxArchives).where(eq(taskInboxArchives.taskId, task.id))).toHaveLength(1);
+  });
+
   it("is for good, where a dismissal is only until the task changes", async () => {
     const task = (await createTask(ctx, companyId, { title: "Away", assignee: { kind: "user", id: ctx.operator.id } })) as { id: string };
     expect((await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/inbox-archive`)).status).toBe(204);

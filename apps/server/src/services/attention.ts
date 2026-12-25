@@ -140,7 +140,7 @@ export function createAttentionService(deps: AttentionServiceDeps) {
     },
 
     async unarchive(companyId: string, taskId: string, userId: string): Promise<void> {
-      await unarchiveInboxTask(db, taskId, userId);
+      await unarchiveInboxTask(db, companyId, taskId, userId);
     },
 
     async policy(companyId: string, userId: string): Promise<InboxAgentPolicy> {
