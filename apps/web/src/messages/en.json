@@ -3253,6 +3253,10 @@
         "done": "{agent} set a time to come back to {task}",
         "tried": "{agent} tried to set a time to come back to {task}"
       },
+      "transferDelegation": {
+        "done": "{agent} transferred outstanding work to {task}",
+        "tried": "{agent} tried to transfer outstanding work to {task}"
+      },
       "reassignTask": {
         "done": "{agent} reassigned {task}",
         "tried": "{agent} tried to reassign {task}"

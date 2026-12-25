@@ -122,8 +122,12 @@ export function createWakeService(deps: WakeServiceDeps) {
         const pending = await findPendingWakeForTask(tx, input.companyId, input.agentId, input.taskId, { lock: true, dueBy: now });
         // A wake the agent booked for later is its plan for when nothing new comes. This wake is something new, so it
         // runs now and each booked wake is folded into the wake that runs. Folded the other way, a person's answer waited a day.
-        // The server's own nudge brings nothing new, so it leaves a booked wake as it is.
-        if (input.reason !== "continuation") booked = await lockBookedWakesForTask(tx, input.companyId, input.agentId, input.taskId, now);
+        // Resuming an interrupted run or a coordination task does not supersede
+        // a separately scheduled check, even after a crash and retry.
+        const resuming = input.reason === "continuation" || input.reason === "retry" || input.reason === "recovery" ||
+          input.reason === "children_completed" || (input.reason === "cancelled" && !!input.payload?.childTaskId) ||
+          input.reason === "dependency_cleared" || input.payload?.mutation === "stage_entry";
+        if (!resuming) booked = await lockBookedWakesForTask(tx, input.companyId, input.agentId, input.taskId, now);
         // A verification check carries no authority to move a separate publishing action to an earlier time.
         if (!input.payload?.evidenceVerification) booked = booked.filter(w => !w.payload.evidenceVerification);
         // A carry-on is the runtime's own nudge. Any other wake replaces it, so a person's answer or comment keeps its reason.

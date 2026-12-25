@@ -244,7 +244,7 @@ export function skillRoutes(deps: SkillRouteDeps) {
   });
   app.openapi(r.cancelTestRun, async (c) => {
     const { companyId, id, testRunId } = c.req.valid("param");
-    return c.json(await skills.cancelTestRun(companyId, id, testRunId), 200);
+    return c.json(await skills.cancelTestRun(companyId, id, testRunId, await deps.currentActor(c)), 200);
   });
   app.openapi(r.deleteTestRun, async (c) => {
     const { companyId, id, testRunId } = c.req.valid("param");

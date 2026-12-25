@@ -67,7 +67,7 @@ export async function hasBlockingPath(db: Executor, companyId: string, from: str
     ), edges(blocker, blocked) as (
       select task_id, related_task_id from ${taskRelations} where company_id = ${companyId} and kind = 'blocks'
       union all
-      select id, parent_task_id from ${tasks} where company_id = ${companyId} and parent_task_id is not null
+      select id, parent_task_id from ${tasks} where company_id = ${companyId} and return_mode = 'parent'
       union all
       select target.id, wake.task_id from timers wake
       cross join lateral jsonb_array_elements_text(wake.payload->'waitForTaskIds') ref(id)

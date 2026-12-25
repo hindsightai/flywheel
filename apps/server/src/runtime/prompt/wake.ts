@@ -22,7 +22,7 @@ export const WAKE_FACTS: Record<WakeReason, string> = {
   reassigned: "This task was handed to you from another agent.",
   commented: "Someone commented on your task.",
   mentioned: "You were mentioned.",
-  children_completed: "Every subtask of this task is finished.",
+  children_completed: "All required subtasks have finished.",
   continuation: "Your last run ended and did not change the task.",
   dependency_cleared: "A dependency on this task has cleared.",
   reopened: "This task was reopened.",
@@ -84,18 +84,13 @@ function bookedWakeLines(payload: Record<string, unknown>): string[] {
 export function wakeSection(input: PromptInput): string[] {
   const payload = payloadOf(input);
   const lines: string[] = [];
-  // A task this agent filed for another agent closed. The wake binds no task, so the payload names it.
-  const filed = typeof payload.filedTask === "object" && payload.filedTask !== null ? (payload.filedTask as Record<string, unknown>) : null;
-  const filedWords = Array.isArray(payload.filedTasks)
-    ? "Your delegated assignments finished. Check their results together and act only on outstanding obligations.\n" + JSON.stringify(payload.filedTasks)
-    : filed ? `A task you filed ${filed.status === "cancelled" ? "was cancelled" : "is done"}: ${String(filed.identifier ?? "?")} ${JSON.stringify(String(filed.title ?? ""))}.` : null;
   const carryOn = input.wakeReason === "continuation" && payload.carryOn === true ? CARRY_ON_FACT : null;
   const blockedForTheLead = input.wakeReason === "supervision" && input.wake?.by ? BLOCKED_FOR_THE_LEAD_FACT : null;
   const answeredAfterDone = input.wakeReason === "question_answered" && payload.answeredAfterDone === true ? ANSWERED_AFTER_DONE_FACT : null;
   const accountAnswered = input.wakeReason === "question_answered" && typeof payload.accessRequestId === "string" ? ACCOUNT_ANSWERED_FACT : null;
   const confirmedPlanGoal = typeof payload.confirmedNorthStarId === "string" ? "The north star for this plan has been confirmed." : null;
   const capacityAvailable = typeof payload.capacityFunctionId === "string";
-  lines.push("", "## Why you run", (input.wakeReason === "continuation" && capacityAvailable ? "The function has finished-work capacity again." : null) ?? confirmedPlanGoal ?? filedWords ?? carryOn ?? blockedForTheLead ?? answeredAfterDone ?? accountAnswered ?? (Array.isArray(payload.legacyRequests) && payload.legacyRequests.length ? "An inbox request needs an explanation from its owner." : WAKE_FACTS[input.wakeReason]));
+  lines.push("", "## Why you run", (input.wakeReason === "continuation" && capacityAvailable ? "The function has finished-work capacity again." : null) ?? confirmedPlanGoal ?? carryOn ?? blockedForTheLead ?? answeredAfterDone ?? accountAnswered ?? (Array.isArray(payload.legacyRequests) && payload.legacyRequests.length ? "An inbox request needs an explanation from its owner." : WAKE_FACTS[input.wakeReason]));
   if (input.wakeReason === "question_answered" && typeof payload.feedbackTaskId === "string" && typeof payload.feedbackBody === "string") {
     lines.push("Feedback on completed task " + payload.feedbackTaskId + ":", fence(payload.feedbackBody));
   }

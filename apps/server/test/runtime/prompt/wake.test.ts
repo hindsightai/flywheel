@@ -49,10 +49,6 @@ describe("the other texts of a wake", () => {
     expect(section).toContain("Use the early schedule.");
   });
 
-  it("a filed task that closed is 1 fact", () => {
-    expect(sectionNamed(run({ wakePayload: { filedTask: { identifier: "ACME-8", title: "Check the prices", status: "done" } } }), "## Why you run").split("\n")[1]).toBe('A task you filed is done: ACME-8 "Check the prices".');
-  });
-
   it("a change that the boss asked for gives the tool that asks again, as a label", () => {
     expect(sectionNamed(run({ wakePayload: { sentBack: { identifier: "ACME-7", again: "request_review", note: "Add the source." } } }), "## The boss asked for a change").split("\n").slice(1, 4)).toEqual(["The boss asked for a change to ACME-7.", "- The tool that asks again: request_review.", "The boss wrote:"]);
   });
@@ -166,16 +162,6 @@ describe("the page to a lead", () => {
   it("a wake of another reason has no list", () => {
     const prompt = buildRunPrompt({ ...base, wakePayload: { mutation: "create" } }).prompt;
     expect(prompt).not.toContain("What looks stuck");
-  });
-});
-
-describe("a task the agent filed closed", () => {
-  it("gives the task that closed, and no sentence about a subtask that does not exist", () => {
-    const prompt = buildRunPrompt({ ...base, task: null, wakeReason: "children_completed", wakeComments: [], wakePayload: { filedTask: { id: "t9", identifier: "ACME-9", title: "Topic list", status: "done" } } }).prompt;
-    expect(prompt).toContain('## Why you run\nA task you filed is done: ACME-9 "Topic list".');
-    expect(prompt).not.toContain("Every subtask of this task is finished.");
-    const cancelled = buildRunPrompt({ ...base, task: null, wakeReason: "cancelled", wakeComments: [], wakePayload: { filedTask: { id: "t9", identifier: "ACME-9", title: "Topic list", status: "cancelled" } } }).prompt;
-    expect(cancelled).toContain('A task you filed was cancelled: ACME-9 "Topic list".');
   });
 });
 

@@ -26,6 +26,7 @@ it.each([["hindsight", "coding-agent::flywheel"], ["ledger", "coastal-purchasing
       .where(eq(toolCatalogEntries.id, entries.search_records!.id));
     const delegated = await createTask(ctx, company.id, { title: "Research the parent's question", parentTaskId: task.id,
       delegateResearch: true, assignee: { kind: "agent", id: agent.id } }) as { id: string };
+    const finishChild = () => ctx.request("PATCH", `/api/v1/companies/${company.id}/tasks/${delegated.id}`, { status: "done" });
     const [child] = await ctx.db.select().from(tasks).where(eq(tasks.id, delegated.id));
     expect(child?.requiredSource).toEqual({ requestId, question });
     const run = await startRun(ctx, company.id, agent.id, delegated.id);
@@ -41,11 +42,16 @@ it.each([["hindsight", "coding-agent::flywheel"], ["ledger", "coastal-purchasing
     const setupId = await read(resourceId, question);
     await ctx.db.update(accessRequests).set({ status: "connected", lastCheck: { checkedAt: new Date(0).toISOString(), connectionId: connection.id,
       observationRef: setupId, service, observed: resourceId, status: "verified", evidence: "Setup read succeeded" } }).where(eq(accessRequests.id, requestId));
-    expect((await finish()).status).toBe(409);
+    expect((await finishChild()).status).toBe(409);
     await read("demo", question);
     await read(resourceId, "Setup check");
-    expect((await finish()).status).toBe(409);
+    expect((await finishChild()).status).toBe(409);
     await read(resourceId, question);
+    // A valid read proves the answer, but the coordinator also needs the finished research task.
+    const waiting = await finish();
+    expect(waiting.status).toBe(409);
+    expect((await waiting.json()).error.details.outstandingTaskIds).toEqual([delegated.id]);
+    expect((await finishChild()).status).toBe(200);
     const done = await finish();
     expect(done.status, await done.text()).toBe(200);
   });

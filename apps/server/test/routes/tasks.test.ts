@@ -79,7 +79,7 @@ describe("POST .../tasks", () => {
     });
     expect((await post({ title: "Second" })).body.identifier).toBe("ACME-2");
     expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}`)).json()).nextTaskNumber).toBe(3);
-    expect(await activity(body.id)).toEqual([["created", { identifier: "ACME-1", status: "todo", priority: 0, assignee: null }]]);
+    expect(await activity(body.id)).toEqual([["created", { identifier: "ACME-1", status: "todo", priority: 0, assignee: null, parentTaskId: null, returnMode: "record" }]]);
   });
 
   it("allocates unique sequential identifiers under concurrent creates", async () => {
@@ -248,7 +248,7 @@ describe("PATCH .../tasks/{id}", () => {
     expect((await patch(a.id, { parentTaskId: foreign.id })).res.status).toBe(404);
     const moved = await patch(c.id, { parentTaskId: a.id });
     expect(moved.body.parentTaskId).toBe(a.id);
-    expect((await activity(c.id)).slice(1)).toEqual([["parent_changed", { before: b.id, after: a.id }]]);
+    expect((await activity(c.id)).slice(1)).toEqual([["parent_changed", { before: b.id, after: a.id, returnMode: "parent", reason: "Operator changed return destination" }]]);
     const detail = await (await ctx.request("GET", `${base()}/${a.id}`)).json();
     expect(detail.children.map((t: { identifier: string }) => t.identifier)).toEqual([b.identifier, c.identifier]);
   });

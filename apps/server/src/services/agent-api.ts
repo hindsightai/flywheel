@@ -1,7 +1,7 @@
 import { resolveProducer, validateResultWrite, workProductOfCall } from "./result-writer";
 import { producerOf, validateSources } from "../repos/task-results";
-import type { DeliveryAction } from "@hindsightai/shared";
-import { findCompanyById } from "../repos/companies";
+import type { DeliveryAction, DelegationTransfer, TaskReturnMode } from "@hindsightai/shared";
+import { findCompanyById, lockCompany } from "../repos/companies";
 import { assignmentPhase } from "../repos/runs";
 import { priorFindings, REVIEW, directionHash, inspectDelivery, type ReviewRecord, SPEC, digest, deliveryInventory, deliveryDocument, type SpecRecord } from "./assignment-delivery";
 import { productBaselines } from "../repos/owner-decision-baselines";
@@ -18,6 +18,7 @@ import { WORK_PRODUCT_DELIVERABLE_KEY, type AgentDeliverableRead } from "@hindsi
 import type { Actor, AgentInbox, AgentMe, Artifact, AttachedCount, TaskAttachment, DocumentDetail, DocumentEdited, DocumentOwnerKind, QueuedComment, QueuedCommentCreate, Task, TaskCheckout, TaskComment, TaskDetail, WakeupResult, WorkProductDetail, WorkProductList } from "@hindsightai/shared";
 import type { AgentPrincipal, RequestActor } from "../auth/current-actor";
 import { toActor } from "../db/actors";
+import { requireActiveRun } from "../auth/run-authority";
 import { retryOnLockConflict } from "../db/errors";
 import { ConflictError, DomainError, ForbiddenError, NotFoundError, UnauthorizedError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -155,6 +156,7 @@ export interface CreateTaskInput {
   assigneeAgentId?: string | undefined;
   /** Omitted: a subtask of the bound task; null: a top-level task. */
   parentTaskId?: string | null | undefined;
+  returnMode?: TaskReturnMode | undefined;
   priority: number;
   blockedByTaskIds: string[];
   businessFunctionId?: string | undefined;
@@ -266,6 +268,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
 
   /** The parent a create gives the new task: the one the agent names, or the default for its kind. */
   async function parentOfNewTask(p: BoundAgent, input: CreateTaskInput): Promise<string | null> {
+    if (input.returnMode === "parent" && input.parentTaskId === undefined) return p.taskId;
     return input.parentTaskId === undefined ? defaultParentOf(p) : input.parentTaskId;
   }
 
@@ -978,6 +981,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     async createTask(p: BoundAgent, input: CreateTaskInput): Promise<Task> {
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       const parentTaskId = await parentOfNewTask(p, input);
+      if (input.returnMode === "parent" && (!parentTaskId || input.stageKey !== undefined))
+        throw new ValidationError("A required return needs a coordinating task and cannot wait for the next stage.", { field: "returnMode" });
       const moves = await movesOf(p, input, parentTaskId);
       const assigneeAgentId = input.assigneeAgentId;
       if (input.stageKey !== undefined) {
@@ -1018,6 +1023,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         priority: input.priority,
         assignee: assigneeAgentId ? { kind: "agent", id: assigneeAgentId } : null,
         parentTaskId,
+        ...(input.returnMode && { returnMode: input.returnMode }),
         dueDate: null,
         businessFunctionId: input.businessFunctionId ?? moves?.businessFunctionId ?? null,
         workProductId: input.workProductId ?? null,
@@ -1540,6 +1546,22 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       if (outcome.kind === "coalesced") return { wake: outcome.into, run: null, refused: null };
       return { wake: null, run: null, refused: null };
     },
+    async transferDelegation(p: BoundAgent, successorId: string, input: DelegationTransfer) {
+      if (p.taskId !== input.expectedParentTaskId) throw new ForbiddenError("Only the coordinating run can transfer its returns.");
+      for (const taskId of [p.taskId, successorId, ...input.childTaskIds]) await deps.trust.assertInsideBoundary(p, { taskId });
+      return retryOnLockConflict(() => db.transaction(async tx => {
+        await lockCompany(tx, p.companyId);
+        const run = await requireActiveRun(tx, { companyId: p.companyId, agentId: p.agentId, runId: p.runId,
+          ...(p.perRunKey && { leaseKey: p.keyId }) }, "lock");
+        if (run.taskId !== input.expectedParentTaskId) throw new ForbiddenError("This run is no longer the coordinator.");
+        const target = await lockTask(tx, p.companyId, successorId);
+        if (!target) throw new NotFoundError("Successor task not found.");
+        if (target.assigneeKind === "agent" && target.assigneeId && target.assigneeId !== p.agentId)
+          await deps.trust.assertCanAssign(tx, p.companyId, { kind: "agent", id: target.assigneeId });
+        return deps.tasks.transferDelegationWithin(tx, p.companyId, successorId, input, { kind: "agent", id: p.agentId, runId: p.runId });
+      }, { isolationLevel: "serializable" }));
+    },
+
     /** reassign_task: not the bound task, not done/cancelled/in_review; in_progress goes back to todo; the reason is a comment; the new assignee wakes. */
     async reassign(p: BoundAgent, taskId: string, assigneeAgentId: string, reason: string): Promise<Task> {
       if (taskId === p.taskId) throw new ConflictError("Delegate the task you are running on with create_task instead of reassigning it", { code: "reassignment_current_task" });

@@ -128,6 +128,7 @@ const COMPANY: Record<string, string> = {
   block_task: "Marked the task blocked",
   set_dependencies: "Set the task's dependencies",
   schedule_wake: "Scheduled a wake",
+  transfer_delegation: "Transferred outstanding work to another task",
   reassign_task: "Reassigned a task",
   hire_agent: "Hired an agent",
   ask_user_questions: "Asked the boss a question",

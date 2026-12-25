@@ -815,7 +815,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     log: deps.log,
     git: skillGit,
     secrets,
-    tasks: { doneWithin: tasks.doneWithin, createWithin: tasks.createWithin, remove: (companyId, taskId, actor) => tasks.remove(companyId, taskId, actor) },
+    tasks: { cancelWithin: tasks.cancelWithin, doneWithin: tasks.doneWithin, createWithin: tasks.createWithin, remove: (companyId, taskId, actor) => tasks.remove(companyId, taskId, actor) },
     requests: interactions,
     catalog: skillCatalog,
     solutionCatalog: deps.skillSolutionCatalog ?? allSolutionSkills,

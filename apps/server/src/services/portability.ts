@@ -252,6 +252,7 @@ export function createPortabilityService(deps: PortabilityDeps) {
           status: task.status,
           priority: task.priority,
           assigneeSlug: task.assignee?.kind === "agent" ? slugOf(task.assignee.id) : null,
+          returnMode: task.returnMode,
           parentIdentifier: task.parentTaskId ? (identifierOf.get(task.parentTaskId) ?? null) : null,
           dueDate: task.dueDate,
           labels: include.labels ? (await deps.attachments.taskLabels(companyId, task.id)).map((l) => l.name) : [],
@@ -619,7 +620,7 @@ export function createPortabilityService(deps: PortabilityDeps) {
           for (const task of bundle.tasks) {
             const id = taskIdByIdentifier.get(task.identifier);
             const parent = task.parentIdentifier ? taskIdByIdentifier.get(task.parentIdentifier) : undefined;
-            if (id && parent) await deps.tasks.patch(tid, id, { parentTaskId: parent }, actor);
+            if (id && parent) await deps.tasks.patch(tid, id, { parentTaskId: parent, ...(task.returnMode && { returnMode: task.returnMode }) }, actor);
           }
         }
 

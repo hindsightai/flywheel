@@ -7,6 +7,7 @@ const ROUTES = [
   "POST /api/v1/companies/$FLYWHEEL_COMPANY_ID/documents",
   "GET /api/v1/agents/me/inbox",
   "POST /api/v1/agents/me/tasks",
+  "POST /api/v1/agents/me/tasks/<successorTaskId>/transfer-delegation",
   "POST /api/v1/agents/me/plan",
   "POST /api/v1/agents/me/plan/approval",
   "POST /api/v1/agents/me/charter",
@@ -21,7 +22,7 @@ const ROUTES = [
 describe("the API of a run on the HTTP harness", () => {
   const section = () => sectionNamed(buildRunPrompt({ ...base, tools: "http" }).prompt, "## The API of this run");
 
-  it("gives each of the 14 routes", () => {
+  it("gives each of the supported routes", () => {
     for (const route of ROUTES) expect(section(), route).toContain(route);
   });
 

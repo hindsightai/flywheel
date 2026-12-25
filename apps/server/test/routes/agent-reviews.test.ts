@@ -208,6 +208,7 @@ describe("a review answers each check", () => {
     const filed = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Review the draft", assigneeAgentId: analyst.id, workProductId: card.id }, writerKey);
     expect(filed.status, await filed.clone().text()).toBe(201);
     const review = (await filed.json()) as Task;
+    expect(review).toMatchObject({ parentTaskId: drafting.id, returnMode: "record" });
     expect((await ctx.request("PATCH", `${base()}/tasks/${drafting.id}`, { status: "done", resolution: "Drafted." })).status).toBe(200);
     expect((await detailOf(card.id)).stage?.key).toBe("drafted");
 
@@ -282,7 +283,7 @@ describe("a review answers each check", () => {
 
 it("resolves one editable product checkpoint for the stage owner and the chart task, and accepts a chart independently", async () => {
   const { card, review, key } = await aCardInReview();
-  const support = await createTask(ctx, companyId, { title: "Prepare report charts", parentTaskId: review.id, assignee: { kind: "agent", id: writer.id } });
+  const support = await createTask(ctx, companyId, { title: "Prepare report charts", parentTaskId: review.id, returnMode: "record", assignee: { kind: "agent", id: writer.id } });
   const chartKey = await keyOn(writer, support.id);
   const ask = (id: string, headers: Record<string, string>, scope: unknown) =>
     ctx.request("POST", `/api/v1/agents/me/tasks/${id}/request-review`, {

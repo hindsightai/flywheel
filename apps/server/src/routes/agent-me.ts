@@ -1,4 +1,4 @@
-import { DeliveryAction } from "@hindsightai/shared";
+import { DeliveryAction, DelegationTransfer, TaskReturnMode } from "@hindsightai/shared";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { RequiredResearchSource, ReviewScope, RequestMessageDraft, AgentInbox, AgentMe, Artifact, AttachedCount, AttachedDocumentIds, DOCUMENT_MAX_CHARS, DocumentDetail, DocumentEdited, DocumentKey, DocumentOwnerKind, Id, PLAN_DOCUMENT, Slug, Task, TaskAttachment, TaskAttachmentList, TaskCheckout, TaskDetail, TaskPriority, TaskWritten, WakeupResult, AgentDeliverableRead, DeliverableWritePreconditions, WorkProductDetail, WorkProductList } from "@hindsightai/shared";
 import type { Database } from "@hindsightai/db";
@@ -88,6 +88,7 @@ const CreateTaskBody = z.object({
   description: unsetOr(z.string().max(50000), ""),
   assigneeAgentId: unset(Id),
   parentTaskId: Id.nullable().optional(),
+  returnMode: unset(TaskReturnMode),
   priority: unsetOr(TaskPriority, 0),
   blockedByTaskIds: unsetOr(z.array(Id).max(200), []),
   businessFunctionId: unset(Id),
@@ -190,6 +191,16 @@ const requestReviewRoute = createRoute({ method: "post", path: "/api/v1/agents/m
 const blockRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks/{id}/block", tags, summary: "The agent cannot continue: one sentence why; the task becomes blocked and shows it", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: BlockBody } } } }, responses: { 200: { description: "Blocked", content: { "application/json": { schema: Task } } }, 401: errorResponse("No agent key or no run"), 403: errorResponse("Missing claim, or the task is outside the agent's boundary"), 404: errorResponse("Not found"), 409: errorResponse("The task waits for work product capacity") } });
 const dependenciesRoute = createRoute({ method: "put", path: "/api/v1/agents/me/tasks/{id}/dependencies", tags, summary: "Replace the tasks that must finish before this one", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: DependenciesBody } } } }, responses: { 200: { description: "Task with relations", content: { "application/json": { schema: TaskDetail } } }, 401: errorResponse("No agent key or no run"), 403: errorResponse("Missing claim, or the task is outside the agent's boundary"), 404: errorResponse("Not found"), 409: errorResponse("The task waits for work product capacity") } });
 const scheduleWakeRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks/{id}/schedule-wake", tags, summary: "Come back to this task after a delay", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: ScheduleWakeBody } } } }, responses: { 202: { description: "Scheduled", content: { "application/json": { schema: WakeupResult } } }, 401: errorResponse("No agent key or no run"), 403: errorResponse("Missing claim, or the task is outside the agent's boundary"), 404: errorResponse("Not found"), 409: errorResponse("The task waits for work product capacity") } });
+const transferDelegationRoute = createRoute({
+  method: "post", path: "/api/v1/agents/me/tasks/{id}/transfer-delegation", tags,
+  summary: "Move every outstanding return of the running task to its successor",
+  request: { params: IdParam, body: { required: true, content: { "application/json": { schema: DelegationTransfer } } } },
+  responses: {
+    200: { description: "Transferred", content: { "application/json": { schema: z.object({ childTaskIds: z.array(Id) }) } } },
+    401: errorResponse("No agent key or no run"), 403: errorResponse("Not the authorized coordinator"),
+    404: errorResponse("Task not found"), 409: errorResponse("Stale or invalid transfer"),
+  },
+});
 const reassignRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks/{id}/reassign", tags, summary: "Hand a task to another agent with a reason; the new assignee is woken", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: ReassignBody } } } }, responses: { 200: { description: "Reassigned", content: { "application/json": { schema: Task } } }, 401: errorResponse("No agent key or no run"), 403: errorResponse("Missing claim, or the task is outside the agent's boundary"), 404: errorResponse("Task or agent not found"), 409: errorResponse("The bound task, a finished task, or a task in review") } });
 
 export interface AgentMeRouteDeps {
@@ -230,7 +241,7 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
     if (body.stageKey !== undefined && body.workProductId === undefined) throw new ValidationError("Give workProductId with stageKey.", { field: "workProductId" });
     // A step of a work product of its own team is no delegation: the work product names the work.
     const step = body.workProductId !== undefined && (await deps.agentApi.stepOfItsTeam(p, body.workProductId, body.assigneeAgentId));
-    if (!step) await deps.trust.requireClaims(p, ["delegation:tasks:create"]);
+    if (!step || body.returnMode === "parent" || body.delegateResearch) await deps.trust.requireClaims(p, ["delegation:tasks:create"]);
     await deps.trust.assertInsideBoundary(p, { taskId: p.taskId });
     // Check every task named by the delegation against the boundary.
     if (body.parentTaskId) await deps.trust.assertInsideBoundary(p, { taskId: body.parentTaskId });
@@ -343,6 +354,11 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
     await deps.trust.assertInsideBoundary(p, { taskId: c.req.valid("param").id });
     const body = c.req.valid("json");
     return c.json(await deps.agentApi.scheduleWake(p, c.req.valid("param").id, body.delaySec, body.note, body.waitForTaskIds), 202);
+  });
+  app.openapi(transferDelegationRoute, async (c) => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    await deps.trust.requireClaims(p, ["delegation:tasks:assign"]);
+    return c.json(await deps.agentApi.transferDelegation(p, c.req.valid("param").id, c.req.valid("json")), 200);
   });
   app.openapi(reassignRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));

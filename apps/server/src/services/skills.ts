@@ -1,6 +1,6 @@
 import type { RunPolicy } from "../runtime/execution-policy";
 import { assignmentMethod } from "./single-owner";
-import { and, asc, count, desc, eq, inArray, isNotNull, isNull, notExists, notInArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, notExists, sql, type SQL } from "drizzle-orm";
 import {
   agentSkills,
   agents,
@@ -78,7 +78,6 @@ import type { Logger } from "../log";
 import type { InteractionService } from "./interactions";
 import { keptReasonColumnsOf, linkOf, NO_REASON_LINK, reasonColumnsOf, type ReasonColumns } from "./reason-links";
 import type { SkillGit } from "./skill-git";
-import { clearTaskBlockersWithin } from "./blockers";
 import { checkFiles, fileDigest, snapshot, writeSkillVersionWithin } from "./skill-versions";
 export { checkFiles, writeSkillVersionWithin } from "./skill-versions";
 import { acceptCatalogReview, acceptedBase, catalogUpdateAvailable, checkAgentCatalogReview, pendingReview, upgradeCatalogCopy } from "./skill-catalog-upgrades";
@@ -96,7 +95,7 @@ export interface SkillServiceDeps {
   /** The vault: a source names a credential by key and this reads the value, server-side only. */
   secrets: { readValue(companyId: string, key: string): Promise<string | null> };
   /** The task service's own transactional create, for test runs. */
-  tasks: { doneWithin(tx: Executor, companyId: string, taskId: string, reason: string, by: Actor): Promise<boolean>; createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra?: { routineRunId?: string; createdBy?: Actor }): Promise<Task>; remove?(companyId: string, taskId: string, actor: RequestActor): Promise<void> };
+  tasks: { cancelWithin(tx: Executor, companyId: string, taskId: string, by: Actor): Promise<boolean>; doneWithin(tx: Executor, companyId: string, taskId: string, reason: string, by: Actor): Promise<boolean>; createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra?: { routineRunId?: string; createdBy?: Actor }): Promise<Task>; remove?(companyId: string, taskId: string, actor: RequestActor): Promise<void> };
   /** What the shipped catalog holds. The server passes 1 function to each reader. A test passes its own. */
   catalog: SkillCatalog;
   /** The skills every solution ships. A team's copy of one is updated from here. A test passes its own. */
@@ -1727,19 +1726,14 @@ export function createSkillService(deps: SkillServiceDeps) {
       return Promise.all(rows.map((row) => service.settle(row)));
     },
 
-    async cancelTestRun(companyId: string, skillId: string, testRunId: string): Promise<SkillTestRun> {
+    async cancelTestRun(companyId: string, skillId: string, testRunId: string, actor: RequestActor): Promise<SkillTestRun> {
       const [row] = await db.select().from(skillTestRuns).where(and(eq(skillTestRuns.companyId, companyId), eq(skillTestRuns.skillId, skillId), eq(skillTestRuns.id, testRunId))).limit(1);
       if (!row) throw new NotFoundError("Test run not found", { testRunId });
       await db.transaction(async (tx) => {
         const [cancelled] = await tx.update(skillTestRuns).set({ status: "cancelled", finishedAt: now() })
           .where(and(eq(skillTestRuns.id, testRunId), inArray(skillTestRuns.status, ["queued", "running"])))
           .returning({ taskId: skillTestRuns.taskId });
-        if (cancelled?.taskId) {
-          const [closed] = await tx.update(tasks).set({ status: "cancelled", updatedAt: now() })
-            .where(and(eq(tasks.id, cancelled.taskId), notInArray(tasks.status, ["done", "cancelled"])))
-            .returning({ id: tasks.id });
-          if (closed) await clearTaskBlockersWithin(tx, { companyId, taskId: closed.id, resolvedBy: "operator" });
-        }
+        if (cancelled?.taskId) await deps.tasks.cancelWithin(tx, companyId, cancelled.taskId, actor);
       });
       return service.getTestRun(companyId, skillId, testRunId);
     },

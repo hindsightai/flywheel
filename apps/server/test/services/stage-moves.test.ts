@@ -989,3 +989,17 @@ describe("the task of the next stage after a send-back and a move", () => {
     expect(moved.openedTask?.id).toBe(written.id);
   });
 });
+
+it.each([false, true])("resumes the next stage coordinator once and records every cause (dependency %s)", async (dependency) => {
+  const stages = await articleStages();
+  const { workProduct, openedTask } = await anArticle();
+  const next = await aWrittenTask(workProduct.id, stages.get("review")!, editor.id);
+  await ctx.services.tasks.patch(companyId, openedTask!.id, { parentTaskId: next.id }, by());
+  if (dependency) await ctx.services.tasks.addRelation(companyId, openedTask!.id, { kind: "blocks", relatedTaskId: next.id }, by());
+  const res = await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${openedTask!.id}`, { status: "done" });
+  expect(res.status, await res.clone().text()).toBe(200);
+  expect(await wakesOf(next.id)).toHaveLength(1);
+  expect((await taskActivityOf(next.id)).map(a => a.data)).toContainEqual(expect.objectContaining({
+    childTaskId: openedTask!.id, reasons: dependency ? ["stage", "dependency", "children_completed"] : ["stage", "children_completed"],
+  }));
+});

@@ -12,15 +12,6 @@ export type NewTaskRow = typeof tasks.$inferInsert;
 
 export const isClosed = (status: TaskStatus) => status === "done" || status === "cancelled";
 
-export async function hasOpenSuccessor(tx: Executor, source: TaskRow, agentId: string) {
-  const [next] = await tx.select({ id: tasks.id }).from(tasks)
-    .innerJoin(runs, eq(runs.id, tasks.createdByRunId))
-    .where(and(eq(tasks.companyId, source.companyId), eq(runs.companyId, source.companyId),
-      eq(runs.taskId, source.id), eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, agentId),
-      notInArray(tasks.status, ["done", "cancelled"]))).limit(1);
-  return !!next;
-}
-
 /** A running task parks on the production cap until capacity is checked again. */
 export function isAgentCapacityWait(task: Pick<TaskRow, "blockedReasonCode" | "blockedReasonParams"> | null): boolean {
   return task?.blockedReasonCode === "wip_cap" && typeof task.blockedReasonParams?.capacityFunctionId === "string";
@@ -42,6 +33,7 @@ export function toTask(row: TaskRow): Task {
     priority: row.priority,
     assignee: toActor(row.assigneeKind, row.assigneeId),
     parentTaskId: row.parentTaskId,
+    returnMode: row.returnMode,
     dueDate: row.dueDate,
     createdBy: toActor(row.createdByKind, row.createdById),
     completedAt: row.completedAt ? row.completedAt.toISOString() : null,
@@ -87,6 +79,7 @@ export interface TaskChanges {
   assigneeKind?: ActorKind | null;
   assigneeId?: string | null;
   parentTaskId?: string | null;
+  returnMode?: TaskRow["returnMode"];
   dueDate?: string | null;
   completedAt?: Date | null;
   businessFunctionId?: string | null;
@@ -437,12 +430,26 @@ export async function countTasksCreatedByRun(db: Executor, companyId: string, ru
   return row?.n ?? 0;
 }
 
-/** Children that are not done or cancelled (the children gate and the agent inbox). */
+/** Admission, inbox, closure and transfer must use the same obligation set. */
+function openReturns(companyId: string, parentId: string) {
+  return and(eq(tasks.companyId, companyId), eq(tasks.parentTaskId, parentId),
+    eq(tasks.returnMode, "parent"), notInArray(tasks.status, ["done", "cancelled"]));
+}
+
+/** Cancellation retires active obligations. Removal must detach every structural child before FK cleanup. */
+export async function lockChildren(db: Executor, companyId: string, parentId: string, scope: "returns" | "all") {
+  const predicate = scope === "returns" ? openReturns(companyId, parentId) :
+    and(eq(tasks.companyId, companyId), eq(tasks.parentTaskId, parentId));
+  return db.select().from(tasks).where(predicate).orderBy(asc(tasks.id)).for("no key update");
+}
+
+export async function openReturnIds(db: Executor, companyId: string, parentId: string): Promise<string[]> {
+  const rows = await db.select({ id: tasks.id }).from(tasks).where(openReturns(companyId, parentId)).orderBy(asc(tasks.id));
+  return rows.map(row => row.id);
+}
+
 export async function countOpenChildren(db: Executor, companyId: string, parentId: string): Promise<number> {
-  const [row] = await db
-    .select({ n: count() })
-    .from(tasks)
-    .where(and(eq(tasks.companyId, companyId), eq(tasks.parentTaskId, parentId), notInArray(tasks.status, ["done", "cancelled"])));
+  const [row] = await db.select({ n: count() }).from(tasks).where(openReturns(companyId, parentId));
   return row?.n ?? 0;
 }
 

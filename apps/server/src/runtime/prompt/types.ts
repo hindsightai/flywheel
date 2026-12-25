@@ -92,7 +92,7 @@ export interface PromptInput {
     status: TaskStatus;
     priority: number;
     parent: { identifier: string; title: string } | null;
-    children: { identifier: string; title: string; status: TaskStatus }[];
+    children: { identifier: string; title: string; status: TaskStatus; returnMode?: "parent" | "record" }[];
     /** Who wrote the task and when. `by` is null for a task that the server wrote. */
     writtenBy?: { by: string | null; at: string } | undefined;
     /** The work product this task is one step of. Its type, fields, stages and what done does ride with it. */

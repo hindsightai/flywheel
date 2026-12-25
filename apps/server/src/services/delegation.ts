@@ -1,45 +1,52 @@
-import { isClosed } from "../repos/tasks";
 import type { Executor } from "@hindsightai/db";
 import type { RequestActor } from "../auth/current-actor";
+import { ConflictError, ValidationError } from "../errors";
 import * as repo from "../repos/tasks";
 import type { WakeService } from "./wakes";
 
-// An open coordination task owns its children's return, even after reassignment.
-// Lock before counting so concurrent last siblings cannot both miss the return.
-export async function returnDelegation(tx: Executor, wakes: Pick<WakeService, "enqueue">,
-  closed: repo.TaskRow, actor: RequestActor, finish: string, stageHandedOn: boolean) {
-  const { companyId } = closed;
-  const parent = closed.parentTaskId ? await repo.lockTask(tx, companyId, closed.parentTaskId) : null;
-  const reason = closed.status === "cancelled" ? "cancelled" : "children_completed";
-  if (parent?.assigneeKind === "agent" && parent.assigneeId && !isClosed(parent.status)) {
-    if (await repo.countOpenChildren(tx, companyId, parent.id)) return;
-    await wakes.enqueue(tx, { companyId, agentId: parent.assigneeId, taskId: parent.id,
-      reason, detail: finish, requestedBy: actor, payload: { childTaskId: closed.id } });
-    return;
-  }
-  if (stageHandedOn) return;
+type Destination = Pick<repo.TaskRow, "businessFunctionId" | "teamId">;
 
-  // Unbound work and work outliving setup have no active coordination task.
-  if (closed.createdByKind !== "agent" || !closed.createdById) return;
-  if (closed.assigneeKind !== "agent" || !closed.assigneeId || closed.assigneeId === closed.createdById) return;
-  const summary = ({ id, identifier, title, status }: repo.TaskRow) => ({ id, identifier, title, status });
-  let payload: Record<string, unknown> = { filedTask: summary(closed) };
-  if (!closed.workProductId && parent?.assigneeKind === "agent" && parent.assigneeId === closed.createdById) {
-    const group = (await repo.listChildren(tx, companyId, parent.id)).filter(child =>
-      child.createdByKind === "agent" && child.createdById === closed.createdById &&
-      child.assigneeKind === "agent" && child.assigneeId !== closed.createdById && !child.workProductId);
-    if (group.some(child => !isClosed(child.status))) return;
-    if (group.length > 1) payload = { filedTasks: group.map(summary), parentTaskId: parent.id };
+/** Validate while holding the parent's row lock. Structural links alone carry no return. */
+export function checkCoordinator(parent: repo.TaskRow | null, child: Destination) {
+  if (!parent) throw new ValidationError("A required return needs a coordinating task.", { field: "parentTaskId" });
+  if (repo.isClosed(parent.status)) throw new ConflictError("The coordinating task is closed.", { parentTaskId: parent.id });
+  if ((parent.businessFunctionId && child.businessFunctionId && parent.businessFunctionId !== child.businessFunctionId) ||
+      (parent.teamId && child.teamId && parent.teamId !== child.teamId)) {
+    throw new ConflictError("The coordinator must be in the same team and function.", { parentTaskId: parent.id });
   }
-  // A separately assigned successor already carries the handoff.
-  if (await repo.hasOpenSuccessor(tx, closed, closed.createdById)) return;
-  await wakes.enqueue(tx, {
-    companyId,
-    agentId: closed.createdById,
-    taskId: null,
-    reason,
-    detail: `filed:${finish}`,
-    requestedBy: actor,
-    payload,
-  });
+}
+
+/** The caller holds the task lock, also taken when a new obligation is admitted. */
+export async function assertNoOutstandingReturns(tx: Executor, task: repo.TaskRow) {
+  const outstandingTaskIds = await repo.openReturnIds(tx, task.companyId, task.id);
+  if (outstandingTaskIds.length) {
+    throw new ConflictError("Wait for the required tasks or transfer their returns before finishing.", {
+      code: "outstanding_delegation", taskId: task.id, outstandingTaskIds,
+    });
+  }
+}
+
+type Completion =
+  | { kind: "record" | "wait" }
+  | { kind: "resume"; taskId: string }
+  | { kind: "transferred"; taskId: string; via: ("stage" | "dependency")[] };
+
+/** Only a current, locked coordinator can receive a return. A wake is a signal to read the tree. */
+export async function completeDelegation(tx: Executor, wakes: Pick<WakeService, "enqueue">,
+  closed: repo.TaskRow, actor: RequestActor, finish: string,
+  transition: { stageTaskId: string | null; dependencyTaskIds: ReadonlySet<string> }): Promise<Completion> {
+  if (closed.returnMode === "record" || !closed.parentTaskId) return { kind: "record" };
+  const { companyId } = closed;
+  const parent = await repo.lockTask(tx, companyId, closed.parentTaskId);
+  if (!parent || repo.isClosed(parent.status)) return { kind: "record" };
+  if (await repo.countOpenChildren(tx, companyId, parent.id)) return { kind: "wait" };
+  if (parent.assigneeKind !== "agent" || !parent.assigneeId) return { kind: "record" };
+  const via: ("stage" | "dependency")[] = [];
+  if (transition.stageTaskId === parent.id) via.push("stage");
+  if (transition.dependencyTaskIds.has(parent.id)) via.push("dependency");
+  if (via.length) return { kind: "transferred", taskId: parent.id, via };
+  await wakes.enqueue(tx, { companyId, agentId: parent.assigneeId, taskId: parent.id,
+    reason: closed.status === "cancelled" ? "cancelled" : "children_completed",
+    detail: finish, requestedBy: actor, payload: { childTaskId: closed.id } });
+  return { kind: "resume", taskId: parent.id };
 }

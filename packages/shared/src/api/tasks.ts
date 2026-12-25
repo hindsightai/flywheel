@@ -16,6 +16,17 @@ export const TASK_STATUSES = ["triage", "backlog", "scheduled", "todo", "in_prog
 export const TaskStatus = z.enum(TASK_STATUSES);
 export type TaskStatus = z.infer<typeof TaskStatus>;
 
+/** Only parent-mode children hold their coordinator open. A structural link can be independent. */
+export const TaskReturnMode = z.enum(["parent", "record"]);
+export type TaskReturnMode = z.infer<typeof TaskReturnMode>;
+
+export const DelegationTransfer = z.object({
+  expectedParentTaskId: Id,
+  childTaskIds: z.array(Id).min(1),
+  reason: z.string().trim().min(1).max(20000),
+});
+export type DelegationTransfer = z.infer<typeof DelegationTransfer>;
+
 /** Declared in `domain/priority.ts` so `api/interactions.ts` can reach it without importing this module. */
 export { TaskPriority };
 
@@ -50,6 +61,7 @@ const taskShape = {
   priority: TaskPriority,
   assignee: Actor.nullable(),
   parentTaskId: Id.nullable(),
+  returnMode: TaskReturnMode.optional(),
   dueDate: CalendarDate.nullable(),
   createdBy: Actor.nullable(),
   completedAt: z.iso.datetime().nullable(),
@@ -163,7 +175,7 @@ export const TaskSummary = z
 export type TaskSummary = z.infer<typeof TaskSummary>;
 
 /** A child on its parent's page. `waitsFor` lists the open tasks that block it, so the page can name the next one. */
-export const TaskChild = TaskSummary.extend({ waitsFor: z.array(Id) }).meta({ id: "TaskChild" });
+export const TaskChild = TaskSummary.extend({ returnMode: TaskReturnMode.optional(), waitsFor: z.array(Id) }).meta({ id: "TaskChild" });
 export type TaskChild = z.infer<typeof TaskChild>;
 
 /** `created_by` is the resolved current user, never part of the body. The identifier is allocated by the server. */
@@ -181,6 +193,7 @@ const TaskCreateShape = z
     assignee: Actor.nullable().default(null),
     teamId: Id.optional(),
     parentTaskId: Id.nullable().default(null),
+    returnMode: TaskReturnMode.optional(),
     dueDate: CalendarDate.nullable().default(null),
     /** Part 3: the function this work belongs to. */
     businessFunctionId: Id.nullable().default(null),
@@ -208,6 +221,7 @@ export const TaskPatch = z
     priority: TaskPriority.optional(),
     assignee: Actor.nullable().optional(),
     parentTaskId: Id.nullable().optional(),
+    returnMode: TaskReturnMode.optional(),
     dueDate: CalendarDate.nullable().optional(),
     businessFunctionId: Id.nullable().optional(),
     deliverableTypeId: Id.nullable().optional(),
