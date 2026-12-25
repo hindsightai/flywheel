@@ -1,3 +1,5 @@
+import { PREFIX } from "./assignment-review";
+import { mailRecipient } from "./mail-recipient";
 import { openWorkSql, workOutcomeSql } from "./work-outcomes";
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import { finalStageWaits } from "./final-stage-waits";
@@ -157,7 +159,7 @@ export async function tasksOfWorkProducts(db: Executor, companyId: string, workP
       status: tasks.status,
       assigneeKind: tasks.assigneeKind,
       assigneeId: tasks.assigneeId,
-      workProductId: tasks.workProductId,
+      workProductId: workProducts.id,
       workProductStageId: tasks.workProductStageId,
       createdAt: tasks.createdAt,
       completedAt: tasks.completedAt,
@@ -165,10 +167,16 @@ export async function tasksOfWorkProducts(db: Executor, companyId: string, workP
       blockedReasonParams: tasks.blockedReasonParams,
       blockedSince: tasks.blockedSince,
     })
-    .from(tasks)
-    .where(and(eq(tasks.companyId, companyId), inArray(tasks.workProductId, [...workProductIds])))
+    .from(workProducts)
+    .innerJoin(tasks, and(eq(tasks.companyId, companyId), or(
+      eq(tasks.workProductId, workProducts.id),
+      and(eq(tasks.id, workProducts.createdByTaskId), isNull(tasks.workProductId),
+        eq(tasks.businessFunctionId, workProducts.businessFunctionId), isNull(tasks.conversationAgentId),
+        isNull(mailRecipient), sql`${workProducts.externalRef} like ${PREFIX + "%"}`),
+    )))
+    .where(and(eq(workProducts.companyId, companyId), inArray(workProducts.id, [...workProductIds])))
     .orderBy(asc(tasks.createdAt), asc(tasks.id));
-  return rows.map((row) => ({ ...row, workProductId: row.workProductId! }));
+  return rows;
 }
 
 /**

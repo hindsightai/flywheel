@@ -142,14 +142,13 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       reads.factsOfWorkProducts(tx, companyId, ids, factsPer),
       reads.previewsOfWorkProducts(tx, companyId, ids),
     ]);
-    const taskById = new Map(taskRows.map((task) => [task.id, task]));
     const items = rows.map((row): WorkProductListItem => {
       const wp = row.workProduct;
       const mine = taskRows.filter((task) => task.workProductId === wp.id);
       const open = mine.filter((task) => reads.isOpen(task.status));
       // Newest run first, so the first one of this work product is the one that started last.
-      const run = running.find((entry) => entry.taskId !== null && taskById.get(entry.taskId)?.workProductId === wp.id);
-      const runTask = run?.taskId ? taskById.get(run.taskId) : undefined;
+      const run = running.find((entry) => entry.taskId !== null && mine.some(task => task.id === entry.taskId));
+      const runTask = run && mine.find(task => task.id === run.taskId);
       return {
         id: wp.id,
         companyId: wp.companyId,
