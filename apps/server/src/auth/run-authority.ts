@@ -8,8 +8,8 @@ import type { AgentPrincipal, RequestActor } from "./current-actor";
 import { ownershipLockKey } from "../runtime/run-leases";
 import { grantedClaims } from "../services/trust";
 import { lockCompany } from "../repos/companies";
-import { agents, agentApiKeys, businessFunctions, tasks, workProducts, runs, type Database, type Executor, type Tx } from "@hindsightai/db";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { agents, agentApiKeys, agentWakeupRequests, businessFunctions, tasks, workProducts, runs, type Database, type Executor, type Tx } from "@hindsightai/db";
+import { and, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import { ForbiddenError, NotFoundError } from "../errors";
 
 type Origin = { runId: string; companyId: string; agentId: string; leaseKey?: string };
@@ -18,7 +18,7 @@ type Origin = { runId: string; companyId: string; agentId: string; leaseKey?: st
 // outlive admission must hold the run lock in their own mutation transaction.
 export async function requireActiveRun(db: Executor, origin: Origin, mode: "admit" | "lock") {
   const { runId, companyId, agentId, leaseKey } = origin;
-  const query = db.select({ taskId: runs.taskId }).from(runs).where(and(
+  const query = db.select({ taskId: runs.taskId, wakeId: runs.wakeId, invocationSource: runs.invocationSource }).from(runs).where(and(
     eq(runs.id, runId), eq(runs.companyId, companyId), eq(runs.agentId, agentId),
     eq(runs.status, "running"), isNull(runs.cancelRequestedAt),
     leaseKey === undefined ? sql`not exists (select 1 from flywheel.run_worker_leases l where l.run_id = ${runs.id})` : sql`exists (select 1 from flywheel.run_worker_leases l
@@ -68,7 +68,7 @@ type MutationOrigin = AgentPrincipal | RequestActor | null;
 const ids = (values: readonly (string | null | undefined)[]) => [...new Set(values.filter((id): id is string => !!id))].sort();
 const inactive = () => new ForbiddenError("This run is no longer active for this agent", { code: "run_not_active" });
 type LockedOrigin = { agentId: string; companyId: string } & (
-  | { kind: "run"; runId: string; taskId: string | null; leaseKey: string | undefined }
+  | { kind: "run"; lateAnswer: boolean; runId: string; taskId: string | null; leaseKey: string | undefined }
   | { kind: "standing"; runId: null; taskId: null }
 );
 const locks = new WeakMap<Tx, {
@@ -100,7 +100,7 @@ async function lockResources(tx: Executor, target: Target, taskId: string | null
     .where(and(eq(businessFunctions.companyId, companyId), inArray(businessFunctions.id, capacity)))
     .orderBy(businessFunctions.id).for("no key update");
   const rows = related.length ? await tx.select({ ...projection, assigneeId: tasks.assigneeId, assigneeKind: tasks.assigneeKind,
-    status: tasks.status, conversationAgentId: tasks.conversationAgentId }).from(tasks)
+    status: tasks.status, completedAt: tasks.completedAt, conversationAgentId: tasks.conversationAgentId }).from(tasks)
     .where(and(eq(tasks.companyId, companyId), inArray(tasks.id, related))).orderBy(tasks.id).for("update") : [];
   for (const before of snapshot) {
     const after = rows.find(t => t.id === before.id);
@@ -141,6 +141,7 @@ export async function authorizeMutation(tx: Executor, supplied: MutationOrigin, 
     const { origin } = held;
     if (origin.agentId !== agentId || origin.runId !== runId || origin.companyId !== companyId ||
         (principal && (held.keyId !== principal.keyId || origin.taskId !== principal.taskId))) throw inactive();
+    if (origin.kind === "run" && origin.lateAnswer) throw inactive();
     assertDestination(held.destinations, target);
     if (ids(target.taskIds ?? []).some(id => !held.tasks.has(id)) ||
         ids(target.functionIds ?? []).some(id => !held.functions.has(id)))
@@ -178,15 +179,27 @@ export async function authorizeMutation(tx: Executor, supplied: MutationOrigin, 
   const taskId = principal ? principal.taskId : runId ? (await tx.select({ id: runs.taskId }).from(runs)
     .where(and(eq(runs.id, runId), eq(runs.companyId, companyId), eq(runs.agentId, agentId))))[0]?.id ?? null : null;
   const { rows, products, capacity, related } = await lockResources(tx, target, taskId);
-  if (runId) {
-    const run = await requireActiveRun(tx, { companyId, runId, agentId, ...(leaseKey && { leaseKey }) }, "lock");
-    if (run.taskId !== taskId) throw inactive();
-  }
+  const run = runId ? await requireActiveRun(tx, { companyId, runId, agentId, ...(leaseKey && { leaseKey }) }, "lock") : null;
+  if (run && run.taskId !== taskId) throw inactive();
+  let lateAnswer = false;
   const assigned = (row: typeof rows[number]) => row.assigneeKind === "agent" && row.assigneeId === agentId || row.conversationAgentId === agentId;
   if (taskId) {
     const source = rows.find(t => t.id === taskId);
-    if (!source || ["scheduled", "cancelled", "done"].includes(source.status) ||
+    if (!source || ["scheduled", "cancelled"].includes(source.status) ||
         (!assigned(source) && !(target.checkout && !source.assigneeId))) throw inactive();
+    if (source.status === "done") {
+      // A late answer can start new work. It never reopens the source or advances a product.
+      if (!target.createTask || target.createTask.workProductId || !source.completedAt ||
+          !runId || !run?.wakeId || run.invocationSource !== "question_answered") throw inactive();
+      const w = agentWakeupRequests;
+      const [wake] = await tx.select({ payload: w.payload }).from(w).where(and(
+        eq(w.id, run.wakeId), eq(w.runId, runId), eq(w.companyId, companyId), eq(w.agentId, agentId),
+        eq(w.taskId, taskId), eq(w.status, "claimed"), eq(w.reason, "question_answered"),
+        eq(w.requestedByKind, "user"), gte(w.createdAt, source.completedAt),
+      )).for("share");
+      if (wake?.payload.answeredAfterDone !== true) throw inactive();
+      lateAnswer = true;
+    }
   }
   const destinations = new Set(rows.filter(row => agent.permissions.boundary
     ? agent.permissions.boundary.taskIds.includes(row.id) : assigned(row)).map(row => row.id));
@@ -198,7 +211,7 @@ export async function authorizeMutation(tx: Executor, supplied: MutationOrigin, 
       throw new ForbiddenError("Task creation requires a delegation grant.", { code: "missing_claim", claim: "delegation:tasks:create" });
   }
   const origin: LockedOrigin = runId
-    ? { kind: "run", companyId, agentId, runId, taskId, leaseKey }
+    ? { kind: "run", lateAnswer, companyId, agentId, runId, taskId, leaseKey }
     : { kind: "standing", companyId, agentId, runId: null, taskId: null };
   locks.set(tx, { origin, keyId: principal?.keyId, destinations, tasks: new Set(related),
     functions: new Set(capacity), products: new Set(products) });

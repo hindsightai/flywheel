@@ -1213,9 +1213,10 @@ export function createTaskService(deps: TaskServiceDeps) {
       await requireCompany(companyId);
       const { fromPerson, ...rest } = options;
       const write = async (tx: Tx) => {
-        await authorizeMutation(tx, actor, { companyId, taskIds: [input.parentTaskId, ...options.blockedByTaskIds ?? []], functionIds: [input.businessFunctionId], productIds: [input.workProductId], lockCompany: true,
+        const origin = await authorizeMutation(tx, actor, { companyId, taskIds: [input.parentTaskId, ...options.blockedByTaskIds ?? []], functionIds: [input.businessFunctionId], productIds: [input.workProductId], lockCompany: true,
           createTask: { workProductId: input.workProductId, assigneeId: input.assignee?.id } });
-        return createWithin(tx, companyId, input, actor, { ...rest, ...(fromPerson && actor.kind === "user" ? { fromPerson: true } : {}) });
+        const followUp = origin?.kind === "run" && origin.lateAnswer && input.parentTaskId === origin.taskId && !input.returnMode;
+        return createWithin(tx, companyId, followUp ? { ...input, returnMode: "record" } : input, actor, { ...rest, ...(fromPerson && actor.kind === "user" ? { fromPerson: true } : {}) });
       };
       const task = options.blockedByTaskIds?.length
         ? await retryOnLockConflict(() => db.transaction(write, { isolationLevel: "serializable" }))

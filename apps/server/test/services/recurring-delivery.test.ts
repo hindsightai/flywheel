@@ -77,7 +77,7 @@ it.each([
     await lab.services.feedbackRouter.idle();
     expect(await executionForTask(lab.db, id, made.introductionTaskId!)).toEqual({ kind: "standard", skillMode: "standard" });
     const turn = await startRun(lab, id, agentId, made.introductionTaskId!);
-    const doc = await api(turn.id, "documents", { ownerKind: "pipeline", ownerId: made.pipelineId, key: "method",
+    const doc = await api(turn.id, "documents", { ownerKind: "pipeline", ownerId: made.pipelineId, key: "method", baseRevisionId: null,
       title: "Report method", body: direction, summary: "Adopt feedback" });
     await api(turn.id, "feedback-decisions", {
       sourceId: "comment:" + message.id, expectedRevision: 0, changes: [{
