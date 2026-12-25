@@ -1,7 +1,7 @@
 ---
 name: starting-and-ending-a-task
 description: "Open this when you start work on a task, before you do the work. Read here what to read first, how to write the steps of the task, which choices you make yourself, which choices only the boss makes, and what to write before your run ends."
-version: 31
+version: 32
 tags: [doctrine]
 builtIn: true
 ---
@@ -24,7 +24,7 @@ builtIn: true
 
 Keep task-specific material on the task or work product. Use a business-function document only when you can identify a future use across assignments.
 
-Write the thing being produced with `write_deliverable`. Put evidence, analysis and decisions about it on the task or review. Link the revision you checked. A script verdict belongs on its review. A promise from a customer belongs on that customer's collection task.
+Save each independently usable output as a work product. On a delegated or recurring task without a product, use `write_deliverable` with `additionalResult: true`, title, body, note, a new operationId and null baseRevisionId. Edit that same product by ID. Check your work before marking the task done. Completion delivers it inside Flywheel. When your assignment has `save_work_product`, use that tool instead. Keep research inputs, evidence, coordination and verdicts on the task. Link the revision you checked.
 
 Look for an existing reference in "Your business function". A channel style guide or an explanation of payment terms can serve several assignments. Add a reusable finding to that reference with a link to its source. Attach the reference to any task that needs it.
 

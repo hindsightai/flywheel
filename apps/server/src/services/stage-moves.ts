@@ -1,5 +1,4 @@
-import { assignmentPhase } from "../repos/runs";
-import { deliveryDocument, REVIEW, PREFIX, type ReviewRecord } from "./assignment-delivery";
+import { PREFIX, type deliveryInventory } from "./assignment-delivery";
 import { assertOwnerRelease } from "./owner-release";
 import { verifiesAfterHandoff } from "@hindsightai/shared";
 import { refreshWorkMemoryWithin } from "./work-product-memory";
@@ -465,21 +464,20 @@ export function createStageMoves(deps: StageMoveDeps) {
    * A task of the work product is done. With no other open task, and one forward transition from the
    * stage, the work product moves on. Answers null when it does not move.
    */
-  async function afterTaskDoneWithin(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId"> & Partial<Pick<TaskRow, "workProductStageId">>, by: RequestActor | null): Promise<WorkProductOutcome | null> {
-    if(!task.workProductId){
-      const [closed]=await tx.select().from(taskTable).where(and(eq(taskTable.id,task.id),eq(taskTable.companyId,task.companyId)));
-      if(!closed || closed.status!=="done" || !await assignmentPhase(tx,closed.companyId,closed.id)) return null;
-      const review=(await deliveryDocument<ReviewRecord>(tx,closed,REVIEW))?.value;
-      if(review?.status!=="accepted") throw new ConflictError("Missing delivery review.");
-      for(const result of review.inventory){
+  async function afterTaskDoneWithin(tx: Executor, task: TaskRow, by: RequestActor | null,
+    delivery?: { results: Awaited<ReturnType<typeof deliveryInventory>>["items"]; reviewed: boolean },
+  ): Promise<WorkProductOutcome | null> {
+    if (!task.workProductId) {
+      if (!delivery || task.status !== "done") return null;
+      for (const result of delivery.results) {
         const work=await repo.findWorkProduct(tx,task.companyId,result.workProductId,{lock:true});
         if(!result.revisionId || !work || work.createdByTaskId!==task.id || work.externalRef!==PREFIX+result.key ||
-            isOut(work) || work.stopReason || work.finalPolicyId || work.businessFunctionId!==closed.businessFunctionId)
+            isOut(work) || work.stopReason || work.finalPolicyId || work.businessFunctionId!==task.businessFunctionId)
           throw new ConflictError("Delivery state changed for "+result.key);
         const type=await typeOf(tx,task.companyId,work.typeId);
         const graph=await graphOf(tx,type);
         const first=graph?.stages[0];
-        if(type.completedBy!=="internal_assignment" || !graph || !first || first.id!==work.stageId || first.ownerAgentId!==closed.assigneeId)
+        if(type.completedBy!=="internal_assignment" || !graph || !first || first.id!==work.stageId || (delivery.reviewed && first.ownerAgentId!==task.assigneeId))
           throw new ConflictError("Workflow changed for "+result.key);
         const next=forwardOf(graph,first.id);
         const end=next[0];
@@ -487,7 +485,7 @@ export function createStageMoves(deps: StageMoveDeps) {
           throw new ConflictError("This result needs a stage task: "+result.key);
         const outcome=await moveTo(tx,work,type,graph,end,false,by,null,task.id,null,result.revisionId);
         if(!outcome.workProduct.closedAt || outcome.workProduct.sentOutAt || outcome.workProduct.approvedRevisionId!==result.revisionId)
-          throw new ConflictError("Could not close reviewed revision of "+result.key);
+          throw new ConflictError("Could not close the saved revision of "+result.key);
       }
       return null;
     }

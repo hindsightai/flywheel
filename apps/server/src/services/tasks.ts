@@ -559,12 +559,19 @@ export function createTaskService(deps: TaskServiceDeps) {
    * done task wakes nobody, and the payload names the work product and the stages it can go to.
    */
   async function afterWorkProductTaskDone(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor): Promise<boolean> {
-    if (!closed.workProductId && await assignmentPhase(tx, companyId, closed.id)) {
+    if (!closed.workProductId) {
+      if (!closed.businessFunctionId || closed.conversationAgentId) return false;
+      const reviewed = await assignmentPhase(tx, companyId, closed.id);
+      const inventory = await deliveryInventory(tx, closed, true);
+      const results = inventory.items.filter(item => !item.stopped && !item.closed);
+      if (!reviewed && !results.length) return false;
+      if (results.some(item => !item.readable)) throw new ConflictError("Save each result in the required format before finishing.");
+      if (reviewed) {
       const review=(await deliveryDocument<ReviewRecord>(tx,closed,REVIEW))?.value;
       if(review?.status!=="accepted") throw new ConflictError("Delivery review is required before closing.");
-      const inventory=await deliveryInventory(tx,closed,true);
       const current=await inspectDelivery(tx,closed,inventory);
       if(current.snapshot!==review.snapshot) throw new ConflictError("Delivery changed. Request a fresh review.");
+      }
       for(const item of inventory.items){
         if(item.stopped || !item.file) continue;
         try {
@@ -583,7 +590,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       ));
       if (subject && (await relations.listOpenBlockersForTask(tx, companyId, closed.id)).some(b => b.id === subject.taskId))
         throw new ConflictError("The requester paused this assignment.");
-      await deps.moves.afterTaskDoneWithin(tx,closed,actor);
+      await deps.moves.afterTaskDoneWithin(tx, closed, actor, { results, reviewed: !!reviewed });
       if (subject && closed.assigneeId) {
         const deliveredWork = [];
         for (const item of inventory.items) {
@@ -620,7 +627,6 @@ export function createTaskService(deps: TaskServiceDeps) {
       }
       return false;
     }
-    if (!closed.workProductId) return false;
     const move = await deps.moves.afterTaskDoneWithin(tx, closed, actor);
     if (move) return move.openedTask?.assignee?.kind === "agent" && move.workProduct.stageId !== closed.workProductStageId;
     const choice = await choiceAfterDoneWithin(tx, closed);
@@ -905,7 +911,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         return {
           ...repo.toTask(row),
           ...extra,
-          ...(!row.workProductId && row.businessFunctionId && await assignmentPhase(tx, companyId, row.id)
+          ...(!row.workProductId && row.businessFunctionId && !row.conversationAgentId
             ? { results: (await deliveryInventory(tx, row)).items.filter(i => !i.stopped).map(i => ({ id: i.workProductId, title: i.title })) }
             : {}),
           parent: parent ? repo.toTaskSummary(parent) : null,

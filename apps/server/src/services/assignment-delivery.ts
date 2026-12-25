@@ -4,7 +4,6 @@ import { isNotNull, ne, desc, inArray, notInArray, isNull, or } from "drizzle-or
 import { directionHash } from "../repos/assignment-replies";
 export { directionHash } from "../repos/assignment-replies";
 import { mailRecipient } from "../repos/mail-recipient";
-import { assignmentPhase } from "../repos/runs";
 import { createHash } from "node:crypto";
 import { and, eq, asc, sql } from "drizzle-orm";
 import { documents, workProducts, artifacts, assets, type Executor } from "@hindsightai/db";
@@ -157,7 +156,7 @@ export async function resultOrigin(tx: Executor, work: typeof workProducts.$infe
         isNull(mailRecipient),
       ),
     );
-  if (!task || !(await assignmentPhase(tx, task.companyId, task.id))) return undefined;
+  if (!task) return undefined;
   const record = await deliveryDocument<SpecRecord>(tx, task, SPEC);
   const ids = record?.value.spec.outputs.find((o) => PREFIX + o.key === work.externalRef)?.sourceRevisionIds ?? [];
   const sources = ids.length

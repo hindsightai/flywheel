@@ -5,7 +5,7 @@ import {createMailThreads} from "../../src/services/mail-threads";
 import {createMailFeedback} from "../../src/services/mail-feedback";
 import { listCommentsForTask } from "../../src/repos/task-comments";
 import { expectFactLines } from "../support/fact-lines";
-import { FIRST_TASK, boundAgent, startRun, createCompany } from "../support/fixtures";
+import { FIRST_TASK, boundAgent, startRun, createCompany, createTask, hireAgent } from "../support/fixtures";
 import { skillOfTask } from "../../src/repos/function-of-task";
 import { createTestContext, createLegacyWorkflowContext, silentLog, type TestContext } from "../support/harness";
 import { confirmNorthStar, openThePlan, pilotApproved } from "../support/open-the-plan";
@@ -2160,4 +2160,33 @@ it("saves separate inbox results on the team without dispatching more production
     await lab.close();
     await rm(root, { recursive: true, force: true });
   }
+});
+
+it("a specialist saves independent results on a delegated task and completion pins the revisions", async () => {
+  const lab = await createTestContext({}, { databaseSuffix: "delegatedresults" });
+  try {
+    const company = await createCompany(lab);
+    const actor = { kind: "user" as const, id: lab.operator.id };
+    const made = await lab.services.solutions.instantiate(company.id, "start-from-nothing",
+      { want: "Prepare a field kit for new technicians.", name: "Field onboarding", variables: {} }, actor);
+    const author = await hireAgent(lab, company.id, { name: "Technician", title: "Technician", teamId: made.teamId });
+    await lab.db.update(agents).set({ teamId: made.teamId }).where(eq(agents.id, author.id));
+    const job = await createTask(lab, company.id, { title: "Field kit", status: "in_progress",
+      parentTaskId: made.taskIds[0], businessFunctionId: made.businessFunctionId, assignee: { kind: "agent", id: author.id } });
+    const headers = boundAgent(author.apiKey.token, (await startRun(lab, company.id, author.id, job.id)).id);
+    const read = () => lab.db.select().from(workProducts).where(eq(workProducts.createdByTaskId, job.id));
+    for (const title of ["Site map", "Safety checklist"]) {
+      const input = { additionalResult: true, title, body: "Check the gate.", note: "Draft", operationId: newId(), baseRevisionId: null };
+      const write = () => lab.request("PUT", "/api/v1/agents/me/deliverable", input, headers);
+      const result = await write();
+      expect(result.status, await result.clone().text()).toBe(200);
+      expect((await write()).status).toBe(200);
+    }
+    expect(await read()).toHaveLength(2);
+    expect((await read()).every(x => !x.closedAt)).toBe(true);
+    await lab.services.tasks.patch(company.id, job.id, { status: "done" }, actor);
+    const saved = await read();
+    expect(saved.every(x => x.closedAt && !x.sentOutAt && x.approvedRevisionId)).toBe(true);
+    expect(await lab.db.select().from(workProductLookbacks).where(inArray(workProductLookbacks.workProductId, saved.map(x => x.id)))).toHaveLength(2);
+  } finally { await lab.close(); }
 });
