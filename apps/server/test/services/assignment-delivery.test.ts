@@ -15,7 +15,8 @@ import { tmpdir } from "node:os";
 import { ensureAgentWorkDir } from "../../src/runtime/workdir";
 
 it("starts with zero products and resumes from the saved delivery after reopening", async () => {
-  const lab = await createTestContext({}, { databaseSuffix: "delivery" });
+  const instanceDir = await mkdtemp(join(tmpdir(), "delivery-edit-"));
+  const lab = await createTestContext({ instanceDir }, { databaseSuffix: "delivery" });
   try {
     const { id } = await createCompany(lab);
     const made = await lab.services.solutions.instantiate(
@@ -144,7 +145,18 @@ it("starts with zero products and resumes from the saved delivery after reopenin
     await lab.services.tasks.patch(id, task!.id, { status: "todo" }, { ...by, runId: peer.id });
     expect((await lab.services.tasks.get(id, task!.id)).status).toBe("in_progress");
     expect(await assignmentPhase(lab.db, id, task!.id)).toMatchObject({ kind: "owner" });
-    const corrected = await call({ ...save, operationId: newId(), baseRevisionId: a.revisionId, body: "Enter south." }, writer.id);
+    const dir = ensureAgentWorkDir({ instanceDir, companyId: id, taskId: task!.id });
+    const edit = { ...save, body: undefined, path: "correction.md", operationId: newId(), baseRevisionId: a.revisionId };
+    await writeFile(join(dir, edit.path), "Enter south.");
+    const corrected = await call(edit, writer.id);
+    expect((await call(edit, writer.id)).revisionId).toBe(corrected.revisionId);
+    await writeFile(join(dir, edit.path), "Different content");
+    expect((await send(edit, writer.id)).status).toBe(409);
+    await writeFile(join(dir, edit.path), Buffer.from([0xff, 0x00]));
+    expect((await send({ ...edit, operationId: newId(), baseRevisionId: corrected.revisionId }, writer.id)).status).toBe(400);
+    const current = await call({ action: "read_delivery", key: edit.key }, writer.id);
+    expect(current.body).toBe("Enter south.");
+    expect(current.file).toBeNull();
     const pin = async () => (await lab.db.select().from(workProducts).where(eq(workProducts.id, a.workProductId)))[0]!.approvedRevisionId;
     expect(await pin()).toBe(a.revisionId);
     await expect(finish()).rejects.toThrow(/delivery changed/i);
@@ -183,6 +195,7 @@ it("starts with zero products and resumes from the saved delivery after reopenin
     expect(await prior()).toEqual([]);
   } finally {
     await lab.close();
+    await rm(instanceDir, { recursive: true, force: true });
   }
 }, 60000);
 

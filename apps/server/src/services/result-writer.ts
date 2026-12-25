@@ -1,3 +1,4 @@
+import { deliveryInputs } from "@hindsightai/shared";
 import { taskResults as bindings, type Executor } from "@hindsightai/db";
 import { and, eq } from "drizzle-orm";
 import type { AgentPrincipal } from "../auth/current-actor";
@@ -95,4 +96,21 @@ export async function validateResultWrite(tx: Executor, p: Writer, locked: WorkP
     }
   }
   return { binding, correction };
+}
+
+// A workspace path describes transport. A correction cannot replace an
+// existing text document with a downloadable file or change its media policy.
+export function correctionText(filename: string, bytes: Uint8Array) {
+  if (!/\.(md|markdown|txt)$/i.test(filename))
+    throw new ConflictError("Correct the original text using body or a UTF-8 Markdown or plain text file.");
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new ValidationError("The correction must be UTF-8 text.");
+  }
+  const body = deliveryInputs.save_work_product.body.safeParse(text);
+  if (!body.success || !body.data || text.includes("\0"))
+    throw new ValidationError("Use nonempty text within the document size limit.");
+  return body.data;
 }
