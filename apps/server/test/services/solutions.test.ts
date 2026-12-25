@@ -2174,6 +2174,11 @@ it("a specialist saves independent results on a delegated task and completion pi
     const job = await createTask(lab, company.id, { title: "Field kit", status: "in_progress",
       parentTaskId: made.taskIds[0], businessFunctionId: made.businessFunctionId, assignee: { kind: "agent", id: author.id } });
     const headers = boundAgent(author.apiKey.token, (await startRun(lab, company.id, author.id, job.id)).id);
+    const search = () => lab.request("POST", "/api/v1/agents/me/similar-work", { description: "field safety training" }, headers);
+    expect((await search()).status).toBe(403);
+    await lab.db.update(tasks).set({ createdByKind: "agent", createdById: made.agentIds[0]! }).where(eq(tasks.id, job.id));
+    const matches = await search();
+    expect(matches.status, await matches.clone().text()).toBe(200);
     const read = () => lab.db.select().from(workProducts).where(eq(workProducts.createdByTaskId, job.id));
     for (const title of ["Site map", "Safety checklist"]) {
       const input = { additionalResult: true, title, body: "Check the gate.", note: "Draft", operationId: newId(), baseRevisionId: null };

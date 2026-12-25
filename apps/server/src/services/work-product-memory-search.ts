@@ -32,7 +32,7 @@ import { getWorkMemoryPolicy, isWorkMemoryCurrent } from "./work-product-memory"
 
 type Principal = AgentPrincipal & { runId: string };
 type Case = typeof cases.$inferSelect;
-const denied = () => new ForbiddenError("An active assignment for this function's lead or stage owner is required.");
+const denied = () => new ForbiddenError("This search requires a lead, stage owner or active specialist delegated by the lead.");
 
 export async function authorizedWorkAssignment(tx: Executor, principal: Principal) {
   const { companyId, taskId, agentId } = principal;
@@ -50,7 +50,10 @@ export async function authorizedWorkAssignment(tx: Executor, principal: Principa
     .innerJoin(agents, and(eq(agents.teamId, businessFunctions.teamId), eq(agents.companyId, companyId), eq(agents.id, agentId)))
     .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, functionId)));
   if (!fn) throw denied();
-  const lead = (await leadOfFunction(tx, companyId, functionId)) === agentId;
+  const leadId = await leadOfFunction(tx, companyId, functionId);
+  const lead = leadId === agentId;
+  const delegated = !task.workProductId && !task.conversationAgentId && task.status === "in_progress" &&
+    task.businessFunctionId === functionId && task.createdByKind === "agent" && !!leadId && task.createdById === leadId;
   if (task.workProductId) {
     const [work] = await tx
       .select({ stageId: workProducts.stageId })
@@ -64,7 +67,7 @@ export async function authorizedWorkAssignment(tx: Executor, principal: Principa
       );
     if (!work || (!lead && work.stageId !== task.workProductStageId)) throw denied();
   }
-  if (!lead) {
+  if (!lead && !delegated) {
     const [stage] = await tx
       .select({ id: pipelineStages.id })
       .from(pipelineStages)
