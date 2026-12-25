@@ -22,7 +22,7 @@ import { recountFunctionWithin } from "./facts";
 import type { RunService } from "../runtime/runs";
 import { recordFirstPublicationWithin } from "./milestones";
 import { putResultCheckWithin } from "./schedule";
-import { afterDone, changeGoesBackTo, graphOf, isOut, typeOf, waitsForStage, type Graph } from "./stage-graph";
+import { afterDone, changeGoesBackTo, closesInternally, graphOf, isOut, typeOf, waitsForStage, type Graph } from "./stage-graph";
 import { pinCurrentEvidencePolicy, currentCompletionEvidence } from "./work-evidence";
 import { workOutcomeSql } from "../repos/work-outcomes";
 import { noOpenTask, noTaskYet, finalDeliveryRefusal } from "./stage-refusals";
@@ -145,12 +145,14 @@ export function createStageMoves(deps: StageMoveDeps) {
     // The revision selected for delivery carries the decision or policy that authorized it.
     if (isTerminal(graph, stage)) {
       await assertSignOffMedia(tx, workProduct.companyId, workProduct.id, taskId ?? undefined);
-      if (reviewedRevision) {
-        // Internal review selects the exact stored revision. It grants no authority to send it.
-        if (type.completedBy !== "internal_assignment" || workProduct.finalPolicyId || stage.ownerAgentId ||
-            await reads.currentDeliverableRevisionId(tx, workProduct.companyId, workProduct.id) !== reviewedRevision)
-          throw new ConflictError("Internal review no longer matches this result.");
-        await tx.update(workProductsTable).set({ approvedRevisionId: reviewedRevision, deliveryAuthorization: null }).where(eq(workProductsTable.id, workProduct.id));
+      // Internal completion pins the saved version. Only an assignment review supplies an expected revision.
+      const internal = await closesInternally(tx, workProduct, type, stage);
+      if (reviewedRevision && !internal) throw new ConflictError("Internal review no longer matches this result.");
+      if (internal) {
+        const saved = await reads.currentDeliverableRevisionId(tx, workProduct.companyId, workProduct.id);
+        if (reviewedRevision && saved !== reviewedRevision) throw new ConflictError("Internal review no longer matches this result.");
+        if (!saved) throw new ConflictError("Save the result on this work product before finishing.");
+        await tx.update(workProductsTable).set({ approvedRevisionId: saved, deliveryAuthorization: null }).where(eq(workProductsTable.id, workProduct.id));
       } else if (type.isDeliverable && (moving || taskId || !stage.ownerAgentId)) {
         const selected = await deliveryAuthorization(tx, workProduct);
         await tx.update(workProductsTable).set({ approvedRevisionId: selected.revisionId, deliveryAuthorization: selected }).where(eq(workProductsTable.id, workProduct.id));
@@ -161,7 +163,7 @@ export function createStageMoves(deps: StageMoveDeps) {
       if (!stage.ownerAgentId) {
         const gate = await currentCompletionEvidence(tx, entered.companyId, entered);
         if (gate && !gate.accepted && !verifiesAfterHandoff(gate.definition)) return { workProduct: entered, openedTask: null };
-        return goOut(tx, entered, type, stage, by, taskId, reviewedRevision);
+        return goOut(tx, entered, type, stage, by, taskId);
       }
     }
     const written = (await repo.openTasksOf(tx, workProduct.companyId, workProduct.id)).find((task) => task.workProductStageId === stage.id && waitsForStage(task));
@@ -185,9 +187,10 @@ export function createStageMoves(deps: StageMoveDeps) {
   }
 
   /** The work product is out. A PRODUCES type is sent out and reaches `first_published`. A TRACKS type is closed. */
-  async function goOut(tx: Executor, workProduct: repo.WorkProductRow, type: DeliverableTypeRow, stage: repo.StageRow, by: RequestActor | null, taskId: string | null, reviewedRevision?: string): Promise<WorkProductOutcome> {
+  async function goOut(tx: Executor, workProduct: repo.WorkProductRow, type: DeliverableTypeRow, stage: repo.StageRow, by: RequestActor | null, taskId: string | null): Promise<WorkProductOutcome> {
     await assertOwnerRelease(tx, workProduct);
-    if (type.isDeliverable && !reviewedRevision) {
+    const internal = type.completedBy === "internal_assignment" && !workProduct.finalPolicyId;
+    if (type.isDeliverable && !internal) {
       const selected = await deliveryAuthorization(tx, workProduct);
       if (workProduct.approvedRevisionId && workProduct.approvedRevisionId !== selected.revisionId) {
         const [call] = await tx.select({ id: toolInvocations.id }).from(toolInvocations).where(eq(toolInvocations.deliveryWorkProductId, workProduct.id)).limit(1);
@@ -201,7 +204,6 @@ export function createStageMoves(deps: StageMoveDeps) {
     if (refusal) throw new ConflictError(refusal);
     const evidence = await currentCompletionEvidence(tx, workProduct.companyId, workProduct);
     const at = now();
-    const internal = type.completedBy === "internal_assignment" && !workProduct.finalPolicyId;
     if (internal && !workProduct.approvedRevisionId) throw new ConflictError("Save the result on this work product before finishing.");
     const sendsOut = type.isDeliverable && !internal;
     const changes: repo.WorkProductChanges = sendsOut ? { sentOutAt: at } : { closedAt: at };
@@ -421,7 +423,7 @@ export function createStageMoves(deps: StageMoveDeps) {
       }
     }
     const note = input.note?.trim() ? input.note.trim() : null;
-    if (!backward && from && type.isDeliverable && isTerminal(graph, to) && deps.holds) {
+    if (!backward && from && type.isDeliverable && isTerminal(graph, to) && deps.holds && !(await closesInternally(tx, workProduct, type, to))) {
       const candidates = await repo.openTasksOf(tx, input.companyId, workProduct.id);
       const source = candidates.find(task => task.id === input.taskId && task.workProductStageId === from.id)
         ?? candidates.find(task => task.workProductStageId === from.id && !task.waitsForStage);
