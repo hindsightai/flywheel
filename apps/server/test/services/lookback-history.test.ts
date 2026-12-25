@@ -1,3 +1,4 @@
+import { startRun } from "../support/fixtures";
 import { businessFunctions, deliverableTypes, newId, tasks, workProductActivity, workProductLookbackHistory, workProductLookbacks, workProducts } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { manualPublicationEvidence } from "@hindsightai/shared";
@@ -9,7 +10,7 @@ import { setUpArticleStages } from "../support/article-stages";
 
 const t = setUpArticleStages();
 const dispatch = () => dispatchPendingLookbacks(t.ctx.db, t.ctx.services.tasks, t.ctx.services.skills);
-const lead = (taskId: string) => ({ kind: "agent" as const, companyId: t.companyId, agentId: t.writer.id, taskId, runId: newId(), keyId: newId(), claims: [] });
+const lead = async (taskId: string) => ({ kind: "agent" as const, companyId: t.companyId, agentId: t.writer.id, taskId, runId: (await startRun(t.ctx, t.companyId, t.writer.id, taskId)).id, keyId: newId(), claims: [] });
 const current = async () => (await t.ctx.db.select().from(workProductLookbacks))[0]!;
 const history = () => t.ctx.db.select().from(workProductLookbackHistory);
 const enable = () => t.ctx.db.update(businessFunctions).set({ lookbacksEnabled: true, leadAgentId: t.writer.id }).where(eq(businessFunctions.id, t.functionId));
@@ -26,7 +27,7 @@ it("recovers the reviewed handoff from the original report even after the receip
   await t.ctx.db.update(workProductLookbacks).set({ evidenceKey: null, terminalOutcome: "sent_out" });
   await dispatch();
   const oldTask = (await current()).leadTaskId!;
-  const { revisionId: firstReport } = await t.ctx.services.lookbackReports.complete(lead(oldTask), { disposition: "finding",
+  const { revisionId: firstReport } = await t.ctx.services.lookbackReports.complete(await lead(oldTask), { disposition: "finding",
     findings: [{ report: "The team completed the handoff.", sourceRefs: ["work_product:" + work.id], stageIds: [] }] });
   const released = new Date(first.closedAt.getTime() - 1000); // The observed date can be backdated.
   await t.ctx.db.update(deliverableTypes).set({ workMemoryPolicy: { mode: "all", terminals: [
@@ -54,7 +55,7 @@ it("recovers the reviewed handoff from the original report even after the receip
   const [task] = await t.ctx.db.select().from(tasks).where(eq(tasks.id, nextTask));
   for (const source of [proof.row.currentRevisionId, doc.row.currentRevisionId, firstReport, correction]) expect(task?.description).toContain(source);
   expect(task?.description).toContain("The owner confirmed publication after handoff.");
-  await expect(t.ctx.services.lookbackReports.complete(lead(oldTask), { disposition: "no_finding" })).rejects.toThrow();
+  await expect(t.ctx.services.lookbackReports.complete(await lead(oldTask), { disposition: "no_finding" })).rejects.toThrow();
   expect(await current()).toMatchObject({ disposition: null });
 });
 
@@ -64,7 +65,7 @@ it.each(["pending", "delivered"])("preserves a custom service case’s %s findin
   const work = await t.ctx.services.workProducts.create(t.companyId, { typeId: t.ticketTypeId, functionId: t.functionId, title: "Custom service case", fields: {} }, t.by());
   await t.moveTo(work.id, "resolved");
   await dispatch();
-  const finding = (taskId: string, report: string) => t.ctx.services.lookbackReports.complete(lead(taskId), {
+  const finding = async (taskId: string, report: string) => t.ctx.services.lookbackReports.complete(await lead(taskId), {
     disposition: "finding", findings: [{ report, sourceRefs: ["work_product:" + work.id], stageIds: [] }],
   });
   const first = await finding((await current()).leadTaskId!, "The first investigation.");
@@ -109,7 +110,7 @@ it("opens the confirmation source with the handoff, observed and recorded dates 
   const taskId = (await current()).leadTaskId!;
   const [task] = await t.ctx.db.select().from(tasks).where(eq(tasks.id, taskId));
   for (const item of [detail.outcome.handedOverAt, proof.recordedAt, observed, proof.id, doc.currentRevisionId, t.ctx.operator.id]) expect(task?.description).toContain(item);
-  const source = await readLookbackSource(t.ctx.db, lead(taskId), "observation:" + proof.id);
+  const source = await readLookbackSource(t.ctx.db, await lead(taskId), "observation:" + proof.id);
   expect(source.content).toMatchObject({ reporter: "person", actorId: t.ctx.operator.id, revisionId: doc.currentRevisionId, sourceDocumentRevisionId: expect.any(String) });
   expect(task?.description).toContain(source.content.sourceDocumentRevisionId);
   expect(await history()).toHaveLength(0);
@@ -126,7 +127,7 @@ it("rejects a superseded open assignment before dispatch and cancels its origina
     await tx.update(workProducts).set({ closedAt: new Date(Date.now() - 3600_000) }).where(eq(workProducts.id, work.id));
     await captureLookbackWithin(tx, { companyId: t.companyId, id: work.id });
   });
-  await expect(t.ctx.services.lookbackReports.complete(lead(firstTask), { disposition: "no_finding" })).rejects.toThrow();
+  await expect(t.ctx.services.lookbackReports.complete(await lead(firstTask), { disposition: "no_finding" })).rejects.toThrow();
   expect(await dispatch()).toBe(1);
   const [original] = await t.ctx.db.select().from(tasks).where(eq(tasks.id, firstTask));
   expect(original?.status).toBe("cancelled");

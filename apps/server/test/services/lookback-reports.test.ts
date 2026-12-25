@@ -1,3 +1,4 @@
+import { startRun } from "../support/fixtures";
 import { businessFunctions, newId, tasks, workProductLookbacks } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { dispatchPendingLookbacks } from "../../src/services/work-product-lookbacks";
@@ -35,7 +36,7 @@ async function closeArticle() {
     agentId: t.writer.id,
     companyId: t.companyId,
     taskId: receipt!.leadTaskId!,
-    runId: newId(),
+    runId: (await startRun(t.ctx, t.companyId, t.writer.id, receipt!.leadTaskId!)).id,
     keyId: newId(),
     claims: [],
   };

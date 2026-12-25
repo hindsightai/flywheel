@@ -1,11 +1,12 @@
-import { REVIEW } from "../repos/assignment-review";
+import { assignmentPhase } from "../repos/runs";
+import { REVIEW, type ReviewRecord } from "../repos/assignment-review";
 import { agents, routines, routineTriggers, teams, deliverableTypes, businessFunctions, documentRevisions, workProductLookbacks, tasks } from "@hindsightai/db";
 import { isNotNull, ne, desc, inArray, notInArray, isNull, or } from "drizzle-orm";
 import { directionHash } from "../repos/assignment-replies";
 export { directionHash } from "../repos/assignment-replies";
 import { mailRecipient } from "../repos/mail-recipient";
 import { createHash } from "node:crypto";
-import { and, eq, asc, sql } from "drizzle-orm";
+import { and, eq, asc, sql, like } from "drizzle-orm";
 import { documents, workProducts, artifacts, assets, type Executor } from "@hindsightai/db";
 import type { DeliverySpecV1 } from "@hindsightai/shared";
 import { ConflictError } from "../errors";
@@ -28,6 +29,47 @@ export async function deliveryDocument<T>(tx: Executor, task: TaskRow, key: stri
   const rev = await findRevisionById(tx, task.companyId, doc.currentRevisionId);
   if (!rev) throw new ConflictError("Missing delivery record");
   return { revisionId: rev.id, value: JSON.parse(rev.body) as T };
+}
+
+// Task detail only needs links. Do not load or parse delivery contracts,
+// bodies, or media files when someone opens a task.
+export function taskResults(tx: Executor, task: TaskRow) {
+  return tx.select({ id: workProducts.id, title: workProducts.title }).from(workProducts)
+    .where(and(eq(workProducts.companyId, task.companyId), eq(workProducts.createdByTaskId, task.id),
+      like(workProducts.externalRef, PREFIX + "%"), isNull(workProducts.stopReason)))
+    .orderBy(asc(workProducts.id));
+}
+
+export async function prepareDelivery(tx: Executor, task: TaskRow, openFile?: (id: string) => Promise<ReadableStream<Uint8Array>>) {
+  const reviewed = !!(await assignmentPhase(tx, task.companyId, task.id));
+  if (!reviewed && !(await taskResults(tx, task)).length) return null;
+  const inventory = await deliveryInventory(tx, task, true);
+  const results = inventory.items.filter(item => !item.stopped && !item.closed);
+  if (!reviewed && !results.length) return null;
+  if (results.some(item => !item.readable)) throw new ConflictError("Save each result in the required format before finishing.");
+  if (reviewed) {
+    const review = (await deliveryDocument<ReviewRecord>(tx, task, REVIEW))?.value;
+    if (review?.status !== "accepted") throw new ConflictError("Delivery review is required before closing.");
+    const current = await inspectDelivery(tx, task, inventory);
+    if (current.snapshot !== review.snapshot) throw new ConflictError("Delivery changed. Request a fresh review.");
+  }
+  for (const item of results) {
+    if (!item.file) continue;
+    try {
+      if (!openFile) throw new Error("Missing file store");
+      const reader = (await openFile(item.file.assetId)).getReader();
+      const hash = createHash("sha256");
+      for (;;) {
+        const part = await reader.read();
+        if (part.done) break;
+        hash.update(part.value);
+      }
+      if (hash.digest("hex") !== item.file.sha256) throw new Error("File changed");
+    } catch {
+      throw new ConflictError("Restore the reviewed file for " + item.key);
+    }
+  }
+  return { results, reviewed, spec: inventory.spec };
 }
 
 export async function deliveryInventory(tx: Executor, task: TaskRow, lock = false) {
