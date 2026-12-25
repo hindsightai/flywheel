@@ -31,7 +31,7 @@ export const deliveryInputs = {
     decision: z.enum(["accept", "changes"]),
     requirements: z.array(z.enum(["outputs", "team", "routine"])).min(1).optional()
       .describe("Required to accept. Identify every requested result from the original request independently of the inventory. Team means staffed, routine means continuing operation."),
-    affectedKeys: z.array(key).min(1).optional().describe("For changes, list all saved result keys with material defects. Omit for setup alone."),
+    affectedKeys: z.array(key).min(1).optional().describe("Saved result keys with material defects, absent for setup alone."),
     assessment: text.describe("Consolidated findings, at most 2,000 characters."),
   },
   set_delivery_spec: { ...write, spec: DeliverySpecV1, reason: text.max(500) },
