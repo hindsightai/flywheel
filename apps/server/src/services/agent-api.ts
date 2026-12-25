@@ -1,6 +1,6 @@
 import { authorizeMutation, mutationTransaction, revokeTaskRuns } from "../auth/run-authority";
 import { resolveProducer, validateResultWrite, workProductOfCall } from "./result-writer";
-import { producerOf, validateSources } from "../repos/task-results";
+import { producerOf, sourceIds, validateSources } from "../repos/task-results";
 import type { DeliveryAction, DelegationTransfer, ResultAudience, TaskReturnMode } from "@hindsightai/shared";
 import { findCompanyById } from "../repos/companies";
 import { assignmentPhase } from "../repos/runs";
@@ -371,12 +371,24 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
 
 
 
-  /** The work product a deliverable call names, else the work product of the run's task. */
+  async function visibleProduct(p: AgentPrincipal, id: string, pin: string | null) {
+    const detail = await deps.workProducts.get(p.companyId, id);
+    if (!pin) return detail;
+    const document = detail.deliverable;
+    const selected = document?.revisions.find(revision => revision.id === pin);
+    if (!document || !selected) throw new ConflictError("Referenced revision is missing.");
+    const revision = await deps.documents.revision(p.companyId, document.documentId, selected.number);
+    if (revision.id !== pin) throw new ConflictError("Referenced revision changed.");
+    return { ...detail, deliverable: { ...document, body: revision.body, revisions: [selected] } };
+  }
+
   /** What `read_deliverable` and `write_deliverable` answer. A revision number shows that version's body. */
-  async function deliverableOf(p: AgentPrincipal, product: { id: string; createdByTaskId: string | null }, revision?: number): Promise<DeliverableRead> {
+  async function deliverableOf(p: AgentPrincipal, product: { id: string; createdByTaskId: string | null }, revision?: number, pin: string | null = null): Promise<DeliverableRead> {
     const workProductId = product.id;
-    const detail = await deps.workProducts.get(p.companyId, workProductId);
+    const detail = await visibleProduct(p, workProductId, pin);
     const deliverable = detail.deliverable;
+    if (pin && revision !== undefined && revision !== deliverable?.revisions[0]?.number)
+      throw new NotFoundError("Revision not found");
     const currentRevisionId = deliverable?.revisions[0]?.id ?? null;
     const sameTeam = (await functionsOfItsTeam(db, p.companyId, p.agentId)).includes(detail.function.id);
     const decisions = sameTeam ? await productBaselines(db, p.companyId, workProductId) : [];
@@ -400,6 +412,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     if (!locked) throw new NotFoundError("Work product not found");
     await assertItsTeam(p, locked.businessFunctionId, tx);
     const { binding, correction } = await validateResultWrite(tx, p, locked, input.declared?.key, !!input.body?.trim() && !handover);
+    if (binding && handover && handover.taskId !== binding.taskId)
+      throw new ConflictError("Hand over this result from its producer task.");
     if (binding?.mode !== "assignment") await assertMay(p, locked, "writes its deliverable", tx);
     if (locked.stopReason) throw new ConflictError("The server wrote no version. That work product is stopped.", { code: "work_product_stopped", workProductId: workProduct.id, stopReason: locked.stopReason });
     const doc = await findDocumentByOwnerKey(tx, p.companyId, "work_product", locked.id, WORK_PRODUCT_DELIVERABLE_KEY);
@@ -415,9 +429,15 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     const [previous] = doc ? await tx.select().from(documentWriteOperations).where(and(eq(documentWriteOperations.documentId, doc.id),
       eq(documentWriteOperations.agentId, p.agentId), eq(documentWriteOperations.operationId, input.operationId))) : [];
     if (previous) {
-      if (previous.fingerprint !== fingerprint) throw new ConflictError("That operationId was already used for a different write.", { currentRevisionId });
+      // The receipt identifies a revision. Its ordered source edges are immutable,
+      // including for receipts created before evidence was added to the workflow.
+      const changedSources = input.declared && JSON.stringify(input.declared.sourceRevisionIds) !==
+        JSON.stringify(await sourceIds(tx, p.companyId, previous.revisionId));
+      if (previous.fingerprint !== fingerprint || changedSources) throw new ConflictError("That operationId was already used for a different write.", { currentRevisionId });
       return previous;
     }
+    if (binding && !correction && (locked.closedAt || locked.sentOutAt || locked.finalPolicyId || locked.deliveryAuthorization))
+      throw new ConflictError("This result requires its original delivery workflow.");
     await assertDeliverableBase(tx, currentRevisionId, input.baseRevisionId);
     if (correction && (!currentRevisionId ||
         (await findRevisionById(tx, p.companyId, currentRevisionId))?.mediaArtifactId))
@@ -1298,7 +1318,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     },
 
     async getWorkProduct(p: AgentPrincipal, id: string): Promise<WorkProductDetail> {
-      return deps.workProducts.get(p.companyId, id);
+      const { pin } = await workProductOfCall(db, p, id);
+      return visibleProduct(p, id, pin);
     },
 
     /**
@@ -1306,8 +1327,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
      * only what it changes. The identity value names the work product, so it does not change.
      */
     async updateWorkProduct(p: BoundAgent, id: string, input: { title?: string | undefined; fields?: Record<string, unknown> | undefined; expectedVersion?: number | undefined }): Promise<WorkProductDetail> {
-      const workProduct = await findWorkProduct(db, p.companyId, id);
-      if (!workProduct) throw new NotFoundError("Work product not found", { workProductId: id });
+      const { workProduct } = await workProductOfCall(db, p, id);
       await assertItsTeam(p, workProduct.businessFunctionId);
       if (workProduct.sentOutAt || workProduct.closedAt) throw new ConflictError("That work product is finished. Its fields do not change.", { workProductId: id });
       let fields: Record<string, unknown> | undefined;
@@ -1325,8 +1345,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
 
     /** `read_deliverable`: the work product's deliverable document and its versions, newest first. */
     async readDeliverable(p: AgentPrincipal, input: { workProductId?: string | undefined; revision?: number | undefined }): Promise<DeliverableRead> {
-      const workProduct = await workProductOfCall(db, p, input.workProductId);
-      return deliverableOf(p, workProduct, input.revision);
+      const { workProduct, pin } = await workProductOfCall(db, p, input.workProductId);
+      return deliverableOf(p, workProduct, input.revision, pin);
     },
 
     /**
@@ -1334,17 +1354,16 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
      * stage owner and an agent with an open task of the work product write it. The note says what changed.
      */
     async writeDeliverable(p: BoundAgent, input: WriteDeliverableInput): Promise<DeliverableRead> {
-      if (p.taskId && await assignmentPhase(db,p.companyId,p.taskId))
-        throw new ConflictError("Use save_work_product on this assignment.");
-      const explicit = input.additionalResult ? null : await workProductOfCall(db, p, input.workProductId);
       const { receipt, target } = await mutationTransaction(db, async tx => {
-        await authorizeMutation(tx, p, { companyId: p.companyId, productIds: [explicit?.id] });
-        let target = explicit;
+        await authorizeMutation(tx, p, { companyId: p.companyId, productIds: [input.workProductId] });
+        const task = p.taskId ? await lockTask(tx, p.companyId, p.taskId) : null;
+        if (p.taskId && !task) throw new NotFoundError("Task not found");
+        if (task && await assignmentPhase(tx, p.companyId, task.id))
+          throw new ConflictError("Use save_work_product on this assignment.");
+        let target = input.additionalResult ? null : (await workProductOfCall(tx, p, input.workProductId)).workProduct;
         if (!target) {
-          if (!p.taskId || input.workProductId || input.baseRevisionId !== null || !input.title?.trim() || !input.operationId)
+          if (!task || input.workProductId || input.baseRevisionId !== null || !input.title?.trim() || !input.operationId)
             throw new ValidationError("Create an additional result with a title, a new operationId, null baseRevisionId and no workProductId.");
-          const task = await lockTask(tx, p.companyId, p.taskId);
-          if (!task) throw new NotFoundError("Task not found");
           const inbox = !task.workProductId && task.conversationAgentId === p.agentId;
           const primary = task.workProductId && await findWorkProduct(tx, p.companyId, task.workProductId, { lock: true });
           const producer = !task.workProductId && !task.conversationAgentId && task.businessFunctionId;

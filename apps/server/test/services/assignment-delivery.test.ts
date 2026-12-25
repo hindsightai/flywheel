@@ -68,6 +68,13 @@ it("starts with zero products and resumes from the saved delivery after reopenin
     };
     const [a, b] = await Promise.all([call(save), call(save)]);
     expect(a.revisionId).toBe(b.revisionId);
+    const source = await lab.services.documents.create(id,
+      { ownerKind: "task", ownerId: task!.id, title: "Source", key: "source", body: "North gate" },
+      { kind: "user", id: lab.operator.id });
+    const changed = await call({ ...setup, operationId: newId(), baseRevisionId: plan.revisionId,
+      spec: { ...spec, outputs: outputs.map(output => ({ ...output, sourceRevisionIds: [source.currentRevision.id] })) } });
+    expect((await send(save)).status).toBe(409);
+    await call({ ...setup, operationId: newId(), baseRevisionId: changed.revisionId });
     const [product] = await lab.db.select().from(workProducts).where(eq(workProducts.id, a.workProductId));
     expect(product!.externalRef).toBeNull();
     // An external identifier must not change membership or grant editing rights.

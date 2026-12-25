@@ -2112,6 +2112,19 @@ it("saves separate inbox results on the team without dispatching more production
     );
     expect(created.status, await created.clone().text()).toBe(201);
     const workProductId = (await created.json()).id;
+    const other = await lab.services.mail.compose(company.id, lab.operator.id, {
+      agentId, subject: "Other thread", body: "Prepare a separate checklist.", deliveryKey: newId(),
+    });
+    const outsider = boundAgent(key.token, (await startRun(lab, company.id, agentId, other.id)).id);
+    const path = "/api/v1/agents/me/deliverable?workProductId=" + (await response.json()).workProductId;
+    expect((await lab.request("GET", path, undefined, headers)).status).toBe(200);
+    expect.soft((await lab.request("GET", path, undefined, outsider)).status).toBe(404);
+    const productPath = "/api/v1/agents/me/work-products/" + workProductId;
+    expect.soft((await lab.request("GET", productPath, undefined, outsider)).status).toBe(404);
+    expect.soft((await lab.request("PATCH", productPath, { title: "Wrong thread" }, outsider)).status).toBe(404);
+    const foreignWrite = await lab.request("PUT", "/api/v1/agents/me/deliverable",
+      { workProductId, body: "Wrong thread", note: "Draft", operationId: newId(), baseRevisionId: null }, outsider);
+    expect(foreignWrite.status).toBe(404);
     const dir = agentWorkDir({ instanceDir, companyId: company.id, taskId });
     await mkdir(dir, { recursive: true });
     try {
@@ -2269,6 +2282,18 @@ it("a specialist saves independent results on a delegated task and completion pi
     const version = (await corrected.json()).bodyRevisionId;
     expect(version).not.toBe(first.approvedRevisionId);
     expect((await revise(correctionHeaders)).status).toBe(200);
+    const reader = await startRun(lab, company.id, lead, parentId);
+    const pinned = (suffix = "") => lab.request("GET", "/api/v1/agents/me/deliverable?workProductId=" + first.id + suffix,
+      undefined, boundAgent(leadKey.token, reader.id));
+    expect.soft(await (await pinned()).json()).toMatchObject({
+      bodyRevisionId: first.approvedRevisionId,
+      deliverable: { body: "Check the gate.", revisions: [{ id: first.approvedRevisionId }] },
+    });
+    const detail = await lab.request("GET", "/api/v1/agents/me/work-products/" + first.id,
+      undefined, boundAgent(leadKey.token, reader.id));
+    expect.soft((await detail.json()).deliverable.body).toBe("Check the gate.");
+    expect((await pinned("&revision=2")).status).toBe(404);
+    await finishRun(lab, reader.id);
     expect((await read()).find(w => w.id === first.id)?.approvedRevisionId).toBe(first.approvedRevisionId);
     await lab.services.tasks.patch(company.id, job.id, { status: "done" }, actor);
     expect(await read()).toHaveLength(2);
