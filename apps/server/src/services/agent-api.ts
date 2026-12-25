@@ -1,7 +1,7 @@
 import { notifyDeliveryGap } from "./delivery-receipt";
 import { beginReview, requestCorrections } from "./delivery-review";
 import { authorizeMutation, mutationTransaction, revokeTaskRuns } from "../auth/run-authority";
-import { resolveProducer, validateResultWrite, workProductOfCall } from "./result-writer";
+import { correctionText, resolveProducer, validateResultWrite, workProductOfCall } from "./result-writer";
 import { producerOf, sourceIds, validateSources } from "../repos/task-results";
 import type { DeliveryAction, DelegationTransfer, ResultAudience, TaskReturnMode } from "@hindsightai/shared";
 import { findCompanyById } from "../repos/companies";
@@ -646,7 +646,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         as: "deliverable",
         deliverableTypeId: type.id,
       });
-      return { ...staged, path, kind: artifactKindFor(contentType), namesHash: type.fields.some((f) => f.name === "sha256") };
+      return { ...staged, path, asText: () => correctionText(filename, bytes), kind: artifactKindFor(contentType), namesHash: type.fields.some((f) => f.name === "sha256") };
     };
     const file = input.action === "save_work_product" && input.path ? await prepare(input.path) : null;
     try {
@@ -791,12 +791,13 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
           await setSpec({ spec: input.initialSpec, baseRevisionId: null, operationId: input.operationId, reason: "Initial delivery" });
         const target = await resolveProducer(tx, deps.workProducts, p, taskId, functionId, type.id, input.key, input.title);
         if (target.finalPolicyId) throw new ConflictError("Use the configured review workflow.");
+        const inline = target.closedAt && !type.deliverableMedia && file ? file.asText() : input.body;
         const receipt = await writeDeliverableWithin(
           tx,
           p,
           target,
-          { ...input, body: input.body ?? input.description, declared: expected },
-          file ? { file, title: input.title, taskId } : undefined,
+          { ...input, body: inline ?? input.description, declared: expected },
+          file && !inline ? { file, title: input.title, taskId } : undefined,
         );
         if (target.title !== input.title)
           await tx
