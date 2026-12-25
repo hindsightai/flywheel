@@ -230,6 +230,7 @@ const PLAN_HAS_ITS_OWN_TOOL = "edit_document does not change the plan. The team 
 const HIDDEN_TEXT_IS_NOT_CHANGED_IN_PART = "This document is hidden from you until the boss publishes it. You cannot change 1 part of a text that you cannot read.";
 /** The `POST /agents/me/documents` body (routes/agent-me.ts UpsertDocumentBody). */
 export interface UpsertDocumentInput {
+  baseRevisionId?: string | null | undefined;
   ownerKind: DocumentOwnerKind;
   /** Omitted: the bound task, the calling agent, or the company, by ownerKind. */
   ownerId?: string | undefined;
@@ -1400,7 +1401,15 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       if (!ownerId) throw new ValidationError("Request validation failed", { fields: [{ path: "ownerId", message: `ownerId is required for a ${input.ownerKind} document${input.ownerKind === "task" ? " when the run has no task" : ""}` }] });
       const options: DocumentWriteOptions = { ...(await trustOfWrite(p, input.ownerKind, ownerId)), ...(write.reason ? { reason: write.reason } : {}) };
       const existing = (await deps.documents.list(p.companyId, input.ownerKind, ownerId)).find((d) => d.key === input.key);
-      if (existing) return deps.documents.revise(p.companyId, existing.id, { body: input.body, ...(input.summary ? { summary: input.summary } : {}) }, actor, options);
+      if (existing) {
+        // Legacy callers still compare against the version seen by this request.
+        const baseRevisionId = input.baseRevisionId === undefined ? existing.currentRevisionId : input.baseRevisionId;
+        if (!baseRevisionId) throw new ConflictError("This document already exists. Read it before replacing it.");
+        return deps.documents.revise(p.companyId, existing.id, {
+          body: input.body, baseRevisionId, ...(input.summary ? { summary: input.summary } : {}),
+        }, actor, options);
+      }
+      if (input.baseRevisionId) throw new ConflictError("The document no longer exists. Read its owner again.");
       return deps.documents.create(p.companyId, { ownerKind: input.ownerKind, ownerId, key: input.key, title: input.title, body: input.body, ...(input.summary ? { summary: input.summary } : {}) }, actor, options);
     },
 

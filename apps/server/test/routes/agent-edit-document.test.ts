@@ -297,3 +297,16 @@ it("revokes a canceled correction run even when the destination belongs to anoth
   await expect(ctx.services.documents.revise(companyId, doc.id, { body: "late" }, actor)).rejects.toThrow(/active|cancel/i);
   expect(await revisionCount(doc.id)).toBe(1);
 });
+
+it("rejects a stale full replacement while allowing a change based on the new revision", async () => {
+  const doc = await aDocument();
+  const update = { key: doc.key, title: doc.title, body: "Rewritten" };
+  expect((await edit(doc.id, { note: "Added row", append: "New row" })).status).toBe(200);
+  const latest = await current(doc.id);
+  for (const baseRevisionId of [doc.currentRevision.id, null]) {
+    expect((await upsert({ ...update, baseRevisionId })).status).toBe(409);
+    expect((await current(doc.id)).id).toBe(latest.id);
+  }
+  expect((await upsert({ ...update, baseRevisionId: latest.id })).status).toBe(200);
+  expect((await current(doc.id)).body).toBe(update.body);
+});

@@ -126,7 +126,7 @@ const UpdateWorkProductBody = z
   .refine((patch) => patch.title !== undefined || patch.fields !== undefined, { message: "Send a title or fields" });
 const QueryFlag = z.enum(["true", "false"]).transform((value) => value === "true");
 const ListWorkProductsQuery = z.object({ functionId: Id.optional(), typeId: Id.optional(), typeKey: z.string().trim().min(1).max(64).optional(), open: QueryFlag.optional(), limit: z.coerce.number().int().min(1).max(200).default(50) });
-const UpsertDocumentBody = z.object({ ownerKind: DocumentOwnerKind.default("task"), ownerId: Id.optional(), key: DocumentKey, title: z.string().trim().min(1).max(200), body: z.string().max(500000), summary: z.string().trim().max(500).optional() });
+const UpsertDocumentBody = z.object({ baseRevisionId: Id.nullable().optional(), ownerKind: DocumentOwnerKind.default("task"), ownerId: Id.optional(), key: DocumentKey, title: z.string().trim().min(1).max(200), body: z.string().max(500000), summary: z.string().trim().max(500).optional() });
 /** Exactly one of path, documentId or body, which is the rule the artifacts table already enforces. */
 /** `deliverable`: the file at `path` is the file of the deliverable. `text` and `note` describe the new version. */
 const HandOverBody = DeliverableWritePreconditions.extend({ title: z.string().trim().min(1).max(200), path: z.string().trim().min(1).max(1024).optional(), documentId: Id.optional(), body: z.string().max(50000).optional(), taskId: Id.optional(), workProductId: Id.optional(), deliverable: z.boolean().optional(), text: z.string().max(500000).optional(), note: z.string().trim().max(500).optional() });
