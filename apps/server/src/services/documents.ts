@@ -211,7 +211,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
     // run's revocation, including requests authenticated before cancellation.
     if (actor.kind === "agent" && actor.runId) {
       const origin = await lockRun(tx, actor.runId);
-      if (!origin || origin.companyId !== companyId || origin.status !== "running" || origin.cancelRequestedAt) {
+      if (!origin || origin.companyId !== companyId || origin.agentId !== actor.id || origin.status !== "running" || origin.cancelRequestedAt) {
         throw new ForbiddenError("This run is no longer active", { code: "run_not_active", runId: actor.runId });
       }
     }
@@ -351,6 +351,9 @@ export function createDocumentService(deps: DocumentServiceDeps) {
       if (!doc) throw new NotFoundError("Document not found", { companyId, documentId: id });
       guardRecord(doc.ownerKind,doc.key);
       if (doc.ownerKind === "work_product" && doc.key === WORK_PRODUCT_DELIVERABLE_KEY) await assertDeliverableBase(tx, doc.currentRevisionId, options.baseRevisionId);
+      else if (options.baseRevisionId !== undefined && options.baseRevisionId !== doc.currentRevisionId) {
+        throw new ConflictError("The document changed. Read the new revision before replacing it.", { currentRevisionId: doc.currentRevisionId });
+      }
       const prior = doc.currentRevisionId ? await repo.findRevisionById(tx, companyId, doc.currentRevisionId) : null;
       const before = prior?.body ?? "";
       const body = typeof next === "string" ? next : next(before);
