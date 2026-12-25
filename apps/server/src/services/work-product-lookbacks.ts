@@ -1,4 +1,5 @@
-import { PREFIX } from "../repos/assignment-review";
+import { producerOf } from "../repos/task-results";
+
 import { productDecisionRefs } from "./feedback-decisions";
 import { completedOutcome, workOutcomeSql } from "../repos/work-outcomes";
 import { currentAccount } from "./terminal-work-account";
@@ -86,7 +87,7 @@ export async function captureLookbackWithin(tx: Executor, product: Pick<WorkProd
     // A reopened producer can correct an internal result without delivering
     // it again. Keep the receipt pinned to the original closure. Publication,
     // a new observation or a new closure still creates its own generation.
-    const internalCorrection = work.externalRef?.startsWith(PREFIX) && terminalOutcome === "completed" &&
+    const internalCorrection = (await producerOf(tx, work.companyId, work.id))?.mode === "assignment" && terminalOutcome === "completed" &&
       !work.finalPolicyId && !work.sentOutAt && !work.deliveryAuthorization && !result.confirmedAt && !row.observationId;
     if (previousOutcome === terminalOutcome && previous.closedAt.getTime() === closedAt.getTime() && !laterConfirmation
       && (internalCorrection || prior.evidenceKey === null || prior.evidenceKey === evidenceKey)) {

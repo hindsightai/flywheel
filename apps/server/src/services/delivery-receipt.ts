@@ -1,38 +1,17 @@
-import { documentRevisions, newId, requestReviewObligations, taskComments, tasks, workProducts, type Executor } from "@hindsightai/db";
+import { newId, taskComments, tasks, type Executor } from "@hindsightai/db";
 import type { DeliverySpecV1 } from "@hindsightai/shared";
-import { and, asc, eq, inArray, isNotNull, isNull, like, notExists, or } from "drizzle-orm";
-import { PREFIX } from "../repos/assignment-review";
-import { mailRecipient } from "../repos/mail-recipient";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { insertComment } from "../repos/task-comments";
 import type { TaskRow } from "../repos/tasks";
 
-// Build one receipt from the actual internal releases, including the team's
-// finished child assignments. Never attach private mail or a second review.
-function releasedResults(tx: Executor, task: TaskRow) {
-  const gate = requestReviewObligations;
-  return tx.select({ title: workProducts.title, workProductId: workProducts.id,
-    revisionId: documentRevisions.id, mediaArtifactId: documentRevisions.mediaArtifactId })
-    .from(workProducts)
-    .innerJoin(tasks, eq(tasks.id, workProducts.createdByTaskId))
-    .innerJoin(documentRevisions, eq(documentRevisions.id, workProducts.approvedRevisionId))
-    .where(and(eq(workProducts.companyId, task.companyId), eq(tasks.companyId, task.companyId),
-      eq(documentRevisions.companyId, task.companyId), eq(workProducts.businessFunctionId, task.businessFunctionId!),
-      eq(tasks.businessFunctionId, task.businessFunctionId!), isNull(tasks.conversationAgentId), isNull(mailRecipient),
-      or(eq(tasks.id, task.id), and(eq(tasks.parentTaskId, task.id), eq(tasks.status, "done"))),
-      like(workProducts.externalRef, PREFIX + "%"), isNotNull(workProducts.closedAt), isNull(workProducts.stopReason),
-      isNull(workProducts.sentOutAt), notExists(tx.select({ id: gate.threadId }).from(gate).where(and(
-        eq(gate.companyId, task.companyId), eq(gate.workProductId, workProducts.id),
-        eq(gate.revisionId, documentRevisions.id), inArray(gate.status, ["ready", "approved", "revising"]))))))
-    .orderBy(asc(workProducts.createdAt), asc(workProducts.id));
-}
+export type Released = NonNullable<typeof taskComments.$inferSelect.deliveredWork>[number];
 
 // The caller holds the assignment lock. A coordinator can have zero outputs
 // of its own even when its specialists delivered or corrected several items.
-export async function notifyDelivery(tx: Executor, task: TaskRow, taskId: string,
+export async function notifyDelivery(tx: Executor, task: TaskRow, taskId: string, released: Released[],
   setup?: Pick<DeliverySpecV1, "agentIds" | "routineIds"> | null) {
   if (!task.assigneeId) return;
   const author = { companyId: task.companyId, taskId, authorKind: "agent" as const, authorId: task.assigneeId };
-  const released = await releasedResults(tx, task);
   if (!released.length) {
     if (!setup) return;
     const members = setup.agentIds?.length ?? 0;

@@ -1,0 +1,51 @@
+import { taskResults, tasks, workProducts, workProductRevisionSources, documents, type Executor } from "@hindsightai/db";
+import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { REVIEW, SPEC } from "./assignment-review";
+import { ConflictError } from "../errors";
+
+// For queries whose outer relation is work_products. A reference conveys no ownership.
+export const assignmentResult = sql<boolean>`exists (
+  select 1 from ${taskResults} b join ${tasks} t on t.id=b.task_id and t.company_id=b.company_id
+  where b.company_id=${workProducts.companyId} and b.work_product_id=${workProducts.id}
+    and b.task_id=${workProducts.createdByTaskId} and b.binding_kind='producer'
+    and t.work_product_id is null and t.conversation_agent_id is null)`;
+
+export async function producerOf(tx: Executor, companyId: string, productId: string) {
+  const [row] = await tx.select({ taskId: tasks.id, key: taskResults.resultKey,
+    stage: tasks.workProductId, conversation: tasks.conversationAgentId }).from(taskResults)
+    .innerJoin(tasks, and(eq(tasks.id, taskResults.taskId), eq(tasks.companyId, companyId)))
+    .where(and(eq(taskResults.companyId, companyId), eq(taskResults.workProductId, productId), eq(taskResults.bindingKind, "producer")));
+  return row && { ...row, mode: row.stage ? "stage" : row.conversation ? "conversation" : "assignment" };
+}
+
+export async function resultForWrite(tx: Executor, companyId: string, taskId: string, key: string) {
+  const [row] = await tx.select({ product: workProducts, kind: taskResults.bindingKind }).from(taskResults)
+    .innerJoin(workProducts, and(eq(workProducts.id, taskResults.workProductId), eq(workProducts.companyId, companyId)))
+    .where(and(eq(taskResults.companyId, companyId), eq(taskResults.taskId, taskId), eq(taskResults.resultKey, key))).for("update");
+  if (row && (row.kind !== "producer" || row.product.createdByTaskId !== taskId))
+    throw new ConflictError("Only the producer can edit this result.");
+  return row?.product;
+}
+
+export async function validateSources(tx: Executor, companyId: string, taskId: string, ids: string[]) {
+  if (!ids.length) return;
+  const readable = await tx.select({ id: documents.currentRevisionId }).from(documents).where(and(
+    eq(documents.companyId, companyId), eq(documents.ownerKind, "task"), eq(documents.ownerId, taskId),
+    notInArray(documents.key, [SPEC, REVIEW]), inArray(documents.currentRevisionId, ids))).for("share");
+  if (readable.length !== ids.length) throw new ConflictError("Choose distinct, current source revisions from this task.");
+}
+
+export async function bindSources(tx: Executor, companyId: string, taskId: string, outputRevisionId: string, ids: string[]) {
+  if (!ids.length) return;
+  await validateSources(tx, companyId, taskId, ids);
+  await tx.insert(workProductRevisionSources).values(ids.map((sourceRevisionId, ordinal) =>
+    ({ companyId, outputRevisionId, sourceRevisionId, ordinal })));
+}
+
+export async function sourceIds(tx: Executor, companyId: string, revisionId: string) {
+  const edges = workProductRevisionSources;
+  const rows = await tx.select({ id: edges.sourceRevisionId }).from(edges)
+    .where(and(eq(edges.companyId, companyId), eq(edges.outputRevisionId, revisionId)))
+    .orderBy(edges.ordinal);
+  return rows.map(row => row.id);
+}

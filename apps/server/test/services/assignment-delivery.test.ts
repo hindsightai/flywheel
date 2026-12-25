@@ -68,6 +68,10 @@ it("starts one task with zero products and resumes without a draft after flag ro
     };
     const [a, b] = await Promise.all([call(save), call(save)]);
     expect(a.revisionId).toBe(b.revisionId);
+    const [product] = await lab.db.select().from(workProducts).where(eq(workProducts.id, a.workProductId));
+    expect(product!.externalRef).toBeNull();
+    // An external identifier must not change membership or grant editing rights.
+    await lab.db.update(workProducts).set({ externalRef: "source-42" }).where(eq(workProducts.id, a.workProductId));
     await expect(lab.services.workProducts.move(id, a.workProductId, { stageKey: "done" }, by)).rejects.toThrow(/finish the assignment/i);
     expect((await send({ ...save, body: "Changed" })).status).toBe(409);
     expect((await send({ ...save, operationId: newId() })).status).toBe(409);
@@ -419,6 +423,9 @@ it("keeps peer revisions, sources and history separate across simulated teams", 
           });
           if (product) expect(saved.workProductId).toBe(product);
           expect(saved.revisionId).not.toBe(base);
+          const duplicate = await call({action: "save_work_product", key: output.key, title: output.title,
+            operationId: newId(), baseRevisionId: saved.revisionId, note: "Same evidence", body});
+          expect(duplicate.revisionId).toBe(saved.revisionId);
           base = saved.revisionId;
           product = saved.workProductId;
           expect(
@@ -428,6 +435,7 @@ it("keeps peer revisions, sources and history separate across simulated teams", 
         }
         expect(all).not.toContain(product);
         all.push(product!);
+        await expect(lab.services.documents.remove(id, source.id)).rejects.toThrow(/supporting a result/i);
       }
       await call({ action: "request_delivery_review" });
       await finishRun(lab, owner.id);
@@ -441,6 +449,7 @@ it("keeps peer revisions, sources and history separate across simulated teams", 
       await call({ action: "record_delivery_review", decision: "accept", requirements: ["outputs"], assessment: "Checked the fixture." }, reviewer.id);
       await lab.db.transaction((tx) => lab.services.tasks.doneWithin(tx, id, taskId, "Ready", { kind: "agent", id: agentId }));
       await finishRun(lab, reviewer.id);
+      await expect(lab.services.tasks.remove(id, taskId, user)).rejects.toThrow(/result history/i);
       expect((await lab.services.workProducts.list(id, { library: true, limit: 50 })).items.map((i) => i.id).sort()).toEqual(
         [...all].sort(),
       );

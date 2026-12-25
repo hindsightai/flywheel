@@ -255,7 +255,7 @@ export async function findBlockingPendingForTask(db: Executor, companyId: string
 }
 
 /** Every open request on one task, oldest first. */
-export async function listPendingForTask(db: Executor, companyId: string, taskId: string): Promise<InteractionRow[]> {
+async function listPendingForTask(db: Executor, companyId: string, taskId: string): Promise<InteractionRow[]> {
   return db
     .select()
     .from(taskInteractions)

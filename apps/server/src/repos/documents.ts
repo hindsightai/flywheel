@@ -4,7 +4,8 @@ import { refreshWorkMemoryWithin } from "../services/work-product-memory";
 import { WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsightai/shared";
 import { supersedeReviewsForRevision } from "./request-reviews";
 import { and, asc, count, desc, eq, getTableColumns, max, sql } from "drizzle-orm";
-import { documentRevisions, documents, type Executor } from "@hindsightai/db";
+import { ConflictError } from "../errors";
+import { documentRevisions, documents, taskResults, workProductRevisionSources, workProducts, type Executor } from "@hindsightai/db";
 import type { Document, DocumentListItem, DocumentOwnerKind, DocumentRevision, DocumentRevisionSummary, SourceTrust } from "@hindsightai/shared";
 import { toActor } from "../db/actors";
 
@@ -152,6 +153,12 @@ function deletionFailure(error: unknown): never {
 
 /** Revisions go with the document through the FK cascade. */
 export async function deleteDocument(db: Executor, companyId: string, id: string): Promise<boolean> {
+  const [pin] = await db.select({ id: documentRevisions.id }).from(documentRevisions)
+    .where(and(eq(documentRevisions.companyId, companyId), eq(documentRevisions.documentId, id),
+      sql`(exists (select 1 from ${workProductRevisionSources} e where e.source_revision_id=${documentRevisions.id})
+        or exists (select 1 from ${taskResults} b where b.referenced_revision_id=${documentRevisions.id})
+        or exists (select 1 from ${workProducts} w where w.approved_revision_id=${documentRevisions.id}))`)).limit(1);
+  if (pin) throw new ConflictError("A revision supporting a result cannot be deleted.");
   const rows = await db
     .delete(documents)
     .where(and(eq(documents.companyId, companyId), eq(documents.id, id)))

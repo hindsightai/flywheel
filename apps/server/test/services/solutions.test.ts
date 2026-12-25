@@ -5,7 +5,7 @@ import {createMailThreads} from "../../src/services/mail-threads";
 import {createMailFeedback} from "../../src/services/mail-feedback";
 import { listCommentsForTask } from "../../src/repos/task-comments";
 import { expectFactLines } from "../support/fact-lines";
-import { FIRST_TASK, boundAgent, startRun, createCompany, createTask, hireAgent } from "../support/fixtures";
+import { FIRST_TASK, boundAgent, finishRun, startRun, createCompany, createTask, hireAgent } from "../support/fixtures";
 import { skillOfTask } from "../../src/repos/function-of-task";
 import { createTestContext, createLegacyWorkflowContext, silentLog, type TestContext } from "../support/harness";
 import { confirmNorthStar, openThePlan, pilotApproved } from "../support/open-the-plan";
@@ -2218,6 +2218,38 @@ it("a specialist saves independent results on a delegated task and completion pi
     expect(receipts).toHaveLength(2);
     const { lookbackEvidence } = await import("../../src/services/work-product-lookbacks");
     expect((await lookbackEvidence(lab.db, receipts[0]!)).sourceRefs).toContain("task:" + job.id);
+    const lead = made.agentIds[0]!, parentId = made.taskIds[0]!;
+    const leadKey = await lab.services.keys.issueForAgent(company.id, lead, "test", "standing");
+    await lab.db.update(tasks).set({status:"in_progress",blockedReasonCode:null}).where(eq(tasks.id,parentId));
+    const session = async (agent = lead, taskId = parentId, token = leadKey.token) => {
+      const run = await startRun(lab, company.id, agent, taskId);
+      return {
+        end: () => finishRun(lab, run.id),
+        send: async (body: Record<string, unknown>, status = 200) => {
+          const res = await lab.request("POST", "/api/v1/agents/me/assignment-delivery", body, boundAgent(token, run.id));
+          expect(res.status, await res.clone().text()).toBe(status);
+          return res.json();
+        }
+      };
+    };
+    const owner = await session();
+    const spec = { version: 1, outcome: "Equip technicians", recipient: "Technicians", intendedUse: "Field safety",
+      agentIds: [author.id], outputs: [] };
+    await owner.send({ action:"set_delivery_spec", spec, operationId:newId(),baseRevisionId:null,reason:"Field kit" });
+    const request = { action: "request_delivery_review" };
+    await owner.send(request);
+    await owner.end();
+    const reviewer = await session();
+    const accept = { action:"record_delivery_review", decision:"accept", requirements:["outputs","team"], assessment:"Read both kit items." };
+    const {items} = await reviewer.send({action:"read_delivery"});
+    expect(items).toHaveLength(2);
+    for (const item of items) {
+      expect(item.reference).toBe(true);
+      await reviewer.send(accept,409);
+      await reviewer.send({action:"read_delivery",key:item.key});
+    }
+    await reviewer.send(accept);
+    await reviewer.end();
     const first = saved[0]!;
     const correction = { workProductId: first.id, baseRevisionId: first.approvedRevisionId,
       operationId: newId(), body: "Check both gates.", note: "Include the second entrance." };
@@ -2233,6 +2265,7 @@ it("a specialist saves independent results on a delegated task and completion pi
     const version = (await corrected.json()).bodyRevisionId;
     expect(version).not.toBe(first.approvedRevisionId);
     expect((await revise(correctionHeaders)).status).toBe(200);
+    expect((await read()).find(w => w.id === first.id)?.approvedRevisionId).toBe(first.approvedRevisionId);
     await lab.services.tasks.patch(company.id, job.id, { status: "done" }, actor);
     expect(await read()).toHaveLength(2);
     expect((await read()).find(w => w.id === first.id)).toMatchObject({ approvedRevisionId: version, sentOutAt: null });
@@ -2244,19 +2277,44 @@ it("a specialist saves independent results on a delegated task and completion pi
     expect(updated?.evidenceKey).toBe(original.evidenceKey);
     const { captureLookbackWithin } = await import("../../src/services/work-product-lookbacks");
     expect(await lab.db.transaction(tx => captureLookbackWithin(tx, first))).toBe(false);
-    const { notifyDelivery } = await import("../../src/services/delivery-receipt");
-    const [parent] = await lab.db.select().from(tasks).where(eq(tasks.id, made.taskIds[0]!));
-    const [thread] = await lab.db.select().from(inboxSubjects).where(eq(inboxSubjects.assignmentId, parent!.id));
-    // The coordinator owns no results itself. A repeated closure must not resend
-    // child revisions or falsely announce a new setup.
-    const notify = () => lab.db.transaction(tx => notifyDelivery(tx, parent!, thread!.taskId, { agentIds: [author.id] }));
-    await notify();
-    const messages = () => lab.db.select().from(taskComments).where(eq(taskComments.taskId, thread!.taskId));
-    const firstMessages = await messages();
-    const links = firstMessages.flatMap(m => m.deliveredWork ?? []);
-    expect(links).toHaveLength(2);
-    expect(links).toContainEqual(expect.objectContaining({ workProductId: first.id, revisionId: version }));
-    await notify();
-    expect(await messages()).toHaveLength(firstMessages.length);
+    const finish = () => lab.db.transaction(tx => lab.services.tasks.doneWithin(tx, company.id, parentId, "Ready", {kind:"agent",id:lead}));
+    await expect(finish()).rejects.toThrow(/changed/i);
+    const resubmit = await session();
+    await resubmit.send(request);
+    await resubmit.end();
+    const check = await session();
+    for (const item of items) await check.send({action:"read_delivery",key:item.key});
+    await check.send(accept);
+    await check.end();
+    await finish();
+    const [thread] = await lab.db.select().from(inboxSubjects).where(eq(inboxSubjects.assignmentId, parentId));
+    const receiptsForThread = async () => (await lab.db.select().from(taskComments).where(eq(taskComments.taskId, thread!.taskId)))
+      .flatMap(row => row.deliveredWork ? [row.deliveredWork] : []);
+    const links = await receiptsForThread();
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveLength(2);
+    expect(links[0]).toContainEqual(expect.objectContaining({ workProductId: first.id, revisionId: version }));
+    await lab.services.tasks.patch(company.id, job.id, {status:"todo"}, actor);
+    await lab.services.tasks.patch(company.id, job.id, {status:"in_progress"}, actor);
+    const specialist = () => session(author.id, job.id, author.apiKey.token);
+    const edit = await specialist();
+    const children = (await edit.send({action:"read_delivery"})).items;
+    const outputs = children.map((i: {key:string; title:string}) => ({key:i.key,title:i.title,purpose:"Field use",completionCriteria:["Both exits"]}));
+    const key = children.find((i: {workProductId:string}) => i.workProductId === first.id).key;
+    await edit.send({action:"save_work_product",key,title:first.title,baseRevisionId:version,operationId:newId(),
+      initialSpec:{...spec,agentIds:[],outputs},body:"Use the north and south exits.",note:"Name exits."});
+    await edit.send(request);
+    await edit.end();
+    expect(await receiptsForThread()).toEqual(links);
+    const verify = await specialist();
+    for (const item of children) await verify.send({action:"read_delivery",key:item.key});
+    await verify.send({...accept,requirements:["outputs"]});
+    await verify.end();
+    await lab.services.tasks.patch(company.id,job.id,{status:"done"},actor);
+    const updatedLinks = await receiptsForThread();
+    expect(updatedLinks).toHaveLength(2);
+    expect(updatedLinks).toContainEqual(links[0]);
+    expect(updatedLinks).toContainEqual([expect.objectContaining({workProductId:first.id,revisionId:expect.not.stringMatching(version)})]);
+    expect((await lab.services.tasks.get(company.id,parentId)).status).toBe("done");
   } finally { await lab.close(); }
 });

@@ -1,4 +1,5 @@
-import { PREFIX } from "../repos/assignment-review";
+import { producerOf } from "../repos/task-results";
+
 import { roleIn } from "../auth/capabilities";
 import type { WorkReceiptCompletion } from "./work-memory-receipts";
 import { registerWorkMemoryReceiptRoute } from "./work-memory-receipts";
@@ -62,7 +63,7 @@ export function similarWorkRoutes(
     const scope = await authorizedWorkAssignment(tx, p);
     const work = await findWorkProduct(tx, p.companyId, workProductId);
     const owns = scope.currentWorkProductId ? scope.currentWorkProductId === workProductId :
-      scope.lead || (work?.createdByTaskId === scope.task.id && work.externalRef?.startsWith(PREFIX));
+      scope.lead || (work?.createdByTaskId === scope.task.id && (await producerOf(tx, p.companyId, work.id))?.mode === "assignment");
     if (!work || scope.functionId !== work.businessFunctionId || !owns)
       throw new ForbiddenError("This work product is outside your assignment.");
     return { scope, work };
