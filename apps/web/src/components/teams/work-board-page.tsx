@@ -71,8 +71,13 @@ export function WorkBoardPage({ teamSlug }: { teamSlug: string }) {
   const scopedType = scopedFunction?.deliverableTypes.find(type => type.id === typeId);
   const open = useWorkProducts(company.id, { teamId, functionId: scopedFunction?.id, typeId: scopedType?.id, open: true, limit: ACTIVE_LIMIT }, !history && teamId !== undefined);
   const [filter, setFilter] = useState<WorkFilter>("all");
-  const linked = new Set(deliveries.flatMap(d => d.outputs.map(o => o.workProductId)));
   const results = open.data?.items ?? EMPTY_ITEMS;
+  const openIds = new Set(results.map(item => item.id));
+  const active = deliveries.map(delivery => ({
+    ...delivery,
+    outputs: delivery.outputs.filter(item => !item.workProductId || openIds.has(item.workProductId)),
+  }));
+  const linked = new Set(active.flatMap(d => d.outputs.map(o => o.workProductId)));
   const items = linked.size ? results.filter(item => !linked.has(item.id)) : results;
   const tabs = useMemo(() => workTabs(teamFunctions, pipelines.data?.items ?? [], history ? undefined : items), [teamFunctions, pipelines.data, history, items]);
 
@@ -133,7 +138,7 @@ export function WorkBoardPage({ teamSlug }: { teamSlug: string }) {
         </nav>
       </header>
 
-      {deliveries.map(delivery => <AssignmentDelivery key={delivery.identifier} slug={company.slug} delivery={delivery} />)}
+      {active.map(delivery => <AssignmentDelivery key={delivery.identifier} slug={company.slug} delivery={delivery} />)}
       {deliveries.length > 0 && items.length === 0 ? null : chosen === null ? (
         <EmptyState icon={LayoutGrid} title={t(firstDeclared ? "noActiveWork" : "noTypes")} description={t(firstDeclared ? "noActiveDetail" : "noTypesDetail")} />
       ) : single ? board : (
