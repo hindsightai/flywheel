@@ -740,3 +740,30 @@ describe("files on a request", () => {
     expect((await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Use it", taskIds: [task.id], attachments: seven }, asAgent(agent.apiKey.token))).status).toBe(400);
   });
 });
+
+describe("one material decision across permission and review", () => {
+  it.each(["permission", "review", "concurrent"] as const)("reuses the existing attempt, %s first", async order => {
+    const { companyId, agent, task } = await scene();
+    const auth = boundAgent(agent.apiKey.token, (await startRun(ctx, companyId, agent.id, task.id)).id);
+    const doc = await ctx.services.documents.create(companyId, { ownerKind: "task", ownerId: task.id,
+      title: "Supplier recommendation", key: "recommendation", body: "Start with one pallet." }, { kind: "agent", id: agent.id });
+    const draft = () => ({ subject: "Supplier decision", body: "Can we use this version?", deliveryKey: newId() });
+    const permission = () => ctx.request("POST", "/api/v1/agents/me/approvals", {
+      taskIds: [task.id], title: "Approve the recommendation", decisionScope: "exact_material",
+      subject: { kind: "document", documentId: doc.id, title: doc.title, body: doc.currentRevision.body, previousBody: null },
+      draft: draft(),
+    }, auth);
+    const review = () => ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, {
+      summary: "Review the recommendation", draft: { ...draft(), revisionId: doc.currentRevision.id },
+    }, auth);
+    const responses = order === "concurrent" ? await Promise.all([permission(), review()]) :
+      order === "review" ? [await review(), await permission()] : [await permission(), await review()];
+    for (const res of responses) expect(res.ok, await res.clone().text()).toBe(true);
+    const rows = await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, task.id));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.idempotencyKey).toBeTruthy();
+    const [one, two] = await Promise.all(responses.map(r => r.json()));
+    expect(one.requestThreadId).toBeTruthy();
+    expect(one.requestThreadId).toBe(two.requestThreadId);
+  });
+});
