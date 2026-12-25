@@ -472,9 +472,21 @@ export function createStageMoves(deps: StageMoveDeps) {
       for (const result of delivery.results) {
         const work=await repo.findWorkProduct(tx,task.companyId,result.workProductId,{lock:true});
         if(!result.revisionId || !work || work.createdByTaskId!==task.id || work.externalRef!==PREFIX+result.key ||
-            isOut(work) || work.stopReason || work.finalPolicyId || work.businessFunctionId!==task.businessFunctionId)
+            work.sentOutAt || work.deliveryAuthorization || work.stopReason || work.finalPolicyId || work.businessFunctionId!==task.businessFunctionId)
           throw new ConflictError("Delivery state changed for "+result.key);
         const type=await typeOf(tx,task.companyId,work.typeId);
+        if (work.closedAt) {
+          // Keep the original closure and lookback. Only a fresh accepted
+          // snapshot may advance the pin of a reviewed internal correction.
+          if (!delivery.reviewed || type.completedBy !== "internal_assignment" || !work.approvedRevisionId)
+            throw new ConflictError("Cannot revise this closed result.");
+          if (work.approvedRevisionId !== result.revisionId) {
+            if (result.file || type.deliverableMedia) throw new ConflictError("Use the file delivery workflow.");
+            await tx.update(workProductsTable).set({ approvedRevisionId: result.revisionId, updatedAt: now() })
+              .where(eq(workProductsTable.id, work.id));
+          }
+          continue;
+        }
         const graph=await graphOf(tx,type);
         const first=graph?.stages[0];
         if(type.completedBy!=="internal_assignment" || !graph || !first || first.id!==work.stageId || (delivery.reviewed && first.ownerAgentId!==task.assigneeId))

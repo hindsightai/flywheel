@@ -1,6 +1,6 @@
 import { assignmentPhase } from "../repos/runs";
 import { PREFIX, REVIEW, type ReviewRecord } from "../repos/assignment-review";
-import { requestReviewObligations, agents, routines, routineTriggers, teams, deliverableTypes, businessFunctions, documentRevisions, workProductLookbacks, tasks } from "@hindsightai/db";
+import { taskComments, requestReviewObligations, agents, routines, routineTriggers, teams, deliverableTypes, businessFunctions, documentRevisions, workProductLookbacks, tasks } from "@hindsightai/db";
 import { isNotNull, ne, desc, inArray, notInArray, isNull, or } from "drizzle-orm";
 import { directionHash } from "../repos/assignment-replies";
 export { directionHash } from "../repos/assignment-replies";
@@ -42,7 +42,7 @@ export function taskResults(tx: Executor, task: TaskRow) {
 
 // Build one receipt from the actual internal releases, including the team's
 // finished child assignments. Never attach private mail or a second review.
-export function deliveredResults(tx: Executor, task: TaskRow) {
+export function deliveredResults(tx: Executor, task: TaskRow, previousThread?: string) {
   const gate = requestReviewObligations;
   return tx.select({ title: workProducts.title, workProductId: workProducts.id,
     revisionId: documentRevisions.id, mediaArtifactId: documentRevisions.mediaArtifactId })
@@ -52,6 +52,9 @@ export function deliveredResults(tx: Executor, task: TaskRow) {
     .where(and(eq(workProducts.companyId, task.companyId), eq(tasks.companyId, task.companyId),
       eq(documentRevisions.companyId, task.companyId), eq(workProducts.businessFunctionId, task.businessFunctionId!),
       eq(tasks.businessFunctionId, task.businessFunctionId!), isNull(tasks.conversationAgentId), isNull(mailRecipient),
+      previousThread ? notExists(tx.select({ id: taskComments.id }).from(taskComments).where(and(
+        eq(taskComments.companyId, task.companyId), eq(taskComments.taskId, previousThread),
+        sql`${taskComments.deliveredWork} @> jsonb_build_array(jsonb_build_object('revisionId', ${documentRevisions.id}))`))) : undefined,
       or(eq(tasks.id, task.id), and(eq(tasks.parentTaskId, task.id), eq(tasks.status, "done"))),
       like(workProducts.externalRef, PREFIX + "%"), isNotNull(workProducts.closedAt), isNull(workProducts.stopReason),
       isNull(workProducts.sentOutAt), notExists(tx.select({ id: gate.threadId }).from(gate).where(and(
@@ -64,7 +67,7 @@ export async function prepareDelivery(tx: Executor, task: TaskRow, openFile?: (i
   const reviewed = !!(await assignmentPhase(tx, task.companyId, task.id));
   if (!reviewed && !(await taskResults(tx, task)).length) return null;
   const inventory = await deliveryInventory(tx, task, true);
-  const results = inventory.items.filter(item => !item.stopped && !item.closed);
+  const results = inventory.items.filter(item => !item.stopped && (reviewed || !item.closed));
   if (!reviewed && !results.length) return null;
   if (results.some(item => !item.readable)) throw new ConflictError("Save each result in the required format before finishing.");
   if (reviewed) {
@@ -178,7 +181,7 @@ export async function inspectDelivery(tx: Executor, task: TaskRow, inventory: Aw
   if (inventory.untracked.length) throw new ConflictError("Resolve untracked assignment results before review.");
   for (const output of spec.outputs) {
     const found = items.filter((i) => i.key === output.key);
-    if (found.length !== 1 || !found[0]?.readable || found[0].stopped || found[0].closed || found[0].title !== output.title)
+    if (found.length !== 1 || !found[0]?.readable || found[0].stopped || found[0].title !== output.title)
       throw new ConflictError("Missing, mismatched or unreadable result: " + output.key);
     for (const id of output.sourceRevisionIds) {
       const [source] = await tx

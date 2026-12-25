@@ -51,7 +51,7 @@ import { findCheckout, toTaskCheckout } from "../repos/checkouts";
 import { findCompanyById, lockCompany, setCompanyNextTaskNumber } from "../repos/companies";
 import { countRevisionsForRun, deleteDocumentsByOwner } from "../repos/documents";
 import { approvePendingOnTask, listInteractionsForTask, personOwesOnTask, toTaskInteraction, withdrawPendingForTask, type InteractionRow } from "../repos/interactions";
-import { countNoProgressContinuations } from "../repos/runs";
+import { countNoProgressContinuations, findRunningRunForTask } from "../repos/runs";
 import { insertActivity, listActivityForRun, listActivityForTask, toTaskActivity, type ActivityRow } from "../repos/task-activity";
 import * as comments from "../repos/task-comments";
 import * as relations from "../repos/task-relations";
@@ -570,7 +570,8 @@ export function createTaskService(deps: TaskServiceDeps) {
         throw new ConflictError("The requester paused this assignment.");
       await deps.moves.afterTaskDoneWithin(tx, closed, actor, delivery);
       if (subject && closed.assigneeId) {
-        const deliveredWork = await deliveredResults(tx, closed);
+        const correction = delivery.results.some(item => item.closed);
+        const deliveredWork = await deliveredResults(tx, closed, correction ? subject.taskId : undefined);
         if (!deliveredWork.length && !delivery.results.length && delivery.spec) {
           const memberCount = delivery.spec.agentIds?.length ?? 0;
           const routineCount = delivery.spec.routineIds?.length ?? 0;
@@ -587,7 +588,7 @@ export function createTaskService(deps: TaskServiceDeps) {
             .where(eq(taskRows.id, subject.taskId));
           await comments.insertComment(tx, { id: newId(), companyId, taskId: subject.taskId,
             authorKind: "agent", authorId: closed.assigneeId, deliveredWork,
-            body: "Your work is ready. Reply here with anything you’d like me to change." });
+            body: correction ? "I updated the work below. Reply here with any feedback." : "Your work is ready. Reply here with anything you’d like me to change." });
         }
       }
       return false;
@@ -1286,8 +1287,14 @@ export function createTaskService(deps: TaskServiceDeps) {
       const write = async (tx: Tx) => {
         // Re-parenting is serialized per company so two concurrent moves cannot close a cycle; other edits need no lock.
         if (patch.parentTaskId !== undefined && !(await lockCompany(tx, companyId))) throw new NotFoundError("Organization not found", { companyId });
-        const asked = options.transaction || patch.status === "done" || patch.requiredSource !== undefined ? await repo.lockTask(tx, companyId, id) : await load(tx, companyId, id);
+        const asked = options.transaction || patch.status === "done" || patch.status === "todo" || patch.requiredSource !== undefined ? await repo.lockTask(tx, companyId, id) : await load(tx, companyId, id);
         if (!asked) throw new NotFoundError("Task not found", { companyId, taskId: id });
+        // A parallel reviewer can have read "done" before another review
+        // reopened this task. Never demote the writer that has since started.
+        if (actor.kind === "agent" && actor.runId && patch.status === "todo" && !patch.assignee && asked.status === "in_progress") {
+          const running = await findRunningRunForTask(tx, companyId, id);
+          if (running && running.id !== actor.runId) patch = { ...patch, status: asked.status };
+        }
         const sourceChanged = patch.requiredSource !== undefined || (asked.requiredSource && (patch.assignee !== undefined || patch.businessFunctionId !== undefined));
         if (sourceChanged) {
           if (patch.requiredSource !== undefined && actor.kind !== "user" && (!patch.requiredSource || (asked.requiredSource && !isDeepStrictEqual(asked.requiredSource, patch.requiredSource))))

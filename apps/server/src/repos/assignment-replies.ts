@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { TaskRow } from "./tasks";
-import { inboxSubjects, taskComments, tasks, type Executor } from "@hindsightai/db";
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { inboxSubjects, taskComments, taskActivity, tasks, type Executor } from "@hindsightai/db";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 
 // Private direction follows the original recipient. Never copy the conversation into a public task.
 export function assignmentReplies(db: Executor, companyId: string, assignmentId: string, agentId: string) {
@@ -24,5 +24,11 @@ export async function directionHash(tx: Executor, task: TaskRow) {
     .orderBy(asc(taskComments.id));
   const replies = task.assigneeId ? await assignmentReplies(tx, task.companyId, task.id, task.assigneeId) : [];
   const direction = [task.title, task.description, comments, ...(replies.length ? [replies.map(({ id, body }) => ({ id, body }))] : [])];
-  return createHash("sha256").update(JSON.stringify(direction)).digest("hex");
+  // A completed delivery returning for correction needs a new owner and
+  // review, even with identical instructions. Preserve older hashes otherwise.
+  const [reopened] = await tx.select({ id: taskActivity.id }).from(taskActivity).where(and(
+    eq(taskActivity.companyId, task.companyId), eq(taskActivity.taskId, task.id),
+    eq(taskActivity.kind, "status_changed"), sql`${taskActivity.data}->>'before' = 'done'`))
+    .orderBy(desc(taskActivity.id)).limit(1);
+  return createHash("sha256").update(JSON.stringify(reopened ? [...direction, reopened] : direction)).digest("hex");
 }
