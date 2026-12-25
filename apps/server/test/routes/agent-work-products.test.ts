@@ -696,6 +696,32 @@ describe("the deliverable document", () => {
   const write = (key: Record<string, string>, body: Record<string, unknown>) => ctx.request("PUT", "/api/v1/agents/me/deliverable", body, key);
   const keyOn = async (agent: Agent, taskId: string) => boundAgent(agent.apiKey.token, (await startRun(ctx, companyId, agent.id, taskId)).id);
 
+  it("binds a companion to the active stage task while keeping its primary as the default", async () => {
+    const { card, review } = await aCardInReview();
+    await ctx.db.update(tasks).set({ status: "in_progress" }).where(eq(tasks.id, review.id));
+    const key = await keyOn(analyst, review.id);
+    await ctx.db.update(deliverableTypes).set({ fields: [], completedBy: "internal_assignment" }).where(eq(deliverableTypes.id, cardTypeId));
+    const create = { additionalResult: true, title: "Supporting detail", body: "Figures", note: "Draft", operationId: newId(), baseRevisionId: null };
+    const companion = await write(key, create);
+    expect(companion.status, await companion.clone().text()).toBe(200);
+    const { workProductId, bodyRevisionId } = await companion.json();
+    expect(workProductId).not.toBe(card.id);
+    const primary = await ctx.request("GET", "/api/v1/agents/me/deliverable", undefined, key);
+    expect(await primary.json()).toMatchObject({ workProductId: card.id });
+    const other = await createTask(ctx, companyId, { title: "Other work", businessFunctionId: functionId, assignee: { kind: "agent", id: analyst.id } });
+    const read = (headers: Record<string, string>) => ctx.request("GET", "/api/v1/agents/me/deliverable?workProductId=" + workProductId, undefined, headers);
+    const otherKey = await keyOn(analyst, other.id);
+    expect((await read(otherKey)).status).toBe(200);
+    const outsider = await hireAgent(ctx, companyId, { role: "engineer", name: "Outsider" });
+    const unrelated = await createTask(ctx, companyId, { title: "Outside", assignee: { kind: "agent", id: outsider.id } });
+    expect((await read(await keyOn(outsider, unrelated.id))).status).toBe(404);
+    const update = { workProductId, body: "More figures", note: "Edit", operationId: newId(), baseRevisionId: bodyRevisionId };
+    expect((await write(otherKey, update)).status).toBe(409);
+    expect((await write(key, update)).status).toBe(200);
+    await ctx.db.update(tasks).set({ status: "done" }).where(eq(tasks.id, review.id));
+    expect((await write(key, create)).status).toBe(409);
+  });
+
   it("rejects a stale Monday draft after the owner submits Friday", async () => {
     const { card, review } = await aCardInReview();
     let key = await keyOn(analyst, review.id);

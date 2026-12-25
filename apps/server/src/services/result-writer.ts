@@ -1,25 +1,51 @@
-import type { Executor } from "@hindsightai/db";
+import { taskResults as bindings, type Executor } from "@hindsightai/db";
+import { and, eq } from "drizzle-orm";
 import type { AgentPrincipal } from "../auth/current-actor";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import { findDeliverableType } from "../repos/business-functions";
+import { functionsOfItsTeam } from "../repos/function-of-task";
 import { assignmentPhase, findRunById } from "../repos/runs";
 import { findTask } from "../repos/tasks";
 import { producerOf, resultForWrite } from "../repos/task-results";
 import { findWorkProduct, type WorkProductRow } from "../repos/work-products";
-import { taskResults } from "./assignment-delivery";
+import { deliveryInventory, taskResults } from "./assignment-delivery";
 import type { WorkProductService } from "./work-products";
 
 type Writer = AgentPrincipal & { runId: string };
 
+async function scopedProducer(db: Executor, p: AgentPrincipal, product: WorkProductRow) {
+  const producer = await producerOf(db, p.companyId, product.id);
+  if (producer?.conversation && (producer.conversation !== p.agentId || producer.taskId !== p.taskId))
+    throw new NotFoundError("Work product not found");
+  if (producer && producer.taskId !== product.createdByTaskId)
+    throw new ConflictError("This work product no longer matches its producer.");
+  return producer;
+}
+
 export async function workProductOfCall(db: Executor, p: AgentPrincipal, workProductId: string | undefined) {
-  const task = !workProductId && p.taskId ? await findTask(db, p.companyId, p.taskId) : null;
-  const results = task && !task.workProductId && !task.conversationAgentId ? await taskResults(db, task) : [];
+  const task = p.taskId ? await findTask(db, p.companyId, p.taskId) : null;
+  const results = !workProductId && task && !task.workProductId && !task.conversationAgentId ? await taskResults(db, task) : [];
   if (results.length > 1) throw new ValidationError("This task has several results. Name one with workProductId.", { results });
   const id = workProductId ?? task?.workProductId ?? results[0]?.id;
   if (!id) throw new ValidationError("Your task is not part of a work product. Name the work product with workProductId.", { fields: [{ path: "workProductId", message: "required when the task has no work product" }] });
   const workProduct = await findWorkProduct(db, p.companyId, id);
   if (!workProduct) throw new NotFoundError("Work product not found", { field: "workProductId", workProductId: id });
-  return workProduct;
+  const producer = await scopedProducer(db, p, workProduct);
+  if (producer && !(await functionsOfItsTeam(db, p.companyId, p.agentId)).includes(workProduct.businessFunctionId))
+    throw new NotFoundError("Work product not found");
+  // An explicit ID must resolve to the same release as an implicit reference.
+  if (task && task.id !== producer?.taskId && !task.workProductId && !task.conversationAgentId) {
+    const [reference] = await db.select({ id: bindings.referencedRevisionId }).from(bindings).where(and(
+      eq(bindings.companyId, p.companyId), eq(bindings.taskId, task.id),
+      eq(bindings.workProductId, id), eq(bindings.bindingKind, "reference")));
+    if (reference) {
+      const item = (await deliveryInventory(db, task)).items.find(item => item.workProductId === id);
+      if (producer?.mode !== "assignment" || !item?.reference || !item.revisionId || item.revisionId !== reference.id)
+        throw new ConflictError("Referenced result changed. Refresh the delivery.");
+      return { workProduct, pin: item.revisionId };
+    }
+  }
+  return { workProduct, pin: null };
 }
 
 // Called with the producer task locked. Operation IDs are the keys for undeclared items.
@@ -37,10 +63,19 @@ export async function resolveProducer(tx: Executor, products: Pick<WorkProductSe
 }
 
 export async function validateResultWrite(tx: Executor, p: Writer, locked: WorkProductRow, key: string | undefined, textOnly: boolean) {
-  const binding = await producerOf(tx, p.companyId, locked.id);
+  const binding = await scopedProducer(tx, p, locked);
   const correction = !!locked.closedAt && binding?.mode === "assignment";
+  if (binding?.mode === "stage") {
+    const task = p.taskId === binding.taskId && await findTask(tx, p.companyId, binding.taskId);
+    const primary = task && task.workProductId && await findWorkProduct(tx, p.companyId, task.workProductId, { lock: true });
+    if (!task || task.assigneeKind !== "agent" || task.assigneeId !== p.agentId || task.status !== "in_progress" ||
+        task.waitsForStage || !primary || primary.closedAt || primary.sentOutAt || primary.stopReason || primary.finalPolicyId ||
+        !task.workProductStageId || task.workProductStageId !== primary.stageId ||
+        primary.businessFunctionId !== locked.businessFunctionId || primary.typeId !== locked.typeId)
+      throw new ConflictError("Edit this result from its active stage task.");
+  }
   if (binding?.mode === "assignment") {
-    if (binding.taskId !== locked.createdByTaskId || (key && key !== binding.key) ||
+    if ((key && key !== binding.key) ||
         !!key !== !!(await assignmentPhase(tx, p.companyId, binding.taskId)))
       throw new ConflictError("Use the original assignment and its delivery workflow.");
     const producer = p.taskId && locked.createdByTaskId === p.taskId && await findTask(tx, p.companyId, p.taskId);
