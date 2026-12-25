@@ -108,7 +108,10 @@ export function wakeSection(input: PromptInput): string[] {
   if (recoveringTurn) lines.push("This run is only to deliver the missing answer. Read the recorded result of the work and reply with it. Do not perform the business operation again.");
   if (input.privateTurns) {
     lines.push("You own the reply. Use reply_to_message with the turnId to answer the boss. Answer their question first. Keep working notes on the task. When your authored review request delivers the work requested in this turn, wait for the review. Do not send another summary. State the result and anything still needed from them. For comparisons, report the observed difference. Unless the evidence isolates a cause, keep attribution tentative throughout, including the first sentence. Do not present a projection as an achieved result. Keep a shorter window separate from the regular series when recording totals.");
-    for (const turn of input.privateTurns) lines.push(`Unanswered turnId ${turn.id}`, fence(turn.body));
+    for (const turn of input.privateTurns) {
+      lines.push(`Unanswered turnId ${turn.id}`, fence(turn.body));
+      if (turn.requireAcceptance) lines.push(`Use request_review with a draft for turnId ${turn.id}. The sender requires approval before this work is done.`);
+    }
     if (!input.privateTurns.length) lines.push("There is no unanswered message. A routine check with nothing new can finish silently.");
   }
   lines.push(...decisionLines(input.wakeReason, payload));
