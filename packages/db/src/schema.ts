@@ -489,6 +489,7 @@ export const tasks = flywheel.table(
     priority: integer("priority").notNull().default(0),
     assigneeKind: actorKind("assignee_kind"),
     assigneeId: uuid("assignee_id"),
+    returnMode: text("return_mode").$type<"parent" | "record">().notNull().default("record"),
     parentTaskId: uuid("parent_task_id").references((): AnyPgColumn => tasks.id, { onDelete: "set null" }),
     dueDate: date("due_date"),
     createdByKind: actorKind("created_by_kind"),
@@ -608,6 +609,7 @@ export const tasks = flywheel.table(
     /** A party and a time, or neither. A party with no time cannot be sorted by how long it waited. */
     check("tasks_waiting_shape", sql`(${t.waitingOn} is null) = (${t.waitingSince} is null)`),
     index("tasks_company_status_idx").on(t.companyId, t.status),
+    check("tasks_return_mode_check", sql`${t.returnMode} = 'record' or (${t.returnMode} = 'parent' and ${t.parentTaskId} is not null)`),
     index("tasks_parent_idx").on(t.parentTaskId),
     index("tasks_company_blocked_idx").on(t.companyId, t.blockedReasonCode),
     /** The start phase reads the scheduled tasks that are due. */
