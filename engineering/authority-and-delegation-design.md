@@ -4,13 +4,13 @@
 
 Current behavior is pinned to `e8734b50c` on `experiment/single-owner-assignments`. All proposed names, constraints and traces are design targets. No runtime changes are included.
 
-## The decision
+## What the code actually did
 
-Keep the existing server and PostgreSQL database. Divide responsibility by who can change each business fact. **Delegation decides who owes the next move. Authority decides whether a particular execution can still act. Decisions owns consent. Work owns the result.** Scheduling runs eligible work. Inbox and Home present the records these owners produce.
+Two different completions woke the same lead. The run for MARKET-14 asked for approval on MARKET-13. The run for MARKET-10 also picked up MARKET-13, this time through review. Both inserted a pending interaction. Only one claimed the existing database slot. Separately, two canceled tasks wrote to MARKET-11 through a shared document writer while their runs were still running.
 
-The unit of coordination is a responsibility that survives individual runs and the completion of setup. An agent can work on independent responsibilities concurrently. Two runs cannot exercise the same responsibility concurrently. A team can learn from an outcome long after the producing task closes.
+Start with [the scheduler](#1-one-completion-can-have-several-audiences), [the two approval inserts](#2-the-two-approval-paths-share-a-service-but-disagree-on-identity) or [the post-cancellation writes](#3-cancellation-changes-the-task-while-a-writer-can-remain-live). The implementation sections below distinguish persisted facts from reconstructed code paths. The diagrams use source file names relative to `apps/server/src`. Line references are for `e8734b50c`. The database records prove which runs, revisions and interactions existed. They are not an instrumented trace of every intermediate call.
 
-This changes the order of the [work-product lifecycle proposal](work-product-lifecycle-design.md). Establish execution and delegation boundaries first. Keep its revision provenance, result bindings and visibility contract. Remove the assumption that each delivery adapter gets to decide when a person must intervene.
+**Recommendation.** Start by reusing the existing task admission, approval claim and revision transaction. Keep four logical owners inside this server. Defer new stores until a replay demonstrates an invariant the existing ones cannot enforce. This changes the sequence in the [work-product lifecycle proposal](work-product-lifecycle-design.md).
 
 ## Before and after for the person using Flywheel
 
@@ -24,36 +24,57 @@ This changes the order of the [work-product lifecycle proposal](work-product-lif
 
 ## Today · the actual call paths
 
-The trial ran from 22:10:57 to 22:57:59 MST on December 24. The company was `01a2ab9b-fdb8-75b6-89c0-1ece10d519ad`. The user authorized internal work and public research only. The following diagram shows paths exercised or available in the current implementation. Diamonds represent branches, not additional workers.
-
-```mermaid
-flowchart TB
-  T["Task becomes done or canceled"] --> C["tasks.onClosed"]
-  C --> P{"Open parent with<br/>no open children?"}
-  C --> B["Check blocked dependents"]
-  C --> F{"Notify the filer?"}
-  P -->|Yes| W["Task wake"]
-  B -->|Ready| W
-  F -->|Yes| N["Company wake · no task ID"]
-  W --> G["Task deferral and coalescing"]
-  G --> A["Runtime admission"]
-  N --> A
-  A --> R["Agent run"]
-  R --> U["Document tools"]
-  R --> X["request_approval"]
-  R --> Y["request_review"]
-  U --> D["Task document revisions"]
-  X --> M["Authored decision slot"]
-  Y --> E["Review effect and task patch"]
-  M --> I["Inbox requests"]
-  E --> I
-  E --> Z["Pending review · in_review"]
-  Z -->|Previously closed| K["Reopened wake"]
-  classDef danger fill:#ffe8db,stroke:#b34d23,color:#752d12
-  class N,M,E danger
-```
+The trial ran from 22:10:57 to 22:57:59 MST on December 24. The company was `01a2ab9b-fdb8-75b6-89c0-1ece10d519ad`. The user authorized internal work and public research only.
 
 ### 1. One completion can have several audiences
+
+#### Trace A · From a closed task to a company run
+
+```mermaid
+sequenceDiagram
+  participant T as services/tasks.ts
+  participant W as services/wakes.ts
+  participant DB as PostgreSQL
+  participant S as runtime/scheduler.ts
+  participant R as runtime/runs.ts
+  rect rgb(235,245,241)
+  Note over T,DB: Task write transaction · MARKET-14 or MARKET-10
+  T->>DB: patch → repo.updateTask and status_changed
+  T->>T: onClosed → afterWorkProductTaskDone
+  T->>T: No handoff → wakeFiler
+  T->>W: enqueue(tx) · taskId null · filedTask
+  W->>W: Skip task-bound branch at line 113
+  W->>DB: repos/wakes.insertWake → agent_wakeup_requests
+  end
+  rect rgb(235,240,249)
+  Note over DB,R: Separate claimPass transaction · one savepoint per wake
+  S->>DB: claimDueWakes · FOR UPDATE SKIP LOCKED
+  S->>S: admitOne → snapshot · no task row to lock
+  S->>S: decideAdmission · agent capacity still applies
+  S->>R: runs.create(tx) with wake.taskId null
+  R->>DB: repos/runs.insertRun · scope company
+  S->>DB: budgets.hold and updateWake to claimed
+  end
+```
+
+| Source and branch | What gets read or written |
+| --- | --- |
+| [tasks.patch](../apps/server/src/services/tasks.ts#L1475) → [onClosed](../apps/server/src/services/tasks.ts#L312) | The patch updates the task, records activity and calls closure inside the write. Closure derives `finish` from the task ID and completion timestamp, falling back to updated time. It clears blockers and handles pending interactions before dispatch. |
+| [onClosed, lines 385–387](../apps/server/src/services/tasks.ts#L385) → [wakeFiler](../apps/server/src/services/tasks.ts#L507) | For a done task, evaluate product handoff first. If it did not hand on, evaluate the filer. This path names the completed child in the payload and deliberately leaves the destination task null. |
+| [enqueue](../apps/server/src/services/wakes.ts#L87) → [insertWake](../apps/server/src/repos/wakes.ts#L56) | The immediate task branch requires `input.taskId && !input.notBefore`. A null ID skips both running-task deferral and merging with an existing pending task wake. The insert still uses conflict suppression on company and idempotency key. |
+| [claimPass](../apps/server/src/runtime/scheduler.ts#L326) → [claimDueWakes](../apps/server/src/repos/wakes.ts#L131) → [admitOne](../apps/server/src/runtime/scheduler.ts#L201) | The scheduler locks due wake rows. [snapshot](../apps/server/src/runtime/scheduler.ts#L137) builds checkout, blockers, child count and running-run facts only when it loaded a task. The two wake rows are distinct, so locking one does not protect the other's business decision. |
+| [admitOne, lines 295–313](../apps/server/src/runtime/scheduler.ts#L295) → [runs.create](../apps/server/src/runtime/runs.ts#L151) → [insertRun](../apps/server/src/repos/runs.ts#L56) | Pass through the wake ID, reason and nullable task ID. `scope: input.taskId ? "task" : "company"` determines run scope. Reserve budget and mark the wake claimed in that transaction. |
+
+**Why the existing uniqueness check passed.** The [key function](../apps/server/src/services/wakes.ts#L45) combines reason, agent, task or a dash, detail and optional schedule time. Both rows used the same lead and a dash. Their details differed. These are distinct deliveries of two valid completion events.
+
+| Trigger | Wake row | Recorded detail after the shared prefix | Resulting lead run |
+| --- | --- | --- | --- |
+| MARKET-14 | `01a2abb1-6d02-7569-b303-7ebef5883b70` | `filed:01a2aba4-f746-73f6-ab9c-f5ae4cbb70a8@2026-12-25T05:34:21.434Z` | A, started 22:34:21 MST |
+| MARKET-10 | `01a2abb2-6fa3-74c8-9d14-b09931d1d113` | `filed:01a2aba0-3d19-77f7-a9a2-47f651f488a5@2026-12-25T05:35:27.644Z` | B, started 22:35:27 MST |
+
+A wake for one finished assignment does not reserve another task the lead subsequently reads. Even perfect duplicate-event suppression leaves this case open.
+
+#### Other closure branches that must survive
 
 [Task closure](../apps/server/src/services/tasks.ts#L312) runs on the task transaction. These branches have different purposes.
 
@@ -86,29 +107,102 @@ Both MCP tools reach [requestFromAgent](../apps/server/src/services/interactions
 
 Three other mechanisms are easy to confuse with these requests. The internal `request_delivery_review` and `record_delivery_review` sequence accepts the assignment inventory without a user decision. A configured stage or send-out rule can hold an attempted transition until the required evidence and consent exist. A commissioning approval binds an accepted interaction to a product through `work_product_commissions`. Neither an informational question nor a browser access handoff constitutes approval. The six observed requests were all `task_interactions.kind = approve`, not six distinct approval systems.
 
-The existing company lock, thread receipts and retry checks protect specific operations. Neither path enforces one outstanding decision for this subject across both identities. Adding a lock without changing that identity would still admit the following **sequential** requests.
+#### Trace B · Two different insert paths inside requestFromAgent
 
 ```mermaid
 sequenceDiagram
-  participant A as Lead run A
-  participant T as MARKET-13
-  participant B as Lead run B
-  participant I as Inbox
-  A->>I: 22:36:05 · Approve wording v15
-  B->>T: 22:36:38 · get_task
-  T-->>B: done
-  B->>T: 22:36:53 · get_task and list in_review
-  T-->>B: done · absent from review list
-  B->>I: 22:37:06 · Review wording v15
-  I->>T: Set in_review
-  Note over A,I: Two pending requests for one revision
+  participant A as MCP caller
+  participant API as HTTP and agent-api.ts
+  participant I as services/interactions.ts
+  participant Q as repos/interactions.ts
+  participant DB as PostgreSQL
+  rect rgb(235,245,241)
+  Note over A,DB: Run A · request_approval · 22:36:05
+  A->>API: POST agents/me/approvals
+  API->>I: requestFromAgent · no effect
+  I->>I: Lock company and task · substitute assignee
+  I->>I: pinApprovalSubject → authoredApproval
+  I->>Q: requestApprovalWithin → insertInteraction
+  Q->>DB: INSERT task_interactions
+  I->>Q: claimApprovalDecision(slot)
+  Q->>DB: UPDATE idempotency_key = approval + slot
+  I->>DB: publishInteraction → thread and attempt
+  end
+  rect rgb(235,240,249)
+  Note over A,DB: Run B · request_review · 22:37:06
+  A->>API: POST agents/me/tasks/{id}/request-review
+  API->>I: requestFromAgent · complete_task
+  I->>Q: findPending → findOpenOwnApprove
+  Q->>DB: SELECT by task, agent, effect and gate
+  DB-->>Q: No matching pending row
+  I->>I: Select attached task document v15
+  I->>Q: requestApprovalWithin → insertInteraction
+  Q->>DB: INSERT task_interactions · key NULL
+  I->>API: hooks.after → tasks.patch in_review
+  I->>DB: publishInteraction → second thread and attempt
+  end
 ```
+
+**A.** [MCP request_approval](../packages/agent-mcp/src/catalog.ts#L387) → [agent-governance askRoute](../apps/server/src/routes/agent-governance.ts#L236). The handler checks the approval claim, uses the first explicit task ID or the run task, verifies the boundary and submits a subject without an effect. [requestFromAgent](../apps/server/src/services/interactions.ts#L1317) starts the transaction. It stores the lead as initiator and uses the assignee as requester. [Lines 1416–1423](../apps/server/src/services/interactions.ts#L1416) pin the subject and return early into `authoredApproval`. The [new-request branch](../apps/server/src/services/interactions.ts#L1212) inserts through [requestApprovalWithin](../apps/server/src/services/interactions.ts#L572), then [claimApprovalDecision](../apps/server/src/repos/interactions.ts#L460) updates the pending row with the slot key before publication.
+
+**B.** [MCP request_review](../packages/agent-mcp/src/catalog.ts#L324) → [agent-me requestReviewRoute](../apps/server/src/routes/agent-me.ts#L323) → [agentApi.requestReview](../apps/server/src/services/agent-api.ts#L1501). This call resolved to `complete_task`. The [pending lookup](../apps/server/src/services/interactions.ts#L1355) uses the review path. The task had no canonical work product, so [lines 1401–1410](../apps/server/src/services/interactions.ts#L1401) resolve the attached task document. [Lines 1476–1498](../apps/server/src/services/interactions.ts#L1476) create the interaction and invoke the [after hook](../apps/server/src/services/agent-api.ts#L1543) in the same transaction. The hook patches the task and writes a silent comment. This branch never enters the authored slot claim.
+
+Both paths feed [publishInteraction](../apps/server/src/services/interactions.ts#L962), which invokes [publishAuthoredRequest](../apps/server/src/services/request-thread-authorship.ts#L177). For a new conversation [createRequestThreadWithin](../apps/server/src/repos/request-threads.ts#L98) writes the thread and source, appends a message and records a request attempt. Thread source mappings bind a source interaction ID to a conversation. Two different interaction IDs can therefore produce two conversations. A delivery retry receipt cannot infer that separate submissions concern the same decision.
+
+| Persisted field | A · permission | B · review |
+| --- | --- | --- |
+| `task_interactions.id` | `01a2abb3-0487-76f3-b39b-487789e3bf70` | `01a2abb3-f08b-76cc-9b0d-bc7116c1909a` |
+| `requested_by_agent_id` | `01a2ab9e-b18a-723c-96d8-d082e0952d38` | `01a2ab9c-00e5-715c-bfde-24f1f8a48166` |
+| `payload.effect.kind` | Absent | `complete_task` |
+| `idempotency_key` | `approval:01a2aba4-bf39-727d-9e26-8a21301e658b:01a2ab9c-00d8-7092-acf6-f0ff937fd9e9::::` | SQL NULL |
+| `payload.requestAttemptId` | `01a2abb3-049e-70c2-a690-31a21c9fc145` | `01a2abb3-f09e-7164-a128-03fae1e57e6e` |
+
+The [actual unique index](../packages/db/src/schema.ts#L988) covers `(company_id, task_id, idempotency_key) WHERE idempotency_key IS NOT NULL`. The second row is outside it. The lookup also differs on **both requester and effect**. Serializing these two submissions would not fix this case. The first had already committed when the second run checked.
 
 The two source runs were `01a2abb1-6d13-76eb-8945-bc4b84d2130d` and `01a2abb2-6fb2-75e3-aea1-5d27f78658dd`. Both were lead runs. The first interaction's recorded requester was the specialist. Its scope was `exact_material`. The second effect was `complete_task`. Both pinned revision `01a2abae-971b-75c5-80c4-859a66b344ea`. Run B's events 105 and 107 show the task status and review list it consulted. Neither response surfaced the first request by title. This identifies a missing shared decision lookup. It does not imply that no other API could have found the request.
 
 The [asking skill](../packages/skills-catalog/skills/asking-the-person-to-answer-or-approve/SKILL.md#L93) offers approval for prepared work. The [tool catalog](../packages/agent-mcp/src/catalog.ts) also exposes review. All five runs that generated the six requests read the former instruction. That shows exposure, not proof of the model's motivation. A correct server must tolerate either choice.
 
 ### 3. Cancellation changes the task while a writer can remain live
+
+#### Trace C · A canceled origin edits another task's document
+
+```mermaid
+sequenceDiagram
+  participant T as services/tasks.ts
+  participant P as auth/current-actor.ts
+  participant A as services/agent-api.ts
+  participant D as services/documents.ts
+  participant DB as PostgreSQL
+  T->>DB: patch · UPDATE tasks SET status = cancelled
+  T->>DB: record status_changed and onClosed effects
+  Note over T,DB: MARKET-30 canceled 22:50:40 · run still running
+  P->>DB: SELECT run by ID, company and agent
+  DB-->>P: running · taskId MARKET-30
+  P-->>A: agent-me route supplies principal and ownerId
+  A->>A: trustOfWrite checks destination MARKET-11
+  alt MARKET-30 · upsert_document
+    A->>D: list by owner and key → revise with full body
+  else MARKET-33 · edit_document
+    A->>D: edit with change function
+  end
+  rect rgb(235,245,241)
+  Note over D,DB: reviseWith transaction
+  D->>DB: Read document owner · task, no product lock
+  D->>DB: Lock company, then document FOR UPDATE
+  D->>DB: Read prior revision and max revision number
+  D->>DB: INSERT document_revisions with run_id
+  D->>DB: UPDATE documents.current_revision_id
+  end
+```
+
+| Boundary | Implemented check | What happened here |
+| --- | --- | --- |
+| [Actor resolution](../apps/server/src/auth/current-actor.ts#L52) | Validate the key and named run against agent, company and running status. Distributed per-run keys also need a matching unexpired worker lease. | The selected fields are run ID, status and task ID. There is no join to the origin task status in this lookup. A canceled task can still have a running run. |
+| [POST /api/v1/agents/me/documents](../apps/server/src/routes/agent-me.ts#L277) | Require a run. Pipeline plan writes take a separate route. [upsertDocument](../apps/server/src/services/agent-api.ts#L1387) resolves the explicit owner before falling back to the run task, then finds the existing key. | MARKET-30 wrote the whole campaign body on MARKET-11. The existing-key branch calls `documents.revise` with body and optional summary. It does not pass an expected base revision. |
+| [POST /api/v1/agents/me/documents/{id}/edit](../apps/server/src/routes/agent-me.ts#L291) | Require a run and exactly one change form. [editDocument](../apps/server/src/services/agent-api.ts#L1407) checks the target and trust. | MARKET-33 edited the test plan on MARKET-11. [The edit adapter](../apps/server/src/services/documents.ts#L421) supplies a function over the latest body. This is a distinct operation with the same authority gap. |
+| [reviseWith](../apps/server/src/services/documents.ts#L337) | [lockOwningWorkProduct](../apps/server/src/services/documents.ts#L201) returns immediately for task documents. Lock company and [lockDocument](../apps/server/src/repos/documents.ts#L112), guard the record and load its current body. `assertDeliverableBase` is conditional on a canonical work-product deliverable. | Neither branch locks or checks the originating assignment here. The row lock serializes v17 and v18. It cannot tell whether the second author still has permission. The full-body path uses its supplied text even if the prior body changed. |
+| [insertRevision](../apps/server/src/repos/documents.ts#L161) → [setCurrentRevision](../apps/server/src/repos/documents.ts#L124) | Allocate max revision number plus one and move the current pointer in the same transaction. | Both rows have null `document_revisions.task_id`. Follow `document_revisions.run_id → runs.task_id` for the origin and `document_revisions.document_id → documents.owner_id` for the destination. Both destinations were MARKET-11. |
 
 The [task patch path](../apps/server/src/services/tasks.ts#L1515) records cancellation and conditionally calls `onTaskCancelled` after the patch write returns. When the caller supplies a transaction, that return alone does not guarantee the outer commit. At this revision the server source declares and calls that optional hook but supplies no implementation under `apps/server/src`. Both affected runs ended as completed with null `cancel_requested_at`.
 
@@ -130,108 +224,74 @@ Task documents do not populate the [function dashboard inventory](../apps/server
 
 ## After · four bounded contexts in one server
 
-Keep domain rules with the records they govern. Each module exposes commands that accept an existing transaction, typed identifiers and an authenticated principal. Only the owning module writes its records. A thin application handler composes those commands. No module can trigger an agent by importing another module's repository.
+These are code ownership boundaries within the existing server. There is no new orchestration service. The green nodes in the diagram are proposed edits. Other nodes are existing functions or tables.
 
 ```mermaid
 flowchart TB
-  IN["Agent tools · UI · routines"] --> H["Application command"]
-  H --> A["Authority<br/>Can this actor still act?"]
-  A -->|Authorized transaction| D["Delegation<br/>Who owes the next move?"]
-  A -->|Authorized transaction| C["Decisions<br/>What permission is required?"]
-  A -->|Authorized transaction| W["Work<br/>Which revision is deliverable?"]
-  D --> S["Scheduler · existing wake queue"]
-  S --> R["Run with a scoped claim"]
-  R --> IN
-  C --> I["Inbox · outstanding decisions and replies"]
-  W --> V["Home · Completed Work · outcomes"]
-  D -.-> V
-  C -.-> V
-  W -.-> I
-  classDef domain fill:#dcf3ed,stroke:#19755f,color:#113f35
-  class A,D,C,W domain
+  O["tasks.onClosed"] --> F["Replace wakeFiler destination selection"]
+  F --> W["wakes.enqueue → agent_wakeup_requests"]
+  W --> S["scheduler.snapshot → decideAdmission"]
+  S --> R["runtime/runs.create → runs"]
+  R --> P["current-actor principal"]
+  P --> A["agentApi.upsertDocument or editDocument"]
+  A --> D["documents.reviseWith"]
+  D --> V["Check origin and expected base inside tx"]
+  V --> I["insertRevision → setCurrentRevision"]
+  P --> B["interactions.requestFromAgent"]
+  B --> C["Resolve required gate and slot before branching"]
+  C --> K["claimApprovalDecision or return existing"]
+  K --> U["publishInteraction"]
+  classDef proposed fill:#dcf3ed,stroke:#19755f,color:#113f35
+  class F,V,C proposed
 ```
 
-Solid lines show commands or primary projections. Dotted lines show additional read inputs. The application handler invokes Authority once and then whichever domain commands the operation requires. Authority has no dependency on the other modules' repositories. It consumes locked facts supplied by their public interfaces.
-
-| Owner | Owns and enforces | Must never decide |
+| Boundary | Existing code to change | Existing code to keep |
 | --- | --- | --- |
-| **Authority** | Agent identity, active run claim, current assignment, capability and resource grants. Validates a proposed action at commit. | Whether the work is good, which agent to hire, or whether a draft should be published. |
-| **Delegation** | Task state, responsibility, blocking relations, handback conditions, reassignment and pending coordination. | Consent, document contents or how an Inbox message is rendered. |
-| **Decisions** | Which user commitment is pending, its exact scope, pinned evidence, replacement, answer and single application of that answer. | Manually setting task status or releasing a document. Calls the owning command through the handler. |
-| **Work** | Producer, editable draft, expected base, result revisions, evidence, review requirements and permitted transitions. | Scheduling a lead directly or manufacturing user approval from a task status. |
+| Authority | Check the origin inside the mutation transaction using the authenticated run ID. Start in `documents.reviseWith` and the create path. | Principal resolution, worker lease, trust boundary, destination permission and document lock each protect a different fact. |
+| Delegation | Replace the unconditional choice of a null destination **after** the filer checks with a recorded return task for related work. | Task lineage, blockers, checkout, wake rows, deferred handling and budget admission. |
+| Decisions | Resolve a required commitment before the no-effect and review branches in `requestFromAgent`. | Existing slot claim, thread delivery receipts, evidence pins and permitted effects. |
+| Work | Make saving a usable result available to the producer through the existing writer. | Task notes, work-product revision history, stage protections, publication evidence and lookbacks. |
 
 Execution policy still selects the agent's role and session as described in [agent identity](agent-identity-execution-policy-design.md). Runtime executes admitted work. Inbox owns conversation delivery, read state and replies. Measurements and lookbacks keep their existing stores. These are collaborators with narrow contracts. None becomes a second owner of the four facts above.
 
 ### Authority · make stale execution harmless
 
-Add a monotonic `authority_epoch` to tasks and a captured epoch to task runs. Increment it on cancellation, reassignment, revocation, terminal closure and reopening. A task returning to the same assignee must still invalidate earlier executions. A run closes its own task as its last business mutation. Subsequent run accounting remains legal. Submit a final revision and completion as one command when both are required.
+On cancellation, have `tasks.patch` record revocation on the originating active runs in the task transaction using the existing `runs.cancel_requested_at`. Reuse the same invalidation on reassignment and supersession. Reopening a task must not clear an older run's revocation. Finish accounting separately from business mutations. A valid author can save the final revision and close the task in one transaction.
 
-For non-task coordination, bind the run to the responsibility row and its claim generation described below. The authenticated run ID determines the origin. Never infer it from the task ID supplied as a tool argument. A run may write another task's document only if its origin remains active **and** it has a current destination grant. Read access alone is insufficient. An explicit correction assignment can authorize editing a closed task's draft. Released revisions stay immutable.
+In `reviseWith`, resolve the immutable run-to-origin relationship from `actor.runId`. For the observed task-document path, lock the company, origin task, run and destination document in a consistent order shared with cancellation. Validate current assignment, allowed execution role, run status and cancellation under those locks. A transferred correction assignment may explicitly edit a different task's draft. A company-scoped run must demonstrate a destination grant. Missing origin is never a wildcard. Preserve separate human and system command paths. Inventory product-first lock order before extending the change to canonical product writes. Do not invert it in a second entry point.
 
-```mermaid
-sequenceDiagram
-  participant U as User or supervisor
-  participant D as Delegation
-  participant A as Authority
-  participant W as Work
-  U->>D: Cancel duplicate assignment
-  D->>D: Lock origin and increment epoch
-  D->>A: Revoke claim and request run stop
-  D-->>U: Commit cancellation
-  W->>A: Old run requests edit on another task
-  A->>D: Lock origin and compare captured epoch
-  D-->>A: Origin canceled and epoch changed
-  A-->>W: Reject stale execution
-  Note over D,W: No revision, completion wake or user request
-```
-
-**Transaction contract.** All agent mutations enter the same application boundary, including comments, task creation, document create/edit/upsert, approvals, tool actions and scheduled changes. Lock coordination rows, then affected tasks in ID order, then run and worker claim, decision, product and document rows in stable order. Read and validate the current state under these locks. A worker lease must match its generation and be live when distributed execution is in use. Local execution uses the same business checks without requiring a distributed lease. Compare the expected document base even for a valid writer. Existing operation receipts can return the original result of an authorized retry without replaying effects.
-
-If the write commits first, it remains in history. If cancellation commits first, the write returns a non-retryable stale-run error. Signal process termination after commit to save compute. A stale worker can still report usage and exit. It cannot create a follow-up or mark a newer assignment done. Human decisions and trusted system transitions use authenticated principals and explicit purposes, never a synthetic agent run.
+For whole-body updates require an expected current revision under the document lock. For changes applied to current text keep the existing change checks. Validate origin in both. If cancellation commits first, reject the stale run before revision insertion. If the writer commits first, retain its history. Signaling the process to exit reduces cost but cannot enforce either ordering. Test the create path, multi-edit and direct service callers independently before claiming full coverage.
 
 External calls require a separate boundary. Revalidate the exact approved action at dispatch, use the provider's idempotency key where supported and record an uncertain result for reconciliation after a timeout. Cancellation cannot retract an already accepted external call. Never retry an ambiguous irreversible action automatically.
 
 ### Delegation · give completion a destination
 
-Use the existing task as the responsibility for ordinary assignments. When an objective outlives setup, use the existing business function and a named responsibility within it. The default coordination owner is the current lead. Scope by company, function and stable responsibility ID. Do not key by agent name, task title or model-generated prose.
-
-A child carries one return destination selected when delegating. Keep `parent_task_id` for lineage. Keep `task_relations` for prerequisites. Neither field by itself means “wake the person who filed this.” Preserve three handback choices.
-
-| Return condition | What happens on completion |
-| --- | --- |
-| Record only | Persist result and activity. No model run. Useful for independent recurring outputs. |
-| Resume waiting task | Resume the parent when its required group is terminal. Include results, cancellations and failures separately. A required failure prevents successful completion. |
-| Notify standing owner | Add a signal to the durable responsibility. Deliver once when its declared group is ready, or immediately on a material blocker, changed direction or required handoff. |
-
-Default dependent work to resume its waiting task. Default independent work with a promised handoff to the standing owner. Otherwise record only. Derive these defaults from recorded obligations. The owner can declare an earlier checkpoint when delegating. If a waiting parent closes first, transfer outstanding handbacks to the standing owner in that transaction, or reject closure when no owner exists. Never silently discard a result. A canceled duplicate has no return obligation once the surviving assignment is linked.
-
-**One consumer per responsibility.** Reuse `agent_wakeup_requests` as the durable signal log. A signal has a stable source transition ID and destination. Duplicate delivery cannot create a second signal. Admission locks the destination and claims all currently eligible signals as a batch, preserving each source ID. Signals arriving during a run remain pending. At completion, acknowledge only the claimed batch and schedule one continuation if actionable signals remain. Preserve future schedules, genuine dependency releases and urgent user direction. No waiting period or polling model call is required.
-
-A crashed worker loses its claim through the existing recovery mechanism. A successor advances the generation, reclaims unacknowledged signals and reads committed child assignments before acting. Enforce one active follow-up per origin obligation and requested transition with a database uniqueness constraint. Different agents responding to the same correction must reference the same work revision and review finding. Free-form unrelated tasks remain possible. A uniqueness constraint cannot infer that two unrelated prose descriptions mean the same thing.
+Use a real existing task ID as the return address for related delegated work. In the trial, setup and ongoing coordination shared MARKET-1 even after setup was done. If the work needs a later decision, keep an actual coordination assignment open for that decision. Bind dependent assignments to it using their existing parent relationship at creation. Close setup independently. Do not manufacture a coordinator for self-contained work.
 
 ```mermaid
-flowchart LR
-  subgraph Before
-    direction TB
-    B1["A finishes"] --> R1["Lead run 1"]
-    B2["B finishes"] --> R2["Lead run 2"]
-    B3["C finishes"] --> R3["Lead run 3"]
-    R1 --> Q1["Approval"]
-    R2 --> Q2["Review of same draft"]
-    R3 --> Q3["Another follow-up"]
+sequenceDiagram
+  participant T as tasks.onClosed
+  participant W as wakes.enqueue
+  participant S as scheduler.snapshot
+  participant A as decideAdmission
+  Note over T,A: Proposed change limited to related assignments
+  T->>T: Resolve open parent and countOpenChildren
+  alt Required siblings remain
+    T->>T: Record outcome without waking the filer
+  else Group complete
+    T->>W: Use parent.id as taskId
+    W->>W: Existing running task → defer
+    W->>W: Existing due pending wake → coalesce
+    W->>S: Otherwise schedule one task-bound wake
+    S->>S: lockTask and findRunningRunForTask
+    S->>A: Pass taskSnapshot with runningRunId
+    A-->>S: Defer if another run still owns this task
   end
-  subgraph After
-    direction TB
-    A1["A finishes"] --> G["Declared group"]
-    A2["B finishes"] --> G
-    A3["C finishes"] --> G
-    G --> R["One owner reads all results"]
-    R --> Q["Deliver or request required consent"]
-  end
-  Before ~~~ After
 ```
 
-The proposed path assumes one group and no intervening blocker. Independent tasks retain parallelism. Do not globally set agent concurrency to one. That would serialize unrelated work and leave the duplicate decision paths intact.
+**One return path.** For a waiting parent, leave the current last-child rule in place and prevent an additional filer notification for that same handback. A prerequisite clearing still resumes the blocked assignee. A record-only output needs no lead run. A truly parentless handoff must retain the fallback until an explicit successor exists. On closure of a coordinator, transfer unresolved obligations or refuse premature close. Do not reopen setup to simulate ongoing ownership.
+
+**Concurrency test before deletion.** Two children can finish simultaneously. Serialize the last-child decision on the parent, re-read the open children after acquiring that lock and test with two independent database connections. A task-specific wake still needs to carry all source outcomes. Read child results from the task tree on resume, rather than assuming a merged payload retained every child. Reuse the existing scheduler's due-time and deferral paths. Prove the crash and restart cases before retiring the fallback. A serialized lead still needs a decision claim because a later run can repeat an earlier choice.
 
 ### Decisions · one question before any request
 
@@ -248,9 +308,9 @@ Expose one agent-facing command for requesting a decision. It names the intended
 | Release or spend requires consent | Pin destination, payload, amount or limit and governing policy. Permission to accept copy never authorizes sending it. |
 | Independent internal quality check | Assign review inside Work. No user interaction unless a separate human gate applies. |
 
-A decision's stable identity is company, recipient, controlled resource, governing gate and commitment scope. Resolve a task document and its promoted result to the same canonical resource through stored provenance where the gate covers the same material. Do not deduplicate distinct commitments merely because they share a file. Keep the requested revision and payload digest on the attempt. Exclude model wording, submitting agent, tool name, run ID and incidental task effect from identity.
+For the ordinary task case, resolve an existing open decision under the existing company and task locks before patching the task or inserting a thread. Normalize the assignee and initiating author consistently. Use the existing task slot and `claimApprovalDecision` for the same required commitment regardless of the tool. If a request matches an open decision, return its existing receipt. Do not run `hooks.after` on reuse. If one branch would merely re-complete an already closed task with no policy requiring review, reject that transition and return the existing result or pending decision.
 
-Lock the decision slot and enforce one open attempt per slot. Same material returns the existing thread. Changed material requires an explicit replacement against the observed attempt ID. Keep prior text and status visible. An answer compares the pinned attempt and current policy, records the receipt and applies the authorized domain transition once in the same transaction. If stale, show what changed. Closing a related task must not silently erase an unanswered question or revive completed work. Explicit withdrawal records a reason. Preserve the existing late-reply behavior.
+Keep distinct gates for acceptance and external release even when they cite the same revision. Require explicit replacement when material changes. A revision cannot inherit earlier consent. The existing unique index is task-scoped. Cross-task release identity belongs to the product checkpoint path. Test that separately before broadening uniqueness. Keep replyable questions, access verification, declined requests and change requests on their current protocols.
 
 ### Work · let the recipient find what was produced
 
@@ -261,20 +321,11 @@ On completion, Work enforces the applicable gate, pins the revision and records 
 
 ## Implementation boundaries and retirement
 
-### Storage delta
+### Storage decisions
 
-All names below are proposed changes to the [existing schema](../packages/db/src/schema.ts). Keep one transactional database. Use tenant-scoped keys throughout.
+The first three changes use the existing [schema](../packages/db/src/schema.ts). Reuse `runs.cancel_requested_at` for revoked runs, `tasks.parent_task_id` for a real waiting parent, `agent_wakeup_requests.task_id` for task-bound admission and `task_interactions.idempotency_key` for a pending task decision. The request fingerprint remains a retry check. A business decision and a transport retry have different identities.
 
-| Existing home | Minimal change | Invariant |
-| --- | --- | --- |
-| `tasks`, `runs`, `run_worker_leases` | Task epoch, captured run epoch, optional standing responsibility and generation on a run. Keep worker leases separate. | A stale origin cannot mutate business state, even on a fresh destination. |
-| New `delegation_responsibilities` | One row per standing responsibility with company, function, current owner, generation and active run. Ordinary task work needs no additional row. | One active coordination claim per responsibility. Owner change revokes the old generation. |
-| `tasks`, `task_relations` | Return mode and destination, optional group and obligation key. Use existing prerequisites. Seal group membership when delegation is committed. | One return destination per obligation. A unique active follow-up per obligation and transition. |
-| `agent_wakeup_requests` | Destination reference and indexed due signals. Use existing idempotency key, payload, status and run ID to preserve the claim batch. | A retry of the same transition cannot multiply work. |
-| `task_interactions`, `request_threads`, `request_thread_attempts` | Add a server-derived decision key to approval interactions. Partial unique index for live keyed approvals, including changes requested. Keep thread and attempt receipts. | One outstanding decision per commitment. A revision change cannot inherit consent. |
-| `work_products`, `documents`, `document_revisions` | Existing lifecycle proposal adds producer links and revision sources. Reuse the current revision pointer for compare-and-set. | One result with auditable lineage. No second delivery status on tasks. |
-
-Avoid a generic event bus, grants database, second scheduler or replacement Inbox. Start with module interfaces in `apps/server/src`. Restrict repository imports to each owner with automated import-boundary tests. Keep cross-domain reads in projections. Keep policy code out of HTTP routes, prompts and projections.
+Defer the proposed responsibility table, extra generation counters and second decision index. The separate [result design](work-product-lifecycle-design.md#store-identity-once) still proposes new provenance relations. That is a separate migration and needs its own review.
 
 ### Ship in independently reversible slices
 
@@ -282,11 +333,11 @@ Avoid a generic event bus, grants database, second scheduler or replacement Inbo
 | --- | --- | --- |
 | 1 · Authority | Inventory every mutating MCP and service entry. Add failing transaction races for upsert and edit. Introduce origin checks, cancellation and expected-base enforcement. Cover other writes before claiming enforcement. | Direct agent repository writes, duplicate per-adapter liveness tests and the unwired cancellation callback once stop dispatch is owned. Keep target permissions and worker recovery. |
 | 2 · Delegation | Shadow-compute destinations on real completion traces without sending wakes. Reconcile pending and timed requests. Transfer outstanding obligations before retiring old ownership. | `wakeFiler` fallback, handed-back inference and independent completion enqueues for migrated obligations. Preserve real dependencies, timers, browser access and stage choices through explicit destinations. |
-| 3 · Decisions | Map both legacy tools into the same policy resolver. Compare existing and proposed decisions without sending messages. Cut over both entry points together. | Separate discretionary and review pending lookups for migrated decisions, agent-selected completion effects, overlapping tool guidance and duplicated pending checks. Keep genuine release and access controls. |
+| 3 · Decisions | Map both existing tools into the same policy resolver. Compare existing and proposed decisions without sending messages. Cut over both entry points together. | Separate discretionary and review pending lookups for migrated decisions, agent-selected completion effects, overlapping tool guidance and duplicated pending checks. Keep genuine release and access controls. |
 | 4 · Work | Route saved results through the shared writer and lifecycle. Compare task history, dashboard, completed inventory and lookbacks. | Prefix dispatch, duplicated terminal paths and sibling discovery described in the lifecycle design. Keep attachment and note tools for their original purposes. |
 | 5 · Cleanup | Require no legacy writers and no unresolved migration exceptions. Remove compatibility readers and feature switches in a dedicated change. | Old tool registrations, dead branches, temporary shadow metrics and dual-policy tests. |
 
-**Cutover rules.** Drain pre-epoch runs or explicitly revoke and reissue them. Never infer a valid epoch for an already-running process. Backfill only unambiguous active obligations. Keep old approvals readable and answerable by their original attempt IDs. If multiple pending requests share a candidate key, preserve them, block new duplicates and require explicit reconciliation before enabling uniqueness for that group. A replacement must not broaden the original consent.
+**Cutover rules.** Drain existing runs or explicitly revoke and reissue them before switching write enforcement. Backfill only unambiguous active obligations. Keep old approvals readable and answerable by their original attempt IDs. If multiple pending requests share a candidate key, preserve them, block new duplicates and require explicit reconciliation before enabling uniqueness for that group. A replacement must not broaden the original consent.
 
 One writer per command throughout rollout. Shadow calculations have no side effects. On rollback, stop new admissions for the affected cohort, drain or revoke outstanding claims, and retain readers for new records. Never turn off cancellation checks, replay a consent receipt or run both schedulers over the same obligations. No historical task note becomes a published result by migration.
 
@@ -306,7 +357,7 @@ Run the before case at the pinned revision. At each slice, repeat it against the
 | --- | --- |
 | MARKET-30 and MARKET-33 | Pause a writer before commit. Race cancellation in both orders. Repeat with reassignment, reopening, worker replacement, upsert and edit on a different task's document. No post-revocation revision or follow-up survives. |
 | Lost producer handoff | Close setup with delegated work still open. Complete the last child after restart. The current owner receives the complete inventory exactly once. A canceled child is accounted for explicitly. |
-| Three simultaneous completions | Race two schedulers, add a fourth signal during the run, crash before acknowledgment and retry. One active owner, no lost signals, no duplicate follow-up. Unrelated work runs concurrently. |
+| Three simultaneous completions | Race two schedulers, add a fourth signal during the run, crash before acknowledgment and retry. One active return task, no lost signals, no duplicate follow-up. Unrelated work runs concurrently. |
 | MARKET-13 | Submit both legacy commands sequentially and concurrently from different actors. Ungated draft yields zero decisions. Mandatory acceptance yields one. A separately authorized release has a separate scope. Stale approval cannot affect a replacement. |
 | MARKET-11 | Finish internal campaign materials under the original restrictions. No booking, spending or outreach. A hypothetical future commitment cannot block internal delivery. |
 | Inbox continuity | Replay a late answer after task completion, an explicit withdrawal, a change request, an access handoff and a refused release. Compare the action IDs shown by Home and Inbox. |
@@ -326,21 +377,27 @@ WHERE r.company_id = :'c' AND r.invocation_source = 'children_completed'
 GROUP BY 1, 2;
 
 -- Look through the recorded requester to the actual run.
-SELECT t.identifier, i.created_at, i.requested_by_agent_id, r.agent_id,
+SELECT t.identifier, i.id, i.created_at, i.requested_by_agent_id, r.agent_id,
+       i.idempotency_key, i.payload->> 'requestAttemptId' AS attempt,
+       w.payload #>> '{filedTask,identifier}' AS trigger_task, w.id AS wake,
        i.payload #>> '{reviewedDocument,revisionId}' AS revision,
        i.payload ->> 'decisionScope' AS scope,
        i.payload #>> '{effect,kind}' AS effect, i.source_run_id
 FROM task_interactions i JOIN tasks t ON t.id = i.task_id
 JOIN runs r ON r.id = i.source_run_id
+LEFT JOIN agent_wakeup_requests w ON w.id = r.wake_id
 WHERE i.company_id = :'c' AND i.kind = 'approve'
 ORDER BY i.created_at;
 
 -- Only count writes by runs already active at the cancellation.
 SELECT t.identifier, a.created_at AS revoked, dr.created_at AS written,
-       dr.document_id, dr.revision_number, r.cancel_requested_at
+       dr.document_id, dr.revision_number, dr.task_id, dest.identifier AS destination,
+       r.cancel_requested_at, r.finished_at
 FROM task_activity a JOIN tasks t ON t.id = a.task_id
 JOIN runs r ON r.task_id = t.id AND r.started_at <= a.created_at
 JOIN document_revisions dr ON dr.run_id = r.id AND dr.created_at > a.created_at
+JOIN documents d ON d.id = dr.document_id
+JOIN tasks dest ON d.owner_kind = 'task' AND dest.id = d.owner_id
 WHERE t.company_id = :'c' AND a.kind = 'status_changed'
   AND a.data ->> 'after' = 'cancelled'
 ORDER BY dr.created_at;
