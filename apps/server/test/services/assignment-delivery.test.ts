@@ -75,7 +75,7 @@ it("starts with zero products and resumes from the saved delivery after reopenin
     const changed = await call({ ...setup, operationId: newId(), baseRevisionId: plan.revisionId,
       spec: { ...spec, outputs: outputs.map(output => ({ ...output, sourceRevisionIds: [source.currentRevision.id] })) } });
     expect((await send(save)).status).toBe(409);
-    await call({ ...setup, operationId: newId(), baseRevisionId: changed.revisionId });
+    const original = await call({ ...setup, operationId: newId(), baseRevisionId: changed.revisionId });
     const [product] = await lab.db.select().from(workProducts).where(eq(workProducts.id, a.workProductId));
     expect(product!.externalRef).toBeNull();
     // An external identifier must not change membership or grant editing rights.
@@ -146,6 +146,12 @@ it("starts with zero products and resumes from the saved delivery after reopenin
     expect((await lab.services.tasks.get(id, task!.id)).status).toBe("in_progress");
     expect(await assignmentPhase(lab.db, id, task!.id)).toMatchObject({ kind: "owner" });
     const dir = ensureAgentWorkDir({ instanceDir, companyId: id, taskId: task!.id });
+    // Both items cite a refreshed source. Only the map changes for the recipient.
+    await call({ ...setup, operationId: newId(), baseRevisionId: original.revisionId,
+      spec: { ...spec, outputs: outputs.map(output => ({ ...output, sourceRevisionIds: [source.currentRevision.id] })) } }, writer.id);
+    const refreshed = await call({ ...save, key: "checklist", title: "checklist", body: "Bring boots.",
+      operationId: newId(), baseRevisionId: other.revisionId }, writer.id);
+    expect(refreshed.revisionId).not.toBe(other.revisionId);
     const edit = { ...save, body: undefined, path: "correction.md", operationId: newId(), baseRevisionId: a.revisionId };
     await writeFile(join(dir, edit.path), "Enter south.");
     const corrected = await call(edit, writer.id);
@@ -167,6 +173,8 @@ it("starts with zero products and resumes from the saved delivery after reopenin
     await call(approve, check.id);
     await finish();
     expect(await pin()).toBe(corrected.revisionId);
+    const [checklist] = await lab.db.select().from(workProducts).where(eq(workProducts.id, other.workProductId));
+    expect(checklist!.approvedRevisionId).toBe(refreshed.revisionId);
     expect((await lab.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.companyId, id))).map(x => x.leadTaskId).sort())
       .toEqual(cases.map(x => x.leadTaskId).sort());
     const receipts = (await lab.db.select().from(taskComments).where(eq(taskComments.companyId, id)))
