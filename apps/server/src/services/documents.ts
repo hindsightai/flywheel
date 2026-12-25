@@ -25,12 +25,12 @@ import {
 } from "@hindsightai/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
-import { ForbiddenError, ConflictError, DomainError, NotFoundError, ValidationError } from "../errors";
+import { ConflictError, DomainError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import { findCompanyById, lockCompany } from "../repos/companies";
 import * as repo from "../repos/documents";
-import { lockRun } from "../repos/runs";
+import { requireActiveRun } from "../auth/run-authority";
 import { findTask } from "../repos/tasks";
 import { CHARTER_TOO_LONG, isCharter, keepCharterInStep } from "./charter";
 import { oneSentence } from "../runtime/prompt/safe-text";
@@ -210,10 +210,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
     // A correction may target another task. Serialize against the originating
     // run's revocation, including requests authenticated before cancellation.
     if (actor.kind === "agent" && actor.runId) {
-      const origin = await lockRun(tx, actor.runId);
-      if (!origin || origin.companyId !== companyId || origin.agentId !== actor.id || origin.status !== "running" || origin.cancelRequestedAt) {
-        throw new ForbiddenError("This run is no longer active", { code: "run_not_active", runId: actor.runId });
-      }
+      await requireActiveRun(tx, { companyId, agentId: actor.id, runId: actor.runId }, "lock");
     }
   }
 

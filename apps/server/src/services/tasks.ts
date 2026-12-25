@@ -1,3 +1,4 @@
+import { revokeTaskRuns } from "../auth/run-authority";
 import { returnDelegation } from "./delegation";
 import { researchSourceInstructions, requireResearchRead, validateResearchSource, type ResearchPermissions } from "./task-research-source";
 import { deliveredResults, prepareDelivery, taskResults } from "./assignment-delivery";
@@ -298,15 +299,6 @@ export function createTaskService(deps: TaskServiceDeps) {
   async function refuseUnansweredCheckpoint(tx: Executor, companyId: string, task: repo.TaskRow, by: { kind: string }): Promise<void> {
     const refusal = deps.setup?.stepDoneRefusalWithin ? await deps.setup.stepDoneRefusalWithin(tx, companyId, task, by) : null;
     if (refusal) throw new ConflictError(refusal, { code: "checkpoint_unanswered", taskId: task.id });
-  }
-
-  // Revocation and task state commit together. The executor already observes
-  // cancelRequestedAt. Reopening the task cannot restore an old run's authority.
-  async function revokeTaskRuns(tx: Executor, companyId: string, taskId: string) {
-    await tx.update(runs).set({ cancelRequestedAt: new Date() }).where(and(
-      eq(runs.companyId, companyId), eq(runs.taskId, taskId),
-      inArray(runs.status, ["queued", "running"]), isNull(runs.cancelRequestedAt),
-    ));
   }
 
   /**
