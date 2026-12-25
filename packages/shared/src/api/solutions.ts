@@ -363,6 +363,8 @@ export const SolutionRole = z
     canHire: z.boolean().default(false),
     /** What the role owns, in one line. */
     job: z.string().min(1).max(500),
+    /** Durable responsibility, independent of any kickoff procedure. Omitted on historical releases. */
+    responsibility: z.string().trim().min(1).max(500).optional(),
     /** Why the team needs the role, in a sentence or two. The first task of the lead lists it with the role. Empty for the lead. */
     why: z.string().trim().max(400).default(""),
     /**
@@ -1016,4 +1018,15 @@ export function instanceName(_role: Pick<SolutionRole, "count">, name: string, i
  */
 export function composeRoleCharter(input: { roleTitle: string; roleCharter: string; job: string }): string {
   return `# ${input.roleTitle}\n\n${input.roleCharter}\n\n## What you own\n${input.job}`;
+}
+
+export const DEFAULT_LEAD_RESPONSIBILITY = "You are accountable for the team's current objective and the quality of its work.";
+
+export function initialRoleCharter(role: SolutionRole, values: Record<string, string>, mode: "direct" | "configured") {
+  if (mode === "direct" && role.lead) return fillVariables(role.responsibility ?? DEFAULT_LEAD_RESPONSIBILITY, values);
+  return composeRoleCharter({
+    roleTitle: fillVariables(role.title, values),
+    roleCharter: fillRoleCharter(role.charter, values),
+    job: fillVariables(role.job, values),
+  });
 }

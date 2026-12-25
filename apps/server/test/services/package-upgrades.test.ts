@@ -23,9 +23,9 @@ describe("package upgrades", () => {
   });
 });
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import {
-  businessFunctions,
+  agents, businessFunctions,
   deliverableTypes,
   measures,
   kpis,
@@ -69,6 +69,53 @@ describe("upgrade materialization", () => {
     expect(res.status, JSON.stringify(json)).toBe(status);
     return json;
   };
+  it.each([false, true])("upgrades direct lead responsibilities through charter history (edited=%s)", async edited => {
+    const original = catalog.shippedPackage(releaseId)!;
+    const by = { kind: "user" as const, id: ctx.operator.id };
+    const made = await ctx.services.solutions.instantiate(companyId, original.definition.key, { name: "Help", variables: {} }, by);
+    const agentId = made.agentIds[0]!;
+    const history = async () => ctx.db.select({ text: documentRevisions.body, number: documentRevisions.revisionNumber })
+      .from(documents).innerJoin(documentRevisions, eq(documents.currentRevisionId, documentRevisions.id))
+      .where(and(eq(documents.ownerId, agentId), eq(documents.key, "charter")));
+    const [initial] = await history();
+    expect(initial!.text).not.toContain("For a bounded request");
+    const local = "Own the customer escalation queue.";
+    if (edited) await ctx.services.agents.patch(companyId, agentId, { charter: local }, by);
+    const candidate = structuredClone(original);
+    candidate.manifest.version = "3.0.0";
+    candidate.definition.roles.find(r => r.lead)!.responsibility = "Own the quality of {{function_name}}.";
+    candidate.digest = packageDigest(candidate);
+    const upgrades = ctx.services.solutions.upgrades;
+    const input = { companyId, functionId: made.businessFunctionId, release: candidate };
+    const preview = await upgrades.preview(input);
+    expect((await history())[0]!.text).toBe(edited ? local : initial!.text);
+    const id = await upgrades.stage(input, preview.digest);
+    await upgrades.activate(companyId, input.functionId, id, preview.baseRevisionId, SYSTEM_ACTOR);
+    const expected = edited ? local : "Own the quality of Help.";
+    expect(await history()).toEqual([{ text: expected, number: 2 }]);
+    expect((await ctx.db.select().from(agents).where(eq(agents.id, agentId)))[0]!.charter).toBe(expected);
+  });
+
+  it("reports a divergent charter document instead of overwriting it during activation", async () => {
+    const original = catalog.shippedPackage(releaseId)!;
+    const made = await ctx.services.solutions.instantiate(companyId, original.definition.key, { name: "Help", variables: {} }, { kind: "user", id: ctx.operator.id });
+    const agentId = made.agentIds[0]!;
+    const candidate = structuredClone(original);
+    candidate.manifest.version = "3.0.0";
+    candidate.definition.roles.find(r => r.lead)!.responsibility = "Own service quality.";
+    candidate.digest = packageDigest(candidate);
+    const upgrades = ctx.services.solutions.upgrades;
+    const input = { companyId, functionId: made.businessFunctionId, release: candidate };
+    const preview = await upgrades.preview(input);
+    const id = await upgrades.stage(input, preview.digest);
+    const [doc] = await ctx.db.select().from(documents).where(and(eq(documents.ownerId, agentId), eq(documents.key, "charter")));
+    await ctx.db.update(documentRevisions).set({ body: "Local document" }).where(eq(documentRevisions.id, doc!.currentRevisionId!));
+    const applied = await upgrades.activate(companyId, input.functionId, id, preview.baseRevisionId, SYSTEM_ACTOR);
+    expect(applied.conflicts).toContainEqual(expect.objectContaining({ path: ["roles", original.definition.roles.find(r => r.lead)!.key, agentId, "charter"] }));
+    const revisions = await ctx.db.select().from(documentRevisions).where(eq(documentRevisions.documentId, doc!.id));
+    expect(revisions).toMatchObject([{ body: "Local document" }]);
+  });
+
   it("attaches to a scratch team, adds optional work and retires it on revert", async () => {
     const team = await ctx.services.teams.create(companyId, {
       name: "Custom research team",
