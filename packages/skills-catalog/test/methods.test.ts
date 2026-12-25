@@ -7,6 +7,8 @@ import { allSolutionSkills, shippedSkills } from "../src/catalog";
  * skill of that entry.
  */
 const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
+  ["starting-and-ending-a-task", "Make reversible decisions within the assignment yourself."],
+  ["asking-the-person-to-answer-or-approve", "If the answer would only change a future action, wait until that action is in scope."],
   ["starting-and-ending-a-task", "Keep task-specific material on the task or work product. Use a business-function document only when you can identify a future use across assignments."],
   ["changing-how-the-team-works", "Keep task-specific material on the task or work product. Use a business-function document only when you can identify a future use across assignments."],
   ["starting-and-ending-a-task", "Link the revision you checked."],
