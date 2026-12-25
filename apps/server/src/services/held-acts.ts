@@ -1,3 +1,4 @@
+import { authorizeMutation } from "../auth/run-authority";
 import { isNewTeamName } from "@hindsightai/shared";
 import { retryOnLockConflict } from "../db/errors";
 import { and, asc, eq, notInArray } from "drizzle-orm";
@@ -192,6 +193,7 @@ export async function setPacingWithin(tx: Executor, companyId: string, businessF
  */
 export async function withOpenRequestAndFunction<T>(
   db: Database,
+  agent: ActingAgent,
   companyId: string,
   businessFunctionId: string,
   effectKind: RequestEffect["kind"],
@@ -201,9 +203,10 @@ export async function withOpenRequestAndFunction<T>(
   const AGAIN = Symbol("again");
   for (let attempt = 0; attempt < TRIES; attempt++) {
     const result = await db.transaction(async (tx) => {
+      await authorizeMutation(tx, { kind: "agent", id: agent.agentId, runId: agent.runId }, { companyId, functionIds: [businessFunctionId] });
       const seen = await findOpenApproveForEffect(tx, companyId, effectKind, key.field, key.value);
-      if (seen) await lockInteraction(tx, companyId, seen.id);
       const fn = await findFunctionForUpdate(tx, companyId, businessFunctionId);
+      if (seen) await lockInteraction(tx, companyId, seen.id);
       if (!fn) throw new NotFoundError("Business function not found", { businessFunctionId });
       const open = await findOpenApproveForEffect(tx, companyId, effectKind, key.field, key.value);
       if ((open?.id ?? null) !== (seen?.id ?? null)) return AGAIN;
@@ -612,6 +615,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
     const place = newActForEveryTry();
     const attempt = (ready?: PreparedPick) =>
       db.transaction(async (tx) => {
+        await authorizeMutation(tx, { kind: "agent", id: agentId, runId: agent.runId }, { companyId });
         // The lock comes first, so a rule change waits for this check and its act.
         if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Organization not found", { companyId });
         await ensureOrganizationGuardrailsWithin(deps.rules, tx, companyId, SYSTEM_ACTOR);
@@ -708,7 +712,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       const functionId = await functionIdOfTask(db, companyId, task);
       if (!functionId || (await leadOfFunction(db, companyId, functionId)) !== agentId) throw new ForbiddenError(ONLY_THE_LEAD_CANCELS, { code: "forbidden", taskId });
       const request = await db.transaction(async (tx) => {
-        await lockCompany(tx, companyId);
+        await authorizeMutation(tx, { kind: "agent", id: agentId, runId: agent.runId }, { companyId, taskIds: [taskId], functionIds: [functionId] });
         const current = await lockTask(tx, companyId, taskId);
         if (!current || current.status === "done" || current.status === "cancelled")
           throw new ConflictError(TASK_CLOSED, { code: "task_closed", taskId });
@@ -756,7 +760,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       const fn = await findFunction(db, companyId, input.businessFunctionId);
       if (!fn) throw new NotFoundError("Business function not found", { businessFunctionId: input.businessFunctionId });
       const outcome = await db.transaction(async (tx) => {
-        await lockCompany(tx, companyId);
+        await authorizeMutation(tx, { kind: "agent", id: agentId, runId: agent.runId }, { companyId, functionIds: [fn.id] });
         const open = await findOpenApproveForEffect(tx, companyId, "change_testing", "businessFunctionId", fn.id);
         if (!open && fn.hasArms === input.tests && fn.testsAsked === null) return { kind: "same" as const };
         const rule = await actHold(tx, companyId, fn.id, "change_testing", placeOf(open));
@@ -790,7 +794,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       if (!found) throw new NotFoundError("Business function not found", { businessFunctionId });
       await requireOnTeam(db, companyId, found.id, agentId, () => new ForbiddenError(NOT_YOUR_TEAM, { businessFunctionId: found.id, agentId }));
       const organization = await findCompanyById(db, companyId);
-      const outcome = await withOpenRequestAndFunction(db, companyId, found.id, "change_pacing", async (tx, fn, open) => {
+      const outcome = await withOpenRequestAndFunction(db, agent, companyId, found.id, "change_pacing", async (tx, fn, open) => {
         const now = pacingOf(fn.pacing, organization?.pacing) as Record<string, number>;
         if (!open && Object.entries(change).every(([key, value]) => now[key] === value)) return { kind: "same" as const };
         const rule = await actHold(tx, companyId, fn.id, "change_pacing", placeOf(open));
@@ -828,7 +832,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       if (!found) throw new NotFoundError("Business function not found", { businessFunctionId: input.businessFunctionId });
       await requireOnTeam(db, companyId, found.id, agentId, () => new ForbiddenError(NOT_YOUR_TEAM, { businessFunctionId: found.id, agentId }));
       await requireDeclaredMeasures(db, companyId, found.id, change.measureKeys);
-      const outcome = await withOpenRequestAndFunction(db, companyId, found.id, "change_north_star", async (tx, fn, open) => {
+      const outcome = await withOpenRequestAndFunction(db, agent, companyId, found.id, "change_north_star", async (tx, fn, open) => {
         const reply = await replyEffectForRun(tx, companyId, agent.runId, fn, "change_north_star");
         if (reply?.handled) {
           const prior = reply.interactionId ? await findInteraction(tx, companyId, reply.interactionId) : null;
@@ -901,6 +905,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       const today = dayOf(new Date());
       const outcome = await withOpenRequestAndFunction(
         db,
+        agent,
         companyId,
         found.businessFunctionId,
         "decide_hypothesis",
@@ -947,6 +952,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       const goalId = newId();
       const outcome = await withOpenRequestAndFunction(
         db,
+        agent,
         companyId,
         found.id,
         "set_goal",
@@ -989,6 +995,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       requireEndAfterStart(found, fields);
       const outcome = await withOpenRequestAndFunction(
         db,
+        agent,
         companyId,
         found.businessFunctionId,
         "set_goal",
@@ -1030,6 +1037,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       await requireOnTeam(db, companyId, found.businessFunctionId, agentId, () => new ForbiddenError(NOT_YOUR_TEAM, { businessFunctionId: found.businessFunctionId, agentId }));
       const outcome = await withOpenRequestAndFunction(
         db,
+        agent,
         companyId,
         found.businessFunctionId,
         "decide_goal",
@@ -1067,7 +1075,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       await requireOnTeam(db, companyId, found.id, agentId, () => new ForbiddenError(NOT_YOUR_TEAM, { businessFunctionId: found.id, agentId }));
       // Part 3: the plan's pace starts after the pilot. Until the boss approves it, nothing goes on the schedule.
       await refuseScheduleBeforePilotWithin(db, companyId, found.id);
-      const outcome = await retryOnLockConflict(() => withOpenRequestAndFunction(db, companyId, found.id, "schedule_work", async (tx, fn, open) => {
+      const outcome = await retryOnLockConflict(() => withOpenRequestAndFunction(db, agent, companyId, found.id, "schedule_work", async (tx, fn, open) => {
         const items = await checkItems(tx, companyId, fn, input.items, new Date(), deps.workProducts);
         const rule = await actHold(tx, companyId, fn.id, "schedule_work", placeOf(open));
         if (!rule) return { kind: "done" as const, made: await scheduleWithin(tx, deps, companyId, fn, items, agentId, { kind: "agent", id: agentId }) };
@@ -1099,7 +1107,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       await requireOnTeam(db, companyId, functionId, agentId, () => new ForbiddenError(NOT_YOUR_TEAM, { businessFunctionId: functionId, agentId }));
       if (input.startsAt !== undefined) requireFuture(input.startsAt, new Date(), "startsAt");
       const startsAt = input.cancel ? null : input.startsAt!;
-      const outcome = await withOpenRequestAndFunction(db, companyId, functionId, "schedule_work", async (tx, fn, open) => {
+      const outcome = await withOpenRequestAndFunction(db, agent, companyId, functionId, "schedule_work", async (tx, fn, open) => {
         // The lock order of a yes: the request, the function, then the task.
         await requireScheduled(tx, companyId, taskId);
         const rule = await actHold(tx, companyId, fn.id, "schedule_work", placeOf(open));
@@ -1148,7 +1156,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       const work = await workToHandOn(db, companyId, targetId);
       if (work) throw new ConflictError(work, { code: "work_to_hand_on", agentId: targetId });
       const outcome = await db.transaction(async (tx) => {
-        await lockCompany(tx, companyId);
+        await authorizeMutation(tx, { kind: "agent", id: agentId, runId: agent.runId }, { companyId, functionIds: scope.functionIds });
         const open = await findOpenApproveForEffect(tx, companyId, "retire_agent", "retireAgentId", targetId);
         const rule = await actHold(tx, companyId, scope.functionIds, "retire_agent", placeOf(open));
         if (!rule) {

@@ -1,3 +1,4 @@
+import { authorizeMutation } from "../auth/run-authority";
 import { PLAN_ROUTINE_KEY } from "./kept-routines";
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, type SQL } from "drizzle-orm";
 import { agents, goals, businessFunctions, newId, routineRevisions, routineRuns, routineSkills, routineTriggers, routines, runs, skills, taskComments, tasks, type Database, type Executor } from "@hindsightai/db";
@@ -754,21 +755,22 @@ export function createRoutineService(deps: RoutineServiceDeps) {
     /** `unknownSkills: "skip"` leaves out a slug that names no skill. An import uses it. The API refuses such a slug. */
     async create(companyId: string, input: RoutineCreate, actor: RequestActor | null, options: { unknownSkills?: UnknownSkill } = {}): Promise<{ routine: Routine; secret: string | null }> {
       await requireCompany(companyId);
-      // Part 6, Task 6.2: an agent creates a routine only as the lead of a function's team, for an agent of that team.
-      if (actor?.kind === "agent") {
-        if (!input.businessFunctionId) throw new ValidationError("Give the business function the routine runs for.", { field: "businessFunctionId" });
-        await requireLeadWhenAgent(db, companyId, input.businessFunctionId, actor, input.reason);
-        if (input.agentId) await requireOnTeam(db, companyId, input.businessFunctionId, input.agentId);
-      }
-      // The schedule is validated by `insertTrigger`, which every path to a trigger goes through. Checking
-      // it again here would be a second place to keep in step, and the one that gets forgotten.
-      const { id, secret } = await db.transaction((tx) => createWithin(tx, companyId, input, actor, options));
+      const { id, secret } = await db.transaction(async tx => {
+        await authorizeMutation(tx, actor, { companyId, functionIds: [input.businessFunctionId], standing: true });
+        if (actor?.kind === "agent") {
+          if (!input.businessFunctionId) throw new ValidationError("Give the business function the routine runs for.", { field: "businessFunctionId" });
+          await requireLeadWhenAgent(tx, companyId, input.businessFunctionId, actor, input.reason);
+          if (input.agentId) await requireOnTeam(tx, companyId, input.businessFunctionId, input.agentId);
+        }
+        return createWithin(tx, companyId, input, actor, options);
+      });
       return { routine: await one(companyId, id), secret };
     },
 
     /** Every change writes a revision, so the one before it can always be put back. */
     async patch(companyId: string, routineId: string, input: RoutinePatch, actor: RequestActor | null): Promise<Routine> {
       const { before, after } = await db.transaction(async (tx) => {
+        await authorizeMutation(tx, actor, { companyId, standing: true });
         const before = await lockRoutine(tx, companyId, routineId);
         await requireLeadOfRoutine(tx, companyId, before, actor, input.summary);
         if (actor?.kind === "agent" && input.agentId && before.businessFunctionId) await requireOnTeam(tx, companyId, before.businessFunctionId, input.agentId);
@@ -829,13 +831,14 @@ export function createRoutineService(deps: RoutineServiceDeps) {
     },
 
     async remove(companyId: string, routineId: string, actor: RequestActor | null = null, reason?: string): Promise<void> {
-      const row = await loadRow(companyId, routineId);
-      await requireLeadOfRoutine(db, companyId, row, actor, reason);
-      // Part C: the server keeps this routine for every business function. The person can turn it off.
-      if (row.keptKey) throw new ConflictError("Every business function has this routine. Turn it off to stop it.", { routineId, keptKey: row.keptKey });
+      await db.transaction(async tx => {
+        await authorizeMutation(tx, actor, { companyId, standing: true });
+        const row = await lockRoutine(tx, companyId, routineId);
+        await requireLeadOfRoutine(tx, companyId, row, actor, reason);
+        if (row.keptKey) throw new ConflictError("Every business function has this routine. Turn it off to stop it.", { routineId, keptKey: row.keptKey });
+        await tx.delete(routines).where(and(eq(routines.companyId, companyId), eq(routines.id, routineId)));
+      });
       if (actor?.kind === "agent") deps.log.info("the lead deleted a routine", { companyId, routineId, agentId: actor.id, reason });
-      const deleted = await db.delete(routines).where(and(eq(routines.companyId, companyId), eq(routines.id, routineId))).returning({ id: routines.id });
-      if (deleted.length === 0) throw new NotFoundError("Routine not found", { routineId });
     },
 
     async revisions(companyId: string, routineId: string): Promise<RoutineRevision[]> {

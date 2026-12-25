@@ -589,7 +589,9 @@ describe("result contract", () => {
   it("the next run's system prompt has the charter the agent wrote with change_charter", async () => {
     const editor = await hireAgent(ctx, companyId, { name: "Editor", title: "E", charter: "Edit hard.", harness: { kind: "fake", config: {} } });
     const first = await startRun(ctx, companyId, editor.id, null);
-    const res = await ctx.request("POST", "/api/v1/agents/me/charter", { body: "Edit hard. Cut every draft by a third.", reason: "Shorter drafts got more replies." }, boundAgent(editor.apiKey.token, first.id));
+    const charter = (await ctx.services.documents.list(companyId, "agent", editor.id)).find(doc => doc.key === "charter")!;
+    const baseRevisionId = (await ctx.services.documents.get(companyId, charter.id)).currentRevision.id;
+    const res = await ctx.request("POST", "/api/v1/agents/me/charter", { baseRevisionId, body: "Edit hard. Cut every draft by a third.", reason: "Shorter drafts got more replies." }, boundAgent(editor.apiKey.token, first.id));
     expect(res.status, await res.clone().text()).toBe(200);
     await finishRun(ctx, first.id);
     await createTask(ctx, companyId, { title: "Edit the hook", assignee: { kind: "agent", id: editor.id }, status: "todo" });

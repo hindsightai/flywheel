@@ -413,7 +413,10 @@ describe("the boss's approval of a version", () => {
     const caller = { agentId: work.editorId, taskId: work.task.id, runId: work.runId };
     const file = join(agentWorkDir({ instanceDir, companyId, taskId: work.task.id }), filename);
     expect(await guard(companyId, caller, { paths: [file] })).toEqual([file]);
-    await work.version("Revised deliverable description");
+    const product = await ctx.services.workProducts.get(companyId, work.workProduct.id);
+    await ctx.services.documents.revise(companyId, product.deliverable!.documentId, {
+      baseRevisionId: newest.id, body: "Revised deliverable description",
+    }, { kind: "user", id: ctx.operator.id });
     await expect(guard(companyId, caller, { paths: [file] })).rejects.toThrow("not the file the boss approved");
   });
 

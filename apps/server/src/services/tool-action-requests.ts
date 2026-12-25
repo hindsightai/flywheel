@@ -22,6 +22,7 @@ import type { InteractionService } from "./interactions";
 import { holdsToolCall, placeOfRequest } from "./rule-holds";
 import type { HoldNow, HoldRead } from "./rule-release";
 import { sentences } from "./sentences";
+import { authorizeMutation } from "../auth/run-authority";
 import type { OpenApprovalInput, ToolInvocationsService } from "./tool-invocations";
 import { effectivePermission, permissionOfCall, permissionPolicies, type setPermission } from "./tool-permissions";
 import type { ToolPoliciesService } from "./tool-policies";
@@ -239,6 +240,8 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
       // The task the request waits on. The agent explains its call there.
       let heldTask: { id: string; identifier: string } | null = null;
       await db.transaction(async (tx) => {
+        await authorizeMutation(tx, { kind: "agent", id: input.agentId, runId: input.runId ?? undefined },
+          { companyId: input.companyId, taskIds: [input.taskId], standing: true });
         await updateInvocation(tx, input.companyId, input.invocationId, { status: "awaiting_approval" });
         await repo.insertActionRequest(tx, {
           id,

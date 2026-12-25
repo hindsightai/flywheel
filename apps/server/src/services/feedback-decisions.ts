@@ -1,3 +1,4 @@
+import { authorizeMutation } from "../auth/run-authority";
 import { isDeepStrictEqual } from "node:util";
 import { and, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import {
@@ -184,6 +185,7 @@ export async function appendReport(tx: Executor, b: Binding, report: FeedbackDec
 export function createFeedbackDecisionStore(db: Database, notes: PersonNotes, banks: TeamBanks) {
   async function record(p: Lead, input: RecordFeedbackDecision) {
     return db.transaction(async (tx) => {
+      await authorizeMutation(tx, p, { companyId: p.companyId });
       const { task, fn, team, stageIds } = await assignment(tx, p);
       const note = await notes.readNoteWithin(tx, { companyId: p.companyId, sourceId: input.sourceId });
       if (!note || fn !== note.businessFunctionId || team !== note.teamId) throw denied();

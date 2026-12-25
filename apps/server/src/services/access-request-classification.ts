@@ -1,3 +1,4 @@
+import { authorizeMutation } from "../auth/run-authority";
 import { isDeepStrictEqual } from "node:util";
 import { agentWakeupRequests, toolConnections, runs, type Database } from "@hindsightai/db";
 import { AccessOperationId, type ClassifyAccessRequest } from "@hindsightai/shared";
@@ -12,6 +13,7 @@ import { activeRequestOwner } from "./request-thread-authorship";
 export function classifyAccessRequest(db: Database, reuse: ReuseAccessReceipt) {
   return async (companyId: string, id: string, agentId: string, runId: string | null | undefined, input: ClassifyAccessRequest) =>
     db.transaction(async tx => {
+      await authorizeMutation(tx, { kind: "agent", id: agentId, runId: runId ?? undefined }, { companyId });
       await lockCompany(tx, companyId, "no key update");
       const source = { kind: "access_request", id };
       const row = await lockAccessRequest(tx, companyId, id);
@@ -24,7 +26,7 @@ export function classifyAccessRequest(db: Database, reuse: ReuseAccessReceipt) {
       const [wake] = runId ? await tx.select({ payload: agentWakeupRequests.payload }).from(runs)
         .innerJoin(agentWakeupRequests, and(eq(agentWakeupRequests.id, runs.wakeId), eq(agentWakeupRequests.companyId, companyId),
           eq(agentWakeupRequests.agentId, agentId), eq(agentWakeupRequests.reason, "question_answered")))
-        .where(and(eq(runs.id, runId), eq(runs.companyId, companyId), eq(runs.agentId, agentId), eq(runs.status, "running"))) : [];
+        .where(and(eq(runs.id, runId), eq(runs.companyId, companyId), eq(runs.agentId, agentId))) : [];
       const replies = wake?.payload.requestThreadReplies;
       const checks = wake?.payload.accessVerifications;
       if (!(Array.isArray(replies) && replies.some(r => r?.accessRequestId === id && r?.threadId === thread.id && r?.attemptId === input.attemptId)) &&

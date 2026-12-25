@@ -290,7 +290,7 @@ it("traces the reviewer version, anchored request, agent reply and acceptance to
   try {
     const write = (body: string, agent: boolean) => t.ctx.db.transaction(tx => t.ctx.services.documents.upsertWithin(tx, companyId,
       { ownerKind: "task", ownerId: taskId, key: "brief", title: "Brief", body },
-      agent ? { kind: "agent", id: t.writer.id } : t.by(), { taskId }));
+      agent ? { kind: "agent", id: t.writer.id, runId: headers["x-flywheel-run-id"] } : t.by(), { taskId }));
     const original = await write("One.", true);
     const reviewer = await write("Might help.", false);
     const followup = await write("Might help. Source added.", true);

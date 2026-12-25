@@ -442,8 +442,8 @@ it("binds a legacy pasted report to its own canonical document before returning 
       body: "The shorter report is ready.", deliveryKey: crypto.randomUUID() },
   }, key);
   expect((await returnReport(card.deliverable!.revisions[0]!.id)).status).toBe(409);
-  const baseline = await ctx.services.documents.revise(companyId, card.deliverable!.documentId, { baseRevisionId: card.deliverable!.revisions[0]!.id, body: oldBody }, { kind: "agent", id: analyst.id });
-  const revised = await ctx.services.documents.revise(companyId, card.deliverable!.documentId, { baseRevisionId: baseline.currentRevision.id, body: "The shorter report." }, { kind: "agent", id: analyst.id });
+  const baseline = await ctx.services.documents.revise(companyId, card.deliverable!.documentId, { baseRevisionId: card.deliverable!.revisions[0]!.id, body: oldBody }, { kind: "agent", id: analyst.id, runId: key["x-flywheel-run-id"] });
+  const revised = await ctx.services.documents.revise(companyId, card.deliverable!.documentId, { baseRevisionId: baseline.currentRevision.id, body: "The shorter report." }, { kind: "agent", id: analyst.id, runId: key["x-flywheel-run-id"] });
   const returned = await returnReport(revised.currentRevision.id);
   expect(returned.status, await returned.clone().text()).toBe(200);
   const detail = await json<{messages: Array<{review?: { revisionId: string }}>}>("GET", path);

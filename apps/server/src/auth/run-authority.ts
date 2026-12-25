@@ -1,6 +1,16 @@
-import { runs, type Executor } from "@hindsightai/db";
+import { retryOnLockConflict } from "../db/errors";
+import { functionsOfItsTeam } from "../repos/function-of-task";
+import { findWorkProduct } from "../repos/work-products";
+import { findAgent } from "../repos/agents";
+import { request } from "./mutation-context";
+import { capClaims } from "@hindsightai/shared";
+import type { AgentPrincipal, RequestActor } from "./current-actor";
+import { ownershipLockKey } from "../runtime/run-leases";
+import { grantedClaims } from "../services/trust";
+import { lockCompany } from "../repos/companies";
+import { agents, agentApiKeys, businessFunctions, tasks, workProducts, runs, type Database, type Executor, type Tx } from "@hindsightai/db";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
-import { ForbiddenError } from "../errors";
+import { ForbiddenError, NotFoundError } from "../errors";
 
 type Origin = { runId: string; companyId: string; agentId: string; leaseKey?: string };
 
@@ -11,7 +21,7 @@ export async function requireActiveRun(db: Executor, origin: Origin, mode: "admi
   const query = db.select({ taskId: runs.taskId }).from(runs).where(and(
     eq(runs.id, runId), eq(runs.companyId, companyId), eq(runs.agentId, agentId),
     eq(runs.status, "running"), isNull(runs.cancelRequestedAt),
-    leaseKey === undefined ? undefined : sql`exists (select 1 from flywheel.run_worker_leases l
+    leaseKey === undefined ? sql`not exists (select 1 from flywheel.run_worker_leases l where l.run_id = ${runs.id})` : sql`exists (select 1 from flywheel.run_worker_leases l
       where l.run_id = ${runs.id} and l.agent_key_id = ${leaseKey} and l.expires_at > clock_timestamp())`,
   ));
   const [run] = await (mode === "lock" ? query.for("update") : query);
@@ -25,4 +35,172 @@ export async function revokeTaskRuns(tx: Executor, companyId: string, taskId: st
     eq(runs.companyId, companyId), eq(runs.taskId, taskId),
     inArray(runs.status, ["queued", "running"]), isNull(runs.cancelRequestedAt),
   ));
+}
+
+type Target = {
+  companyId: string;
+  taskIds?: readonly (string | null | undefined)[];
+  functionIds?: readonly (string | null | undefined)[];
+  productIds?: readonly (string | null | undefined)[];
+  documentTaskId?: string | undefined;
+  standing?: boolean;
+  checkout?: boolean;
+  lockCompany?: boolean;
+  createTask?: { workProductId: string | null | undefined; assigneeId: string | null | undefined };
+};
+
+/** A step for the same team's product can be assigned without a delegation grant. */
+export async function teamStep(tx: Executor, companyId: string, agentId: string,
+  workProductId: string | null | undefined, assigneeId: string | null | undefined) {
+  if (!workProductId) return false;
+  const product = await findWorkProduct(tx, companyId, workProductId);
+  if (!product || !(await functionsOfItsTeam(tx, companyId, agentId)).includes(product.businessFunctionId)) return false;
+  if (!assigneeId || assigneeId === agentId) return true;
+  const [me, assignee] = await Promise.all([findAgent(tx, companyId, agentId), findAgent(tx, companyId, assigneeId)]);
+  return Boolean(me?.teamId && assignee?.teamId === me.teamId && assignee.status === "active");
+}
+
+export function mutationTransaction<T>(db: Database, write: (tx: Tx) => Promise<T>) {
+  return retryOnLockConflict(() => db.transaction(write));
+}
+
+type MutationOrigin = AgentPrincipal | RequestActor | null;
+const ids = (values: readonly (string | null | undefined)[]) => [...new Set(values.filter((id): id is string => !!id))].sort();
+const inactive = () => new ForbiddenError("This run is no longer active for this agent", { code: "run_not_active" });
+type LockedOrigin = { agentId: string; companyId: string } & (
+  | { kind: "run"; runId: string; taskId: string | null; leaseKey: string | undefined }
+  | { kind: "standing"; runId: null; taskId: null }
+);
+const locks = new WeakMap<Tx, {
+  origin: LockedOrigin;
+  keyId: string | undefined;
+  destinations: ReadonlySet<string>;
+  tasks: ReadonlySet<string>;
+  functions: ReadonlySet<string>;
+  products: Set<string>;
+}>();
+
+function assertDestination(destinations: ReadonlySet<string>, target: Target) {
+  if (target.documentTaskId && !destinations.has(target.documentTaskId))
+    throw new ForbiddenError("This agent has no grant to edit the destination task.", { code: "outside_boundary" });
+}
+
+// Resolve the lock set without granting anything from the snapshot. A concurrent
+// transfer to a different parent or function invalidates the entire attempt.
+async function lockResources(tx: Executor, target: Target, taskId: string | null) {
+  const { companyId } = target;
+  const requested = ids([taskId, target.documentTaskId, ...target.taskIds ?? []]);
+
+  const projection = { id: tasks.id, parent: tasks.parentTaskId, fn: tasks.businessFunctionId, product: tasks.workProductId };
+  const snapshot = requested.length ? await tx.select(projection).from(tasks)
+    .where(and(eq(tasks.companyId, companyId), inArray(tasks.id, requested))) : [];
+  const related = ids([...requested, ...snapshot.map(t => t.parent)]);
+  const capacity = ids([...target.functionIds ?? [], ...snapshot.map(t => t.fn)]);
+  if (capacity.length) await tx.select({ id: businessFunctions.id }).from(businessFunctions)
+    .where(and(eq(businessFunctions.companyId, companyId), inArray(businessFunctions.id, capacity)))
+    .orderBy(businessFunctions.id).for("no key update");
+  const rows = related.length ? await tx.select({ ...projection, assigneeId: tasks.assigneeId, assigneeKind: tasks.assigneeKind,
+    status: tasks.status, conversationAgentId: tasks.conversationAgentId }).from(tasks)
+    .where(and(eq(tasks.companyId, companyId), inArray(tasks.id, related))).orderBy(tasks.id).for("update") : [];
+  for (const before of snapshot) {
+    const after = rows.find(t => t.id === before.id);
+    if (!after || before.parent !== after.parent || before.fn !== after.fn || before.product !== after.product)
+      throw Object.assign(new Error("Task relationships changed during admission"), { code: "40001" });
+  }
+  return { rows, capacity, related, products: ids([...target.productIds ?? [], ...snapshot.map(t => t.product)]) };
+}
+
+async function lockProducts(tx: Executor, companyId: string, products: string[]) {
+  if (products.length) await tx.select({ id: workProducts.id }).from(workProducts)
+    .where(and(eq(workProducts.companyId, companyId), inArray(workProducts.id, products))).orderBy(workProducts.id).for("update");
+}
+
+/** Called by the transaction owner, before target-specific permissions and writes.
+ * Nested writers share an already locked origin, never a process-wide admission. */
+export async function authorizeMutation(tx: Executor, supplied: MutationOrigin, target: Target) {
+  const { companyId } = target;
+  if (!("rollback" in tx)) throw new Error("Mutation authority requires a transaction");
+  const context = request.getStore();
+  const principal = context?.principal ?? (supplied && "agentId" in supplied ? supplied : undefined);
+  const actor = principal ?? supplied;
+  if (!actor || actor.kind !== "agent") {
+    if (target.lockCompany && !await lockCompany(tx, companyId, "no key update")) throw new NotFoundError("Organization not found");
+    if (target.taskIds?.length || target.productIds?.length || target.documentTaskId) {
+      const { products } = await lockResources(tx, target, null);
+      await lockProducts(tx, companyId, products);
+    }
+    return null;
+  }
+  const agentId = "agentId" in actor ? actor.agentId : actor.id;
+  const runId = actor.runId ?? null;
+  if ((principal && principal.companyId !== companyId) || (!runId && (!target.standing || principal?.perRunKey || principal?.taskId))) throw inactive();
+  if (supplied?.kind === "agent" && (("agentId" in supplied ? supplied.agentId : supplied.id) !== agentId ||
+      (supplied.runId && supplied.runId !== runId))) throw inactive();
+  const held = locks.get(tx);
+  if (held) {
+    const { origin } = held;
+    if (origin.agentId !== agentId || origin.runId !== runId || origin.companyId !== companyId ||
+        (principal && (held.keyId !== principal.keyId || origin.taskId !== principal.taskId))) throw inactive();
+    assertDestination(held.destinations, target);
+    if (ids(target.taskIds ?? []).some(id => !held.tasks.has(id)) ||
+        ids(target.functionIds ?? []).some(id => !held.functions.has(id)))
+      throw new ForbiddenError("The command did not lock the destination task or function.");
+    // Newly inserted results have no identity at the start of an assignment.
+    const additional = ids(target.productIds ?? []).filter(id => !held.products.has(id));
+    await lockProducts(tx, companyId, additional);
+    for (const id of additional) held.products.add(id);
+    return origin;
+  }
+  const leaseKey = principal?.perRunKey ? principal.keyId : undefined;
+  if (leaseKey && runId) await tx.execute(sql`select pg_advisory_xact_lock_shared(${ownershipLockKey(runId)})`);
+  if (!await lockCompany(tx, companyId, "no key update")) throw new NotFoundError("Organization not found");
+  const [agent] = await tx.select({ id: agents.id, permissions: agents.permissions }).from(agents)
+    .where(and(eq(agents.id, agentId), eq(agents.companyId, companyId), eq(agents.status, "active"))).for("share");
+  if (!agent) throw inactive();
+  if (agent.permissions.boundary && context) {
+    for (const destination of context.destinations) {
+      if (!destination || !agent.permissions.boundary.taskIds.includes(destination))
+        throw new ForbiddenError("The destination is outside the current boundary.", { code: "outside_boundary" });
+    }
+  }
+  let keyClaims: string[] = ["*"];
+  if (principal) {
+    const [key] = await tx.select({ claims: agentApiKeys.claims }).from(agentApiKeys).where(and(
+      eq(agentApiKeys.companyId, companyId), eq(agentApiKeys.agentId, agentId), eq(agentApiKeys.id, principal.keyId),
+      isNull(agentApiKeys.revokedAt))).for("share");
+    if (!key) throw inactive();
+    keyClaims = key.claims;
+    if (context?.claims.size) {
+      const granted = capClaims(await grantedClaims(tx, companyId, agent), key.claims);
+      for (const claim of context.claims) if (!granted.includes(claim)) throw new ForbiddenError("Permission revoked", { code: "missing_claim", claim });
+    }
+  }
+  const taskId = principal ? principal.taskId : runId ? (await tx.select({ id: runs.taskId }).from(runs)
+    .where(and(eq(runs.id, runId), eq(runs.companyId, companyId), eq(runs.agentId, agentId))))[0]?.id ?? null : null;
+  const { rows, products, capacity, related } = await lockResources(tx, target, taskId);
+  if (runId) {
+    const run = await requireActiveRun(tx, { companyId, runId, agentId, ...(leaseKey && { leaseKey }) }, "lock");
+    if (run.taskId !== taskId) throw inactive();
+  }
+  const assigned = (row: typeof rows[number]) => row.assigneeKind === "agent" && row.assigneeId === agentId || row.conversationAgentId === agentId;
+  if (taskId) {
+    const source = rows.find(t => t.id === taskId);
+    if (!source || ["scheduled", "cancelled", "done"].includes(source.status) ||
+        (!assigned(source) && !(target.checkout && !source.assigneeId))) throw inactive();
+  }
+  const destinations = new Set(rows.filter(row => agent.permissions.boundary
+    ? agent.permissions.boundary.taskIds.includes(row.id) : assigned(row)).map(row => row.id));
+  assertDestination(destinations, target);
+  await lockProducts(tx, companyId, products);
+  if (target.createTask && !await teamStep(tx, companyId, agentId, target.createTask.workProductId, target.createTask.assigneeId)) {
+    const claims = capClaims(await grantedClaims(tx, companyId, agent), keyClaims);
+    if (!claims.includes("delegation:tasks:create"))
+      throw new ForbiddenError("Task creation requires a delegation grant.", { code: "missing_claim", claim: "delegation:tasks:create" });
+  }
+  const origin: LockedOrigin = runId
+    ? { kind: "run", companyId, agentId, runId, taskId, leaseKey }
+    : { kind: "standing", companyId, agentId, runId: null, taskId: null };
+  locks.set(tx, { origin, keyId: principal?.keyId, destinations, tasks: new Set(related),
+    functions: new Set(capacity), products: new Set(products) });
+  return origin;
 }

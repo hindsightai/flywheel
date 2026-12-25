@@ -1,3 +1,4 @@
+import { authorizeMutation } from "../auth/run-authority";
 import { and, eq } from "drizzle-orm";
 import { newId, tasks, toolApplications, toolConnections, type Database, type Executor } from "@hindsightai/db";
 import { EFFECT_MESSAGE, FLYWHEEL_GUARDRAILS, RULE_CANNOT_ALLOW_A_TOOL, SERVER_HELD_ACTS, actsThatCannotBeUndone, effectFits, readsAsPermission, type ActKind, type Actor, type ApprovePayload, type Rule, type RuleChange, type RuleHolding, type RuleCreateInput, type RuleEffect, type RuleSetting, type RuleSource, type RuleStatus, type RuleTool } from "@hindsightai/shared";
@@ -625,6 +626,7 @@ export function createRuleService(deps: RuleServiceDeps) {
       // An agent once proposed a permission with a destructive act, and the rule held every call it meant to allow.
       if (body.effect === "hold" && body.act && readsAsPermission(body.text)) throw new ValidationError(PERMISSION_AS_HOLD, { field: "effect" });
       const proposed = await db.transaction(async (tx) => {
+        await authorizeMutation(tx, actor, { companyId, taskIds: [taskId], standing: true });
         // The company lock makes two proposals at once count one after the other.
         if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Organization not found", { companyId });
         // An agent that reads outside text could be steered into filling Waiting with proposals. So each agent has a limit.

@@ -1,7 +1,5 @@
 import { requireActiveRun } from "./run-authority";
-import { ownershipLockKey } from "../runtime/run-leases";
 import type { Context, MiddlewareHandler } from "hono";
-import { sql } from "drizzle-orm";
 import type { Database } from "@hindsightai/db";
 import { Id, type Actor, type User } from "@hindsightai/shared";
 import type { AppEnv } from "../env";
@@ -49,7 +47,6 @@ export function createPrincipalResolver(db: Database, currentUser: CurrentUserRe
       if (!found || found.agent.status === "retired") throw new UnauthorizedError("Invalid or revoked agent key");
       // A hire the operator has not approved yet holds a key but may not act with it: approval is what starts it.
       if (found.agent.status === "pending_approval") throw new UnauthorizedError("This agent is waiting for the boss's approval");
-      await touchAgentApiKey(db, found.key.id);
       const runHeader = c.req.header(RUN_ID_HEADER) ?? null;
       let taskId: string | null = null;
       if (found.key.purpose === "run" && !runHeader) throw new ForbiddenError("A per-run key must name its run (x-flywheel-run-id)", { code: "run_not_active", runId: null });
@@ -60,6 +57,7 @@ export function createPrincipalResolver(db: Database, currentUser: CurrentUserRe
           ...(distributed && found.key.purpose === "run" ? { leaseKey: found.key.id } : {}) }, "admit");
         taskId = run.taskId;
       }
+      await touchAgentApiKey(db, found.key.id);
       principal = { kind: "agent", agentId: found.agent.id, companyId: found.agent.companyId, keyId: found.key.id, ...(distributed && found.key.purpose === "run" ? { perRunKey: true } : {}), claims: found.key.claims, runId: runHeader, taskId };
     }
     c.set("principal", principal);
@@ -114,20 +112,3 @@ export function requireRun(p: AgentPrincipal): AgentPrincipal & { runId: string 
 
 // A claim is never checked here: `trust.requireClaims` is the single enforcement point, because the key's claims are
 // only a cap on the agent's own (`permissions`), and this resolver has no reason to read an agent row.
-
-
-/** Keep already-authorized writes and expiry recovery in a defined order. API boot gives this
- * guard its own small pool, so requests waiting for admission cannot exhaust the service pool. */
-export function fenceAgentWrites(guardDb: Database, principalOf: PrincipalResolver): MiddlewareHandler<AppEnv> {
-  return async (c, next) => {
-    if (!c.req.header(RUN_ID_HEADER) || ["GET", "HEAD", "OPTIONS"].includes(c.req.method)) return next();
-    const principal = await principalOf(c);
-    if (principal.kind !== "agent" || !principal.perRunKey || !principal.runId) return next();
-    const runId = principal.runId;
-    await guardDb.transaction(async tx => {
-      await tx.execute(sql`select pg_advisory_xact_lock_shared(${ownershipLockKey(runId)})`);
-      await requireActiveRun(tx, { runId, companyId: principal.companyId, agentId: principal.agentId, leaseKey: principal.keyId }, "admit");
-      await next();
-    });
-  };
-}

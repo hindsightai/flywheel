@@ -1,5 +1,5 @@
 import { taskResults as resultBindings } from "@hindsightai/db";
-import { revokeTaskRuns } from "../auth/run-authority";
+import { authorizeMutation, revokeTaskRuns } from "../auth/run-authority";
 import { assertNoOutstandingReturns, checkCoordinator, completeDelegation } from "./delegation";
 import { researchSourceInstructions, requireResearchRead, validateResearchSource, type ResearchPermissions } from "./task-research-source";
 import { finishAssignment, taskResults } from "./assignment-delivery";
@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { userRequiresAcceptance, taskRequiresReview, withdrawReviewsForTask } from "../repos/request-reviews";
 import { taskRelations, agentWakeupRequests, decisions, taskNamespaces, workProductLookbacks, newId, runs, taskActivity, taskComments, tasks as taskRows, type Database, type Executor, type Tx } from "@hindsightai/db";
-import { and, desc, eq, gte, isNull, notExists, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type {
   Actor,
@@ -1212,10 +1212,14 @@ export function createTaskService(deps: TaskServiceDeps) {
     async create(companyId: string, input: TaskCreateArgs, actor: RequestActor, options: { blockedByTaskIds?: string[]; movesMeasureId?: string; fromPerson?: boolean; mailSubject?: boolean } = {}): Promise<Task & { reused?: true }> {
       await requireCompany(companyId);
       const { fromPerson, ...rest } = options;
-      const write = (tx: Tx) => createWithin(tx, companyId, input, actor, { ...rest, ...(fromPerson && actor.kind === "user" ? { fromPerson: true } : {}) });
+      const write = async (tx: Tx) => {
+        await authorizeMutation(tx, actor, { companyId, taskIds: [input.parentTaskId, ...options.blockedByTaskIds ?? []], functionIds: [input.businessFunctionId], productIds: [input.workProductId], lockCompany: true,
+          createTask: { workProductId: input.workProductId, assigneeId: input.assignee?.id } });
+        return createWithin(tx, companyId, input, actor, { ...rest, ...(fromPerson && actor.kind === "user" ? { fromPerson: true } : {}) });
+      };
       const task = options.blockedByTaskIds?.length
         ? await retryOnLockConflict(() => db.transaction(write, { isolationLevel: "serializable" }))
-        : await db.transaction(write);
+        : await retryOnLockConflict(() => db.transaction(write));
       if (fromPerson && actor.kind === "user") {
         if (deps.notes) void deps.notes.route({ companyId, sourceId: `brief:${task.id}` });
       }
@@ -1252,9 +1256,8 @@ export function createTaskService(deps: TaskServiceDeps) {
         let patch = requested;
         held = null;
         askedOwner = null;
-        // Parent changes also take the company lock so concurrent moves cannot close a cycle.
-        if ((patch.parentTaskId !== undefined || patch.returnMode !== undefined) && !(await lockCompany(tx, companyId))) throw new NotFoundError("Organization not found", { companyId });
-        const asked = await repo.lockTask(tx, companyId, id);
+        await authorizeMutation(tx, actor, { companyId, taskIds: [id, patch.parentTaskId], standing: true, lockCompany: changingParent });
+        const asked = await repo.findTask(tx, companyId, id);
         if (!asked) throw new NotFoundError("Task not found", { companyId, taskId: id });
         if (patch.status === "done" && asked.status !== "done") await assertNoOutstandingReturns(tx, asked);
         const reopening = isClosed(asked.status) && patch.status !== undefined && !isClosed(patch.status);
@@ -1668,7 +1671,10 @@ export function createTaskService(deps: TaskServiceDeps) {
 
     /** Replace or extend the incoming edges as one edit. A rejected edge rolls back the entire batch. */
     async changeDependencies(companyId: string, taskId: string, blockerIds: string[], actor: RequestActor, mode: "add" | "replace"): Promise<void> {
-      await retryOnLockConflict(() => db.transaction(tx => changeDependenciesWithin(tx, companyId, taskId, blockerIds, actor, mode), { isolationLevel: "serializable" }));
+      await retryOnLockConflict(() => db.transaction(async tx => {
+        await authorizeMutation(tx, actor, { companyId, taskIds: [taskId, ...blockerIds] });
+        return changeDependenciesWithin(tx, companyId, taskId, blockerIds, actor, mode);
+      }, { isolationLevel: "serializable" }));
     },
 
     async removeRelation(companyId: string, relationId: string, actor: RequestActor): Promise<void> {
@@ -1682,7 +1688,10 @@ export function createTaskService(deps: TaskServiceDeps) {
     /** `silent: true` writes no wake trigger (the executor's stranded comment, the queued-comment delivery). */
     async addComment(companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor, options: AddCommentOptions = {}): Promise<TaskComment> {
       await requireCompany(companyId);
-      const comment = await db.transaction((tx) => addCommentInTx(tx, companyId, taskId, input, actor, options));
+      const comment = await retryOnLockConflict(() => db.transaction(async tx => {
+        await authorizeMutation(tx, actor, { companyId, taskIds: [taskId], standing: true });
+        return addCommentInTx(tx, companyId, taskId, input, actor, options);
+      }));
       // A quarantined comment is not the person's words, so the router does not get it.
       if (actor.kind === "user" && !options.sourceTrust && deps.notes) void deps.notes.route({ companyId, sourceId: `comment:${comment.id}` });
       /**

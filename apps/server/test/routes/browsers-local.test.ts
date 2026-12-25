@@ -319,7 +319,7 @@ describe("the agent drives it", () => {
     const team = await createTeam(ctx, companyId, { name: "Video", slug: "video", leadAgentId: agent.id, agentIds: [agent.id] });
     const fn = await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Video", slug: "video", deliverableTypes: [{ key: "short", label: "Short", isDeliverable: true, deliverableMedia: "video", fields: [{ name: "file", kind: "file" }, { name: "sha256", kind: "text" }] }] });
     const { workProduct } = await aWorkProduct(ctx, companyId, { functionId: fn.id, typeId: fn.deliverableTypes[0]!.id, title: "Short 6" });
-    const by = { runId: null, agentId: agent.id };
+    const by = { runId, agentId: agent.id };
     const file = async (name: string) => {
       const asset = await ctx.services.attachments.upload(companyId, { filename: name, contentType: "video/mp4", bytes: Buffer.from(name), by: null, as: "deliverable" });
       const artifact = await ctx.services.artifacts.create(companyId, { kind: "video", title: name, assetId: asset.id, documentId: null, body: null, taskId: null, workProductId: workProduct.id }, by);
@@ -2364,7 +2364,7 @@ it.each([
   const opened = await call("browser_start", { url: origin }, verifier);
   expect(opened.status, opened.message).toBe("ok");
   const sessionId = opened.result!.sessionId;
-  expect((await call("browser_status", { sessionId })).status).toBe("failed");
+  expect((await call("browser_status", { sessionId })).status).toBe("denied");
   expect((await call("browser_navigate", { sessionId, url: "https://other.example/" }, verifier)).status).toBe("failed");
   expect((await call("browser_upload", { sessionId, paths: ["/other"] }, verifier)).status).toBe("failed");
   expect((await call("browser_navigate", { sessionId, url: reportUrl }, verifier)).status).toBe("ok");

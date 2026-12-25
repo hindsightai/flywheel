@@ -80,7 +80,7 @@ describe("the task of a skill version", () => {
   const newest = async () => (await ctx.db.select().from(skillVersions).where(eq(skillVersions.skillId, skillId))).sort((a, b) => b.versionNumber - a.versionNumber)[0]!;
   const body = (line: string) => ({ slug: "writing-a-hook", files: [{ path: "SKILL.md", body: skillMd("writing-a-hook", line) }], reason: "The boss said so." });
   async function onATask(): Promise<{ taskId: string; key: Record<string, string> }> {
-    const task = await createTask(ctx, companyId, { title: "Change how the team writes a hook", businessFunctionId: functionId });
+    const task = await createTask(ctx, companyId, { title: "Change how the team writes a hook", businessFunctionId: functionId, assignee: { kind: "agent", id: writer.id } });
     const run = await startRun(ctx, companyId, writer.id, task.id);
     return { taskId: task.id, key: boundAgent(writer.apiKey.token, run.id) };
   }
@@ -397,7 +397,7 @@ describe("edit_skill changes 1 part of a skill of the team", () => {
   const newest = async (id = skillId) => (await ctx.db.select().from(skillVersions).where(eq(skillVersions.skillId, id))).sort((a, b) => b.versionNumber - a.versionNumber)[0]!;
   const mainOf = async (id = skillId) => (await ctx.services.skills.get(companyId, id, null)).files.find((file) => file.path === "SKILL.md")!.body;
   async function onATask(agent: { id: string; apiKey: { token: string } }): Promise<{ taskId: string; key: Record<string, string> }> {
-    const task = await createTask(ctx, companyId, { title: "Change how the team writes a hook", businessFunctionId: functionId });
+    const task = await createTask(ctx, companyId, { title: "Change how the team writes a hook", businessFunctionId: functionId, assignee: { kind: "agent", id: agent.id } });
     const run = await startRun(ctx, companyId, agent.id, task.id);
     return { taskId: task.id, key: boundAgent(agent.apiKey.token, run.id) };
   }
@@ -494,9 +494,11 @@ describe("edit_skill changes 1 part of a skill of the team", () => {
   it("on the step task, a change by an agent that is not the lead, or of a skill of no stage, is held as usual", async () => {
     await holdSkillChanges();
     const { taskId } = await onTheStepTask();
+    await ctx.services.tasks.patch(companyId, taskId, { assignee: { kind: "agent", id: writer.id } }, person());
     const run = await startRun(ctx, companyId, writer.id, taskId);
     expect((await edit(writer, "writing-a-hook", { file: "SKILL.md", mode: "append", text: "End on the answer.", reason: "r" }, boundAgent(writer.apiKey.token, run.id))).status).toBe(202);
     await ctx.services.skills.create(companyId, { files: [{ path: "SKILL.md", body: skillMd("cutting-the-intro", "Cut the intro.") }] }, person(), { teamId });
+    await ctx.services.tasks.patch(companyId, taskId, { assignee: { kind: "agent", id: lead.id } }, person());
     const leadRun = await startRun(ctx, companyId, lead.id, taskId);
     expect((await edit(lead, "cutting-the-intro", { file: "SKILL.md", mode: "append", text: "Cut it short.", reason: "r" }, boundAgent(lead.apiKey.token, leadRun.id))).status).toBe(202);
   });

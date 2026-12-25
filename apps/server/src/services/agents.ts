@@ -1,3 +1,4 @@
+import { authorizeMutation } from "../auth/run-authority";
 import { notifyOrganization } from "../repos/organization-notify";
 import { eq } from "drizzle-orm";
 import { agents, newId, type Database, type Executor } from "@hindsightai/db";
@@ -669,6 +670,7 @@ export function createAgentService(deps: AgentServiceDeps) {
       if (input.roleKey && !seam) throw new ValidationError("This server cannot hire by role key.", { field: "roleKey" });
       const fromPlan = input.roleKey && seam ? await seam.prepare(companyId, requester.id, input.roleKey) : null;
       return db.transaction(async (tx) => {
+        await authorizeMutation(tx, { kind: "agent", id: requester.id, runId: requester.runId ?? undefined }, { companyId, standing: true });
         // PRD 4.11: the hire can name the hypothesis, goal or test of its reason.
         const reason = await reasonColumnsOf(tx, companyId, linkOf(input));
         const rule = deps.hireHolds?.current ? await deps.hireHolds.current.ruleFor(tx, companyId, { agentId: requester.id, taskId: input.taskId }) : null;

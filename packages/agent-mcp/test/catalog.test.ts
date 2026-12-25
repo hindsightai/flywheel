@@ -202,8 +202,8 @@ describe("tool catalog", () => {
       return {};
     }) as Parameters<typeof upsert.call>[1];
     const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
-    await upsert.call(z.object(upsert.input).parse({ key: "competitor-list", title: "Competitor list", body: "# Competitor list", ownerKind: "pipeline", ownerId: "p1" }), api, env);
-    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/documents", body: { key: "competitor-list", title: "Competitor list", body: "# Competitor list", ownerKind: "pipeline", ownerId: "p1" } }]);
+    await upsert.call(z.object(upsert.input).parse({ baseRevisionId: null, key: "competitor-list", title: "Competitor list", body: "# Competitor list", ownerKind: "pipeline", ownerId: "p1" }), api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/documents", body: { baseRevisionId: null, key: "competitor-list", title: "Competitor list", body: "# Competitor list", ownerKind: "pipeline", ownerId: "p1" } }]);
   });
 
   it("create_task, update_task and move_work_product send the documents that the maker attaches", async () => {
@@ -360,11 +360,11 @@ describe("tool catalog", () => {
     expect((write.input.body as z.ZodType).description).toContain("strategy");
 
     expect(write.description).not.toMatch(/seven headings|complete plan/);
-    expect(z.object(write.input).safeParse({ businessFunctionId: fn, body: "# Plan" }).success).toBe(false);
-    await write.call(z.object(write.input).parse({ businessFunctionId: fn, body: "# Plan", reason: "First version." }), api, env);
+    expect(z.object(write.input).safeParse({ baseRevisionId: null, businessFunctionId: fn, body: "# Plan" }).success).toBe(false);
+    await write.call(z.object(write.input).parse({ baseRevisionId: null, businessFunctionId: fn, body: "# Plan", reason: "First version." }), api, env);
     expect(write.description).toContain("Only explicit plan-first workflows support name, tests and hires");
-    expect(z.object(write.input).safeParse({ businessFunctionId: fn, body: "# Plan", reason: "x", name: "" }).success).toBe(false);
-    await write.call(z.object(write.input).parse({ businessFunctionId: fn, body: "# Plan", reason: "Named.", name: "Field sales" }), api, env);
+    expect(z.object(write.input).safeParse({ baseRevisionId: null, businessFunctionId: fn, body: "# Plan", reason: "x", name: "" }).success).toBe(false);
+    await write.call(z.object(write.input).parse({ baseRevisionId: null, businessFunctionId: fn, body: "# Plan", reason: "Named.", name: "Field sales" }), api, env);
     const ask = CATALOG.find((t) => t.name === "request_plan_approval")!;
     expect(ask.description).toContain("The rules decide whether the boss accepts the plan.");
     expect(ask.description).not.toMatch(/Ask the boss to accept/);
@@ -376,8 +376,8 @@ describe("tool catalog", () => {
     expect(z.object(hire.input).safeParse({ role: "researcher", charter: "x".repeat(2001) }).success).toBe(false);
     await hire.call(z.object(hire.input).parse({ role: "researcher", rationale: "Parallel work.", charter: "# Researcher" }), api, env);
     expect(calls).toEqual([
-      { method: "POST", path: "/api/v1/agents/me/plan", body: { businessFunctionId: fn, body: "# Plan", reason: "First version." } },
-      { method: "POST", path: "/api/v1/agents/me/plan", body: { businessFunctionId: fn, body: "# Plan", reason: "Named.", name: "Field sales" } },
+      { method: "POST", path: "/api/v1/agents/me/plan", body: { baseRevisionId: null, businessFunctionId: fn, body: "# Plan", reason: "First version." } },
+      { method: "POST", path: "/api/v1/agents/me/plan", body: { baseRevisionId: null, businessFunctionId: fn, body: "# Plan", reason: "Named.", name: "Field sales" } },
       { method: "POST", path: "/api/v1/agents/me/plan/approval", body: { businessFunctionId: fn } },
       { method: "POST", path: "/api/v1/agents/me/hires", body: { role: "researcher", rationale: "Parallel work.", charter: "# Researcher", taskId: "t1" } },
     ]);

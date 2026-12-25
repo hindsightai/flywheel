@@ -1,8 +1,7 @@
-import { newId, type Database, type Executor } from "@hindsightai/db";
+import { newId, type Executor } from "@hindsightai/db";
 import { CHARTER_DOCUMENT, SYSTEM_ACTOR, type Actor, type DocumentOwnerKind } from "@hindsightai/shared";
 import { NotFoundError } from "../errors";
 import { findAgent, updateAgent } from "../repos/agents";
-import { lockCompany } from "../repos/companies";
 import * as repo from "../repos/documents";
 
 /**
@@ -61,14 +60,6 @@ export async function ensureCharterWithin(tx: Executor, companyId: string, agent
   const agent = await findAgent(tx, companyId, agentId);
   if (!agent) throw new NotFoundError("Agent not found", { companyId, agentId });
   return charterDocumentWithin(tx, companyId, agentId, agent.charter, SYSTEM_ACTOR, CHARTER_HISTORY_STARTS);
-}
-
-/** The same, in its own transaction. The company row is locked first, as every document write does. */
-export async function ensureCharter(db: Database, companyId: string, agentId: string): Promise<repo.DocumentRow> {
-  return db.transaction(async (tx) => {
-    if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Organization not found", { companyId });
-    return ensureCharterWithin(tx, companyId, agentId);
-  });
 }
 
 /**

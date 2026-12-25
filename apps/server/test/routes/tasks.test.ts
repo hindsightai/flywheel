@@ -411,7 +411,7 @@ describe("the origin of a task", () => {
     const writer = (await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" })) as { id: string; apiKey: { token: string } };
     const asked = await createTask(ctx, companyId, { title: "Plan the week", assignee: { kind: "agent", id: producer.id } });
     const first = await startRun(ctx, companyId, producer.id, asked.id);
-    const middle = await (await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Write Monday", assignee: { kind: "agent", id: writer.id } }, boundAgent(producer.apiKey.token, first.id))).json();
+    const middle = await (await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Write Monday", assigneeAgentId: writer.id }, boundAgent(producer.apiKey.token, first.id))).json();
     const second = await startRun(ctx, companyId, writer.id, middle.id);
     const last = await (await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Check the facts" }, boundAgent(writer.apiKey.token, second.id))).json();
     expect((await detailOf(last.id)).origin).toEqual({

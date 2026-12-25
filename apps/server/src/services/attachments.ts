@@ -258,9 +258,18 @@ export function createAttachmentService(deps: AttachmentServiceDeps) {
     await mkdir(join(storageRoot(writeProvider), companyId), { recursive: true });
     const discard = () => rm(join(storageRoot(writeProvider), objectKey), { force: true });
     const stored = await putObject(objectKey, input, maxBytes).catch(async error => { await discard(); throw error; });
+    if (stored.byteSize !== declared) {
+      await discard();
+      throw new ValidationError("The uploaded file length does not match its declared size.", { field: "file" });
+    }
+    const path = join(storageRoot(writeProvider), objectKey);
+    const staged = await stat(path);
     return {
       sha256: stored.sha256,
       async commit(tx: Executor) {
+        const current = await stat(path).catch(() => null);
+        if (!current?.isFile() || current.size !== declared || current.ino !== staged.ino || current.ctimeMs !== staged.ctimeMs)
+          throw new ConflictError("The staged file changed before it was saved.");
         const [row] = await tx.insert(assets).values({
           id,
           companyId,
@@ -283,6 +292,21 @@ export function createAttachmentService(deps: AttachmentServiceDeps) {
         if (!persisted) await discard();
       },
     };
+  }
+
+  async function attachWithin(tx: Executor, companyId: string, taskId: string, assetId: string, commentId: string | null): Promise<TaskAttachment> {
+    const [task] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId))).limit(1);
+    if (!task) throw new NotFoundError("Task not found", { taskId });
+    const [asset] = await tx.select().from(assets).where(and(eq(assets.companyId, companyId), eq(assets.id, assetId))).limit(1).for("update");
+    if (!asset || asset.requestThreadOnly) throw new NotFoundError("File not found", { assetId });
+    const id = newId();
+    try {
+      await tx.insert(taskAttachments).values({ id, companyId, taskId, assetId, commentId });
+    } catch (err) {
+      if (isUniqueViolation(err)) throw new ConflictError("That file is already attached somewhere");
+      throw err;
+    }
+    return { id, taskId, commentId, asset: toAsset(asset) };
   }
 
   return {
@@ -390,21 +414,9 @@ export function createAttachmentService(deps: AttachmentServiceDeps) {
       return { bytes: Buffer.concat(chunks), contentType, filename };
     },
 
+    attachWithin,
     async attach(companyId: string, taskId: string, assetId: string, commentId: string | null): Promise<TaskAttachment> {
-      return db.transaction(async (tx) => {
-        const [task] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId))).limit(1);
-        if (!task) throw new NotFoundError("Task not found", { taskId });
-        const [asset] = await tx.select().from(assets).where(and(eq(assets.companyId, companyId), eq(assets.id, assetId))).limit(1).for("update");
-        if (!asset || asset.requestThreadOnly) throw new NotFoundError("File not found", { assetId });
-        const id = newId();
-        try {
-          await tx.insert(taskAttachments).values({ id, companyId, taskId, assetId, commentId });
-        } catch (err) {
-          if (isUniqueViolation(err)) throw new ConflictError("That file is already attached somewhere");
-          throw err;
-        }
-        return { id, taskId, commentId, asset: toAsset(asset) };
-      });
+      return db.transaction(tx => attachWithin(tx, companyId, taskId, assetId, commentId));
     },
 
     async listAttachments(companyId: string, taskId: string): Promise<TaskAttachment[]> {

@@ -1,3 +1,4 @@
+import { withAgentPrincipal } from "./mutation-context";
 import type { MiddlewareHandler } from "hono";
 import type { AppEnv } from "../env";
 import { DomainError, ForbiddenError } from "../errors";
@@ -180,6 +181,7 @@ export function agentSurfaceGuard(principal: PrincipalResolver): MiddlewareHandl
         if (bad) throw new DomainError("bad_argument", 400, sentences.badSlot(bad.slot, bad.value), { method, path, slot: bad.slot });
         throw new ForbiddenError(sentences.operatorOnly(method, path), { code: "operator_only", method, path });
       }
+      return withAgentPrincipal(p, next);
     }
     return next();
   };

@@ -1,3 +1,4 @@
+import { authorizeMutation } from "../auth/run-authority";
 import { planNotice, replaceSystemAttempt } from "./request-thread-notices";
 import { amendedBaseline, assertAmendmentSource } from "../repos/owner-decision-baselines";
 import { nextStageOf } from "./stage-graph";
@@ -1044,6 +1045,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       if (!draft.expectedOwnerMessageId || !draft.expectedAttemptId) throw new ValidationError("Identify the feedback message and its attempt.");
       const afterCommit: InteractionTransaction["afterCommit"] = [];
       const result = await retryOnLockConflict(() => db.transaction(async tx => {
+        await authorizeMutation(tx, { kind: "agent", id: author.agentId }, { companyId: author.companyId, taskIds: [author.taskId], standing: true });
         afterCommit.length = 0;
         const prior = await priorAuthoredRequest(tx, author, draft, null);
         const [attempt] = await tx.select().from(requestThreadAttempts).where(and(eq(requestThreadAttempts.id, draft.expectedAttemptId!),
@@ -1108,6 +1110,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     async requestFromAgent(companyId: string, submittingAgentId: string, sourceId: string, runId: string | null,
       submitted: ApproveRequestInput, hooks: RequestHooks = {}): Promise<DecisionResult> {
       return retryOnLockConflict(() => db.transaction(async tx => {
+        await authorizeMutation(tx, { kind: "agent", id: submittingAgentId, runId: runId ?? undefined },
+          { companyId, taskIds: [sourceId], standing: true });
         const decision = await resolveDecision(tx, companyId, sourceId, submittingAgentId, runId, submitted, hooks);
         if (decision.kind === "no_request") return { taskId: decision.taskId, disposition: decision.disposition };
         if (decision.kind === "reuse" || decision.kind === "already_satisfied") return withReceipt(tx, companyId, decision.receipt);
@@ -1286,6 +1290,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     async ask(companyId: string, agentId: string, taskId: string, runId: string | null, input: InteractionCreate, hooks: RequestHooks = {}): Promise<TaskInteraction> {
       await assertRequestFilesWithin(db, companyId, taskId, agentId, input.payload);
       return retryOnLockConflict(() => db.transaction(async (tx) => {
+        await authorizeMutation(tx, { kind: "agent", id: agentId, runId: runId ?? undefined }, { companyId, taskIds: [taskId], standing: true });
         const prior = await priorInteraction(tx, companyId, agentId, taskId, hooks.draft, { input, checkpoint: hooks.checkpoint });
         if (prior) return prior;
         await hooks.before?.(tx);
@@ -1462,6 +1467,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     /** The asking agent takes its own question back; nobody else can, and the operator cannot cancel it at all. */
     async withdraw(companyId: string, id: string, agentId: string, message?: string): Promise<TaskInteraction> {
       return retryOnLockConflict(() => db.transaction(async (tx) => {
+        await authorizeMutation(tx, { kind: "agent", id: agentId }, { companyId, standing: true });
         await lockCompany(tx, companyId);
         const row = await repo.lockInteraction(tx, companyId, id);
         if (!row) throw new NotFoundError("Interaction not found", { interactionId: id });

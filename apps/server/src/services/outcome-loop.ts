@@ -1,3 +1,4 @@
+import { authorizeMutation } from "../auth/run-authority";
 import { PLAN_ROUTINE_KEY } from "./kept-routines";
 import { functionDefinition } from "../repos/function-definition";
 import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, max, notInArray, or } from "drizzle-orm";
@@ -483,6 +484,7 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
     async holdPlan(companyId: string, agentId: string, goalId: string, reason: string): Promise<Goal> {
       const now = clock();
       const held = await db.transaction(async (tx) => {
+        await authorizeMutation(tx, { kind: "agent", id: agentId }, { companyId, standing: true });
         const found = await findGoal(tx, companyId, goalId);
         if (!found) throw new NotFoundError("Goal not found", { goalId });
         await requireOnTeam(tx, companyId, found.businessFunctionId, agentId, () => new ForbiddenError(NOT_YOUR_TEAM, { businessFunctionId: found.businessFunctionId, agentId }));

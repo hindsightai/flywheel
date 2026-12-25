@@ -1,3 +1,4 @@
+import { authorizeMutation } from "../auth/run-authority";
 import type { WorkProductService } from "../services/work-products";
 import { ForbiddenError } from "../errors";
 import { changeWorkDefinition } from "../services/work-definitions";
@@ -85,6 +86,7 @@ export function agentWorkDefinitionRoutes(deps: { db: Database; workProducts: Wo
       const input = c.req.valid("json");
       return c.json(
         await deps.db.transaction(async (tx) => {
+          await authorizeMutation(tx, actor, { companyId, functionIds: [businessFunctionId], standing: true });
           await requireLeadWhenAgent(tx, companyId, businessFunctionId, actor, input.reason);
           return installEvidencePolicy(tx, {
             ...input,
@@ -120,7 +122,13 @@ export function agentWorkDefinitionRoutes(deps: { db: Database; workProducts: Wo
       const actor = await actorOf(c);
       const { companyId } = c.req.valid("param");
       return c.json(
-        await deps.db.transaction((tx) => changeWorkDefinition(tx, companyId, c.req.valid("param").id, actor, c.req.valid("json"))),
+        await deps.db.transaction(async tx => {
+          const input = c.req.valid("json");
+          const functionId = c.req.valid("param").id;
+          if (input.action !== "read" && input.action !== "preview")
+            await authorizeMutation(tx, actor, { companyId, functionIds: [functionId], standing: true });
+          return changeWorkDefinition(tx, companyId, functionId, actor, input);
+        }),
         200,
       );
     },

@@ -1,3 +1,4 @@
+import { authorizeMutation, mutationTransaction } from "../auth/run-authority";
 import { readWorkOutcome } from "../repos/work-outcomes";
 import {
   type toolInvocations,
@@ -191,7 +192,9 @@ export async function recordWorkProductEvidence(
   const { companyId, agentId, runId, taskId } = principal;
   if (!taskId) throw new ForbiddenError("Report this observation from the stage task.");
   await deps.trust.assertInsideBoundary(principal, { taskId });
-  return deps.db.transaction(async (tx) => {
+  return mutationTransaction(deps.db, async (tx) => {
+    const candidates = await openTasksOf(tx, companyId, workProductId);
+    await authorizeMutation(tx, principal, { companyId, taskIds: candidates.map(task => task.id), productIds: [workProductId] });
     const wp = await findWorkProduct(tx, companyId, workProductId, { lock: true });
     if (!wp) throw new NotFoundError("Work product not found.");
     await requireOnTeam(tx, companyId, wp.businessFunctionId, agentId, () => new ForbiddenError("This work belongs to another team."));

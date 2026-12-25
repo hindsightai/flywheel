@@ -1,13 +1,10 @@
-import { ForbiddenError } from "../../src/errors";
-import { Hono } from "hono";
-import type { AppEnv } from "../../src/env";
-import { fenceAgentWrites } from "../../src/auth/current-actor";
+import { authorizeMutation } from "../../src/auth/run-authority";
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { agentApiKeys } from "@hindsightai/db";
 import { findRunById } from "../../src/repos/runs";
 import { assertDistributedUpgradeDrained, recoverExpiredRun, startDistributedScheduler } from "../../src/runtime/distributed";
-import { asCurrentOwner, asRunOwner, bindRunCredential, claimQueuedRun, renewClaim } from "../../src/runtime/run-leases";
+import { asCurrentOwner, asRunOwner, launchAsCurrentOwner, bindRunCredential, claimQueuedRun, renewClaim } from "../../src/runtime/run-leases";
 import { aStdioConnection, createCompany, createTask, hireAgent } from "../support/fixtures";
 import { createTestContext, silentLog } from "../support/harness";
 
@@ -92,15 +89,18 @@ describe("distributed run ownership", () => {
       await asRunOwner(claim, () => asCurrentOwner(ctx.db, runId, () => ctx.runtime.runs.start(runId)));
       const key = await ctx.services.keys.issueForAgent(companyId, agentId, `run ${runId}`, "run");
       await asRunOwner(claim, () => bindRunCredential(ctx.db, key.id));
-      const surface = new Hono<AppEnv>();
-      surface.onError((err, c) => { if (err instanceof ForbiddenError && err.code === "run_not_active") return c.text(err.message, 403); throw err; });
-      surface.use("*", fenceAgentWrites(ctx.db, async () => ({ kind: "agent", agentId, companyId, keyId: key.id,
-        perRunKey: true, claims: [], runId, taskId: task.id })));
-      surface.post("/", c => c.text("admitted"));
-      const write = () => surface.request("/", { method: "POST", headers: { "x-flywheel-run-id": runId } });
-      expect((await write()).status).toBe(200);
+      const caller = { kind: "agent" as const, agentId, companyId, keyId: key.id, perRunKey: true, claims: ["*"], runId, taskId: task.id };
+      const write = () => ctx.db.transaction(tx => authorizeMutation(tx, caller, { companyId }));
+      await expect(write()).resolves.toMatchObject({ runId });
+      await expect(ctx.db.transaction(tx => authorizeMutation(tx, { ...caller, perRunKey: false }, { companyId }))).rejects.toThrow(/active/i);
+      await ctx.db.execute(sql`update flywheel.run_worker_leases set expires_at = now() - interval '1 second' where run_id = ${runId}`);
+      await expect(ctx.services.agentApi.scheduleWake(caller, task.id, 60, "expired")).rejects.toThrow(/active/i);
+      await ctx.db.execute(sql`update flywheel.run_worker_leases set expires_at = now() + interval '1 minute' where run_id = ${runId}`);
       await ctx.db.execute(sql`update flywheel.runs set cancel_requested_at = now() where id = ${runId}`);
-      expect((await write()).status).toBe(403);
+      await expect(write()).rejects.toThrow(/active/i);
+      const dispatch = vi.fn(async () => "sent");
+      await expect(asRunOwner(claim, () => launchAsCurrentOwner(ctx.db, runId, dispatch))).rejects.toThrow(/cancelled/);
+      expect(dispatch).not.toHaveBeenCalled();
     } finally { await ctx.close(); }
   }, 60_000);
 
@@ -136,10 +136,12 @@ describe("distributed run ownership", () => {
       let release!: () => void;
       const admitted = new Promise<void>(resolve => { started = resolve; });
       const acknowledged = new Promise<void>(resolve => { release = resolve; });
-      const surface = new Hono<AppEnv>();
-      surface.use("*", fenceAgentWrites(ctx.db, ctx.services.principal));
-      surface.post("/", async c => { started(); await acknowledged; return c.text("accepted"); });
-      const active = surface.request("/", { method: "POST", headers: { authorization: `Bearer ${key.token}`, "x-flywheel-run-id": second.runId } });
+      const active = ctx.db.transaction(async tx => {
+        await authorizeMutation(tx, { kind: "agent", companyId, agentId, keyId: key.id, runId: second.runId,
+          perRunKey: true, claims: ["*"], taskId: task.id }, { companyId });
+        started();
+        await acknowledged;
+      });
       await admitted;
       await expire();
       try {

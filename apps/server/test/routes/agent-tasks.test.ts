@@ -85,10 +85,10 @@ describe("checkout and release", () => {
 
   it("an agent writes a task document through its own door, authored by the agent, and never through the operator's", async () => {
     const writer = await hireAgent(ctx, companyId, { name: "Writer", title: "W" });
-    const task = await createTask(ctx, companyId, { title: "T" });
+    const task = await createTask(ctx, companyId, { title: "T", assignee: { kind: "agent", id: writer.id } });
     const run = await ctx.runtime.runs.create(null, { companyId, agentId: writer.id, taskId: task.id, wakeId: null, invocationSource: "manual", harness: "fake" });
     await ctx.runtime.runs.start(run.id);
-    const res = await ctx.request("POST", "/api/v1/agents/me/documents", { ownerKind: "task", ownerId: task.id, key: "draft", title: "Draft", body: "# v1" }, auth(writer.apiKey.token, run.id));
+    const res = await ctx.request("POST", "/api/v1/agents/me/documents", { baseRevisionId: null, ownerKind: "task", ownerId: task.id, key: "draft", title: "Draft", body: "# v1" }, auth(writer.apiKey.token, run.id));
     expect(res.status).toBe(200);
     expect((await res.json()).currentRevision.author).toEqual({ kind: "agent", id: writer.id });
     // The operator's route knows no run, no claim and no boundary, so the same write with the same key is refused there.

@@ -1,3 +1,4 @@
+import { teamStep } from "../auth/run-authority";
 import { DeliveryAction, DelegationTransfer, ResultAudience, TaskReturnMode } from "@hindsightai/shared";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { RequiredResearchSource, ReviewScope, RequestMessageDraft, AgentInbox, AgentMe, Artifact, AttachedCount, AttachedDocumentIds, DOCUMENT_MAX_CHARS, DocumentDetail, DocumentEdited, DocumentKey, DocumentOwnerKind, Id, PLAN_DOCUMENT, Slug, Task, TaskAttachment, TaskAttachmentList, TaskCheckout, TaskDetail, TaskPriority, TaskWritten, WakeupResult, AgentDeliverableRead, DeliverableWritePreconditions, WorkProductDetail, WorkProductList } from "@hindsightai/shared";
@@ -165,6 +166,7 @@ const EditDocumentBody = z.object({
 const editDocumentRoute = createRoute({ method: "post", path: "/api/v1/agents/me/documents/{id}/edit", tags, summary: "edit_document: change 1 part of a document, as a new revision with its note", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: EditDocumentBody } } } }, responses: { 200: { description: "The new revision, with no body", content: { "application/json": { schema: DocumentEdited } } }, 400: errorResponse("Not exactly 1 of replace and append, a find that does not match exactly 1 place, the plan, a charter, a deliverable, or a body over its limit"), 401: errorResponse("No agent key or no run"), 403: errorResponse("The owner is outside the agent's boundary, or a body that the agent may not read"), 404: errorResponse("Document not found") } });
 /** A call gives exactly 1 of `replace`, `append` and `body`. `body` is the whole new charter. With no `agentId`, the charter is the caller's. */
 const ChangeCharterBody = z.object({
+  baseRevisionId: Id.nullable().optional(),
   agentId: unset(Id),
   reason: z.string().trim().min(1).max(500),
   replace: unset(z.object({ find: z.string().min(1).max(DOCUMENT_MAX_CHARS), with: z.string().max(DOCUMENT_MAX_CHARS) })),
@@ -241,7 +243,7 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
     if (forStage) throw new ValidationError("create_task has no forStage. To write the task of the next stage, give workProductId and stageKey. To send a work product back to a stage, use move_work_product.", { field: "forStage" });
     if (body.stageKey !== undefined && body.workProductId === undefined) throw new ValidationError("Give workProductId with stageKey.", { field: "workProductId" });
     // A step of a work product of its own team is no delegation: the work product names the work.
-    const step = body.workProductId !== undefined && (await deps.agentApi.stepOfItsTeam(p, body.workProductId, body.assigneeAgentId));
+    const step = body.workProductId !== undefined && (await teamStep(deps.db, p.companyId, p.agentId, body.workProductId, body.assigneeAgentId));
     if (!step || body.returnMode === "parent" || body.delegateResearch) await deps.trust.requireClaims(p, ["delegation:tasks:create"]);
     await deps.trust.assertInsideBoundary(p, { taskId: p.taskId });
     // Check every task named by the delegation against the boundary.
@@ -296,7 +298,7 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
       // The plan has one door in the service, so a write from here also moves the waiting plan card. It checks the lead, the reason, the text and the length.
       const businessFunctionId = await functionOfPipeline(deps.db, p.companyId, body.ownerId);
       if (!businessFunctionId) throw new ForbiddenError(ONLY_THE_LEAD_WRITES_THE_PLAN, { code: "forbidden" });
-      return c.json(await deps.plans.write(p, { businessFunctionId, body: body.body, reason: reason ?? "" }), 200);
+      return c.json(await deps.plans.write(p, { businessFunctionId, baseRevisionId: body.baseRevisionId, body: body.body, reason: reason ?? "" }), 200);
     }
     return c.json(await deps.agentApi.upsertDocument(p, { ...body, ...(reason ? { summary: reason } : {}) }), 200);
   });
@@ -308,9 +310,9 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
   });
   app.openapi(changeCharterRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
-    const { agentId, reason, replace, append, body } = c.req.valid("json");
+    const { agentId, reason, replace, append, body, baseRevisionId } = c.req.valid("json");
     if ([replace, append, body].filter((part) => part !== undefined).length !== 1) throw new ValidationError("Give exactly 1 of replace, append and body.", { fields: [{ path: "replace", message: "exactly 1 of replace, append and body" }] });
-    return c.json(await deps.agentApi.changeCharter(p, agentId, replace ? { replace } : append !== undefined ? { append } : { body: body! }, reason), 200);
+    return c.json(await deps.agentApi.changeCharter(p, agentId, replace ? { replace } : append !== undefined ? { append } : { body: body!, baseRevisionId }, reason), 200);
   });
   app.openapi(readTaskFileRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));

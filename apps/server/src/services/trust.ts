@@ -1,3 +1,4 @@
+import { rememberDestination, rememberRequiredClaims } from "../auth/mutation-context";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { agentPermissionChanges, documents, newId, taskComments, type Database, type Executor } from "@hindsightai/db";
 import {
@@ -146,6 +147,7 @@ export function createTrustService(deps: TrustServiceDeps) {
     /** The single enforcement point: the preset's claims capped by the key's (`["*"]` at hire caps nothing). */
     async requireClaims(p: Extract<Principal, { kind: "agent" }>, required: readonly Claim[]): Promise<void> {
       if (required.length === 0) return;
+      rememberRequiredClaims(required);
       const agent = await load(db, p.companyId, p.agentId);
       const granted = new Set<Claim>(capClaims(await grantedClaims(db, p.companyId, agent), p.claims));
       const missing = required.find((claim) => !granted.has(claim));
@@ -154,6 +156,7 @@ export function createTrustService(deps: TrustServiceDeps) {
 
     async assertInsideBoundary(p: Extract<Principal, { kind: "agent" }>, where: { taskId?: string | null | undefined }): Promise<void> {
       const agent = await load(db, p.companyId, p.agentId);
+      rememberDestination(where.taskId);
       const boundary = stored(agent.permissions).boundary;
       if (!boundary) return;
       if (where.taskId && boundary.taskIds.includes(where.taskId)) return;

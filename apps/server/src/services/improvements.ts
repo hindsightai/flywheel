@@ -1,3 +1,4 @@
+import { authorizeMutation } from "../auth/run-authority";
 import { planTaskIdWithin } from "./getting-started";
 import { checkOptionalAsk } from "./north-stars";
 import { functionDefinition } from "../repos/function-definition";
@@ -183,6 +184,7 @@ export function createImprovementService(deps: ImprovementServiceDeps) {
       if (connected) throw new ConflictError(`The organization already has ${connected.name} connected. Use it with list_connections.`, { code: "already_connected", identity: connected.identity });
       const actor: RequestActor = { kind: "agent", id: agentId };
       const improvement = await db.transaction(async (tx) => {
+        await authorizeMutation(tx, { kind: "agent", id: agentId }, { companyId, standing: true });
         // Two suggestions at the same moment: the second reads the first's task.
         await lockCompany(tx, companyId);
         await checkOptionalAsk(tx, companyId, fn.id, agentId);

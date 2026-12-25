@@ -1,3 +1,4 @@
+import { authorizeMutation } from "../auth/run-authority";
 import { bankSetupHints } from "./bank-setup-hints";
 import { createAccessReceiptReuse } from "./access-request-shared-receipts";
 import { classifyAccessRequest } from "./access-request-classification";
@@ -693,6 +694,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       input = normalizeNeed(input);
       if (asksToReadTheWeb(input)) throw new ConflictError(WEB_IS_A_TOOL, { account: input.account });
       return db.transaction(async (tx) => {
+        await authorizeMutation(tx, by && { ...by, runId: runId ?? undefined }, { companyId, standing: true });
         await lockCompany(tx, companyId);
         const { draft, ...requestInput } = input;
         const taskId = runId ? (await findRun(tx, companyId, runId))?.taskId ?? null : null;
@@ -820,6 +822,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     async acknowledge(companyId: string, id: string, caller: { agentId: string; taskId: string | null; runId: string | null },
       attemptId: string, message: string) {
       return db.transaction(async tx => {
+        await authorizeMutation(tx, { kind: "agent", id: caller.agentId, runId: caller.runId ?? undefined }, { companyId, standing: true });
         const row = await repo.lockAccessRequest(tx, companyId, id);
         const context = row && await requestContextForSource(tx, companyId, accessSource(id));
         if (!row || !context) throw new NotFoundError("Access request not found");
@@ -841,6 +844,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
 
     async dispatchCheck(companyId: string, id: string, caller: { agentId: string; taskId: string | null }) {
       return db.transaction(async tx => {
+        await authorizeMutation(tx, { kind: "agent", id: caller.agentId }, { companyId, standing: true });
         await lockCompany(tx, companyId);
         const row = await repo.lockAccessRequest(tx, companyId, id);
         const scope = await browserScopeOfCaller(tx, companyId, caller);
@@ -1178,6 +1182,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
 
     async verify(companyId: string, id: string, agentId: string, taskId: string | null, input: AccessRequestVerification, runId?: string | null) {
       return db.transaction(async (tx) => {
+        await authorizeMutation(tx, { kind: "agent", id: agentId, runId: runId ?? undefined }, { companyId, standing: true });
         await lockCompany(tx, companyId, "no key update");
         const row = await repo.lockAccessRequest(tx, companyId, id);
         const context = row && await requestContextForSource(tx, companyId, accessSource(id));

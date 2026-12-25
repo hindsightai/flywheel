@@ -1,4 +1,6 @@
 import { tasks, taskResults } from "@hindsightai/db";
+import { retryOnLockConflict } from "../db/errors";
+import { authorizeMutation } from "../auth/run-authority";
 import { resultOrigin } from "./assignment-delivery";
 import { leadMayRecordPublication, ownerPublicationReport } from "./owner-publication-report";
 import { productBaselines } from "../repos/owner-decision-baselines";
@@ -300,6 +302,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     const actor: RequestActor = by.kind === "lead" ? { kind: "agent", id: by.agentId, runId: by.runId } : by.actor;
     if (by.kind === "operator" && actor.kind !== "user") throw new ForbiddenError("A person must confirm publication.");
     return deps.db.transaction(async tx => {
+      await authorizeMutation(tx, actor, { companyId, productIds: [id] });
       await lockCompany(tx, companyId);
       const work = await repo.findWorkProduct(tx, companyId, id, { lock: true });
       if (!work) throw new NotFoundError("Work product unavailable.");
@@ -434,6 +437,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     /** A new title or new field values. The fields are checked against the type, as on create. */
     async patch(companyId: string, id: string, input: WorkProductPatch, by: RequestActor): Promise<WorkProductDetail> {
       return deps.db.transaction(async (tx) => {
+        await authorizeMutation(tx, by, { companyId, productIds: [id] });
         const workProduct = await repo.findWorkProduct(tx, companyId, id, { lock: true });
         if (!workProduct) throw new NotFoundError("Work product not found", { workProductId: id });
         const changes: repo.WorkProductChanges = {};
@@ -462,12 +466,14 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     /** A move through the company routes. A move to a later stage needs a transition. */
     async move(companyId: string, id: string, input: WorkProductMove, by: RequestActor): Promise<WorkProductDetail> {
       let moveRefusal: ConflictError | undefined;
-      const detail = await deps.db.transaction(async (tx) => {
+      const detail = await retryOnLockConflict(() => deps.db.transaction(async (tx) => {
+        const open = await repo.openTasksOf(tx, companyId, id);
+        await authorizeMutation(tx, by, { companyId, lockCompany: true, taskIds: open.map(t => t.id), productIds: [id] });
         const outcome = await deps.moves.moveWithin(tx, { companyId, workProductId: id, ...(input.stageId ? { toStageId: input.stageId } : {}), ...(input.stageKey ? { toStageKey: input.stageKey } : {}), by, note: input.note ?? null });
         if (outcome.held) moveRefusal = new ConflictError(outcome.held.refusal, { ...(outcome.held.preparation ? { code: "review_material_required", ...outcome.held.preparation } : { code: "held", requestId: outcome.held.requestId }), ruleId: outcome.held.ruleId, workProductId: id });
         else if (outcome.asked) moveRefusal = new ConflictError(outcome.asked, { code: "next_task_asked", workProductId: id });
         return detailWithin(tx, companyId, id);
-      });
+      }));
       // The comment and the wake are committed. The refusal comes after, so the throw does not undo them.
       if (moveRefusal) throw moveRefusal;
       return detail;
@@ -475,10 +481,12 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
 
     /** A person stops the work product before its last stage. */
     async stop(companyId: string, id: string, input: WorkProductStop, by: RequestActor): Promise<WorkProductDetail> {
-      const { detail, closedTaskIds } = await deps.db.transaction(async (tx) => {
+      const { detail, closedTaskIds } = await retryOnLockConflict(() => deps.db.transaction(async (tx) => {
+        const open = await repo.openTasksOf(tx, companyId, id);
+        await authorizeMutation(tx, by, { companyId, lockCompany: true, taskIds: open.map(t => t.id), productIds: [id] });
         const stopped = await deps.moves.stopWithin(tx, { companyId, workProductId: id, reason: input.reason, by, taskId: null });
         return { detail: await detailWithin(tx, companyId, id), closedTaskIds: stopped.closedTaskIds };
-      });
+      }));
       await deps.moves.afterStop(companyId, closedTaskIds, by);
       return detail;
     },

@@ -1,3 +1,4 @@
+import { authorizeMutation } from "../auth/run-authority";
 import { settleAgentReviewHandoff } from "../services/settle-agent-review-handoff";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { and, desc, eq, gt, sql } from "drizzle-orm";
@@ -214,6 +215,7 @@ export function agentGovernanceRoutes(deps: AgentGovernanceRouteDeps) {
     if (draft.disposition || draft.replacementThreadId) return c.json(await settleAgentReviewHandoff(deps.db, author, draft), 201);
     if (draft.beginRework) return c.json(await deps.interactions.startFeedbackRework(author, draft), 201);
     const result = await deps.db.transaction(async (tx) => {
+      await authorizeMutation(tx, p, { companyId: p.companyId, taskIds: [target.taskId], standing: true });
       if (draft.authorAttemptId) return authorPendingNotice(tx, author, draft, draft.threadId, draft.authorAttemptId);
       const prior = await priorAuthoredRequest(tx, author, draft, null);
       if (prior) return prior;

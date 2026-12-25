@@ -1,3 +1,4 @@
+import { authorizeMutation } from "../auth/run-authority";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { teamTests, newId, type Database, type Executor } from "@hindsightai/db";
 import { EVIDENCE_NOTE_MAX, PACING_LABELS, pacingOf, type TeamTest, type TeamTestCreate, type TeamTestDecide, type TeamTestPeriod, type TeamTestPlannedPeriod } from "@hindsightai/shared";
@@ -145,6 +146,7 @@ export function createTeamTestService(deps: TeamTestServiceDeps) {
       if (!isOpen(hypothesis.status)) throw new ValidationError(`The hypothesis is ${hypothesis.status}. Test an open hypothesis.`, { field: "hypothesisId", status: hypothesis.status });
       await requireDeclaredMeasure(db, companyId, found.id, input.measureKey);
       const row = await db.transaction(async (tx) => {
+        await authorizeMutation(tx, { kind: "agent", id: agentId }, { companyId, standing: true });
         const fn = await findFunctionForUpdate(tx, companyId, found.id);
         if (!fn) throw new NotFoundError("Business function not found", { companyId, businessFunctionId: found.id });
         const { maxTeamTests } = pacingOf(fn.pacing, (await findCompanyById(tx, companyId))?.pacing);
@@ -173,6 +175,7 @@ export function createTeamTestService(deps: TeamTestServiceDeps) {
       await requireOnTeam(db, companyId, found.businessFunctionId, agentId, () => new ForbiddenError(NOT_YOUR_TEAM, { businessFunctionId: found.businessFunctionId, agentId }));
       const now = clock();
       const row = await db.transaction(async (tx) => {
+        await authorizeMutation(tx, { kind: "agent", id: agentId }, { companyId, standing: true });
         const [locked] = await tx.select().from(teamTests).where(eq(teamTests.id, found.id)).for("update");
         if (!locked || locked.status === "decided") throw new ConflictError("The team test is decided already.", { code: "conflict", teamTestId });
         const [updated] = await tx.update(teamTests).set({ status: "decided", decision: input.decision, reason: input.reason, otherCausesChecked: input.otherCausesChecked, decidedAt: now }).where(eq(teamTests.id, locked.id)).returning();

@@ -1,3 +1,4 @@
+import { authorizeMutation } from "../auth/run-authority";
 import { retireFunctionWorkMemoryWithin } from "./work-product-memory";
 import { and, eq } from "drizzle-orm";
 import { entryInstalledBefore } from "../repos/browser-scope";
@@ -401,8 +402,9 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
     async addDeliverableType(companyId: string, functionId: string, input: DeliverableTypeCreate, actor: RequestActor | null = null): Promise<BusinessFunction> {
       await requireCompany(companyId);
       await one(companyId, functionId);
-      await requireLeadWhenAgent(db, companyId, functionId, actor, input.reason);
       await db.transaction(async (tx) => {
+        await authorizeMutation(tx, actor, { companyId, functionIds: [functionId], standing: true });
+        await requireLeadWhenAgent(tx, companyId, functionId, actor, input.reason);
         const typeId = await addType(tx, companyId, functionId, input, actor);
         await stagesForDeclaredType(tx, companyId, functionId, typeId, input, actor);
       });

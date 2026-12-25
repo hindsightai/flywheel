@@ -1,8 +1,8 @@
-import { mkdtemp, mkdir, readFile, rename, rm, symlink, utimes, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, mkdir, readFile, rename, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { artifacts, newId, runEvents, taskRelations } from "@hindsightai/db";
+import { artifacts, assets, taskComments, newId, runEvents, taskRelations } from "@hindsightai/db";
 import { ArtifactCreate } from "@hindsightai/shared";
 import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, finishRun, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -53,12 +53,12 @@ describe("the artifact gallery", () => {
    */
   it("keeps a document an agent wrote out of the gallery until the agent hands it over", async () => {
     const agent = await hireAgent(ctx, companyId, { role: "researcher", name: "Reader" });
-    const task = await createTask(ctx, companyId, { title: "Find out what is true" });
+    const task = await createTask(ctx, companyId, { assignee: { kind: "agent", id: agent.id }, title: "Find out what is true" });
     const run = await startRun(ctx, companyId, agent.id, task.id);
     const written = await ctx.request(
       "POST",
       `/api/v1/agents/me/documents`,
-      { ownerKind: "task", ownerId: task.id, key: "what-i-found", title: "What I found", body: "Two facts and a guess." },
+      { baseRevisionId: null, ownerKind: "task", ownerId: task.id, key: "what-i-found", title: "What I found", body: "Two facts and a guess." },
       boundAgent(agent.apiKey.token, run.id),
     );
     expect(written.status).toBe(200);
@@ -78,7 +78,7 @@ describe("the artifact gallery", () => {
    */
   it("takes a file the agent built and puts it in the gallery with its bytes", async () => {
     const agent = await hireAgent(ctx, companyId, { role: "researcher", name: "Maker" });
-    const task = await createTask(ctx, companyId, { title: "Build the guide" });
+    const task = await createTask(ctx, companyId, { assignee: { kind: "agent", id: agent.id }, title: "Build the guide" });
     const run = await startRun(ctx, companyId, agent.id, task.id);
     const shared = companySharedDir({ instanceDir, companyId });
     const file = join(shared, "production", "guide.pdf");
@@ -98,7 +98,7 @@ describe("the artifact gallery", () => {
   /** A relative path is read against the run's own directory, which is where a coding agent writes by default. */
   it("takes a path relative to the run's own directory, and refuses one that climbs out of it", async () => {
     const agent = await hireAgent(ctx, companyId, { role: "researcher", name: "Maker" });
-    const task = await createTask(ctx, companyId, { title: "Build it" });
+    const task = await createTask(ctx, companyId, { assignee: { kind: "agent", id: agent.id }, title: "Build it" });
     const run = await startRun(ctx, companyId, agent.id, task.id);
     const own = agentWorkDir({ instanceDir, companyId, taskId: task.id });
     await mkdir(own, { recursive: true });
@@ -116,6 +116,7 @@ describe("the artifact gallery", () => {
     const fn = await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Video", slug: "video", deliverableTypes: [{ key: "short", label: "Short", isDeliverable: true, fields: [] }] });
     const { workProduct, task } = await aWorkProduct(ctx, companyId, { functionId: fn.id, typeId: fn.deliverableTypes[0]!.id, title: "Short 4", task: {} });
     const agent = await hireAgent(ctx, companyId, { role: "designer", name: "Editor" });
+    await ctx.services.tasks.patch(companyId, task!.id, { assignee: { kind: "agent", id: agent.id } }, { kind: "user", id: ctx.operator.id });
     const run = await startRun(ctx, companyId, agent.id, task!.id);
     const as = boundAgent(agent.apiKey.token, run.id);
     const own = agentWorkDir({ instanceDir, companyId, taskId: task!.id });
@@ -140,8 +141,8 @@ describe("the artifact gallery", () => {
     async (role, filename, contentType) => {
       const author = await hireAgent(ctx, companyId, { role, name: "Source author" });
       const consumer = await hireAgent(ctx, companyId, { role: "researcher", name: "Verifier" });
-      const source = await createTask(ctx, companyId, { title: "Prepare the source" });
-      const target = await createTask(ctx, companyId, { title: "Verify the source", parentTaskId: source.id });
+      const source = await createTask(ctx, companyId, { assignee: { kind: "agent", id: author.id }, title: "Prepare the source" });
+      const target = await createTask(ctx, companyId, { assignee: { kind: "agent", id: consumer.id }, title: "Verify the source", parentTaskId: source.id });
       const other = await createTask(ctx, companyId, { title: "Unrelated work" });
       const authorKey = boundAgent(author.apiKey.token, (await startRun(ctx, companyId, author.id, source.id)).id);
       const readerKey = boundAgent(consumer.apiKey.token, (await startRun(ctx, companyId, consumer.id, target.id)).id);
@@ -179,8 +180,8 @@ describe("the artifact gallery", () => {
     const author = await hireAgent(ctx, companyId, { role: "designer", name: "Mapper" });
     const reader = await hireAgent(ctx, companyId, { role: "engineer", name: "Printer" });
     await createTeam(ctx, companyId, { name: "Custom maps", slug: "custom-maps", agentIds: [author.id, reader.id] });
-    const source = await createTask(ctx, companyId, { title: "Map sources" });
-    const target = await createTask(ctx, companyId, { title: "Print maps" });
+    const source = await createTask(ctx, companyId, { assignee: { kind: "agent", id: author.id }, title: "Map sources" });
+    const target = await createTask(ctx, companyId, { assignee: { kind: "agent", id: reader.id }, title: "Print maps" });
     await ctx.db.insert(taskRelations).values({ id: newId(), companyId, taskId: source.id, relatedTaskId: target.id, kind: "blocks" });
     const producer = await startRun(ctx, companyId, author.id, source.id);
     const own = agentWorkDir({ instanceDir, companyId, taskId: source.id });
@@ -218,7 +219,7 @@ describe("the artifact gallery", () => {
 
   it("attaches a sound from the shared directory to the task, under the comment that asks about it, where a person can play it", async () => {
     const agent = await hireAgent(ctx, companyId, { role: "researcher", name: "Producer" });
-    const task = await createTask(ctx, companyId, { title: "Pick a voice" });
+    const task = await createTask(ctx, companyId, { assignee: { kind: "agent", id: agent.id }, title: "Pick a voice" });
     const run = await startRun(ctx, companyId, agent.id, task.id);
     const as = boundAgent(agent.apiKey.token, run.id);
     const shared = companySharedDir({ instanceDir, companyId });
@@ -241,7 +242,7 @@ describe("the artifact gallery", () => {
 
   it("says so when there is no file at the path, and refuses two sources at once", async () => {
     const agent = await hireAgent(ctx, companyId, { role: "researcher", name: "Maker" });
-    const task = await createTask(ctx, companyId, { title: "Build it" });
+    const task = await createTask(ctx, companyId, { assignee: { kind: "agent", id: agent.id }, title: "Build it" });
     const run = await startRun(ctx, companyId, agent.id, task.id);
     const as = boundAgent(agent.apiKey.token, run.id);
     expect((await ctx.request("POST", `/api/v1/agents/me/artifacts`, { title: "Ghost", path: "nothing-here.pdf" }, as)).status).toBe(404);
@@ -293,11 +294,12 @@ describe("the artifact gallery", () => {
   });
 
   async function handOver(agent: { apiKey: { token: string } }, agentId: string, taskId: string, title: string) {
+    await ctx.services.tasks.patch(companyId, taskId, { assignee: { kind: "agent", id: agentId } }, { kind: "user", id: ctx.operator.id });
     const run = await startRun(ctx, companyId, agentId, taskId);
     const doc = await ctx.request(
       "POST",
       `/api/v1/agents/me/documents`,
-      { ownerKind: "task", ownerId: taskId, key: title.toLowerCase().replace(/ /g, "-"), title, body: `${title} body` },
+      { baseRevisionId: null, ownerKind: "task", ownerId: taskId, key: title.toLowerCase().replace(/ /g, "-"), title, body: `${title} body` },
       boundAgent(agent.apiKey.token, run.id),
     );
     const handed = await ctx.request("POST", `/api/v1/agents/me/artifacts`, { title, documentId: (await doc.json()).id }, boundAgent(agent.apiKey.token, run.id));
@@ -401,12 +403,12 @@ describe("the artifact gallery", () => {
 
   it("gives one deliverable the same opening lines the gallery gives it", async () => {
     const agent = await hireAgent(ctx, companyId, { role: "researcher", name: "Reader" });
-    const task = await createTask(ctx, companyId, { title: "Find out what is true" });
+    const task = await createTask(ctx, companyId, { assignee: { kind: "agent", id: agent.id }, title: "Find out what is true" });
     const run = await startRun(ctx, companyId, agent.id, task.id);
     const written = await ctx.request(
       "POST",
       `/api/v1/agents/me/documents`,
-      { ownerKind: "task", ownerId: task.id, key: "what-i-found", title: "What I found", body: "Two facts and a guess." },
+      { baseRevisionId: null, ownerKind: "task", ownerId: task.id, key: "what-i-found", title: "What I found", body: "Two facts and a guess." },
       boundAgent(agent.apiKey.token, run.id),
     );
     const handed = await ctx.request("POST", `/api/v1/agents/me/artifacts`, { title: "What I found", documentId: (await written.json()).id }, boundAgent(agent.apiKey.token, run.id));
@@ -418,4 +420,29 @@ describe("the artifact gallery", () => {
     const gallery = await (await ctx.request("GET", `${base()}/artifacts`)).json();
     expect(gallery.items[0].preview).toBe(one.preview);
   });
+});
+
+it.each(["attachments", "artifacts"])("discards private staging when authority expires before saving %s", async action => {
+  const agent = await hireAgent(ctx, companyId, { name: "Counter", role: "researcher" });
+  const task = await createTask(ctx, companyId, { title: "Warehouse count", assignee: { kind: "agent", id: agent.id } });
+  const run = await startRun(ctx, companyId, agent.id, task.id);
+  const own = agentWorkDir({ instanceDir, companyId, taskId: task.id });
+  await mkdir(own, { recursive: true });
+  await writeFile(join(own, "count.txt"), "17");
+  const stage = ctx.services.attachments.stageUpload;
+  const hook = vi.spyOn(ctx.services.attachments, "stageUpload").mockImplementationOnce(async (...args) => {
+    const file = await stage(...args);
+    await ctx.services.tasks.patch(companyId, task.id, { status: "cancelled" }, { kind: "user", id: ctx.operator.id });
+    return file;
+  });
+  try {
+    const path = action === "attachments" ? `tasks/${task.id}/attachments` : "artifacts";
+    const res = await ctx.request("POST", "/api/v1/agents/me/" + path,
+      { path: "count.txt", title: "Inventory", comment: "Counted" }, boundAgent(agent.apiKey.token, run.id));
+    expect(res.status, await res.clone().text()).toBe(403);
+    expect(await ctx.db.$count(assets)).toBe(0);
+    expect(await ctx.db.$count(artifacts)).toBe(0);
+    expect(await ctx.db.$count(taskComments)).toBe(0);
+    expect(await readdir(join(instanceDir, "assets", companyId))).toEqual([]);
+  } finally { hook.mockRestore(); }
 });

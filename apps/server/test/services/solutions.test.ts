@@ -2259,8 +2259,8 @@ it("a specialist saves independent results on a delegated task and completion pi
       operationId: newId(), body: "Check both gates.", note: "Include the second entrance." };
     const revise = (key: Record<string, string>) => lab.request("PUT", "/api/v1/agents/me/deliverable", correction, key);
     const rejected = await revise(headers);
-    expect(rejected.status).toBe(409);
-    expect(await rejected.json()).toMatchObject({ error: { details: { producerTaskId: job.id } } });
+    expect(rejected.status).toBe(403);
+    expect(await rejected.json()).toMatchObject({ error: { code: "run_not_active" } });
     await lab.services.tasks.patch(company.id, job.id, { status: "todo" }, actor);
     await lab.services.tasks.patch(company.id, job.id, { status: "in_progress" }, actor);
     const correctionHeaders = boundAgent(author.apiKey.token, (await startRun(lab, company.id, author.id, job.id)).id);

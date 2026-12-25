@@ -1,3 +1,4 @@
+import { authorizeMutation } from "../auth/run-authority";
 import { openWorkSql } from "../repos/work-outcomes";
 import { acceptedStageOverview } from "./catalog-stage-overviews";
 import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
@@ -44,7 +45,7 @@ const stillOpen = () => and(isNull(workProducts.sentOutAt), isNull(workProducts.
 
 /** Who changes a stage. The team lead also gives the task of its run, and the change keeps the note of the person behind that task. */
 export interface StageChangeBy {
-  actor: Actor;
+  actor: Actor & { runId?: string | undefined };
   taskId?: string | null;
   expectedDescription?: string | undefined;
 }
@@ -316,6 +317,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
      */
     async patchStage(companyId: string, pipelineId: string, stageId: string, input: PipelineStagePatch, by: StageChangeBy): Promise<Pipeline> {
       await db.transaction(async (tx) => {
+        await authorizeMutation(tx, by.actor, { companyId, taskIds: [by.taskId] });
         const [stage] = await tx
           .select()
           .from(pipelineStages)

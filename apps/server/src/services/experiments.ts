@@ -1,3 +1,4 @@
+import { authorizeMutation } from "../auth/run-authority";
 import { and, eq } from "drizzle-orm";
 import { businessFunctions, newId, type Database } from "@hindsightai/db";
 import { EVIDENCE_NOTE_MAX, PROGRESS_MAX_DAYS, type Experiment, type ExperimentDecide, type ExperimentRead, type ExperimentStart } from "@hindsightai/shared";
@@ -98,6 +99,7 @@ export function createExperimentService(deps: ExperimentServiceDeps) {
       }
 
       const row = await db.transaction(async (tx) => {
+        await authorizeMutation(tx, { kind: "agent", id: agentId }, { companyId, standing: true });
         // The lock on the function row makes two starts on one choice take turns.
         await tx.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, functionId))).for("update");
         if (await repo.findRunningOnChoice(tx, companyId, functionId, input.choiceField)) {
@@ -153,6 +155,7 @@ export function createExperimentService(deps: ExperimentServiceDeps) {
         if (input.reviewOn <= dayOf(now())) throw new ValidationError("Choose a review day after today.", { field: "reviewOn" });
       }
       const row = await db.transaction(async (tx) => {
+        await authorizeMutation(tx, { kind: "agent", id: agentId }, { companyId, standing: true });
         await tx.select({ id: businessFunctions.id }).from(businessFunctions).where(eq(businessFunctions.id, found.businessFunctionId)).for("update");
         const current = await repo.findExperiment(tx, companyId, id);
         if (!current || current.status !== "running") throw new ConflictError("This test is decided already.", { experimentId: id });

@@ -1,3 +1,4 @@
+import { authorizeMutation } from "../auth/run-authority";
 import { producerOf } from "../repos/task-results";
 
 import { roleIn } from "../auth/capabilities";
@@ -20,7 +21,6 @@ import { requireAgentPrincipal, requireRun, requireUser, type AgentPrincipal, ty
 import type { AppEnv } from "../env";
 import { ConflictError, ForbiddenError, ValidationError } from "../errors";
 import { mailRecipient } from "../repos/mail-recipient";
-import { lockCompany } from "../repos/companies";
 import type { DocumentService } from "../services/documents";
 import { findWorkProduct } from "../repos/work-products";
 import { submitWorkMemoryWithin, getWorkMemoryPolicy } from "../services/work-product-memory";
@@ -111,7 +111,7 @@ export function similarWorkRoutes(
     const input = await body(c, z.strictObject({ text: z.string().trim().min(1).max(4000), expectedRevisionId: Id.nullable() }));
     return c.json(
       await db.transaction(async (tx) => {
-        await lockCompany(tx, p.companyId);
+        await authorizeMutation(tx, p, { companyId: p.companyId, productIds: [workId] });
         const { scope, work } = await writable(tx, p, workId);
         const { policy } = await getWorkMemoryPolicy(tx, p.companyId, work.typeId);
         if (policy.mode === "disabled") throw new ConflictError("Past work memory is off for this type.");
@@ -156,8 +156,7 @@ export function similarWorkRoutes(
     const input = await body(c, SubmitWorkMemory);
     return c.json(
       await db.transaction(async (tx) => {
-        await lockCompany(tx, p.companyId);
-        await findWorkProduct(tx, p.companyId, workProductId, { lock: true });
+        await authorizeMutation(tx, p, { companyId: p.companyId, productIds: [workProductId] });
         const { scope } = await writable(tx, p, workProductId);
         return submitWorkMemoryWithin(tx, { companyId: p.companyId, workProductId, actorId: p.agentId, isLead: scope.lead }, input);
       }),

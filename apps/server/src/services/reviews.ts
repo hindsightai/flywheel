@@ -1,3 +1,4 @@
+import { authorizeMutation } from "../auth/run-authority";
 import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { agentSkills, newId, reviewChecks, ruleHits, ruleTasks, runEvents, skills, type Database, type Executor } from "@hindsightai/db";
 import { WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsightai/shared";
@@ -395,6 +396,7 @@ export function createReviewService(deps: ReviewServiceDeps) {
     }
     const { checks } = input;
     return db.transaction(async (tx) => {
+      await authorizeMutation(tx, p, { companyId: p.companyId, productIds: [workProductId] });
       const review = await reviewOfTask(tx, p.companyId, task, p.agentId);
       if (!review?.revision) throw new ChecksUnansweredError("This work product has no version to review. The owner of its stage writes one with write_deliverable.", { workProductId });
       const known = new Set(review.checks.map((check) => check.ruleKey));
