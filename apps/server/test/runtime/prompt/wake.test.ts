@@ -41,6 +41,14 @@ describe("the other texts of a wake", () => {
     expect(sectionNamed(run({ wakeReason: "question_answered", wakePayload: { accessRequestId: "r-1" } }), "## Why you run").split("\n")[1]).toBe("A request of yours for an account has an answer.");
   });
 
+  it("shows the late answer to a requester who does not own the finished task", () => {
+    const section = sectionNamed(run({ wakeReason: "question_answered", wakePayload: {
+      feedbackTaskId: "t-1", feedbackBody: "Use the early schedule.",
+    } }), "## Why you run");
+    expect(section).toContain("t-1");
+    expect(section).toContain("Use the early schedule.");
+  });
+
   it("a filed task that closed is 1 fact", () => {
     expect(sectionNamed(run({ wakePayload: { filedTask: { identifier: "ACME-8", title: "Check the prices", status: "done" } } }), "## Why you run").split("\n")[1]).toBe('A task you filed is done: ACME-8 "Check the prices".');
   });

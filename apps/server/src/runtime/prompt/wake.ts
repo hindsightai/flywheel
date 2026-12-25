@@ -94,6 +94,9 @@ export function wakeSection(input: PromptInput): string[] {
   const confirmedPlanGoal = typeof payload.confirmedNorthStarId === "string" ? "The north star for this plan has been confirmed." : null;
   const capacityAvailable = typeof payload.capacityFunctionId === "string";
   lines.push("", "## Why you run", (input.wakeReason === "continuation" && capacityAvailable ? "The function has finished-work capacity again." : null) ?? confirmedPlanGoal ?? filedWords ?? carryOn ?? blockedForTheLead ?? answeredAfterDone ?? accountAnswered ?? (Array.isArray(payload.legacyRequests) && payload.legacyRequests.length ? "An inbox request needs an explanation from its owner." : WAKE_FACTS[input.wakeReason]));
+  if (input.wakeReason === "question_answered" && typeof payload.feedbackTaskId === "string" && typeof payload.feedbackBody === "string") {
+    lines.push("Feedback on completed task " + payload.feedbackTaskId + ":", fence(payload.feedbackBody));
+  }
   if (input.wake) lines.push(`- Asked by ${input.wake.by ? JSON.stringify(input.wake.by) : "the server"} at ${input.wake.at}.`);
   if (input.privateTurns?.length || payload.requestThreadReplies) {
     lines.push("Apply one-off corrections to this work only. For lasting feedback, the lead updates the shared method and records the verified change. Keep explicitly confidential material out of shared work, memory and lookbacks.");

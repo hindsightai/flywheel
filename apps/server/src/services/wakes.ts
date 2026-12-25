@@ -128,7 +128,10 @@ export function createWakeService(deps: WakeServiceDeps) {
         if (!input.payload?.evidenceVerification) booked = booked.filter(w => !w.payload.evidenceVerification);
         // A carry-on is the runtime's own nudge. Any other wake replaces it, so a person's answer or comment keeps its reason.
         const carryOn = pending?.reason === "continuation" && pending.payload.carryOn === true && input.reason !== "continuation";
-        if (pending && !carryOn) {
+        // Admission drops ordinary wakes on finished tasks. An earlier assignment must
+        // not absorb the only wake that can deliver the person's answer.
+        const lateAnswer = input.reason === "question_answered" && input.payload?.answeredAfterDone === true;
+        if (pending && !carryOn && !(lateAnswer && pending.reason !== "question_answered")) {
           const row = await insertWake(tx, { ...baseRow(input, "coalesced"), coalescedIntoId: pending.id, resolvedAt: new Date() });
           if (!row) return { kind: "duplicate" };
           // The base row's payload, so a forced fresh session survives the fold.

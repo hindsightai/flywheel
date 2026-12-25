@@ -1,3 +1,4 @@
+import { outlivesItsTaskSql } from "./request-feedback";
 import { mailRecipient, mailVisibleTo } from "./mail-recipient";
 import { and, asc, desc, eq, exists, getTableColumns, inArray, isNotNull, isNull, lt, ne, not, notExists, notInArray, or, sql } from "drizzle-orm";
 import { agents, requestThreads, artifacts, requestThreadAttempts, requestThreadSources, rules, runs, taskInteractions, tasks, type Executor, type Tx } from "@hindsightai/db";
@@ -242,9 +243,6 @@ export async function findPendingForTask(db: Executor, companyId: string, taskId
  * not stop its task changes nothing about the task.
  */
 export const holdsTaskSql = sql`coalesce(${taskInteractions.payload}->>'blocksTask', '') <> 'false'`;
-
-/** A question that did not stop its task. It stays open for the boss after the task is done. */
-const outlivesItsTaskSql = sql`(${taskInteractions.kind} = 'questions' and ${taskInteractions.payload}->>'blocksTask' = 'false')`;
 
 /** A request blocks its task when it holds the task and is not optional. An optional request holds nothing either. */
 export function requestBlocksTask(payload: Record<string, unknown> | null | undefined): boolean {
