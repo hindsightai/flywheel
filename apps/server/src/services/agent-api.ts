@@ -384,7 +384,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     const currentRevisionId = deliverable?.revisions[0]?.id ?? null;
     const sameTeam = (await functionsOfItsTeam(db, p.companyId, p.agentId)).includes(detail.function.id);
     const decisions = sameTeam ? await productBaselines(db, p.companyId, workProductId) : [];
-    const producerTaskId = sameTeam && (await producerOf(db,p.companyId,product.id))?.mode === "assignment" && product.createdByTaskId;
+    const producerTaskId = sameTeam && detail.assignment && product.createdByTaskId;
     const result = { ...(producerTaskId && { producerTaskId }), ...(decisions.length > 0 && { ownerDecisions: decisions }), workProductId, workProductTitle: detail.title, currentRevisionId, bodyRevisionId: currentRevisionId, deliverable };
     if (!deliverable || revision === undefined || revision === deliverable.revisions[0]?.number) return result;
     const old = await deps.documents.revision(p.companyId, deliverable.documentId, revision);

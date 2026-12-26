@@ -1,6 +1,7 @@
 import { taskResults, tasks, workProducts, workProductRevisionSources, documents, documentRevisions, type Executor } from "@hindsightai/db";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { outsideDeliveryRecords } from "./assignment-review";
+import { mailRecipient } from "./mail-recipient";
 import { ConflictError } from "../errors";
 
 // For queries whose outer relation is work_products. A reference conveys no ownership.
@@ -11,7 +12,8 @@ export const assignmentResult = sql<boolean>`exists (
     and t.work_product_id is null and t.conversation_agent_id is null)`;
 
 export async function producerOf(tx: Executor, companyId: string, productId: string) {
-  const [row] = await tx.select({ taskId: tasks.id, key: taskResults.resultKey,
+  const [row] = await tx.select({ taskId: tasks.id, key: taskResults.resultKey, functionId: tasks.businessFunctionId,
+    publicIdentifier: sql<string | null>`case when ${mailRecipient} is null then ${tasks.identifier} end`,
     stage: tasks.workProductId, conversation: tasks.conversationAgentId }).from(taskResults)
     .innerJoin(tasks, and(eq(tasks.id, taskResults.taskId), eq(tasks.companyId, companyId)))
     .where(and(eq(taskResults.companyId, companyId), eq(taskResults.workProductId, productId), eq(taskResults.bindingKind, "producer")));

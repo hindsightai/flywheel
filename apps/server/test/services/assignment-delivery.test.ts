@@ -1,12 +1,12 @@
 import { SYSTEM_ACTOR } from "@hindsightai/shared";
 import { it, expect, vi } from "vitest";
 import { createTestContext } from "../support/harness";
-import { createCompany, boundAgent, startRun, finishRun } from "../support/fixtures";
+import { createTask, createCompany, boundAgent, startRun, finishRun } from "../support/fixtures";
 import { taskComments, agents, runs, routines, routineTriggers, agentWakeupRequests, businessFunctions, tasks, workProducts, newId, workProductLookbacks } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { readDashboardLifecycle } from "../../src/services/function-dashboard";
 import { assignmentReplies } from "../../src/repos/assignment-replies";
-import { priorFindings } from "../../src/services/assignment-delivery";
+import { priorFindings, resultOrigin } from "../../src/services/assignment-delivery";
 import { lookbackEvidence } from "../../src/services/lookback-evidence";
 import { findSession } from "../../src/repos/sessions";
 import { executionForTask } from "../../src/services/assignment-delivery";
@@ -640,6 +640,9 @@ it("keeps peer revisions, sources and history separate across simulated teams", 
         expect(read.body).toBe(scenario.updates.at(-1));
         const result = await lab.services.workProducts.get(id, read.workProductId);
         expect(result.assignment?.sources).toEqual([{ id: source.id, title: "Sources" }]);
+        const [work] = await lab.db.select().from(workProducts).where(eq(workProducts.id,read.workProductId));
+        const other = await createTask(lab,id,{ title:"Unrelated assignment",businessFunctionId:made.businessFunctionId });
+        expect(await resultOrigin(lab.db,{...work!,createdByTaskId:other.id})).toBeUndefined();
       }
       await call({ action: "record_delivery_review", decision: "accept", requirements: ["outputs"], assessment: "Checked the fixture." }, reviewer.id);
       await lab.db.transaction((tx) => lab.services.tasks.doneWithin(tx, id, taskId, "Ready", { kind: "agent", id: agentId }));
