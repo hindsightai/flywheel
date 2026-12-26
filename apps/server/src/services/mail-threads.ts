@@ -1,3 +1,6 @@
+import { findAgent, type AgentRow } from "../repos/agents";
+import { assignmentForThread } from "../repos/assignment-replies";
+import { authorizeMutation } from "../auth/run-authority";
 import { assignmentTurns } from "./assignment-delivery";
 import { originSql, deliveryCandidate, isDelivery } from "../repos/assignment-origin";
 import { listOpenBlockersForTask } from "../repos/task-relations";
@@ -29,7 +32,7 @@ export function createMailThreads(db: Database, service: TaskService, wakes?: Pi
     if (!row) throw new NotFoundError("Conversation not found");
     return row;
   }
-  async function deliver(tx: Executor, companyId: string, userId: string, id: string, input: z.infer<typeof MailReply>, afterCommit: Array<() => void>, assignmentId?: string | null) {
+  async function deliver(tx: Executor, companyId: string, userId: string, id: string, owner: AgentRow | null, input: z.infer<typeof MailReply>, afterCommit: Array<() => void>, assignmentId?: string | null) {
     const [prior] = await tx.select().from(taskComments).where(eq(taskComments.id, input.deliveryKey));
     if (prior) {
       if (
@@ -58,21 +61,17 @@ export function createMailThreads(db: Database, service: TaskService, wakes?: Pi
         });
       }
     }
-    const [owner] = await tx.select({ harness: agents.harness }).from(tasks)
-      .innerJoin(agents, eq(agents.id, tasks.conversationAgentId)).where(and(owned(companyId, userId), eq(tasks.id, id)));
     const explicit = !!wakes && (owner?.harness?.kind === "claude_local" || owner?.harness?.kind === "codex_local" ||
       input.deliveryKey === await acceptanceTurn(tx, companyId, id));
     return service.addCommentInTx(tx, companyId, id, { body: input.body }, { kind: "user", id: userId }, { deliveryId: input.deliveryKey, assignmentAction: input.assignmentAction, ...(explicit ? { mailKind: "question" as const } : {}) });
   }
   async function replyWithin(tx: Tx, companyId: string, userId: string, id: string, input: z.infer<typeof MailReply>, afterCommit: Array<() => void>) {
-    const [subject] = await tx.select().from(inboxSubjects)
-      .where(and(eq(inboxSubjects.companyId, companyId), eq(inboxSubjects.userId, userId), eq(inboxSubjects.taskId, id)));
-    await tx.select({id:tasks.id}).from(tasks).where(and(eq(tasks.companyId,companyId),
-      inArray(tasks.id,subject?.assignmentId?[subject.assignmentId,id]:[id]))).orderBy(tasks.id).for("update");
+    await authorizeMutation(tx, {kind:"user",id:userId}, {companyId,taskIds:[id]});
     const thread = await find(tx, companyId, userId, id);
-    const [agent] = await tx.select().from(agents).where(eq(agents.id, thread.conversationAgentId!));
-    if (!subject?.assignmentId && (!agent || agent.status === "retired")) throw new ConflictError("The recipient is unavailable");
-    return deliver(tx, companyId, userId, id, input, afterCommit,subject?.assignmentId);
+    const assignment = await assignmentForThread(tx, companyId, id);
+    const agent = await findAgent(tx, companyId, thread.conversationAgentId!);
+    if (!assignment && (!agent || agent.status === "retired")) throw new ConflictError("The recipient is unavailable");
+    return deliver(tx, companyId, userId, id, agent, input, afterCommit, assignment);
   }
   return {
     async recoverReplies(now: Date) {
@@ -133,8 +132,7 @@ export function createMailThreads(db: Database, service: TaskService, wakes?: Pi
               .where(and(eq(agentWakeupRequests.companyId,entry.companyId),eq(agentWakeupRequests.taskId,entry.channel),
                 sql`${agentWakeupRequests.payload}->>'privateReplyRecovery' = ${turn}`)).orderBy(desc(agentWakeupRequests.createdAt));
             if (attempts[0] && attempts[0].at > cutoff) return;
-            const [owner] = agentId ? await tx.select().from(agents)
-              .where(and(eq(agents.companyId,entry.companyId),eq(agents.id,agentId))) : [];
+            const owner = agentId ? await findAgent(tx, entry.companyId, agentId) : null;
             if (linked && owner && owner.status !== "retired" && wakes.refusalFor(owner, "commented")) return;
             remaining--;
             if (owner?.status==="active" && attempts.filter(a=>!linked || a.run).length<3) {
@@ -223,10 +221,7 @@ export function createMailThreads(db: Database, service: TaskService, wakes?: Pi
         if (prior && (prior.title !== input.subject || prior.conversationAgentId !== input.agentId ||
             await userRequiresAcceptance(tx, companyId, prior.id) !== !!input.requireAcceptance))
           throw new ConflictError("Message delivery key already used");
-        const [agent] = await tx
-          .select()
-          .from(agents)
-          .where(and(eq(agents.companyId, companyId), eq(agents.id, input.agentId)));
+        const agent = await findAgent(tx, companyId, input.agentId);
         if (!agent || agent.status === "retired") throw new ConflictError("The recipient is unavailable");
         const task =
           prior ??
@@ -250,7 +245,7 @@ export function createMailThreads(db: Database, service: TaskService, wakes?: Pi
           await tx.insert(inboxSubjects).values({ companyId, userId, taskId: task.id, origin: input.deliveryKey });
           await tx.update(tasks).set({ conversationAgentId: agent.id, conversationState: "waiting" }).where(eq(tasks.id, task.id));
         }
-        await deliver(tx, companyId, userId, task.id, input, afterCommit);
+        await deliver(tx, companyId, userId, task.id, agent, input, afterCommit);
         return { id: task.id };
       });
       for (const finish of afterCommit) finish();
