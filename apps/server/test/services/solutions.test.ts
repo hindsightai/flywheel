@@ -2258,6 +2258,8 @@ it("a specialist saves independent results on a delegated task and completion pi
     await owner.end();
     const reviewer = await session();
     const accept = { action:"record_delivery_review", decision:"accept", requirements:["outputs","team"], assessment:"Read both kit items." };
+    const home = await (await import("../../src/services/function-dashboard")).readDashboardLifecycle(lab.db,company.id,made.businessFunctionId);
+    expect(home.delivery?.outputs.map(o=>o.workProductId).sort()).toEqual(saved.map(w=>w.id).sort());
     const {items} = await reviewer.send({action:"read_delivery"});
     expect(items).toHaveLength(2);
     for (const item of items) {

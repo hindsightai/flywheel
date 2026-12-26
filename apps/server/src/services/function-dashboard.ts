@@ -317,7 +317,9 @@ export async function readDashboardLifecycle(db: Executor, companyId: string, id
         ...(spec?.outputs ?? []).map(({ key, title }) => ({
           key, title, workProductId: items.find(i => i.key === key && !i.stopped)?.workProductId ?? null,
         })),
-        ...children.flatMap(c => c.id && c.title && !items.some(i => i.workProductId === c.id) ? [{ key: c.id, title: c.title, workProductId: c.id }] : []),
+        ...items.filter(i => !i.stopped && !spec?.outputs.some(o => o.key === i.key))
+          .map(({key,title,workProductId}) => ({key,title,workProductId})),
+        ...children.flatMap(c => c.id && c.title && !items.some(i => !i.stopped && i.workProductId === c.id) ? [{ key: c.id, title: c.title, workProductId: c.id }] : []),
       ],
     };
   }
