@@ -9,7 +9,7 @@ import { agents, assets, businessFunctions, deliverableTypes, tasks, newId, pipe
 import { createTestContext } from "../support/harness";
 import { createCompany, boundAgent, startRun, finishRun } from "../support/fixtures";
 import { deliveryAuthorization } from "../../src/services/rule-holds";
-import { assignmentPhase } from "../../src/repos/runs";
+import { executionForTask } from "../../src/services/assignment-delivery";
 import { readDashboardLifecycle } from "../../src/services/function-dashboard";
 
 it("starts every catalog entry with one reviewed assignment and preserves original delivery requirements", async () => {
@@ -75,7 +75,7 @@ it("starts every catalog entry with one reviewed assignment and preserves origin
       else expect(task.description).toContain("Internal use only.");
       if (ask) expect(task.description).toContain(option?.label ?? answer);
       expect(task.description).toContain(want || solution.identity.oneLine);
-      expect(await assignmentPhase(lab.db, id, task.id)).toEqual({ kind: "owner" });
+      expect(await executionForTask(lab.db, id, task.id)).toMatchObject({ phase: "owner" });
       const [fn] = await lab.db.select().from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
       expect(fn?.kickoffPath).toEqual([]);
       const types = await lab.db.select().from(deliverableTypes).where(eq(deliverableTypes.businessFunctionId, made.businessFunctionId));

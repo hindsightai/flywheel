@@ -34,7 +34,7 @@ import {
 } from "@hindsightai/db";
 import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { REVIEW, type ReviewRecord } from "./assignment-delivery";
+import { reviewAtRelease } from "../repos/assignment-review";
 import { mailRecipient } from "../repos/mail-recipient";
 import { lookbackThreadScope } from "./lookback-thread-scope";
 import { lookbackToolFailures } from "./lookback-run-evidence";
@@ -433,15 +433,8 @@ export async function lookbackEvidence(
         eq(tasks.businessFunctionId, businessFunctionId), publicTask));
     if (origin && !producers.some(t => t.id === origin.id)) producers.push(origin);
     // Use the historical revision at closure. Later edits cannot rewrite this case.
-    const [record] = await tx.select({ body: documentRevisions.body, identifier: tasks.identifier })
-      .from(tasks).innerJoin(documents, and(eq(documents.ownerId, tasks.id), eq(documents.ownerKind, "task"),
-        eq(documents.companyId, companyId), eq(documents.key, REVIEW)))
-      .innerJoin(documentRevisions, eq(documentRevisions.documentId, documents.id))
-      .where(and(eq(tasks.id, work.origin), eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, businessFunctionId),
-        publicTask, sql`${documentRevisions.createdAt} <= ${receipt.closedAt.toISOString()}`))
-      .orderBy(desc(documentRevisions.createdAt), desc(documentRevisions.id)).limit(1);
-    if (record) {
-      const review = JSON.parse(record.body) as ReviewRecord;
+    const review = await reviewAtRelease(tx, companyId, businessFunctionId, work.origin, receipt.closedAt);
+    if (review) {
       const entry = review.inventory.find(i => i.workProductId === workProductId);
       if (entry && review.status === "accepted") list("Assignment delivery", [
         review.inventory.length + " verified results. This result: " + entry.key + ", revision " + entry.revisionId,

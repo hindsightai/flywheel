@@ -1,23 +1,14 @@
-import { ReviewRecord } from "../repos/assignment-review";
-import { ConflictError } from "../errors";
-
+import type { classifyOrigin } from "../repos/assignment-origin";
 export type RunPolicy =
   | { kind: "standard"; skillMode: "standard" | "legacy-direct" }
   | { kind: "delivery"; skillMode: "delivery"; phase: "owner" | "deliveryReview"; generation: number };
 
 export const STANDARD_RUN = { kind: "standard", skillMode: "standard" } as const;
 
-/** Creation selects the protocol. Corrections to previously delivered child results inherit review. The agent's editable text plays no part. */
-export function classifyExecution(created: Record<string, unknown>, review: unknown, current: boolean, deliveredChild = false): RunPolicy {
-  if (created.assignmentMode === undefined && !deliveredChild)
-    return created.directAssignment === true ? { kind: "standard", skillMode: "legacy-direct" } : STANDARD_RUN;
-  if (created.assignmentMode !== undefined && (created.directAssignment !== true || created.assignmentMode !== "delivery-v1"))
-    throw new ConflictError("Unsupported assignment mode. Check the task creation record before retrying.");
-  const state = ReviewRecord.optional().safeParse(review);
-  if (!state.success) throw new ConflictError("Invalid assignment review. Check the current review revision before retrying.");
-  const reviewing = state.data?.status === "reviewing" || state.data?.status === "accepted";
-  return { kind: "delivery", skillMode: "delivery", phase: current && reviewing ? "deliveryReview" : "owner",
-    generation: state.data?.generation ?? 0 };
+export function classifyExecution(origin: ReturnType<typeof classifyOrigin>, phase: "owner" | "deliveryReview" = "owner", generation = 0): RunPolicy {
+  if (origin === "ordinary") return STANDARD_RUN;
+  if (origin === "legacy-direct") return { kind: "standard", skillMode: "legacy-direct" };
+  return { kind: "delivery", skillMode: "delivery", phase, generation };
 }
 
 const POLICY_VERSION = 1;

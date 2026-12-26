@@ -1,3 +1,4 @@
+import { usesDelivery } from "../repos/assignment-origin";
 import { deliveryInputs } from "@hindsightai/shared";
 import { taskResults as bindings, type Executor } from "@hindsightai/db";
 import { and, eq } from "drizzle-orm";
@@ -5,7 +6,7 @@ import type { AgentPrincipal } from "../auth/current-actor";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import { findDeliverableType } from "../repos/business-functions";
 import { functionsOfItsTeam } from "../repos/function-of-task";
-import { assignmentPhase, findRunById } from "../repos/runs";
+import { findRunById } from "../repos/runs";
 import { findTask } from "../repos/tasks";
 import { producerOf, resultForWrite } from "../repos/task-results";
 import { findWorkProduct, type WorkProductRow } from "../repos/work-products";
@@ -77,7 +78,7 @@ export async function validateResultWrite(tx: Executor, p: Writer, locked: WorkP
   }
   if (binding?.mode === "assignment") {
     if ((key && key !== binding.key) ||
-        !!key !== !!(await assignmentPhase(tx, p.companyId, binding.taskId)))
+        !!key !== !!(await usesDelivery(tx, p.companyId, binding.taskId)))
       throw new ConflictError("Use the original assignment and its delivery workflow.");
     const producer = p.taskId && locked.createdByTaskId === p.taskId && await findTask(tx, p.companyId, p.taskId);
     if (!producer || producer.assigneeId !== p.agentId || producer.assigneeKind !== "agent" ||

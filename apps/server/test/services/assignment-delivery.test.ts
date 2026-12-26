@@ -8,7 +8,7 @@ import { assignmentReplies } from "../../src/repos/assignment-replies";
 import { priorFindings } from "../../src/services/assignment-delivery";
 import { lookbackEvidence } from "../../src/services/lookback-evidence";
 import { findSession } from "../../src/repos/sessions";
-import { assignmentPhase } from "../../src/repos/runs";
+import { executionForTask } from "../../src/services/assignment-delivery";
 import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -32,7 +32,7 @@ it("starts with zero products and resumes from the saved delivery after reopenin
     const [task] = await lab.db.select().from(tasks).where(eq(tasks.id, made.taskIds[0]!));
     expect(task!.workProductId).toBeNull();
     expect(await lab.db.select().from(workProducts).where(eq(workProducts.companyId, id))).toEqual([]);
-    expect(await assignmentPhase(lab.db, id, task!.id)).toMatchObject({ kind: "owner" });
+    expect(await executionForTask(lab.db, id, task!.id)).toMatchObject({ phase: "owner" });
     const dashboard = () => readDashboardLifecycle(lab.db, id, made.businessFunctionId);
     expect((await dashboard()).delivery).toMatchObject({ identifier: task!.identifier, outputs: [], phase: "queued" });
     const by = { kind: "agent" as const, id: made.agentIds[0]! };
@@ -101,7 +101,7 @@ it("starts with zero products and resumes from the saved delivery after reopenin
     expect((await send(approve)).status).toBe(409);
     await finishRun(lab, owner.id);
     const reviewer = await startRun(lab, id, by.id, task!.id);
-    expect(await assignmentPhase(lab.db, id, task!.id)).toMatchObject({ kind: "deliveryReview" });
+    expect(await executionForTask(lab.db, id, task!.id)).toMatchObject({ phase: "deliveryReview" });
     expect((await send(approve, reviewer.id)).status).toBe(409);
     const read = (key: string) => call({ action: "read_delivery", key }, reviewer.id);
     expect((await read("map")).body).toBe("Enter north.");
@@ -144,7 +144,7 @@ it("starts with zero products and resumes from the saved delivery after reopenin
     const peer = await startRun(lab, id, by.id, cases[0]!.leadTaskId!);
     await lab.services.tasks.patch(id, task!.id, { status: "todo" }, { ...by, runId: peer.id });
     expect((await lab.services.tasks.get(id, task!.id)).status).toBe("in_progress");
-    expect(await assignmentPhase(lab.db, id, task!.id)).toMatchObject({ kind: "owner" });
+    expect(await executionForTask(lab.db, id, task!.id)).toMatchObject({ phase: "owner" });
     const dir = ensureAgentWorkDir({ instanceDir, companyId: id, taskId: task!.id });
     // Both items cite a refreshed source. Only the map changes for the recipient.
     await call({ ...setup, operationId: newId(), baseRevisionId: original.revisionId,
@@ -526,7 +526,7 @@ it("uses reviewed delivery for Claude but preserves onboarding on an unsupported
         const replies = await assignmentReplies(lab.db, id, made.taskIds[0]!, made.agentIds[0]!);
         expect(replies.map(r => r.body)).toEqual([hold.body, "Go ahead."]);
         expect(await assignmentReplies(lab.db, id, made.taskIds[0]!, newId())).toEqual([]);
-        expect(await assignmentPhase(lab.db, id, made.taskIds[0]!)).toEqual({ kind: "owner" });
+        expect(await executionForTask(lab.db, id, made.taskIds[0]!)).toMatchObject({ phase: "owner" });
       } else {
         expect(made.introductionTaskId).toBeTruthy();
         expect(made.assignmentIdentifier).toBeFalsy();

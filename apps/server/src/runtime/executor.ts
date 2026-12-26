@@ -1,3 +1,5 @@
+import { readReview } from "../repos/assignment-review";
+import { usesDelivery } from "../repos/assignment-origin";
 import { methodChanges } from "../services/feedback-decisions";
 import { join } from "node:path";
 import { asCurrentOwner, bindRunCredential, launchAsCurrentOwner } from "./run-leases";
@@ -25,9 +27,9 @@ import { slotOfTask } from "../services/connect-tasks";
 import { webToolAccessOfAgent } from "../services/web-tools";
 import { agentWaitsOnPerson, listInteractionsForTask, listRequestsAskedFromTask, toTaskInteraction } from "../repos/interactions";
 import { keyOfRule, listActiveRules, stageKeyOf } from "../repos/rules";
-import { deliveryDocument, directionHash, REVIEW, type ReviewRecord } from "../services/assignment-delivery";
+import { executionForTask, directionHash } from "../services/assignment-delivery";
 import { compatibleExecution, executionRecord, STANDARD_RUN, type RunPolicy } from "./execution-policy";
-import { assignmentPhase, executionForTask, findRunById, listOpenRuntimeFaults, listPastDeadline, listRecentRunsForTask, recordRuntimeFault, updateRun, type RunRow } from "../repos/runs";
+import { findRunById, listOpenRuntimeFaults, listPastDeadline, listRecentRunsForTask, recordRuntimeFault, updateRun, type RunRow } from "../repos/runs";
 import { deleteSession, findSession, lastSessionRecordOf, upsertSession } from "../repos/sessions";
 import { assignmentReplies } from "../repos/assignment-replies";
 import { acceptanceTurn } from "../repos/request-reviews";
@@ -959,8 +961,8 @@ export function createExecutor(deps: ExecutorDeps) {
   }
 
   async function afterSuccess(run: RunRow, agent: AgentRow, task: TaskRow, outcome: RunOutcome): Promise<void> {
-    if (!task.workProductId && task.businessFunctionId && await assignmentPhase(db,run.companyId,task.id)) {
-      const review=(await deliveryDocument<ReviewRecord>(db,task,REVIEW))?.value;
+    if (!task.workProductId && task.businessFunctionId && await usesDelivery(db,run.companyId,task.id)) {
+      const review=(await readReview(db,task))?.value;
       if (review && (review.status==="unresolved" || review.ownerRun===run.id && review.status==="reviewing" ||
           review.reviewerRun===run.id && review.status==="changes") && review.direction===await directionHash(db,task)) return;
     }

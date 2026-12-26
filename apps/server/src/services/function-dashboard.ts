@@ -1,5 +1,7 @@
+import { commissioned, deliveryCandidate } from "../repos/assignment-origin";
+import { SPEC, REVIEW, readReview } from "../repos/assignment-review";
 import { assignmentResult } from "../repos/task-results";
-import { deliveryDocument, deliveryInventory, REVIEW, type ReviewRecord } from "./assignment-delivery";
+import { deliveryInventory } from "./assignment-delivery";
 import { findPendingWakeForTask } from "../repos/wakes";
 import { openWorkSql } from "../repos/work-outcomes";
 import { and, asc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
@@ -52,7 +54,7 @@ async function firstExecution(db: Executor, fn: BusinessFunctionRow): Promise<Fu
     if (!fn.optionalPlanning) return null;
     const [setup] = await db.select({ id: tasks.id, at: tasks.completedAt }).from(tasks)
       .innerJoin(taskActivity, and(eq(taskActivity.taskId, tasks.id), eq(taskActivity.companyId, fn.companyId),
-        eq(taskActivity.kind, "created"), sql`${taskActivity.data}->>'assignmentMode' = 'delivery-v1'`))
+        eq(taskActivity.kind, "created"), commissioned))
       .where(and(eq(tasks.companyId, fn.companyId), eq(tasks.businessFunctionId, fn.id),
         eq(tasks.status, "done"), isNotNull(tasks.completedAt)))
       .orderBy(asc(tasks.completedAt), asc(tasks.id)).limit(1);
@@ -249,8 +251,8 @@ export async function readDashboardLifecycle(db: Executor, companyId: string, id
             eq(documents.companyId, companyId),
             scopedTask,
             inArray(tasks.id, evidenceTasks),
-            ne(documents.key,"assignment-review-v1"),
-            ne(documents.key,"assignment-delivery-v1"),
+            ne(documents.key,REVIEW),
+            ne(documents.key,SPEC),
             ne(documents.key, PLAN_DOCUMENT.key),
             ne(documents.key, ANSWERS_DOCUMENT.key),
             assignment ? ne(documents.key, "output-manifest") : undefined,
@@ -292,14 +294,14 @@ export async function readDashboardLifecycle(db: Executor, companyId: string, id
     : [];
   const [active] = await db.select({ task: tasks }).from(tasks).innerJoin(taskActivity, and(
     eq(taskActivity.companyId, companyId), eq(taskActivity.taskId, tasks.id), eq(taskActivity.kind, "created"),
-    sql`${taskActivity.data}->>'assignmentMode' = 'delivery-v1'`))
+    deliveryCandidate))
     .where(and(scopedTask, ne(tasks.status, "done"), ne(tasks.status, "cancelled")))
     .orderBy(asc(tasks.createdAt), asc(tasks.id)).limit(1);
   let delivery: FunctionDashboardLifecycle["delivery"];
   if (active) {
     const { task } = active;
     const { items, spec } = await deliveryInventory(db, task);
-    const review = await deliveryDocument<ReviewRecord>(db, task, REVIEW);
+    const review = await readReview(db, task);
     // Setup may have no products of its own. Show the visible children's work,
     // without changing the parent's dependency or concealing a human gate.
     const children = await db.select({ status: tasks.status, id: workProducts.id, title: workProducts.title })
