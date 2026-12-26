@@ -1,3 +1,4 @@
+import { usesDelivery } from "../repos/assignment-origin";
 import { amendedBaseline, assertAmendmentSource } from "../repos/owner-decision-baselines";
 import { bodyDigest, ownerReviewView } from "./owner-review-view";
 import { findRevisionById } from "../repos/documents";
@@ -5,7 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import { documents, teams, type Executor, type Tx, artifacts, taskInteractions, requestThreadMessages, requestThreadAttempts, pipelineStages, requestThreads, tasks, workProducts } from "@hindsightai/db";
 import type { ApprovedMaterial, Actor, RequestEffect, ReviewScope, TaskInteraction } from "@hindsightai/shared";
 import { mailRecipient } from "../repos/mail-recipient";
-import { findRun, assignmentPhase } from "../repos/runs";
+import { findRun } from "../repos/runs";
 import * as repo from "../repos/interactions";
 import { findRequestThreadBySource, getOpenRequestAttempt } from "../repos/request-threads";
 import { acceptedCheckpoint, existingReviewThread, reviewForThread, userRequiresAcceptance } from "../repos/request-reviews";
@@ -412,7 +413,7 @@ async function resolveTaskDecision(tx: Tx, companyId: string, { metadata, owner,
     return { kind: "reuse" as const, receipt: { ...repo.toTaskInteraction(legacy), disposition: "already_closed" as const } };
   }
   if (ordinary && !required && !existing && !threadId && !legacy) {
-    return { kind: "no_request" as const, taskId, disposition: await assignmentPhase(tx, companyId, taskId) ? "internal_review" as const : "continue" as const };
+    return { kind: "no_request" as const, taskId, disposition: await usesDelivery(tx, companyId, taskId) ? "internal_review" as const : "continue" as const };
   }
   if (existing) {
     const locked = await repo.lockInteraction(tx, companyId, existing.row.id);

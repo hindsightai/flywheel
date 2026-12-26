@@ -1,10 +1,13 @@
+import { usesDelivery } from "../repos/assignment-origin";
+import { deliveryOrigin } from "../repos/assignment-origin";
+import { findTask } from "../repos/tasks";
+import { classifyExecution } from "../runtime/execution-policy";
 import { producerOf, sourceIds, validateSources } from "../repos/task-results";
 import { deliveryThread, type Released, notifyDelivery } from "./delivery-receipt";
 import type { StageMoves } from "./stage-moves";
 import type { RequestActor } from "../auth/current-actor";
 import { listOpenBlockersForTask } from "../repos/task-relations";
-import { assignmentPhase } from "../repos/runs";
-import { SPEC, REVIEW, type ReviewRecord } from "../repos/assignment-review";
+import { SPEC, REVIEW, readSpec, readReview } from "../repos/assignment-review";
 import { taskActivity, agents, routines, routineTriggers, teams, deliverableTypes, businessFunctions, documentRevisions, workProductLookbacks, tasks } from "@hindsightai/db";
 import { isNotNull, ne, desc, inArray, notInArray, isNull, or } from "drizzle-orm";
 import { directionHash } from "../repos/assignment-replies";
@@ -18,21 +21,19 @@ import { ConflictError } from "../errors";
 import { findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
 import type { TaskRow } from "../repos/tasks";
 
-export { SPEC, REVIEW, type ReviewRecord } from "../repos/assignment-review";
+
 
 export const digest = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
-export interface SpecRecord {
-  spec: DeliverySpecV1;
-  operationId: string;
-  reason: string;
-  baseRevisionId: string | null;
-}
-export async function deliveryDocument<T>(tx: Executor, task: TaskRow, key: string) {
-  const doc = await findDocumentByOwnerKey(tx, task.companyId, "task", task.id, key);
-  if (!doc?.currentRevisionId) return null;
-  const rev = await findRevisionById(tx, task.companyId, doc.currentRevisionId);
-  if (!rev) throw new ConflictError("Missing delivery record");
-  return { revisionId: rev.id, value: JSON.parse(rev.body) as T };
+
+export async function executionForTask(db: Executor, companyId: string, taskId: string, loaded?: TaskRow) {
+  const origin = await deliveryOrigin(db, companyId, taskId);
+  if (origin === "ordinary" || origin === "legacy-direct") return classifyExecution(origin);
+  const task = loaded ?? await findTask(db, companyId, taskId);
+  if (!task) throw new ConflictError("Missing assignment");
+  const review = (await readReview(db,task))?.value;
+  const reviewing = review && (review.status === "reviewing" || review.status === "accepted")
+    && (task.status === "done" || review.direction === await directionHash(db,task));
+  return classifyExecution(origin, reviewing ? "deliveryReview" : "owner", review?.generation);
 }
 
 // Task detail only needs links. Do not load or parse delivery contracts,
@@ -66,14 +67,14 @@ export async function finishAssignment(tx: Executor, task: TaskRow, actor: Reque
 }
 
 async function prepareDelivery(tx: Executor, task: TaskRow, openFile?: (id: string) => Promise<ReadableStream<Uint8Array>>) {
-  const reviewed = !!(await assignmentPhase(tx, task.companyId, task.id));
+  const reviewed = !!(await usesDelivery(tx, task.companyId, task.id));
   if (!reviewed && !(await taskResults(tx, task)).length) return null;
   const inventory = await deliveryInventory(tx, task, true);
   const results = inventory.items.filter(item => !item.stopped && (reviewed || !item.closed || item.changed));
   if (!reviewed && !results.length) return null;
   if (results.some(item => !item.readable)) throw new ConflictError("Save each result in the required format before finishing.");
   if (reviewed) {
-    const review = (await deliveryDocument<ReviewRecord>(tx, task, REVIEW))?.value;
+    const review = (await readReview(tx, task))?.value;
     if (review?.status !== "accepted") throw new ConflictError("Delivery review is required before closing.");
     const current = await inspectDelivery(tx, task, inventory);
     if (current.snapshot !== review.snapshot) throw new ConflictError("Delivery changed. Request a fresh review.");
@@ -98,7 +99,7 @@ async function prepareDelivery(tx: Executor, task: TaskRow, openFile?: (id: stri
 }
 
 export async function deliveryInventory(tx: Executor, task: TaskRow, lock = false) {
-  const record = await deliveryDocument<SpecRecord>(tx, task, SPEC);
+  const record = await readSpec(tx, task);
   const spec = record?.value.spec;
   const query = tx.select({ product: workProducts, binding: bindings,
       requiredMedia: sql<string | null>`(select dt.deliverable_media from ${deliverableTypes} dt where dt.id = ${workProducts.typeId})`,
@@ -286,7 +287,7 @@ async function collectResults(tx: Executor, task: TaskRow, own: Awaited<ReturnTy
   const [parent] = await tx.select().from(tasks).where(and(eq(tasks.id, destination),
     eq(tasks.companyId, task.companyId), eq(tasks.businessFunctionId, task.businessFunctionId),
     isNull(tasks.conversationAgentId), isNull(mailRecipient), ne(tasks.status, "cancelled"))).for("update");
-  if (!parent || !(await assignmentPhase(tx, task.companyId, parent.id)))
+  if (!parent || !(await usesDelivery(tx, task.companyId, parent.id)))
     throw new ConflictError("The receiving assignment is no longer available.");
   const changed: Released[] = [];
   for (const item of own) {

@@ -1,12 +1,8 @@
-import { REVIEW } from "./assignment-review";
-import { classifyExecution, STANDARD_RUN, type RunPolicy } from "../runtime/execution-policy";
-import { ConflictError } from "../errors";
 import { and, asc, count, desc, eq, gte, inArray, lt, lte, sql, type SQL } from "drizzle-orm";
-import { agentActionAudit, agentWakeupRequests, agents, documentRevisions, documents, runs, taskActivity, taskResults, tasks, type Executor } from "@hindsightai/db";
+import { agentActionAudit, agentWakeupRequests, agents, documentRevisions, documents, runs, taskActivity, tasks, type Executor } from "@hindsightai/db";
 import type { Run, RunMarks, RunStatus, RuntimeFault } from "@hindsightai/shared";
 import type { AgentRow } from "./agents";
-import { findTask, type TaskRow } from "./tasks";
-import { directionHash } from "./assignment-replies";
+import { type TaskRow } from "./tasks";
 
 export type RunRow = typeof runs.$inferSelect;
 export type NewRunRow = typeof runs.$inferInsert;
@@ -314,35 +310,4 @@ export async function findRunSubject(db: Executor, companyId: string, runId: str
     .where(and(eq(runs.companyId, companyId), eq(runs.id, runId)))
     .limit(1);
   return { agentName: row?.agentName ?? null, taskIdentifier: row?.taskIdentifier ?? null, taskTitle: row?.taskTitle ?? null };
-}
-
-export async function executionForTask(db: Executor, companyId: string, taskId: string, loaded?: TaskRow): Promise<RunPolicy> {
-  const [created] = await db.select({ data: taskActivity.data, delivered: sql<boolean>`exists (
-    select 1 from ${taskResults} producer
-    join ${taskResults} ref on ref.work_product_id=producer.work_product_id and ref.company_id=producer.company_id
-    join ${tasks} coordinator on coordinator.id=ref.task_id and coordinator.company_id=ref.company_id
-    where producer.company_id=${companyId} and producer.task_id=${taskId} and producer.binding_kind='producer'
-      and ref.binding_kind='reference' and coordinator.status='done')` }).from(taskActivity)
-    .where(and(eq(taskActivity.companyId, companyId), eq(taskActivity.taskId, taskId), eq(taskActivity.kind, "created")))
-    .limit(1);
-  if (!created) return STANDARD_RUN;
-  if (created.data.assignmentMode === undefined && !created.delivered) return classifyExecution(created.data, undefined, false, created.delivered);
-  const [review] = await db.select({ body: documentRevisions.body }).from(documents)
-    .leftJoin(documentRevisions, eq(documentRevisions.id, documents.currentRevisionId))
-    .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "task"),
-      eq(documents.ownerId, taskId), eq(documents.key, REVIEW)));
-  if (!review) return classifyExecution(created.data, undefined, false, created.delivered);
-  let record;
-  try { record = JSON.parse(review.body ?? "null"); }
-  catch { throw new ConflictError("Cannot read the assignment review. Repair the current revision before retrying."); }
-  if (record?.status !== "reviewing" && record?.status !== "accepted") return classifyExecution(created.data, record, false, created.delivered);
-  const task = loaded ?? await findTask(db, companyId, taskId);
-  const current = !!task && (task.status === "done" || record?.direction === await directionHash(db, task));
-  return classifyExecution(created.data, record, current, created.delivered);
-}
-
-/** Service guards read live state again inside the action's transaction. */
-export async function assignmentPhase(db: Executor, companyId: string, taskId: string) {
-  const policy = await executionForTask(db, companyId, taskId);
-  return policy.kind === "delivery" ? { kind: policy.phase } : null;
 }

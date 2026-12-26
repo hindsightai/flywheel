@@ -1,3 +1,4 @@
+import { DELIVERY_MODE } from "../repos/assignment-origin";
 import { supportsAssignmentDelivery, PLANNING_METHODS } from "./single-owner";
 import { createPackageUpgradeService } from "./package-upgrades";
 import { compilePackage, SolutionInstantiate as parsePick, type PackageApplyRequest, type PackagePreviewRequest, type EffectiveDefinition } from "@hindsightai/shared";
@@ -942,7 +943,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
           ].filter(Boolean).join("\n\n"),
           businessFunctionId, teamId, status: "todo", priority: 0, assignee: { kind: "agent", id: leadAgentId },
           parentTaskId: null, dueDate: null,
-        }, actor, { directAssignment: true, fromPerson: true, assignmentMode: "delivery-v1" });
+        }, actor, { directAssignment: true, fromPerson: true, assignmentMode: DELIVERY_MODE });
         assignmentId = task.id;
         assignmentIdentifier = task.identifier;
         taskIds.push(task.id);

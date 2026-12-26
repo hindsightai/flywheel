@@ -9,7 +9,7 @@ import { dispatchPendingLookbacks } from "../../src/services/work-product-lookba
 import { deliverableTypesOfTeam, functionOfTask, workProductOfTask } from "../../src/repos/function-of-task";
 import { wouldSendOut } from "../../src/services/stage-graph";
 import { installEvidencePolicy } from "../../src/services/work-evidence";
-import { executionForTask } from "../../src/repos/runs";
+import { executionForTask } from "../../src/services/assignment-delivery";
 import { readDashboardLifecycle } from "../../src/services/function-dashboard";
 
 it.each([

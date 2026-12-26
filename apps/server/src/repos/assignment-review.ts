@@ -1,3 +1,11 @@
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { documents, documentRevisions, tasks } from "@hindsightai/db";
+import { mailRecipient } from "./mail-recipient";
+import { DeliverySpecV1 } from "@hindsightai/shared";
+import type { Executor } from "@hindsightai/db";
+import { ConflictError } from "../errors";
+import { findDocumentByOwnerKey, findRevisionById } from "./documents";
+import type { TaskRow } from "./tasks";
 import { z } from "zod";
 
 export const SPEC = "assignment-delivery-v1";
@@ -26,3 +34,37 @@ export const ReviewRecord = z.object({
   reads: z.record(z.string(), z.string()),
 });
 export type ReviewRecord = z.infer<typeof ReviewRecord>;
+
+const SpecRecord = z.object({
+  spec: DeliverySpecV1, operationId: z.string().min(1), reason: z.string(), baseRevisionId: z.string().nullable(),
+});
+export type SpecRecord = z.infer<typeof SpecRecord>;
+
+function decode<T>(body: string, schema: z.ZodType<T>, label: string): T {
+  try { return schema.parse(JSON.parse(body)); }
+  catch { throw new ConflictError("Invalid assignment " + label + ". Repair the current revision before retrying."); }
+}
+export const parseReview = (body: string) => decode(body, ReviewRecord, "review");
+
+async function readRecord<T>(tx: Executor, task: TaskRow, key: string, parse: (body:string) => T) {
+  const doc = await findDocumentByOwnerKey(tx, task.companyId, "task", task.id, key);
+  if (!doc?.currentRevisionId) return null;
+  const rev = await findRevisionById(tx, task.companyId, doc.currentRevisionId);
+  if (!rev) throw new ConflictError("Missing delivery record");
+  return { revisionId: rev.id, value: parse(rev.body) };
+}
+
+export const readReview = (tx: Executor, task: TaskRow) => readRecord(tx, task, REVIEW, parseReview);
+export const readSpec = (tx: Executor, task: TaskRow) =>
+  readRecord(tx, task, SPEC, body => decode(body, SpecRecord, "specification"));
+
+export async function reviewAtRelease(tx: Executor, companyId: string, businessFunctionId: string, taskId: string, closedAt: Date) {
+  const [record] = await tx.select({ body: documentRevisions.body })
+    .from(tasks).innerJoin(documents, and(eq(documents.ownerId, tasks.id), eq(documents.ownerKind, "task"),
+      eq(documents.companyId, companyId), eq(documents.key, REVIEW)))
+    .innerJoin(documentRevisions, eq(documentRevisions.documentId, documents.id))
+    .where(and(eq(tasks.id, taskId), eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, businessFunctionId),
+      isNull(tasks.conversationAgentId), isNull(mailRecipient), sql`${documentRevisions.createdAt} <= ${closedAt.toISOString()}`))
+    .orderBy(desc(documentRevisions.createdAt), desc(documentRevisions.id)).limit(1);
+  return record ? parseReview(record.body) : null;
+}

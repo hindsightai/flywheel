@@ -1,3 +1,6 @@
+import { isDeepStrictEqual } from "node:util";
+import { REVIEW, SPEC, type SpecRecord, type ReviewRecord, readReview, readSpec } from "../repos/assignment-review";
+import { usesDelivery } from "../repos/assignment-origin";
 import { notifyDeliveryGap } from "./delivery-receipt";
 import { beginReview, requestCorrections } from "./delivery-review";
 import { authorizeMutation, mutationTransaction, revokeTaskRuns } from "../auth/run-authority";
@@ -5,8 +8,7 @@ import { correctionText, resolveProducer, validateResultWrite, workProductOfCall
 import { producerOf, sourceIds, validateSources } from "../repos/task-results";
 import type { DeliveryAction, DelegationTransfer, ResultAudience, TaskReturnMode } from "@hindsightai/shared";
 import { findCompanyById } from "../repos/companies";
-import { assignmentPhase } from "../repos/runs";
-import { priorFindings, REVIEW, directionHash, inspectDelivery, type ReviewRecord, SPEC, digest, deliveryInventory, deliveryDocument, type SpecRecord } from "./assignment-delivery";
+import { priorFindings, directionHash, inspectDelivery, digest, deliveryInventory } from "./assignment-delivery";
 import { productBaselines } from "../repos/owner-decision-baselines";
 import { notifyOrganization } from "../repos/organization-notify";
 import { findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
@@ -620,7 +622,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
 
   async function assignmentDelivery(p: BoundAgent, input: DeliveryAction) {
     const taskId = p.taskId;
-    if (!taskId || !(await assignmentPhase(db, p.companyId, taskId)))
+    if (!taskId || !(await usesDelivery(db, p.companyId, taskId)))
       throw new ConflictError("This task does not use assignment delivery.");
     const original = await findTask(db, p.companyId, taskId);
     if (!original?.businessFunctionId || original.assigneeId !== p.agentId)
@@ -663,7 +665,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
           throw new ConflictError("Only the active assignment owner can deliver.");
         await assertItsTeam(p, functionId, tx);
         const inventory = await deliveryInventory(tx, task, true);
-        const previous = (await deliveryDocument<ReviewRecord>(tx, task, REVIEW))?.value;
+        const previous = (await readReview(tx, task))?.value;
         const persist = async (review: ReviewRecord) => {
           await deps.documents.upsertWithin(
             tx,
@@ -746,9 +748,9 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
           throw new ConflictError("The reviewer owns this delivery now.");
 
         const setSpec = async (record: SpecRecord) => {
-          const prior = await deliveryDocument<SpecRecord>(tx, task, SPEC);
+          const prior = await readSpec(tx, task);
           if (prior?.value.operationId === record.operationId) {
-            if (digest(prior.value) !== digest(record)) throw new ConflictError("Operation ID reused.");
+            if (!isDeepStrictEqual(prior.value,record)) throw new ConflictError("Operation ID reused.");
             return { revisionId: prior.revisionId };
           }
           if ((prior?.revisionId ?? null) !== record.baseRevisionId) throw new ConflictError("Reread the current delivery specification.");
@@ -1054,7 +1056,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const named = [input.path, input.documentId, input.body].filter((v) => v !== undefined && v !== "");
       if (named.length !== 1) throw new ValidationError("Hand over exactly one of a file path, a document, or a piece of text", { fields: [{ path: "path", message: "exactly one of path, documentId or body" }] });
       if (input.deliverable && !input.path) throw new ValidationError("A deliverable file handover requires a path.", { field: "path" });
-      if (p.taskId && await assignmentPhase(db,p.companyId,p.taskId))
+      if (p.taskId && await usesDelivery(db,p.companyId,p.taskId))
         throw new ConflictError("Use save_work_product for results or upsert_document for supporting material.");
       const linkedTask = input.taskId ?? p.taskId ?? null;
       if (linkedTask) await deps.trust.assertInsideBoundary(p, { taskId: linkedTask });
@@ -1187,7 +1189,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
      * The stage names the owner, so the agent hands out no work of its own choice, and the route asks no claim.
      */
     async createWorkProduct(p: BoundAgent, input: CreateWorkProductInput): Promise<{ workProduct: WorkProductDetail; reused: boolean }> {
-      if (p.taskId && await assignmentPhase(db,p.companyId,p.taskId))
+      if (p.taskId && await usesDelivery(db,p.companyId,p.taskId))
         throw new ConflictError("Use save_work_product on this assignment.");
       const type = await typeOfNewWorkProduct(p, input);
       await assertItsTeam(p, type.businessFunctionId);
@@ -1345,7 +1347,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         await authorizeMutation(tx, p, { companyId: p.companyId, productIds: [input.workProductId] });
         const task = p.taskId ? await lockTask(tx, p.companyId, p.taskId) : null;
         if (p.taskId && !task) throw new NotFoundError("Task not found");
-        if (task && await assignmentPhase(tx, p.companyId, task.id))
+        if (task && await usesDelivery(tx, p.companyId, task.id))
           throw new ConflictError("Use save_work_product on this assignment.");
         let target = input.additionalResult ? null : (await workProductOfCall(tx, p, input.workProductId)).workProduct;
         if (!target) {
