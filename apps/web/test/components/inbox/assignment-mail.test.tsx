@@ -8,12 +8,13 @@ jest.mock("@/lib/api/artifacts", () => ({
 }));
 
 it("keeps the discussion choice in the reply form", async () => {
-  const { rerender } = renderWithProviders(<AssignmentReplyOption state="working" />);
+  const { rerender } = renderWithProviders(<AssignmentReplyOption action="pause" />);
   const option = screen.getByRole("checkbox", { name: /pause/i });
   expect(option).toBeChecked();
+  expect(option).toHaveAttribute("value", "pause");
   await userEvent.click(option);
   expect(option).not.toBeChecked();
-  rerender(<AssignmentReplyOption state="paused" />);
+  rerender(<AssignmentReplyOption action="resume" />);
   expect(screen.getByRole("checkbox", { name: /resume/i })).not.toBeChecked();
 });
 
