@@ -14,6 +14,71 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { ensureAgentWorkDir } from "../../src/runtime/workdir";
 
+it.each(["unchanged","amend"] as const)("serializes %s inbox direction with accepted delivery", async effect => {
+  const lab = await createTestContext({}, {databaseSuffix: "turn_" + effect});
+  try {
+    const {id} = await createCompany(lab);
+    const made = await lab.services.solutions.instantiate(id, "start-from-nothing", {
+      name:"Visitor kit", want:"Give technicians a route map.", variables:{}, harness:{kind:"claude_local",model:null},
+    }, {kind:"user",id:lab.operator.id});
+    const taskId = made.taskIds[0]!, thread = made.introductionTaskId!, agent = made.agentIds[0]!;
+    const key = await lab.services.keys.issueForAgent(id,agent,"test","standing");
+    const post = (path:string, body:object, run:string) => lab.request("POST", "/api/v1/" + path,body,boundAgent(key.token,run));
+    const command = async (body:object, run:string) => {
+      const res = await post("agents/me/assignment-delivery",body,run);
+      expect(res.status,await res.clone().text()).toBe(200);
+      return res.json();
+    };
+    const owner = await startRun(lab,id,agent,taskId);
+    const item = await command({action:"save_work_product",title:"Route",key:"map",body:"Use the north gate.",
+      note:"Directions",operationId:newId(),baseRevisionId:null,initialSpec:{version:1,outcome:"Arrival",recipient:"Visitors",
+      intendedUse:"On site",outputs:[{key:"map",title:"Route",purpose:"Arrival",completionCriteria:["Entrance"]}]}},owner.id);
+    const request = {action:"request_delivery_review"};
+    await command(request,owner.id);
+    await finishRun(lab,owner.id);
+    const reviewer = await startRun(lab,id,agent,taskId);
+    await command({action:"read_delivery",key:"map"},reviewer.id);
+    await command({action:"record_delivery_review",decision:"accept",requirements:["outputs"],assessment:"Correct."},reviewer.id);
+    const finish = () => lab.db.transaction(tx => lab.services.tasks.doneWithin(tx,id,taskId,"Ready",{kind:"agent",id:agent}));
+    const mailbox = "companies/"+id+"/mailbox/threads";
+    const turnId = newId();
+    const note = effect === "unchanged" ? "Thanks! Where can I see the work?" : "Thanks! Please change the entrance to south.";
+    expect((await lab.request("POST","/api/v1/"+mailbox+"/"+thread,{body:note,deliveryKey:turnId})).status).toBe(200);
+    await expect(finish()).rejects.toThrow(/pending/i);
+    expect((await readDashboardLifecycle(lab.db,id,made.businessFunctionId)).delivery?.phase).toBe("responding");
+    const conversation = await startRun(lab,id,agent,thread);
+    const reply = {turnId,deliveryKey:newId(),intent:"final"};
+    const answer = (privateReply:object) => post("companies/"+id+"/tasks/"+thread+"/comments",
+      {body:effect === "unchanged" ? "On Home." : "I’ll change the entrance.",privateReply},conversation.id);
+    expect((await answer(reply)).status).toBe(409);
+    const response = {...reply,assignmentEffect:{effect,...(effect==="amend" && {productIds:[item.workProductId]})}};
+    const sent = await answer(response);
+    expect(sent.status,await sent.clone().text()).toBe(201);
+    expect((await answer(response)).status).toBe(201);
+    expect((await answer({...reply,assignmentEffect:{effect:effect==="amend"?"unchanged":"amend"}})).status).toBe(409);
+    const preserved = effect === "unchanged";
+    const home = await readDashboardLifecycle(lab.db,id,made.businessFunctionId);
+    expect(home.delivery?.phase).toBe(preserved ? "accepted" : "working");
+    expect(await executionForTask(lab.db,id,taskId)).toMatchObject({phase:preserved?"deliveryReview":"owner",generation:1});
+    const seen = await command({action:"read_delivery"},reviewer.id);
+    expect(seen.review?.status ?? null).toBe(preserved ? "accepted" : null);
+    if (preserved) {
+      const direct = await lab.services.tasks.addComment(id,taskId,{body:"Where is the map?"},{kind:"user",id:lab.operator.id});
+      await expect(finish()).rejects.toThrow(/pending/i);
+      const answer = {body:"In the visitor kit.",assignmentResponse:{turnId:direct.id,assignmentEffect:{effect:"unchanged"}}};
+      const send = () => post("companies/"+id+"/tasks/"+taskId+"/comments",answer,reviewer.id);
+      const first = await send();
+      expect(first.status,await first.clone().text()).toBe(201);
+      expect((await (await send()).json()).id).toBe((await first.json()).id);
+      await finish();
+    }
+    else {
+      await expect(finish()).rejects.toThrow(/changed/i);
+      expect((await post("agents/me/assignment-delivery",request,reviewer.id)).status).toBe(409);
+    }
+  } finally { await lab.close(); }
+}, 30000);
+
 it("starts with zero products and resumes from the saved delivery after reopening", async () => {
   const instanceDir = await mkdtemp(join(tmpdir(), "delivery-edit-"));
   const lab = await createTestContext({ instanceDir }, { databaseSuffix: "delivery" });

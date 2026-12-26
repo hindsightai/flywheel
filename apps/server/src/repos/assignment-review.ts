@@ -23,6 +23,8 @@ export const ReviewRecord = z.object({
   correction: z.object({ assessment: z.string(), changedKeys: z.array(z.string()) }).optional(),
   remainingProductIds: z.array(z.string()).optional(),
   corrections: z.number().int().nonnegative(),
+  checkpoint: z.string().optional(),
+  attempt: z.string().optional(),
   direction: z.string().min(1),
   snapshot: z.string().min(1),
   specRevisionId: z.string().min(1),

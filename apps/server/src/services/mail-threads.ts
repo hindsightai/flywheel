@@ -47,14 +47,15 @@ export function createMailThreads(db: Database, service: TaskService, wakes?: Pi
       if (!subject?.assignmentId) throw new ConflictError("This conversation has no active assignment.");
       await service.discussAssignment(tx, companyId, subject.assignmentId, id, { kind: "user", id: userId }, input.assignmentAction);
     }
-    // Resuming already wakes the assignment. A second private wake would do the work twice.
-    if (input.assignmentAction === "resume")
-      return service.addCommentInTx(tx, companyId, id, { body: input.body }, { kind: "user", id: userId }, { deliveryId: input.deliveryKey, silent: true });
     const [owner] = await tx.select({ harness: agents.harness }).from(tasks)
       .innerJoin(agents, eq(agents.id, tasks.conversationAgentId)).where(and(owned(companyId, userId), eq(tasks.id, id)));
     const explicit = !!wakes && (owner?.harness?.kind === "claude_local" || owner?.harness?.kind === "codex_local" ||
       input.deliveryKey === await acceptanceTurn(tx, companyId, id));
-    return service.addCommentInTx(tx, companyId, id, { body: input.body }, { kind: "user", id: userId }, { deliveryId: input.deliveryKey, ...(explicit ? { mailKind: "question" as const } : {}) });
+    // A queued conversation will receive all outstanding turns. Do not enqueue it twice on resume.
+    const [queued] = input.assignmentAction === "resume" ? await tx.select({id:agentWakeupRequests.id}).from(agentWakeupRequests)
+      .where(and(eq(agentWakeupRequests.companyId,companyId),eq(agentWakeupRequests.taskId,id),
+        inArray(agentWakeupRequests.status,["pending","deferred"]))).limit(1) : [];
+    return service.addCommentInTx(tx, companyId, id, { body: input.body }, { kind: "user", id: userId }, { deliveryId: input.deliveryKey, silent: !!queued, ...(explicit ? { mailKind: "question" as const } : {}) });
   }
   async function replyWithin(tx: Tx, companyId: string, userId: string, id: string, input: z.infer<typeof MailReply>, afterCommit: Array<() => void>) {
     // Completion locks the assignment before its thread. Use the same order for a concurrent reply.

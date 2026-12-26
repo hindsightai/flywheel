@@ -47,6 +47,7 @@ export const taskActivityKind = flywheel.enum("task_activity_kind", [
   "relation_removed",
   "parent_changed",
   "project_changed",
+  "assignment_direction",
   "commented",
   "run_started",
   "run_finished",
@@ -692,6 +693,8 @@ export const taskActivity = flywheel.table(
     createdAt: createdAt(),
   },
   (t) => [
+    uniqueIndex("assignment_turn_once").on(t.companyId, t.taskId, sql`(${t.data}->>'turnId')`)
+      .where(sql`${t.data} ? 'assignmentEffect'`),
     index("task_activity_task_idx").on(t.taskId, t.createdAt),
     index("task_activity_company_recent_idx").on(t.companyId, t.createdAt),
     actorPair("task_activity_actor_pair", t.actorKind, t.actorId),

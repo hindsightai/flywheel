@@ -25,11 +25,11 @@ import { slotOfTask } from "../services/connect-tasks";
 import { webToolAccessOfAgent } from "../services/web-tools";
 import { agentWaitsOnPerson, listInteractionsForTask, listRequestsAskedFromTask, toTaskInteraction } from "../repos/interactions";
 import { keyOfRule, listActiveRules, stageKeyOf } from "../repos/rules";
-import { executionForTask } from "../services/assignment-delivery";
+import { deferForConversation, executionForTask } from "../services/assignment-delivery";
 import { compatibleExecution, executionRecord, STANDARD_RUN, type RunPolicy } from "./execution-policy";
 import { findRunById, listOpenRuntimeFaults, listPastDeadline, listRecentRunsForTask, recordRuntimeFault, updateRun, type RunRow } from "../repos/runs";
 import { deleteSession, findSession, lastSessionRecordOf, upsertSession } from "../repos/sessions";
-import { assignmentReplies } from "../repos/assignment-replies";
+import { assignmentReplies, assignmentForThread, assignmentRequirements } from "../repos/assignment-replies";
 import { acceptanceTurn } from "../repos/request-reviews";
 import { listCommentsForTask } from "../repos/task-comments";
 import { listDoneBlockersForTask, reviewsAwaitingRevision } from "../repos/task-relations";
@@ -712,8 +712,14 @@ export function createExecutor(deps: ExecutorDeps) {
         thread.push({ author: await label("user", reply.userId), body: reply.body, createdAt: reply.createdAt.toISOString() });
       }
     }
+    const linked = task?.conversationAgentId === agent.id && await assignmentForThread(db,run.companyId,task.id);
+    const assignment = linked && await findTask(db,run.companyId,linked);
+    const activeAssignment = assignment && assignment.status !== "done" && assignment.status !== "cancelled";
     const approvalTurn = task?.conversationAgentId === agent.id ? await acceptanceTurn(db, run.companyId, task.id) : null;
     const input: PromptInput = {
+      ...(activeAssignment && { assignmentConversation: true }),
+      ...(task && policy.kind === "delivery" && { assignmentComments: (await assignmentRequirements(db,task)).pending
+        .filter(t => t.thread === task.id).map(t => t.id) }),
       ...(task?.conversationAgentId === agent.id && comments.some(c => c.mailKind === "question" || c.mailKind === "reviewed_question") ? {
         privateTurns: comments.filter(c => c.mailKind === "question" && !comments.some(reply => reply.replyTo === c.id && reply.mailKind === "final" && reply.sourceTrust?.state !== "quarantined"))
           .map(c => ({ id: c.id, ...(c.id === approvalTurn && { requireAcceptance: true }), body: deps.trust.bodyForAgent(c.body, c.sourceTrust ?? null, agent.id) })),
@@ -960,6 +966,7 @@ export function createExecutor(deps: ExecutorDeps) {
 
   async function afterSuccess(run: RunRow, agent: AgentRow, task: TaskRow, outcome: RunOutcome): Promise<void> {
     if (run.marks.deliveryHandedOff) return;
+    if (run.marks.assignment && await db.transaction(tx => deferForConversation(tx,run.companyId,task.id,run.id))) return;
     if (outcome === "advanced" || outcome === "completed" || outcome === "needs_followup") {
       // The run resolved what the runtime had left on the task, never a sentence the operator still owes an answer to:
       // an open approval or question outlives the run that happened to move the work along. One transaction, so the task
