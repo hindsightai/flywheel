@@ -14,6 +14,8 @@ it("keeps assignment decisions behind the transaction and policy boundaries", ()
     ["services/barrel.ts", 'export {readReview as load} from "../repos/assignment-review"'],
     ["services/alias.ts", 'import {load as read} from "./barrel"; read(null,null)'],
     ["services/copied.ts", "const sql = `select body from documents where key='assignment-review-v1'`"],
+    ["services/leak.ts", 'import {reviewAtRelease as get} from "../repos/assignment-review"; async function load(){ const {status: verdict} = (await get(null,"","","",new Date()))!; return verdict }'],
+    ["services/write.ts", 'const options = {deliveryRecord:true}'],
     ["services/side.ts", 'import type {ReviewRecord as Row} from "../repos/assignment-review"; function ok(x:Row){return x.status === "accepted"}'],
   ]);
   const options: ts.CompilerOptions = { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022,
@@ -34,20 +36,28 @@ it("keeps assignment decisions behind the transaction and policy boundaries", ()
     function visit(n: ts.Node) {
       if (file === domain) {
         if ((ts.isImportDeclaration(n) && !n.importClause?.isTypeOnly) ||
-          (ts.isIdentifier(n) && ["Date","fetch","require","process","setTimeout"].includes(n.text)) ||
+          (ts.isIdentifier(n) && ["Date","fetch","require","process","setTimeout","performance","random","crypto"].includes(n.text)) ||
           n.kind === ts.SyntaxKind.ImportKeyword) flag("impure");
       }
       if ((ts.isStringLiteralLike(n) || ts.isTemplateLiteralToken(n)) && n.text.includes("assignment-review-v1")) flag("raw key");
+      if (file !== owner && file !== "services/documents.ts" && (ts.isIdentifier(n) || ts.isStringLiteral(n)) &&
+          n.text === "deliveryRecord") flag("write bypass");
       if (ts.isIdentifier(n) && !ts.isImportSpecifier(n.parent) && !ts.isExportSpecifier(n.parent)) {
         const ref = checker.getSymbolAtLocation(n);
         if (ref) {
           const symbol = ref.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(ref) : ref;
           if (symbol.declarations?.some(d => relative(root,d.getSourceFile().fileName) === records)) {
             const name = symbol.name;
-            if (["readReview","parseReview","REVIEW","SPEC","readSpec"].includes(name) && file !== owner) flag("raw record");
+            if (["readReview","parseReview","REVIEW","SPEC","readSpec","readHandoffSpec"].includes(name) && file !== owner) flag("raw record");
+            if (name === "reviewAtRelease" && file !== "services/lookback-evidence.ts") flag("historical reader");
             if (name === "ReviewRecord" && (file !== owner && file !== domain || ts.isExpression(n) && !ts.isTypeReferenceNode(n.parent))) flag("raw type");
           }
         }
+      }
+      if (file !== domain && ts.isVariableDeclaration(n) && n.initializer && ts.isObjectBindingPattern(n.name) &&
+          n.name.elements.some(e=>(e.propertyName ?? e.name).getText(source)==="status")) {
+        const t = checker.getNonNullableType(checker.getTypeAtLocation(n.initializer));
+        if (["ownerRun","corrections","inventory","snapshot"].every(k => t.getProperty(k))) flag("raw status");
       }
       if (file !== domain && ((ts.isPropertyAccessExpression(n) && n.name.text === "status") ||
           (ts.isElementAccessExpression(n) && n.argumentExpression.getText(source).match(/^["']status["']$/)))) {
@@ -60,5 +70,6 @@ it("keeps assignment decisions behind the transaction and policy boundaries", ()
     visit(source);
   }
   expect([...errors].sort()).toEqual(["services/alias.ts raw record","services/copied.ts raw key",
-    "services/side.ts raw status","services/side.ts raw type"]);
+    "services/leak.ts historical reader","services/leak.ts raw status",
+    "services/side.ts raw status","services/side.ts raw type","services/write.ts write bypass"]);
 }, 90000);
