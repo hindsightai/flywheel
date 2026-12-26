@@ -110,7 +110,7 @@ export function MailConversation({ companyId, thread, onSent, decisions = [], re
         })}
       </ol>
       <div ref={setControlsHost} className="grid gap-3 empty:hidden" />
-      {thread.assignmentState === "paused" && <p className="text-sm text-muted-foreground">{t("assignmentPaused")}</p>}
+      {thread.discussionAction === "resume" && <p className="text-sm text-muted-foreground">{t("assignmentPaused")}</p>}
       {showComposer && !editing && (
         <Button variant="outline" className="min-h-11 justify-self-start px-5 sm:min-h-9" disabled={!boss} onClick={() => setEditing(true)}>{t("reply")}</Button>
       )}
@@ -133,7 +133,7 @@ export function MailConversation({ companyId, thread, onSent, decisions = [], re
             sessionStorage.setItem(draftKey, e.target.value);
           }}
         />
-        {thread.assignmentState && <AssignmentReplyOption state={thread.assignmentState} />}
+        {thread.discussionAction && <AssignmentReplyOption action={thread.discussionAction} />}
         {send.error && <p role="alert">{send.error.message}</p>}
         <div className="flex justify-end gap-2">
           <Button type="button" size="sm" variant="ghost" disabled={send.isPending} onClick={() => setEditing(false)}>{t("cancelReply")}</Button>

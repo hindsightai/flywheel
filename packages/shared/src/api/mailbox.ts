@@ -36,7 +36,7 @@ export type Mailbox = z.infer<typeof Mailbox>;
 
 export const MailThread = z.object({
   introductionFor: z.uuid().nullable(),
-  assignmentState: z.enum(["working", "paused"]).optional(),
+  discussionAction: z.enum(["pause", "resume"]).optional(),
   id: z.uuid(),
   subject: z.string(),
   agentId: z.uuid(),

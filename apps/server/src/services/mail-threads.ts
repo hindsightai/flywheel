@@ -1,3 +1,4 @@
+import { evaluate } from "./assignment-lifecycle";
 import { acceptanceTurn, userRequiresAcceptance } from "../repos/request-reviews";
 import type { NoteRouter } from "./feedback-router";
 import { alias } from "drizzle-orm/pg-core";
@@ -123,10 +124,10 @@ export function createMailThreads(db: Database, service: TaskService, wakes?: Pi
         .orderBy(desc(taskComments.createdAt), desc(taskComments.id))
         .limit(1)
         .as("last_message");
-      const assignment = alias(tasks, "mail_assignment");
+      const linkedTask = alias(tasks, "mail_assignment");
       const rows = await db
         .select({
-          assignmentStatus: assignment.status,
+          assignmentStatus: linkedTask.status, assignmentBlocker: linkedTask.blockedReasonCode,
           holdId: taskRelations.id,
           id: tasks.id,
           subject: sql<string>`case when ${inboxSubjects.origin} is null then 'Conversation with ' || ${agents.title} else ${tasks.title} end`,
@@ -145,15 +146,14 @@ export function createMailThreads(db: Database, service: TaskService, wakes?: Pi
         .leftJoin(teams, eq(teams.id, agents.teamId))
         .leftJoin(inboxSubjects, eq(inboxSubjects.taskId, tasks.id))
         .leftJoin(businessFunctions, eq(businessFunctions.id, inboxSubjects.origin))
-        .leftJoin(assignment, and(eq(assignment.companyId, companyId), eq(assignment.id, inboxSubjects.assignmentId)))
-        .leftJoin(taskRelations, and(eq(taskRelations.taskId, tasks.id), eq(taskRelations.relatedTaskId, assignment.id), eq(taskRelations.kind, "blocks")))
+        .leftJoin(linkedTask, and(eq(linkedTask.companyId, companyId), eq(linkedTask.id, inboxSubjects.assignmentId)))
+        .leftJoin(taskRelations, and(eq(taskRelations.taskId, tasks.id), eq(taskRelations.relatedTaskId, linkedTask.id), eq(taskRelations.kind, "blocks")))
         .innerJoinLateral(last, sql`true`)
         .leftJoin(taskReadStates, and(eq(taskReadStates.taskId, tasks.id), eq(taskReadStates.userId, userId)))
         .where(owned(companyId, userId))
         .orderBy(desc(last.at));
-      return rows.map(({ at, author, read, assignmentStatus, holdId, ...row }) => ({
-        ...(holdId ? { assignmentState: "paused" as const } :
-          assignmentStatus === "todo" || assignmentStatus === "in_progress" ? { assignmentState: "working" as const } : {}),
+      return rows.map(({ at, author, read, assignmentStatus, assignmentBlocker, holdId, ...row }) => ({
+        discussionAction: evaluate({status:assignmentStatus, blockedReasonCode:assignmentBlocker, held:!!holdId}).discussionAction,
         ...row,
         preview: row.preview.slice(0, 180),
         updatedAt: at.toISOString(),

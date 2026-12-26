@@ -46,7 +46,24 @@ const replay = (record: ReviewRecord) => ({
   kind: "replay", receipt: { generation: record.generation, status: record.status },
 } as const);
 
-export function evaluate({ previous, current, pending }: Facts) {
+type Discussion = { status: string | null; blockedReasonCode: string | null; held: boolean };
+function discussionActions(task: Discussion) {
+  if (!task.status || task.status === "done" || task.status === "cancelled")
+    return { reason: "Work has finished. Refresh to reply with feedback." };
+  if (task.held) return { discussionAction: "resume" as const };
+  if ((task.status === "todo" || task.status === "in_progress") &&
+      (!task.blockedReasonCode || ["deferred","coalesced"].includes(task.blockedReasonCode)))
+    return { discussionAction: "pause" as const };
+  return { reason: "The assignment is already waiting. Refresh to see its status." };
+}
+
+export function evaluate(facts: Discussion): ReturnType<typeof discussionActions>;
+export function evaluate(facts: Facts): ReturnType<typeof deliveryState>;
+export function evaluate(facts: Facts | Discussion) {
+  return "status" in facts ? discussionActions(facts) : deliveryState(facts);
+}
+
+function deliveryState({ previous, current, pending }: Facts) {
   const changed = previous && (previous.direction !== current.direction ||
     (previous.status === "accepted" && previous.snapshot !== current.snapshot) ||
     (previous.status === "reviewing" && JSON.stringify(previous.inventory.filter(i => i.reference)) !==
@@ -76,10 +93,19 @@ function record(review: ReviewRecord) {
 }
 
 type ResponseFacts = {action:"response"; amended:boolean; last:boolean; waiting:boolean; held:boolean; direct:boolean};
+type DiscussionCommand = { action: "pause" | "resume" };
+export function transition(facts: Discussion, command: DiscussionCommand): {kind:"apply"} | {kind:"replay"} | ReturnType<typeof deny>;
 export function transition(facts: ResponseFacts): {handoff:boolean;wake:boolean};
 export function transition(facts: Facts, actor: Actor | null, command: Command): ReturnType<typeof deliveryTransition>;
-export function transition(...args: [ResponseFacts] | [Facts, Actor | null, Command]) {
+export function transition(...args: [Discussion, DiscussionCommand] | [ResponseFacts] | [Facts, Actor | null, Command]) {
   if (args.length === 3) return deliveryTransition(...args);
+  if (args.length === 2) {
+    const [task, command] = args;
+    const allowed = discussionActions(task);
+    if (allowed.discussionAction === command.action) return {kind:"apply"} as const;
+    if (allowed.discussionAction === "resume") return {kind:"replay"} as const;
+    return deny(allowed.reason ?? "This discussion has already ended. Refresh to reply.");
+  }
   const [turn] = args;
   return { handoff: turn.amended && turn.direct, wake: !turn.held && (turn.amended || turn.last && turn.waiting) };
 }

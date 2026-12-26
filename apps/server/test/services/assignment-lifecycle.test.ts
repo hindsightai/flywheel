@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { transition } from "../../src/services/assignment-lifecycle";
+import { evaluate, transition } from "../../src/services/assignment-lifecycle";
 import type { ReviewRecord } from "../../src/repos/assignment-review";
 
 function beginReview(current: typeof first, previous: ReviewRecord | null, runId: string) {
@@ -64,4 +64,15 @@ it("a partial amendment never replenishes the allowance of an unrelated result",
   if (result.kind!=="record") throw new Error(result.kind);
   expect(requestCorrections(result.review,"r","Still wrong",["map"]).status).toBe("unresolved");
   expect(requestCorrections(result.review,"r","New hours",["hours"]).status).toBe("changes");
+});
+
+it.each([
+  ["in_progress","deferred",false,"pause"],["todo","coalesced",false,"pause"],
+  ["blocked","dependency",true,"resume"],["blocked","dependency",false,undefined],
+  ["in_progress","browser_capacity",false,undefined],["done",null,true,undefined],
+] as const)("projects the same discussion action the command permits (%s, %s, %s)",(status,blockedReasonCode,held,expected)=>{
+  const facts = {status,blockedReasonCode,held};
+  expect(evaluate(facts).discussionAction).toBe(expected);
+  for (const action of ["pause","resume"] as const)
+    expect(transition(facts,{action}).kind === "apply").toBe(expected === action);
 });
