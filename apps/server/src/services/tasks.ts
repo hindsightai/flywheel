@@ -881,7 +881,8 @@ export function createTaskService(deps: TaskServiceDeps) {
     const assignment = bound && !isClosed(bound.status) ? bound : null;
     const task = bound?.id===taskId ? bound : await repo.lockTask(tx,companyId,taskId);
     if (!task) throw new NotFoundError("Task not found", { companyId, taskId });
-    let mailKind: typeof taskComments.$inferInsert.mailKind = addressed?.intent ?? options.mailKind;
+    let mailKind: typeof taskComments.$inferInsert.mailKind = assignment && linked && actor?.kind === "user"
+      ? "question" : addressed?.intent ?? options.mailKind;
     let disposition;
     if (response || addressed) {
       const turnId = (addressed ?? response)!.turnId;
@@ -1569,6 +1570,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       if (change.kind === "replay") return false;
       if (action === "pause") {
         await addBlockerWithin(tx, companyId, threadId, taskId, actor);
+        await revokeTaskRuns(tx, companyId, taskId);
         await deps.blockers.block(tx, { companyId, taskId, cause: "dependency", params: { blocker: "your conversation with the lead" } });
         await blockStatus(tx, companyId, taskId, actor);
       } else {

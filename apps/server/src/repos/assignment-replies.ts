@@ -33,7 +33,7 @@ export async function loadTurnFacts(tx: Executor, task: TaskRow) {
   const changes = history.filter(e => e.kind === "assignment_direction" && e.data.assignmentEffect === "amend");
   const sources = await tx.select({
     id:taskComments.id, thread:taskComments.taskId, at:sql<number>`extract(epoch from ${taskComments.createdAt})*1000`.mapWith(Number), userId:taskComments.authorId,
-    recipient: tasks.conversationAgentId, kind:taskComments.mailKind,
+    kind:taskComments.mailKind,
     approval:sql<boolean>`${inboxSubjects.origin}=${taskComments.id} and ${requiredAcceptance}`,
     final:sql<boolean>`exists(select 1 from ${taskComments} r where r.company_id=${task.companyId}
       and r.task_id=${taskComments.taskId} and r.reply_to=${taskComments.id} and r.mail_kind='final'

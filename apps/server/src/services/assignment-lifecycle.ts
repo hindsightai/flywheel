@@ -97,7 +97,7 @@ export function decideDiscussion(task: Discussion, command: DiscussionCommand) {
   return deny(allowed.reason ?? "This discussion has already ended. Refresh to reply.");
 }
 
-type Turn = {id:string; thread:string; at:number; kind:string|null; notice:number|null; final:boolean; approval?:boolean; recipient:string|null; userId:string|null};
+type Turn = {id:string; thread:string; at:number; kind:string|null; notice:number|null; final:boolean; approval?:boolean; userId:string|null};
 type Event = {data: Record<string,unknown>; at:number};
 
 // One ordered stream across public and private channels. A system notice
