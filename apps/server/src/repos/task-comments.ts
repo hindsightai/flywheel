@@ -31,22 +31,14 @@ export async function listCommentsForTask(db: Executor, companyId: string, taskI
 }
 
 export async function insertComment(db: Executor, row: NewCommentRow): Promise<CommentRow> {
-  const [inserted] = await db.insert(taskComments).values(row).returning();
+  const [inserted] = await db.insert(taskComments).values({ ...row, createdAt: row.createdAt ?? sql`clock_timestamp()`, updatedAt: row.updatedAt ?? sql`clock_timestamp()` }).returning();
   if (!inserted) throw new Error("insert into task_comments returned no row");
   return inserted;
 }
 
-/**
- * An edit stamps `edited_at` (spec §5) as well as `updated_at`.
- *
- * Both come from the database's clock, not this process's. A row's `created_at` and `updated_at` default to
- * `now()`, so stamping an edit with `new Date()` put two different clocks on one row — and a server a few
- * milliseconds behind Postgres produced an edit that claimed to predate the insert it was editing. The test that
- * asserts an edit is not older than its original failed twice on that, seven and fourteen milliseconds out, and
- * was read as flake both times. A timestamp that is compared against another must come from whatever stamped it.
- */
+// Use the same database clock as insertion, including after waiting for a lock.
 export async function updateCommentBody(db: Executor, companyId: string, id: string, body: string): Promise<CommentRow | null> {
-  const now = sql`now()`;
+  const now = sql`statement_timestamp()`;
   const [row] = await db
     .update(taskComments)
     .set({ body, editedAt: now, updatedAt: now })

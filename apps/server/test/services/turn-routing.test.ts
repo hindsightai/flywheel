@@ -1,7 +1,7 @@
 import { SYSTEM_ACTOR } from "@hindsightai/shared";
 import { afterEach, expect, it } from "vitest";
-import { eq } from "drizzle-orm";
-import { agentWakeupRequests as wakes, newId, tasks, taskComments, runs } from "@hindsightai/db";
+import { eq, sql } from "drizzle-orm";
+import { agents, agentWakeupRequests as wakes, newId, tasks, taskComments, runs } from "@hindsightai/db";
 import { createTestContext, type TestContext } from "../support/harness";
 import { boundAgent, createCompany, createTask, finishRun, startRun } from "../support/fixtures";
 import { readDashboardLifecycle } from "../../src/services/function-dashboard";
@@ -240,6 +240,7 @@ it("keeps exhausted direct replies visible only to the author and allows one lat
 
 it.each(["start-from-nothing","watch-competitors"])("projects the same unstamped question into Home, duty, prompt, release and recovery for %s",async entry=>{
   const x=await setup(entry),turn=await x.post();
+  await lab.db.update(taskComments).set({mailKind:null}).where(eq(taskComments.id,turn));
   const home=await readDashboardLifecycle(lab.db,x.id,x.team.businessFunctionId);
   expect.soft(home.delivery?.phase,"Home").toBe("responding");
   const worker=await startRun(lab,x.id,x.agent,x.a);
@@ -255,4 +256,41 @@ it.each(["start-from-nothing","watch-competitors"])("projects the same unstamped
   await expect.soft(finish,"finish").rejects.toThrow(/pending/i);
   await lab.services.mail.recoverReplies(new Date(Date.now()+360000));
   expect.soft((await x.pending(x.t)).map(w=>w.payload.privateReplyRecovery),"sweep").toEqual([turn]);
+});
+
+it("fences an existing worker before a pause commits even without a cancellation callback",async()=>{
+  const x=await setup(), worker=await startRun(lab,x.id,x.agent,x.a);
+  const callbacks:Array<()=>void>=[];
+  await lab.db.transaction(tx=>lab.services.mail.replyWithin(tx,x.id,x.user.id,x.t,
+    {body:"Wait",assignmentAction:"pause",deliveryKey:newId()},callbacks));
+  const [prior]=await lab.db.select().from(runs).where(eq(runs.id,worker.id));
+  expect(prior?.cancelRequestedAt).toBeTruthy();
+  const key=await lab.services.keys.issueForAgent(x.id,x.agent,"old","standing");
+  const denied=await lab.request("POST","/api/v1/agents/me/assignment-delivery",{action:"read_delivery"},boundAgent(key.token,worker.id));
+  expect(denied.status).not.toBe(200);
+});
+
+it("orders a message after the reopen even if its transaction started first",async()=>{
+  const x=await setup();
+  await lab.services.tasks.patch(x.id,x.a,{status:"cancelled"},x.user);
+  await lab.db.transaction(async tx=>{
+    await tx.execute(sql`select now()`);
+    await lab.services.tasks.patch(x.id,x.a,{status:"todo"},x.user);
+    await lab.services.mail.replyWithin(tx,x.id,x.user.id,x.t,{deliveryKey:newId(),body:"Which gate?"},[]);
+  });
+  expect((await readDashboardLifecycle(lab.db,x.id,x.team.businessFunctionId)).delivery?.phase).toBe("responding");
+});
+
+it("does not repeatedly enqueue a wake the agent cannot accept",async()=>{
+  const x=await setup(),turn=await x.post();
+  await x.clear(x.t);
+  await lab.db.update(agents).set({lastError:"Disconnected"}).where(eq(agents.id,x.agent));
+  for(let i=1;i<=4;i++) await lab.services.mail.recoverReplies(new Date(Date.now()+360000*i));
+  expect((await x.events(x.t)).filter(w=>w.payload.privateReplyRecovery===turn)).toHaveLength(0);
+});
+
+it("requires an addressed answer on every harness",async()=>{
+  const x=await setup(), turn=await x.post();
+  const [row]=await lab.db.select().from(taskComments).where(eq(taskComments.id,turn));
+  expect(row?.mailKind).toBe("question");
 });

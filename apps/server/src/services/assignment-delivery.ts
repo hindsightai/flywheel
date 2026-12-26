@@ -235,7 +235,7 @@ async function inspectDelivery(tx: Executor, task: TaskRow, inventory: Awaited<R
 
 export async function assignmentTurns(tx: Executor, task: TaskRow) {
   const {sources, history, changes, attempt, direction} = await loadTurnFacts(tx, task);
-  return { ...projectTurns(sources, history, attempt), history, direction, changes, attempt:attempt?.id, since:attempt?.at };
+  return { ...projectTurns(sources, history, attempt), direction, changes, attempt:attempt?.id, since:attempt?.at };
 }
 
 export async function readState(tx: Executor, task: TaskRow) {
@@ -519,7 +519,8 @@ export async function continueAssignment(tx: Executor, task: TaskRow, actor: Req
   if (!target) return;
   const covered = async () => (await tx.select({id:agentWakeupRequests.id}).from(agentWakeupRequests).where(and(
     eq(agentWakeupRequests.companyId,companyId),eq(agentWakeupRequests.taskId,target),eq(agentWakeupRequests.agentId,assigneeId),
-    inArray(agentWakeupRequests.status,["pending","deferred"]),isNull(agentWakeupRequests.notBefore))).limit(1)).length>0;
+    inArray(agentWakeupRequests.status,["pending","deferred"]),isNull(agentWakeupRequests.notBefore),
+    turns.head ? eq(agentWakeupRequests.reason,"commented") : undefined)).limit(1)).length>0;
   if (turns.head && await covered()) return;
   const result = await wakes.enqueue(tx,{companyId, taskId:target, agentId:assigneeId, requestedBy:actor,
     reason:turns.head?"commented":"scheduled", detail:"response:"+eventId, forceFreshSession:target===id && stale,

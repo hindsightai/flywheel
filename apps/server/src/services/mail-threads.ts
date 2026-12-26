@@ -18,7 +18,7 @@ import { ConflictError, NotFoundError } from "../errors";
 import { lockCompany } from "../repos/companies";
 import { listCommentsForTask, toTaskComment } from "../repos/task-comments";
 
-export function createMailThreads(db: Database, service: TaskService, wakes?: Pick<WakeService, "enqueue">, runner?: Pick<RunService, "requestCancel">, notes?: NoteRouter) {
+export function createMailThreads(db: Database, service: TaskService, wakes?: Pick<WakeService, "enqueue" | "refusalFor">, runner?: Pick<RunService, "requestCancel">, notes?: NoteRouter) {
   const owned = (companyId: string, userId: string) =>
     and(eq(tasks.companyId, companyId), sql`${mailRecipient}=${userId}`, isNotNull(tasks.conversationAgentId));
   async function find(tx: Executor, companyId: string, userId: string, id: string) {
@@ -133,9 +133,9 @@ export function createMailThreads(db: Database, service: TaskService, wakes?: Pi
               .where(and(eq(agentWakeupRequests.companyId,entry.companyId),eq(agentWakeupRequests.taskId,entry.channel),
                 sql`${agentWakeupRequests.payload}->>'privateReplyRecovery' = ${turn}`)).orderBy(desc(agentWakeupRequests.createdAt));
             if (attempts[0] && attempts[0].at > cutoff) return;
-            const [owner] = agentId ? await tx.select({id:agents.id,status:agents.status}).from(agents)
+            const [owner] = agentId ? await tx.select().from(agents)
               .where(and(eq(agents.companyId,entry.companyId),eq(agents.id,agentId))) : [];
-            if (linked && owner?.status==="paused") return;
+            if (linked && owner && owner.status !== "retired" && wakes.refusalFor(owner, "commented")) return;
             remaining--;
             if (owner?.status==="active" && attempts.filter(a=>!linked || a.run).length<3) {
               const [original] = await tx.select({ summary: runs.summary }).from(runs)
