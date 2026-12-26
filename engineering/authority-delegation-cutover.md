@@ -1,6 +1,8 @@
 # Authority, delegation, decisions and delivery
 ## Remaining refactor and deletion plan
 
+[Implementation, deletions and verification results](authority-delegation-verification.md) · Runtime tested at `f4933ff43`.
+
 **Proposed against `refactor/authority-delegation-delivery` at `66ca376cf`.** This is a design, not a record of shipped behavior. Source links point into this checkout. Line numbers describe that commit. It supersedes the remaining implementation sequence in the [original design](authority-and-delegation-design.md#implementation-boundaries-and-retirement). See also [result identity](work-product-lifecycle-design.md#store-identity-once) and the [live trials](authority-delegation-trial-results.md).
 
 **The change worth making** is to stop different callers reconstructing the same business decision from different evidence. Today the scheduler knows how to serialize a task, but a delegate can return to an agent with no task. A worker can be authenticated before its execution is revoked. A decision can take a different path depending on the tool. A product's external identifier determines what its author can do. A new class around each of those checks would leave the contradictions intact.
