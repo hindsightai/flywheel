@@ -692,6 +692,33 @@ export function createTaskService(deps: TaskServiceDeps) {
     await record(tx, companyId, taskId, actor, { kind: "status_changed", data: { before: "blocked", after: "todo" } });
   }
 
+  // All callers hold the task lock. Only an explicit patch advances ordinary
+  // production. A send-back abandons the step and an approved dispatch already
+  // owns its consent, so neither may open another hold.
+  async function prepareCloseWithin(tx: Executor, task: repo.TaskRow, actor: RequestActor,
+    route: {kind:"patch"; patch: TaskPatch} | {kind:"approved" | "sendBack" | "internal"}) {
+    const {companyId, id} = task;
+    await assertNoOutstandingReturns(tx,task);
+    const patch = route.kind === "patch" ? route.patch : undefined;
+    const source = patch?.requiredSource === undefined ? task.requiredSource : patch.requiredSource;
+    await requireResearchRead(tx, {...task, requiredSource:source}, deps.researchPermissions?.current);
+    if (patch) {
+      const [pending] = await tx.select({ id: workProductLookbacks.workProductId }).from(workProductLookbacks)
+        .where(and(eq(workProductLookbacks.companyId, companyId), eq(workProductLookbacks.leadTaskId, id), isNull(workProductLookbacks.disposition)));
+      if (pending) throw new ConflictError(actor.kind === "agent" ? "Use complete_lookback to finish the review." : "The assigned lead must finish this review. You can cancel it to skip the lookback.", { code: "lookback_pending", taskId: id });
+      const noFile = await fileRefusal(tx, task, actor);
+      if (noFile) throw new ConflictError(noFile, { code: "nothing_handed_over", taskId: id });
+      const noNext = await nextTaskRefusal(tx, task);
+      if (noNext && (actor.kind === "agent" || !noNext.owned)) throw new ConflictError(noNext.sentence, { code: "next_task_not_written", taskId: id, workProductId: noNext.workProductId, stageKey: noNext.stageKey, stageName: noNext.stageName });
+      if (noNext) return {kind:"next", message: await deps.moves.askForNextTaskOfTaskWithin(tx,task,actor)} as const;
+    }
+    if (route.kind !== "sendBack") await refuseUnansweredCheckpoint(tx,companyId,task,actor);
+    const checksPassed = patch ? await assertDoneAllowed(tx,companyId,task,actor) : false;
+    const held = (patch || route.kind === "internal") && deps.holds
+      ? await deps.holds.guardTaskWithin(tx,companyId,task,actor,patch?.reviewOffer) : null;
+    return {kind:"ready", checksPassed, held} as const;
+  }
+
   /**
    * Part 3, Task 3.3: the held task is done, with its resolution, on the caller's transaction. Its done moves the
    * work product out (spec 2026-11-03, rule 7).
@@ -702,12 +729,10 @@ export function createTaskService(deps: TaskServiceDeps) {
   async function sendOutWithin(tx: Executor, companyId: string, taskId: string, resolution: string, by: Actor, winningInteractionId?: string): Promise<void> {
     const current = await repo.lockTask(tx, companyId, taskId);
     if (!current) throw new NotFoundError("Task not found", { companyId, taskId });
-    await assertNoOutstandingReturns(tx, current);
     if (current.status === "done") throw new ConflictError("That task is already done", { taskId });
     if (current.status === "cancelled") throw new ConflictError("That task was cancelled, so it does not go out", { taskId });
     // An approval on a preview also lands here, and that work has not gone out. So the mark asks where the done leads.
-    await requireResearchRead(tx, current, deps.researchPermissions?.current);
-    await refuseUnansweredCheckpoint(tx, companyId, current, by);
+    await prepareCloseWithin(tx, current, by, { kind:"approved" });
     const goesOut = await wouldSendOut(tx, current);
     const updated = await repo.updateTask(tx, companyId, taskId, { status: "done", completedAt: new Date(), resolution: current.resolution ?? resolution, waitingOn: null, waitingSince: null });
     if (!updated) throw new NotFoundError("Task not found", { companyId, taskId });
@@ -726,16 +751,10 @@ export function createTaskService(deps: TaskServiceDeps) {
   async function doneWithin(tx: Executor, companyId: string, taskId: string, resolution: string, by: Actor, options: { sentBack?: boolean; winningInteractionId?: string } = {}): Promise<boolean> {
     const current = await repo.lockTask(tx, companyId, taskId);
     if (!current || isClosed(current.status)) return false;
-    await assertNoOutstandingReturns(tx, current);
-    await requireResearchRead(tx, current, deps.researchPermissions?.current);
-    // A send-back finishes the task that sent the work back. That is not the end of a step, so no checkpoint is owed.
-    if (!options.sentBack) await refuseUnansweredCheckpoint(tx, companyId, current, by);
-    if (!options.sentBack && deps.holds) {
-      const held = await deps.holds.guardTaskWithin(tx, companyId, current, by);
-      if (held) {
-        await repo.updateTask(tx, companyId, taskId, { status: "in_review" });
-        return true;
-      }
+    const close = await prepareCloseWithin(tx, current, by, { kind: options.sentBack ? "sendBack" : "internal" });
+    if (close.kind === "ready" && close.held) {
+      await repo.updateTask(tx, companyId, taskId, { status: "in_review" });
+      return true;
     }
     const updated = await repo.updateTask(tx, companyId, taskId, { status: "done", completedAt: new Date(), resolution: current.resolution ?? resolution, waitingOn: null, waitingSince: null });
     if (!updated) return false;
@@ -1284,7 +1303,6 @@ export function createTaskService(deps: TaskServiceDeps) {
         await authorizeMutation(tx, actor, { companyId, taskIds: [id, patch.parentTaskId], standing: true, lockCompany: changingParent });
         const asked = await repo.findTask(tx, companyId, id);
         if (!asked) throw new NotFoundError("Task not found", { companyId, taskId: id });
-        if (patch.status === "done" && asked.status !== "done") await assertNoOutstandingReturns(tx, asked);
         const reopening = isClosed(asked.status) && patch.status !== undefined && !isClosed(patch.status);
         if (reopening && patch.returnMode === undefined && patch.parentTaskId === undefined) await prepareReopen(tx, asked, actor);
         // A parallel reviewer can have read "done" before another review
@@ -1319,34 +1337,16 @@ export function createTaskService(deps: TaskServiceDeps) {
         if (actor.kind === "agent" && patch.status === "in_review" && asked.status !== "in_review" && !options.reviewRequest) {
           throw new ConflictError(IN_REVIEW_BY_HAND, { code: "in_review_by_hand", taskId: id });
         }
+        let checksPassed = false;
         if (patch.status === "done" && asked.status !== "done") {
-          await requireResearchRead(tx, { ...asked, requiredSource: patch.requiredSource === undefined ? asked.requiredSource : patch.requiredSource }, deps.researchPermissions?.current);
-          const [pending] = await tx.select({ id: workProductLookbacks.workProductId }).from(workProductLookbacks)
-            .where(and(eq(workProductLookbacks.companyId, companyId), eq(workProductLookbacks.leadTaskId, id), isNull(workProductLookbacks.disposition)));
-          if (pending) throw new ConflictError(actor.kind === "agent" ? "Use complete_lookback to finish the review." : "The assigned lead must finish this review. You can cancel it to skip the lookback.", { code: "lookback_pending", taskId: id });
-        }
-        // A done needs its handed-over file. This comes before any hold.
-        if (patch.status === "done" && asked.status !== "done") {
-          const noFile = await fileRefusal(tx, asked, actor);
-          if (noFile) throw new ConflictError(noFile, { code: "nothing_handed_over", taskId: id });
-        }
-        // The task of the next stage comes before the done. This is before any hold, so a person is asked only when that task exists.
-        if (patch.status === "done" && asked.status !== "done") {
-          const noNext = await nextTaskRefusal(tx, asked);
-          if (noNext && (actor.kind === "agent" || !noNext.owned)) throw new ConflictError(noNext.sentence, { code: "next_task_not_written", taskId: id, workProductId: noNext.workProductId, stageKey: noNext.stageKey, stageName: noNext.stageName });
-          // A person gets no dialog. The task stays open, and the server asks its agent for the task of the next stage.
-          if (noNext) {
-            askedOwner = await deps.moves.askForNextTaskOfTaskWithin(tx, asked, actor);
+          const close = await prepareCloseWithin(tx, current, actor, { kind:"patch", patch });
+          if (close.kind === "next") {
+            askedOwner = close.message;
             patch = { ...patch, status: asked.status };
+          } else {
+            checksPassed = close.checksPassed;
+            held = close.held;
           }
-        }
-        // Part 3: a step whose checkpoint the boss has not answered is not done. This comes before any hold, so the boss
-        // is never asked to approve a done that would then fail.
-        if (patch.status === "done" && asked.status !== "done") await refuseUnansweredCheckpoint(tx, companyId, asked, actor);
-        // Plan Part F: a reviewer's done needs a passed answer for each check, and no done moves on a version that failed one.
-        const checksPassed = patch.status === "done" && asked.status !== "done" ? await assertDoneAllowed(tx, companyId, asked, actor) : false;
-        if (patch.status === "done" && asked.status !== "done" && deps.holds) {
-          held = await deps.holds.guardTaskWithin(tx, companyId, current, actor, patch.reviewOffer);
           if (held?.preparation) {
             if (actor.kind === "agent") await deps.wakes.enqueue(tx, { companyId, agentId: actor.id, taskId: id, reason: "continuation",
               detail: `prepare-review:${held.ruleId}:${held.preparation.revisionId ?? "first"}`, requestedBy: actor,
