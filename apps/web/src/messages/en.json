@@ -915,6 +915,7 @@
       "priority_changed": "changed the priority",
       "assigned": "changed the assignee",
       "project_changed": "changed the project",
+      "assignment_direction": "updated the assignment",
       "parent_changed": "changed the parent task",
       "relation_added": "added a relation",
       "relation_removed": "removed a relation",
