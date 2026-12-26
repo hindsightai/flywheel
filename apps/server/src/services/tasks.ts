@@ -645,9 +645,9 @@ export function createTaskService(deps: TaskServiceDeps) {
     const open = await relations.listOpenBlockersForTask(tx, companyId, taskId);
     const agentId = blocked.assigneeKind === "agent" ? blocked.assigneeId : null;
     if (open.length) {
-      const owner = agentId && await findAgent(tx, companyId, agentId);
+      const owner = closed && agentId ? await findAgent(tx, companyId, agentId) : null;
       await deps.blockers.block(tx, { companyId, taskId, cause: "dependency",
-        params: { agent: owner ? owner.name : "The agent", blocker: open.map(b => b.identifier).join(", ") } });
+        params: { ...(closed ? { agent: owner?.name ?? "The agent" } : blocked.blockedReasonParams), blocker: open.map(b => b.identifier).join(", ") } });
       return false;
     }
     const held = await deps.governance.release(tx, { companyId, taskId, codes: closed ? REVISION_WAIT_CODES : ["dependency"],
