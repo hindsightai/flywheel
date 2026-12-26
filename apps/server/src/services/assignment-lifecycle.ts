@@ -1,6 +1,5 @@
 import type { DeliveryAction, DeliverySpecV1, RunMarks } from "@hindsightai/shared";
-import type { SpecRecord } from "../repos/assignment-review";
-import type { ReviewRecord } from "../repos/assignment-review";
+import type { SpecRecord, ReviewRecord } from "../repos/assignment-review";
 
 type Snapshot = Pick<ReviewRecord, "checkpoint" | "attempt" | "direction" | "snapshot" | "specRevisionId" | "inventory">;
 

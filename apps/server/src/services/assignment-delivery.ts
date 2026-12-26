@@ -1,37 +1,32 @@
-import { findRunById, listRecentRunsForTask, mergeMarks } from "../repos/runs";
-import { evaluate, transition } from "./assignment-lifecycle";
-import type { DeliveryAction } from "@hindsightai/shared";
-import type { SpecRecord, ReviewRecord } from "../repos/assignment-review";
-import type { AgentApiServiceDeps, BoundAgent } from "./agent-api";
-import type { resolveProducer } from "./result-writer";
-import { ValidationError } from "../errors";
-import { notifyDeliveryGap } from "./delivery-receipt";
-import { usesDelivery } from "../repos/assignment-origin";
-import { deliveryOrigin } from "../repos/assignment-origin";
-import { findTask, lockTask } from "../repos/tasks";
-import { classifyExecution } from "../runtime/execution-policy";
-import { producerOf, sourceIds, validateSources } from "../repos/task-results";
-import { deliveryThread, type Released, notifyDelivery } from "./delivery-receipt";
-import type { StageMoves } from "./stage-moves";
-import type { RequestActor } from "../auth/current-actor";
-import { listOpenBlockersForTask } from "../repos/task-relations";
-import { SPEC, REVIEW, readSpec, readReview, readHandoffSpec, outsideDeliveryRecords } from "../repos/assignment-review";
-import { taskActivity, agents, routines, routineTriggers, teams, deliverableTypes, businessFunctions, documentRevisions, workProductLookbacks, tasks } from "@hindsightai/db";
-import { isNotNull, ne, desc, inArray, isNull, or } from "drizzle-orm";
-import { actionableTurns, assignmentRequirements, recordTurnEffect } from "../repos/assignment-replies";
-
-import { mailRecipient } from "../repos/mail-recipient";
 import { createHash } from "node:crypto";
-import { and, eq, asc, sql, notExists } from "drizzle-orm";
-import { taskResults as bindings, workProductRevisionSources as edges, requestReviewObligations as gates, documents, workProducts, artifacts, assets, type Executor } from "@hindsightai/db";
-import type { DeliverySpecV1 } from "@hindsightai/shared";
-import { ConflictError } from "../errors";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, notExists, or, sql } from "drizzle-orm";
+import {
+  agents, artifacts, assets, businessFunctions, deliverableTypes, documentRevisions, documents,
+  requestReviewObligations as gates, routines, routineTriggers, taskActivity, taskResults as bindings,
+  tasks, teams, workProductLookbacks, workProductRevisionSources as edges, workProducts, type Executor,
+} from "@hindsightai/db";
+import type { DeliveryAction, DeliverySpecV1 } from "@hindsightai/shared";
+import type { RequestActor } from "../auth/current-actor";
+import { ConflictError, ValidationError } from "../errors";
+import { deliveryOrigin, usesDelivery } from "../repos/assignment-origin";
+import { actionableTurns, assignmentRequirements, recordTurnEffect } from "../repos/assignment-replies";
+import {
+  SPEC, REVIEW, readSpec, readReview, readHandoffSpec, outsideDeliveryRecords, type ReviewRecord, type SpecRecord,
+} from "../repos/assignment-review";
 import { findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
-import type { TaskRow } from "../repos/tasks";
+import { mailRecipient } from "../repos/mail-recipient";
+import { findRunById, listRecentRunsForTask, mergeMarks } from "../repos/runs";
+import { listOpenBlockersForTask } from "../repos/task-relations";
+import { producerOf, validateSources } from "../repos/task-results";
+import { findTask, lockTask, type TaskRow } from "../repos/tasks";
+import { classifyExecution } from "../runtime/execution-policy";
+import { evaluate, transition } from "./assignment-lifecycle";
+import { deliveryThread, notifyDelivery, notifyDeliveryGap, type Released } from "./delivery-receipt";
+import type { DocumentService } from "./documents";
+import type { StageMoves } from "./stage-moves";
+import type { WakeService } from "./wakes";
 
-
-
-export const digest = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
+const digest = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
 
 export async function executionForTask(db: Executor, companyId: string, taskId: string, loaded?: TaskRow, runId?: string) {
   const origin = await deliveryOrigin(db, companyId, taskId);
@@ -114,39 +109,51 @@ export async function deliveryInventory(tx: Executor, task: TaskRow, lock = fals
       eq(workProducts.companyId, task.companyId)))
     .where(and(eq(bindings.companyId, task.companyId), eq(bindings.taskId, task.id))).orderBy(asc(workProducts.id));
   const products = await (lock ? query.for("update") : query);
+  // Read headers together after locking the bindings. A task with many results
+  // should not load every document body just to render Home or select a run.
+  const headers = products.length ? await tx.select({
+    product: bindings.workProductId, doc: documents.id, current: documents.currentRevisionId,
+    rev: { id: documentRevisions.id, documentId: documentRevisions.documentId,
+      mediaArtifactId: documentRevisions.mediaArtifactId, hasText: sql<boolean>`${documentRevisions.body} ~ '[^[:space:]]'` },
+    asset: {assetId: assets.id, sha256: assets.sha256, filename: assets.originalFilename, contentType: assets.contentType},
+    gate: sql<boolean>`exists(select 1 from ${gates} g where g.company_id = ${task.companyId}
+      and g.work_product_id = ${bindings.workProductId} and g.revision_id = ${documentRevisions.id}
+      and g.status in ('ready','approved','revising'))`,
+    sources: sql<string[]>`array(select e.source_revision_id from ${edges} e where e.company_id = ${task.companyId}
+      and e.output_revision_id = ${documentRevisions.id} order by e.ordinal)`,
+  }).from(bindings)
+    .leftJoin(documents,and(eq(documents.companyId,task.companyId),eq(documents.ownerKind,"work_product"),
+      eq(documents.ownerId,bindings.workProductId),eq(documents.key,"deliverable")))
+    .leftJoin(documentRevisions,and(eq(documentRevisions.companyId,task.companyId),
+      eq(documentRevisions.id,sql`coalesce(${bindings.referencedRevisionId},${documents.currentRevisionId})`)))
+    .leftJoin(artifacts,and(eq(artifacts.id,documentRevisions.mediaArtifactId),eq(artifacts.workProductId,bindings.workProductId)))
+    .leftJoin(assets,and(eq(assets.id,artifacts.assetId),eq(assets.companyId,task.companyId)))
+    .where(and(eq(bindings.companyId,task.companyId),eq(bindings.taskId,task.id))) : [];
+  const byProduct = new Map(headers.map(h => [h.product, h]));
   const items = [];
   for (const { product, requiredMedia, binding } of products) {
     const key = binding.resultKey;
     const reference = binding.bindingKind === "reference";
     if (product.businessFunctionId !== task.businessFunctionId || (!reference && product.createdByTaskId !== task.id))
       throw new ConflictError("Result belongs to another assignment.");
-    const doc = await findDocumentByOwnerKey(tx, task.companyId, "work_product", product.id, "deliverable");
-    const id = binding.referencedRevisionId ?? doc?.currentRevisionId;
-    const rev = id ? await findRevisionById(tx, task.companyId, id) : null;
-    if (rev && rev.documentId !== doc?.id) throw new ConflictError("Result revision belongs to another document.");
-    const [gate] = id ? await tx.select({ id: gates.threadId }).from(gates).where(and(eq(gates.companyId, task.companyId),
-      eq(gates.workProductId, product.id), eq(gates.revisionId, id), inArray(gates.status, ["ready", "approved", "revising"]))) : [];
+    const header = byProduct.get(product.id);
+    if (!header) throw new ConflictError("Result changed. Refresh the delivery.");
+    const {rev,asset,gate,current,doc,sources} = header;
+    const id = binding.referencedRevisionId ?? current ?? undefined;
+    if (rev && rev.documentId !== doc) throw new ConflictError("Result revision belongs to another document.");
     const visible = !gate && !product.stopReason && !product.sentOutAt && !product.finalPolicyId && !product.deliveryAuthorization;
     if (reference && (!visible || !rev || product.approvedRevisionId !== id || !product.closedAt))
       throw new ConflictError("Referenced result changed. Refresh the delivery.");
-    const [asset] = rev?.mediaArtifactId
-      ? await tx
-          .select({ assetId: assets.id, sha256: assets.sha256, filename: assets.originalFilename, contentType: assets.contentType })
-          .from(artifacts)
-          .innerJoin(assets, eq(assets.id, artifacts.assetId))
-          .where(and(eq(artifacts.id, rev.mediaArtifactId), eq(artifacts.workProductId, product.id), eq(assets.companyId, task.companyId)))
-      : [];
-
     const file = asset && { assetId: asset.assetId, sha256: asset.sha256, filename: asset.filename };
     const matches = !requiredMedia || (!!asset && (requiredMedia === "file" || asset.contentType.startsWith(requiredMedia + "/")));
     items.push({
       key, reference, producerTaskId: product.createdByTaskId, visible, changed: product.approvedRevisionId !== id, mediaArtifactId: rev?.mediaArtifactId ?? null,
-      sourceRevisionIds: id ? await sourceIds(tx, task.companyId, id) : [],
+      sourceRevisionIds: sources,
       title: product.title,
       workProductId: product.id,
       revisionId: rev?.id ?? null,
       file: file ?? null,
-      readable: matches && !!rev && (rev.mediaArtifactId ? !!file : !!rev.body.trim()),
+      readable: matches && !!rev && (rev.mediaArtifactId ? !!file : rev.hasText),
       stopped: !!product.stopReason,
       closed: !!product.closedAt,
     });
@@ -193,7 +200,7 @@ async function verifyOperations(tx: Executor, task: TaskRow, spec: DeliverySpecV
   }
 }
 
-export async function inspectDelivery(tx: Executor, task: TaskRow, inventory: Awaited<ReturnType<typeof deliveryInventory>>) {
+async function inspectDelivery(tx: Executor, task: TaskRow, inventory: Awaited<ReturnType<typeof deliveryInventory>>) {
   const { spec, items, revisionId } = inventory;
   if (!spec || !revisionId) throw new ConflictError("Missing delivery specification.");
   await verifyOperations(tx, task, spec);
@@ -353,8 +360,10 @@ export async function assignmentType(tx: Executor, companyId: string, functionId
 }
 
 type Save = Extract<DeliveryAction, { action: "save_work_product" }>;
-type Target = Awaited<ReturnType<typeof resolveProducer>>;
-type Ports = Pick<AgentApiServiceDeps, "documents" | "wakes"> & {
+type Target = Pick<typeof workProducts.$inferSelect, "id" | "title" | "finalPolicyId" | "closedAt">;
+type Ports = {
+  documents: Pick<DocumentService,"upsertWithin">;
+  wakes: Pick<WakeService,"enqueue">;
   file: { asText(): string | undefined | null } | null;
   slug: string;
   copy(id: string, filename: string | null, sha: string): Promise<{ path: string }>;
@@ -363,7 +372,7 @@ type Ports = Pick<AgentApiServiceDeps, "documents" | "wakes"> & {
 };
 
 // The caller owns the mutation transaction, task lock, authority and workspace.
-export async function applyWithin(tx: Executor, task: TaskRow, p: BoundAgent, command: DeliveryAction, deps: Ports) {
+export async function applyWithin(tx: Executor, task: TaskRow, p: { companyId:string; agentId:string; runId:string }, command: DeliveryAction, deps: Ports) {
   const taskId = task.id;
   const functionId = task.businessFunctionId!;
   const by = { kind: "agent" as const, id: p.agentId, runId: p.runId };
