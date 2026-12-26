@@ -281,28 +281,17 @@ async function deliveryFacts(tx: Executor, task: TaskRow, [data, priorSpec]: Awa
 }
 
 export async function resultOrigin(tx: Executor, work: typeof workProducts.$inferSelect) {
-  if (!work.createdByTaskId || (await producerOf(tx, work.companyId, work.id))?.mode !== "assignment") return undefined;
-  const [task] = await tx
-    .select()
-    .from(tasks)
-    .where(
-      and(
-        eq(tasks.id, work.createdByTaskId),
-        eq(tasks.companyId, work.companyId),
-        eq(tasks.businessFunctionId, work.businessFunctionId),
-        isNull(tasks.conversationAgentId),
-        isNull(mailRecipient),
-      ),
-    );
-  if (!task) return undefined;
+  const producer = work.createdByTaskId && await producerOf(tx, work.companyId, work.id);
+  if (!producer || producer.mode !== "assignment" || !producer.publicIdentifier ||
+      producer.taskId !== work.createdByTaskId || producer.functionId !== work.businessFunctionId) return undefined;
   const id = work.approvedRevisionId ?? (await findDocumentByOwnerKey(tx, work.companyId, "work_product", work.id, "deliverable"))?.currentRevisionId;
   const sources = id ? await tx.select({ id: documents.id, title: documents.title }).from(edges)
-    .innerJoin(documentRevisions, and(eq(documentRevisions.id, edges.sourceRevisionId), eq(documentRevisions.companyId, task.companyId)))
+    .innerJoin(documentRevisions, and(eq(documentRevisions.id, edges.sourceRevisionId), eq(documentRevisions.companyId, work.companyId)))
     .innerJoin(documents, eq(documents.id, documentRevisions.documentId))
-    .where(and(eq(edges.companyId, task.companyId), eq(edges.outputRevisionId, id), eq(documents.companyId, task.companyId),
-      eq(documents.ownerKind, "task"), eq(documents.ownerId, task.id), outsideDeliveryRecords))
+    .where(and(eq(edges.companyId, work.companyId), eq(edges.outputRevisionId, id), eq(documents.companyId, work.companyId),
+      eq(documents.ownerKind, "task"), eq(documents.ownerId, producer.taskId), outsideDeliveryRecords))
     .orderBy(asc(edges.ordinal)) : [];
-  return { identifier: task.identifier, sources };
+  return { identifier: producer.publicIdentifier, sources };
 }
 
 // Only accepted team findings. A function moved to another team cannot inherit its old reports.
