@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, notExists, or, sql } from "drizzle-orm";
 import {
-  agents, artifacts, assets, businessFunctions, deliverableTypes, documentRevisions, documents,
+  agents, artifacts, assets, runs, agentWakeupRequests, businessFunctions, deliverableTypes, documentRevisions, documents,
   requestReviewObligations as gates, routines, routineTriggers, taskActivity, taskResults as bindings,
   tasks, teams, workProductLookbacks, workProductRevisionSources as edges, workProducts, type Executor,
 } from "@hindsightai/db";
@@ -9,18 +9,18 @@ import type { DeliveryAction, DeliverySpecV1 } from "@hindsightai/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, ValidationError } from "../errors";
 import { deliveryOrigin, usesDelivery } from "../repos/assignment-origin";
-import { actionableTurns, assignmentRequirements, recordTurnEffect } from "../repos/assignment-replies";
+import { loadTurnFacts } from "../repos/assignment-replies";
 import {
   SPEC, REVIEW, readSpec, readReview, readHandoffSpec, outsideDeliveryRecords, type ReviewRecord, type SpecRecord,
 } from "../repos/assignment-review";
 import { findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
 import { mailRecipient } from "../repos/mail-recipient";
-import { findRunById, listRecentRunsForTask, mergeMarks } from "../repos/runs";
+import { findRunById, mergeMarks } from "../repos/runs";
 import { listOpenBlockersForTask } from "../repos/task-relations";
 import { producerOf, validateSources } from "../repos/task-results";
 import { findTask, lockTask, type TaskRow } from "../repos/tasks";
 import { classifyExecution } from "../runtime/execution-policy";
-import { evaluate, transition } from "./assignment-lifecycle";
+import { deliveryState, deliveryTransition, projectTurns, continuation, type TurnEvent } from "./assignment-lifecycle";
 import { deliveryThread, notifyDelivery, notifyDeliveryGap, type Released } from "./delivery-receipt";
 import type { DocumentService } from "./documents";
 import type { StageMoves } from "./stage-moves";
@@ -71,14 +71,16 @@ export async function finishAssignment(tx: Executor, task: TaskRow, actor: Reque
 async function prepareDelivery(tx: Executor, task: TaskRow, openFile?: (id: string) => Promise<ReadableStream<Uint8Array>>) {
   const reviewed = !!(await usesDelivery(tx, task.companyId, task.id));
   if (!reviewed && !(await taskResults(tx, task)).length) return null;
-  const inventory = await deliveryInventory(tx, task, true);
+  const loaded = await loadInventory(tx, task, true);
+  const [inventory] = loaded;
   const results = inventory.items.filter(item => !item.stopped && (reviewed || !item.closed || item.changed));
   if (!reviewed && !results.length) return null;
   if (results.some(item => !item.readable)) throw new ConflictError("Save each result in the required format before finishing.");
   if (reviewed) {
-    const { facts } = await deliveryFacts(tx, task, inventory);
-    const result = transition(facts, null, { action: "finish" });
+    const { facts } = await deliveryFacts(tx, task, loaded);
+    const result = deliveryTransition(facts, null, { action: "finish" });
     if (result.kind === "deny") throw new ConflictError(result.reason);
+    if (result.kind !== "finish") throw new ConflictError("Delivery cannot finish.");
     await inspectDelivery(tx, task, inventory);
   }
   for (const item of results) {
@@ -101,6 +103,10 @@ async function prepareDelivery(tx: Executor, task: TaskRow, openFile?: (id: stri
 }
 
 export async function deliveryInventory(tx: Executor, task: TaskRow, lock = false) {
+  return (await loadInventory(tx, task, lock))[0];
+}
+
+async function loadInventory(tx: Executor, task: TaskRow, lock = false) {
   const record = await readSpec(tx, task);
   const spec = record?.value.spec;
   const query = tx.select({ product: workProducts, binding: bindings,
@@ -158,7 +164,7 @@ export async function deliveryInventory(tx: Executor, task: TaskRow, lock = fals
       closed: !!product.closedAt,
     });
   }
-  return {
+  const inventory = {
     untracked: (await tx.select({ id: workProducts.id }).from(workProducts).where(and(
       eq(workProducts.companyId, task.companyId), eq(workProducts.createdByTaskId, task.id), isNull(workProducts.stopReason),
       notExists(tx.select({ key: bindings.resultKey }).from(bindings).where(and(eq(bindings.companyId, task.companyId),
@@ -167,6 +173,7 @@ export async function deliveryInventory(tx: Executor, task: TaskRow, lock = fals
     revisionId: record?.revisionId ?? null,
     items,
   };
+  return [inventory, record?.value] as const;
 }
 
 // Check live state at submission, acceptance and closure. A charter or proposed schedule is not execution.
@@ -226,18 +233,22 @@ async function inspectDelivery(tx: Executor, task: TaskRow, inventory: Awaited<R
       throw new ConflictError("Account for or stop the superseded draft: " + item.key);
 }
 
-type Inventory = Awaited<ReturnType<typeof deliveryInventory>>;
-
-export async function readState(tx: Executor, task: TaskRow) {
-  const inventory = await deliveryInventory(tx,task);
-  const { facts } = await deliveryFacts(tx,task,inventory);
-  const { phase, duty, generation, pending, blocked } = evaluate(facts);
-  return { phase, duty, generation, pending, blocked, direction: facts.current.direction, inventory };
+export async function assignmentTurns(tx: Executor, task: TaskRow) {
+  const {sources, history, changes, attempt, direction} = await loadTurnFacts(tx, task);
+  return { ...projectTurns(sources, history, attempt), history, direction, changes, attempt:attempt?.id, since:attempt?.at };
 }
 
-async function deliveryFacts(tx: Executor, task: TaskRow, data: Inventory) {
+export async function readState(tx: Executor, task: TaskRow) {
+  const loaded = await loadInventory(tx, task);
+  const { facts, turns } = await deliveryFacts(tx, task, loaded);
+  const { phase, duty, generation, pending, blocked } = deliveryState(facts);
+  return { phase, duty, generation, pending, blocked, followUp: turns.exhausted ? turns.head : undefined, direction: facts.current.direction, inventory: loaded[0] };
+}
+
+async function deliveryFacts(tx: Executor, task: TaskRow, [data, priorSpec]: Awaited<ReturnType<typeof loadInventory>>) {
   const previous = (await readReview(tx, task))?.value ?? null;
-  const {direction, pending, changes, attempt} = await assignmentRequirements(tx,task);
+  const turns = await assignmentTurns(tx,task);
+  const {direction, pending, changes, attempt} = turns;
   const checkpoint = changes.at(-1)?.id;
   const current = {
     direction, ...(checkpoint && {checkpoint}), ...(attempt && {attempt}), snapshot: digest([direction, data]), specRevisionId: data.revisionId ?? "",
@@ -250,11 +261,10 @@ async function deliveryFacts(tx: Executor, task: TaskRow, data: Inventory) {
   const amended = changes.slice(boundary + 1).map(e => e.data.productIds as string[] | undefined);
   const frozen = previous && previous.specRevisionId !== data.revisionId
     ? await readHandoffSpec(tx,task,previous.specRevisionId) : data.spec;
-  const facts = { previous, current, frozen, spec: data.spec, pending: pending.length,
+  const facts = { previous, current, frozen, priorSpec, spec: data.spec, pending,
     scoped: previous && previous.attempt === attempt && amended.length && amended.every(ids => ids?.length)
       ? amended.flatMap(ids => ids!) : undefined };
-  const pendingTurns = actionableTurns(pending,task.id);
-  return { facts, pendingTurns };
+  return { facts, turns, pendingTurns: turns.actionable(task.id) };
 }
 
 export async function resultOrigin(tx: Executor, work: typeof workProducts.$inferSelect) {
@@ -376,29 +386,32 @@ export async function applyWithin(tx: Executor, task: TaskRow, p: { companyId:st
   const taskId = task.id;
   const functionId = task.businessFunctionId!;
   const by = { kind: "agent" as const, id: p.agentId, runId: p.runId };
-  const inventory = await deliveryInventory(tx, task, true);
-  const { facts, pendingTurns } = await deliveryFacts(tx, task, inventory);
+  const loaded = await loadInventory(tx, task, true);
+  const [inventory] = loaded;
+  const { facts, pendingTurns } = await deliveryFacts(tx, task, loaded);
   const duty = (await findRunById(tx,p.runId))?.marks.assignment;
-  const priorSpec = command.action === "set_delivery_spec" ? (await readSpec(tx, task))?.value : undefined;
-  const result = transition({ ...facts, priorSpec }, { runId: p.runId, duty }, command);
-  if (result.kind === "deny") throw new ConflictError(result.reason);
-  if (result.kind === "replay") return result.receipt;
+  const result = deliveryTransition(facts, { runId: p.runId, duty }, command);
 
-  const persist = async (review: ReviewRecord) => {
-    await deps.documents.upsertWithin(
+  const persist = async (...[key, record]: [typeof REVIEW, ReviewRecord] | [typeof SPEC, SpecRecord]) => {
+    if (key === SPEC) {
+      for (const output of record.spec.outputs)
+        await validateSources(tx, p.companyId, taskId, output.sourceRevisionIds);
+    }
+    const { row } = await deps.documents.upsertWithin(
       tx,
       p.companyId,
       {
         ownerKind: "task",
         ownerId: taskId,
-        key: REVIEW,
-        title: "Delivery review",
-        body: JSON.stringify(review),
-        summary: review.assessment ?? "Review requested",
+        key,
+        title: key === SPEC ? "Delivery specification" : "Delivery review",
+        body: JSON.stringify(record),
+        summary: key === SPEC ? record.reason : record.assessment ?? "Review requested",
       },
       by,
       { taskId, deliveryRecord: true },
     );
+    return { revisionId: row.currentRevisionId };
   };
   const wake = async (detail: string) => {
     const outcome = await deps.wakes.enqueue(tx, {
@@ -414,71 +427,64 @@ export async function applyWithin(tx: Executor, task: TaskRow, p: { companyId:st
     if (outcome.kind === "refused") throw new ConflictError("Could not start the next session: " + outcome.reason);
   };
 
-  if (result.kind === "read") {
-    if (result.updated) await persist(result.updated);
-    if (!result.item) return { ...inventory, pendingTurns, pending: facts.pending, review: result.review, priorFindings: await priorFindings(tx, p.companyId, functionId) };
-    const item = inventory.items.find(i => i.workProductId === result.item!.workProductId)!;
-    const revision = item.revisionId && await findRevisionById(tx, p.companyId, item.revisionId);
-    if (!revision) throw new ConflictError("No saved item with that key.");
-    const copy = item.file ? await deps.copy(item.file.assetId, item.file.filename, item.file.sha256) : null;
-    return { ...item, body: revision.body, path: copy?.path ?? null };
-  }
-  if (result.kind === "record") {
-    if (result.effect === "review" || result.effect === "none") await inspectDelivery(tx,task,inventory);
-    await persist(result.review);
-    const { receipt } = result;
-    if (result.effect !== "none") {
-      if (result.effect === "gap") await notifyDeliveryGap(tx,task,result.review.assessment!);
-      else await wake("delivery-" + result.effect + ":" + taskId + ":" + receipt.generation);
-      await mergeMarks(tx,p.runId,{ deliveryHandedOff: true });
+  switch (result.kind) {
+    case "deny": throw new ConflictError(result.reason);
+    case "replay": return result.receipt;
+    case "finish": throw new ConflictError("Finish through the task transaction.");
+    case "read": {
+      if (result.updated) await persist(REVIEW, result.updated);
+      if (!result.item) return { ...inventory, pendingTurns, pending: facts.pending, review: result.review, priorFindings: await priorFindings(tx, p.companyId, functionId) };
+      const item = inventory.items.find(i => i.workProductId === result.item!.workProductId)!;
+      const revision = item.revisionId && await findRevisionById(tx, p.companyId, item.revisionId);
+      if (!revision) throw new ConflictError("No saved item with that key.");
+      const copy = item.file ? await deps.copy(item.file.assetId, item.file.filename, item.file.sha256) : null;
+      return { ...item, body: revision.body, path: copy?.path ?? null };
     }
-    return receipt;
+    case "accept":
+      await inspectDelivery(tx, task, inventory);
+      await persist(REVIEW, result.review);
+      return result.receipt;
+    case "request":
+    case "correction":
+    case "gap": {
+      if (result.kind === "request") await inspectDelivery(tx, task, inventory);
+      await persist(REVIEW, result.review);
+      if (result.kind === "gap") await notifyDeliveryGap(tx, task, result.review.assessment!);
+      else await wake(`delivery-${result.kind === "request" ? "review" : "correction"}:${taskId}:${result.receipt.generation}`);
+      await mergeMarks(tx, p.runId, { deliveryHandedOff: true });
+      return result.receipt;
+    }
+    case "spec": return persist(SPEC, result.value);
+    case "save": {
+      const { input } = result;
+      const { file } = deps;
+      const type = await assignmentType(tx, p.companyId, functionId);
+      if (!file && type.deliverableMedia) {
+        const media = type.deliverableMedia;
+        throw new ValidationError("This assignment requires " + (media === "file" ? "a file" : (media === "video" ? "a " : "an ") + media + " file") + ". Save it using path.");
+      }
+      if (result.initial) await persist(SPEC, result.initial);
+      const target = await deps.resolve(type.id, input.key, input.title);
+      if (target.finalPolicyId) throw new ConflictError("Use the configured review workflow.");
+      const inline = target.closedAt && !type.deliverableMedia && file ? file.asText() : input.body;
+      const receipt = await deps.write(target, { ...input, body: inline ?? input.description, declared: result.declared }, !!inline);
+      if (target.title !== input.title)
+        await tx
+          .update(workProducts)
+          .set({ title: input.title })
+          .where(and(eq(workProducts.companyId, p.companyId), eq(workProducts.id, target.id)));
+      return {
+        key: input.key,
+        workProductId: target.id,
+        revisionId: receipt.revisionId,
+        status: "in_progress",
+        url: "/c/" + deps.slug + "/work/" + target.id,
+      };
+    }
+    default:
+      result satisfies never;
+      throw new ConflictError("Invalid delivery command.");
   }
-  const setSpec = async (record: SpecRecord) => {
-    for (const output of record.spec.outputs)
-      await validateSources(tx, p.companyId, taskId, output.sourceRevisionIds);
-    const { row } = await deps.documents.upsertWithin(
-      tx,
-      p.companyId,
-      {
-        ownerKind: "task",
-        ownerId: taskId,
-        key: SPEC,
-        title: "Delivery specification",
-        body: JSON.stringify(record),
-        summary: record.reason,
-      },
-      by,
-      { taskId, deliveryRecord: true },
-    );
-    return { revisionId: row.currentRevisionId };
-  };
-  if (result.kind === "spec") return setSpec(result.value);
-  if (result.kind !== "save") throw new ConflictError("Invalid delivery command.");
-  const { input } = result;
-  const { file } = deps;
-  const type = await assignmentType(tx, p.companyId, functionId);
-  if (!file && type.deliverableMedia) {
-    const media = type.deliverableMedia;
-    throw new ValidationError("This assignment requires " + (media === "file" ? "a file" : (media === "video" ? "a " : "an ") + media + " file") + ". Save it using path.");
-  }
-  if (result.initial) await setSpec(result.initial);
-  const target = await deps.resolve(type.id, input.key, input.title);
-  if (target.finalPolicyId) throw new ConflictError("Use the configured review workflow.");
-  const inline = target.closedAt && !type.deliverableMedia && file ? file.asText() : input.body;
-  const receipt = await deps.write(target, { ...input, body: inline ?? input.description, declared: result.declared }, !!inline);
-  if (target.title !== input.title)
-    await tx
-      .update(workProducts)
-      .set({ title: input.title })
-      .where(and(eq(workProducts.companyId, p.companyId), eq(workProducts.id, target.id)));
-  return {
-    key: input.key,
-    workProductId: target.id,
-    revisionId: receipt.revisionId,
-    status: "in_progress",
-    url: "/c/" + deps.slug + "/work/" + target.id,
-  };
 }
 
 
@@ -487,30 +493,37 @@ export async function applyWithin(tx: Executor, task: TaskRow, p: { companyId:st
 export async function deferForConversation(tx: Executor, companyId: string, taskId: string, runId: string) {
   const task = await lockTask(tx,companyId,taskId);
   if (!task || task.status !== "in_progress") return false;
-  const {pending} = await assignmentRequirements(tx,task);
-  if (!pending.length || pending[0]?.thread === taskId) return false;
+  const {head} = await assignmentTurns(tx,task);
+  if (!head || head.thread === taskId) return false;
   await mergeMarks(tx,runId,{waitingForTurn:true});
   return true;
 }
 
-export async function applyTurnWithin(tx: Executor, task: TaskRow, thread: string,
-  actor: {kind:"agent"; id:string; runId:string}, response: Parameters<typeof recordTurnEffect>[4], wakes: Ports["wakes"]) {
-  const outcome = await recordTurnEffect(tx,task,thread,actor,response);
-  if (!outcome?.replyId) return outcome;
-  await continueAssignment(tx,task,actor,wakes,{...outcome,thread,direct:task.id === thread});
-  return outcome;
-}
-
-export async function continueAssignment(tx: Executor, task: TaskRow, actor: RequestActor, wakes: Ports["wakes"],
-  response: {id:string; amended:boolean; next:string | undefined; thread:string; direct:boolean}) {
-  if (!task.assigneeId || task.assigneeKind !== "agent") return;
-  const [lastRun] = response.amended ? [] : await listRecentRunsForTask(tx,task.id,1);
-  const decision = transition({action:"response", taskId:task.id, thread:response.thread, amended:response.amended, next:response.next, direct:response.direct,
-    waiting:!!lastRun?.marks.waitingForTurn, status:task.status});
-  if (decision.handoff && actor.runId) await mergeMarks(tx,actor.runId,{deliveryHandedOff:true});
-  if (decision.wake) {
-    const wake = await wakes.enqueue(tx,{companyId:task.companyId, taskId:decision.wake === "assignment" ? task.id : response.next!, agentId:task.assigneeId, reason:"scheduled",
-      detail:"response:"+response.id, forceFreshSession:true, requestedBy:actor, payload:{note:"Read the current assignment and continue."}});
-    if (wake.kind === "refused") throw new ConflictError("Could not resume assignment: "+wake.reason);
-  }
+// A wake for the thread must never consume the assignment's deferred duty.
+export async function continueAssignment(tx: Executor, task: TaskRow, actor: RequestActor | null, wakes: Ports["wakes"],
+  event: TurnEvent, eventId: string) {
+  const {companyId, id, assigneeId} = task;
+  if (!assigneeId || task.assigneeKind !== "agent" || task.status==="done" || task.status==="cancelled") return;
+  const turns = await assignmentTurns(tx,task);
+  const [duty] = await tx.select({id:runs.id,marks:runs.marks}).from(runs).where(and(
+    eq(runs.companyId,companyId),eq(runs.taskId,id),eq(runs.agentId,assigneeId),
+    sql`${runs.marks} ? 'assignment'`,turns.since ? sql`extract(epoch from ${runs.createdAt})*1000 >= ${turns.since}` : undefined))
+    .orderBy(desc(runs.createdAt),desc(runs.id)).limit(1);
+  const unblocked = event.kind==="unblock" || event.kind==="resume";
+  const stale = duty?.marks.assignment?.direction !== turns.direction;
+  if (turns.head && unblocked && duty) await mergeMarks(tx,duty.id,{waitingForTurn:true});
+  if (event.kind==="answer" && event.channel===id && event.amended && actor?.runId)
+    await mergeMarks(tx,actor.runId,{deliveryHandedOff:true});
+  const target = continuation(id,turns,event,(await listOpenBlockersForTask(tx,companyId,id)).length>0,
+    unblocked || stale || !!duty?.marks.waitingForTurn);
+  if (!target) return;
+  const covered = async () => (await tx.select({id:agentWakeupRequests.id}).from(agentWakeupRequests).where(and(
+    eq(agentWakeupRequests.companyId,companyId),eq(agentWakeupRequests.taskId,target),eq(agentWakeupRequests.agentId,assigneeId),
+    inArray(agentWakeupRequests.status,["pending","deferred"]),isNull(agentWakeupRequests.notBefore))).limit(1)).length>0;
+  if (turns.head && await covered()) return;
+  const result = await wakes.enqueue(tx,{companyId, taskId:target, agentId:assigneeId, requestedBy:actor,
+    reason:turns.head?"commented":"scheduled", detail:"response:"+eventId, forceFreshSession:target===id && stale,
+    payload:turns.head?{commentIds:turns.actionable(target)}:{note:"Read the current assignment and continue."}});
+  if (event.kind==="answer" && (result.kind==="refused" || (result.kind==="duplicate" && !await covered())))
+    throw new ConflictError("Could not resume assignment: "+(result.kind==="refused"?result.reason:"no active wake"));
 }

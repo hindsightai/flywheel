@@ -191,11 +191,14 @@ export async function userRequiresAcceptance(db: Executor, companyId: string, ta
   return created?.data.requireAcceptance === true;
 }
 
+export const requiredAcceptance = sql<boolean>`exists(select 1 from ${taskActivity} a
+  where a.company_id=${inboxSubjects.companyId} and a.task_id=${inboxSubjects.taskId}
+    and a.kind='created' and a.actor_kind='user' and a.data->'requireAcceptance'='true'::jsonb)`;
+
 /** A private approval concerns the original request. Later questions can receive plain replies. */
 export async function acceptanceTurn(db: Executor, companyId: string, taskId: string) {
-  if (!await userRequiresAcceptance(db, companyId, taskId)) return null;
   const [subject] = await db.select({ origin: inboxSubjects.origin }).from(inboxSubjects)
-    .where(and(eq(inboxSubjects.companyId, companyId), eq(inboxSubjects.taskId, taskId)));
+    .where(and(eq(inboxSubjects.companyId, companyId), eq(inboxSubjects.taskId, taskId), requiredAcceptance));
   return subject?.origin ?? null;
 }
 
