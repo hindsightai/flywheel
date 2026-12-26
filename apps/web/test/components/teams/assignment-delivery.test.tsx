@@ -25,3 +25,20 @@ it("makes only saved outputs and the originating assignment navigable", () => {
   expect(screen.getByRole("link", { name: /OPS-1/ })).toHaveAttribute("href", expect.stringContaining("/tasks/OPS-1"));
   expect(screen.getByText("Equipment").closest("a")).toBeNull();
 });
+
+it.each([
+  ["thread-id", "inbox?view=all&item=thread-id"],
+  [null, "tasks/OPS-2"],
+])("points to the original conversation after exhaustion for %s", (followUpThread, destination) => {
+  const org = company();
+  renderWithProviders(
+    <AssignmentDelivery
+      slug={org.slug}
+      delivery={{ phase: "responding", identifier: "OPS-2", title: "Field notes", outputs: [], followUpThread }}
+    />,
+    { company: org },
+  );
+  expect(screen.getByRole("status")).toHaveTextContent("No reply yet.");
+  expect(screen.getByRole("link", { name: /follow up/i })).toHaveAttribute("href", `/c/${org.slug}/${destination}`);
+  expect(screen.queryByText("Considering your message")).toBeNull();
+});

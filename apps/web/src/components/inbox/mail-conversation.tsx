@@ -27,14 +27,10 @@ export function MailConversation({ companyId, thread, onSent, decisions = [], re
   const draftKey = "inbox-draft:" + boss + ":" + companyId + ":" + thread.id;
   const [editing, setEditing] = useState(false);
   const [body, setBody] = useState("");
-  const [deliveryKey, setDeliveryKey] = useState(() => crypto.randomUUID());
   useEffect(() => {
     const draft = sessionStorage.getItem(draftKey) ?? "";
     setBody(draft);
     setEditing(Boolean(draft));
-    const key = sessionStorage.getItem(draftKey + ":delivery") ?? crypto.randomUUID();
-    sessionStorage.setItem(draftKey + ":delivery", key);
-    setDeliveryKey(key as ReturnType<typeof crypto.randomUUID>);
   }, [draftKey]);
   const base = "/companies/" + companyId + "/mailbox/threads";
   const conversation = useConversation(companyId, thread?.id);
@@ -51,17 +47,14 @@ export function MailConversation({ companyId, thread, onSent, decisions = [], re
         .catch(() => {});
   }, [thread, companyId, client, messages]);
   const send = useMutation({
-    mutationFn: async (assignmentAction: FormDataEntryValue | null) => {
-      await apiFetch(base + "/" + thread.id, { method: "POST", body: { body, deliveryKey, ...(assignmentAction ? { assignmentAction } : {}) }, schema: TaskComment });
+    mutationFn: async (reply: { body: string; deliveryKey: string; assignmentAction: MailThread["discussionAction"] }) => {
+      await apiFetch(base + "/" + thread.id, { method: "POST", body: reply, schema: TaskComment });
       return thread.id;
     },
     onSuccess: async (id) => {
-      for (const suffix of ["", ":subject", ":agent", ":delivery"]) sessionStorage.removeItem(draftKey + suffix);
+      for (const suffix of ["", ":subject", ":agent", ":delivery", ":intent"]) sessionStorage.removeItem(draftKey + suffix);
       setBody("");
       setEditing(false);
-      const next = crypto.randomUUID();
-      setDeliveryKey(next);
-      sessionStorage.setItem(draftKey + ":delivery", next);
       await client.invalidateQueries({ queryKey: ["company", companyId] });
       onSent(id);
     },
@@ -118,7 +111,16 @@ export function MailConversation({ companyId, thread, onSent, decisions = [], re
         className="grid gap-2 rounded-lg border border-border bg-background p-3 focus-within:border-ring"
         onSubmit={(e) => {
           e.preventDefault();
-          send.mutate(new FormData(e.currentTarget).get("assignmentAction"));
+          if (send.isPending) return;
+          const assignmentAction = new FormData(e.currentTarget).has("assignmentAction") ? thread.discussionAction : undefined;
+          const intent = JSON.stringify([body, assignmentAction]);
+          let deliveryKey = sessionStorage.getItem(draftKey + ":delivery");
+          if (!deliveryKey || sessionStorage.getItem(draftKey + ":intent") !== intent) {
+            deliveryKey = crypto.randomUUID();
+            sessionStorage.setItem(draftKey + ":delivery", deliveryKey);
+            sessionStorage.setItem(draftKey + ":intent", intent);
+          }
+          send.mutate({ body, deliveryKey, assignmentAction });
         }}
       >
         <label className="text-xs font-medium text-muted-foreground" htmlFor="mail-body">{t("reply")}</label>
@@ -126,6 +128,7 @@ export function MailConversation({ companyId, thread, onSent, decisions = [], re
           autoFocus
           id="mail-body"
           rows={2} className="min-h-12 border-0 bg-transparent px-1 shadow-none focus-visible:ring-0"
+          disabled={send.isPending}
           value={body}
           maxLength={10000}
           onChange={(e) => {
@@ -133,7 +136,11 @@ export function MailConversation({ companyId, thread, onSent, decisions = [], re
             sessionStorage.setItem(draftKey, e.target.value);
           }}
         />
-        {thread.discussionAction && <AssignmentReplyOption action={thread.discussionAction} />}
+        {thread.discussionAction && (
+          <fieldset disabled={send.isPending}>
+            <AssignmentReplyOption action={thread.discussionAction} />
+          </fieldset>
+        )}
         {send.error && <p role="alert">{send.error.message}</p>}
         <div className="flex justify-end gap-2">
           <Button type="button" size="sm" variant="ghost" disabled={send.isPending} onClick={() => setEditing(false)}>{t("cancelReply")}</Button>

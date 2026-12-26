@@ -1,3 +1,6 @@
+import { assignmentTurns } from "./assignment-delivery";
+import { originSql, deliveryCandidate, isDelivery } from "../repos/assignment-origin";
+import { listOpenBlockersForTask } from "../repos/task-relations";
 import { discussionActions } from "./assignment-lifecycle";
 import { acceptanceTurn, userRequiresAcceptance } from "../repos/request-reviews";
 import type { NoteRouter } from "./feedback-router";
@@ -75,42 +78,83 @@ export function createMailThreads(db: Database, service: TaskService, wakes?: Pi
     async recoverReplies(now: Date) {
       if (!wakes) return;
       const cutoff = new Date(now.getTime() - 5 * 60_000);
-      // Readiness is per boss turn. Acknowledging progress keeps that turn eligible.
-      const missing = sql`not exists (select 1 from ${taskComments} reply where reply.reply_to = ${taskComments.id} and reply.mail_kind = 'final' and coalesce(reply.source_trust->>'state','') <> 'quarantined')`;
-      const inactive = notExists(db.select({ id: runs.id }).from(runs).where(and(eq(runs.taskId, tasks.id), inArray(runs.status, ["running", "queued", "scheduled_retry"]))));
-      const due = await db.select({ turn: taskComments.id, taskId: tasks.id, companyId: tasks.companyId, agentId: tasks.conversationAgentId })
-        .from(taskComments).innerJoin(tasks, eq(tasks.id, taskComments.taskId))
-        .where(and(eq(taskComments.mailKind, "question"), lt(taskComments.createdAt, cutoff), missing, inactive,
-          sql`not exists (select 1 from ${agentWakeupRequests} wake where wake.task_id = ${tasks.id} and wake.status in ('pending','deferred'))`))
-        .orderBy(asc(taskComments.createdAt)).limit(50);
-      for (const entry of due) await db.transaction(async tx => {
-        if (!entry.agentId) return;
-        const [turn] = await tx.select().from(taskComments).where(and(eq(taskComments.id, entry.turn), eq(taskComments.mailKind, "question"), missing)).for("update", { skipLocked: true });
-        if (!turn) return;
-        // Locking the parent question also serializes a late final reply with the exhausted-retries receipt.
-        const [answered] = await tx.select({ id: taskComments.id }).from(taskComments)
-          .where(and(eq(taskComments.replyTo, entry.turn), eq(taskComments.mailKind, "final"), sql`coalesce(${taskComments.sourceTrust}->>'state','') <> 'quarantined'`));
-        if (answered) return;
-        const attempts = await tx.select({ at: agentWakeupRequests.createdAt }).from(agentWakeupRequests)
-          .where(and(eq(agentWakeupRequests.companyId, entry.companyId), sql`${agentWakeupRequests.payload}->>'privateReplyRecovery' = ${entry.turn}`))
-          .orderBy(desc(agentWakeupRequests.createdAt));
-        if (attempts[0] && attempts[0].at > cutoff) return;
-        const [owner] = await tx.select({ id: agents.id }).from(agents).innerJoin(tasks, eq(tasks.conversationAgentId, agents.id))
-          .where(and(eq(tasks.companyId, entry.companyId), eq(tasks.id, entry.taskId), eq(agents.id, entry.agentId), eq(agents.status, "active")));
-        if (owner && attempts.length < 3) {
-          const [original] = await tx.select({ summary: runs.summary }).from(runs)
-            .innerJoin(agentWakeupRequests, eq(agentWakeupRequests.id, runs.wakeId))
-            .where(and(eq(runs.taskId, entry.taskId), eq(runs.agentId, owner.id), eq(runs.companyId, entry.companyId),
-              sql`(${agentWakeupRequests.payload}->'commentIds') ? ${entry.turn} and not (${agentWakeupRequests.payload} ? 'privateReplyRecovery')`,
-              isNotNull(runs.finishedAt), isNotNull(runs.summary))).orderBy(desc(runs.finishedAt)).limit(1);
-          await wakes.enqueue(tx, { companyId: entry.companyId, agentId: owner.id, taskId: entry.taskId,
-            reason: "commented", detail: `mail-answer:${entry.turn}:${attempts.length + 1}`, requestedBy: null,
-            payload: { privateReplyRecovery: entry.turn, savedReplyResult: original?.summary?.slice(0, 8000) ?? null, commentIds: [entry.turn] } });
-        } else {
-          await tx.insert(taskComments).values({ companyId: entry.companyId, taskId: entry.taskId, id: newId(),
-            authorKind: SYSTEM_ACTOR.kind, authorId: SYSTEM_ACTOR.id, mailKind: "final", replyTo: entry.turn, body: "The team hasn’t delivered an answer to this message. You can follow up here." });
+      const assignment = alias(tasks,"linked_work");
+      const active = and(sql`${assignment.status} not in ('done','cancelled')`,deliveryCandidate);
+      const missing = sql`not exists (select 1 from ${taskComments} r where r.reply_to=${taskComments.id}
+        and r.task_id=${taskComments.taskId} and r.company_id=${taskComments.companyId} and r.mail_kind='final' and coalesce(r.source_trust->>'state','') <> 'quarantined')`;
+      const idle = (id: string | typeof tasks.id) => and(
+        notExists(db.select({id:runs.id}).from(runs).where(and(eq(runs.taskId,id),inArray(runs.status,["running","queued","scheduled_retry"])))),
+        sql`not exists(select 1 from ${agentWakeupRequests} w where w.task_id=${id} and w.status in ('pending','deferred'))`);
+      // Page by the full Postgres timestamp. An ineligible old head must
+      // neither consume the attempt budget nor hide other conversations.
+      let cursor: {at:string;turn:string} | undefined;
+      let remaining = 50;
+      const seen = new Set<string>();
+      while (remaining) {
+        const page = await db.select({turn:taskComments.id,at:sql<string>`${taskComments.createdAt}::text`,
+          channel:tasks.id, companyId:tasks.companyId, id:assignment.id, origin:originSql, status:assignment.status})
+          .from(taskComments).innerJoin(tasks,eq(tasks.id,taskComments.taskId))
+          .leftJoin(inboxSubjects,eq(inboxSubjects.taskId,tasks.id))
+          .innerJoin(assignment,and(eq(assignment.companyId,tasks.companyId),
+            eq(assignment.id,sql`coalesce(${inboxSubjects.assignmentId},${tasks.id})`)))
+          .leftJoin(taskActivity,and(eq(taskActivity.companyId,tasks.companyId),eq(taskActivity.taskId,assignment.id),eq(taskActivity.kind,"created")))
+          .where(and(eq(taskComments.authorKind,"user"),lt(taskComments.createdAt,cutoff),idle(tasks.id),sql`(${active} or ${missing})`,
+            cursor ? sql`(${taskComments.createdAt},${taskComments.id}) > (${cursor.at}::timestamptz,${cursor.turn}::uuid)` : undefined,
+            sql`(${taskComments.mailKind}='question' or (${active} and ${taskComments.sourceTrust} is null))`,
+            sql`not exists(select 1 from ${taskActivity} d where d.task_id=${assignment.id} and d.kind='assignment_direction'
+              and d.data ? 'assignmentEffect' and d.data->>'turnId'=${taskComments.id}::text)`))
+          .orderBy(asc(taskComments.createdAt),asc(taskComments.id)).limit(50);
+        if (!page.length) break;
+        for (const entry of page) {
+          cursor = entry;
+          if (entry.origin==="invalid") continue;
+          const linked = isDelivery(entry.origin) && entry.status!=="done" && entry.status!=="cancelled";
+          const group = entry.id + "/" + entry.channel;
+          if (linked && seen.has(group)) continue;
+          if (linked) seen.add(group);
+          await db.transaction(async tx=>{
+            const locked = await tx.select().from(tasks).where(and(eq(tasks.companyId,entry.companyId),
+              inArray(tasks.id,[entry.id,entry.channel]))).orderBy(tasks.id).for("update",{skipLocked:true});
+            const work = locked.find(t=>t.id===entry.id), channel = locked.find(t=>t.id===entry.channel);
+            if (!work || !channel || work.status!==entry.status) return;
+            let turn = entry.turn;
+            if (linked) {
+              const { recovery } = await assignmentTurns(tx, work);
+              if (!recovery || recovery.thread !== channel.id || recovery.at >= cutoff.getTime()) return;
+              if (work.id === channel.id && (await listOpenBlockersForTask(tx,work.companyId,work.id)).length) return;
+              turn = recovery.id;
+            }
+            const [source] = await tx.select({id:taskComments.id}).from(taskComments).where(and(
+              eq(taskComments.id,turn),eq(taskComments.taskId,channel.id),idle(channel.id),
+              linked ? undefined : and(missing,eq(taskComments.mailKind,"question")))).for("update",{skipLocked:true});
+            if (!source) return;
+            const agentId = channel.conversationAgentId ?? (linked ? work.assigneeId : null);
+            const attempts = await tx.select({at:agentWakeupRequests.createdAt,run:agentWakeupRequests.runId}).from(agentWakeupRequests)
+              .where(and(eq(agentWakeupRequests.companyId,entry.companyId),eq(agentWakeupRequests.taskId,entry.channel),
+                sql`${agentWakeupRequests.payload}->>'privateReplyRecovery' = ${turn}`)).orderBy(desc(agentWakeupRequests.createdAt));
+            if (attempts[0] && attempts[0].at > cutoff) return;
+            const [owner] = agentId ? await tx.select({id:agents.id,status:agents.status}).from(agents)
+              .where(and(eq(agents.companyId,entry.companyId),eq(agents.id,agentId))) : [];
+            if (linked && owner?.status==="paused") return;
+            remaining--;
+            if (owner?.status==="active" && attempts.filter(a=>!linked || a.run).length<3) {
+              const [original] = await tx.select({ summary: runs.summary }).from(runs)
+                .innerJoin(agentWakeupRequests, eq(agentWakeupRequests.id, runs.wakeId))
+                .where(and(eq(runs.taskId, entry.channel), eq(runs.agentId, owner.id), eq(runs.companyId, entry.companyId),
+                  sql`(${agentWakeupRequests.payload}->'commentIds') ? ${turn} and not (${agentWakeupRequests.payload} ? 'privateReplyRecovery')`,
+                  isNotNull(runs.finishedAt), isNotNull(runs.summary))).orderBy(desc(runs.finishedAt)).limit(1);
+              await wakes.enqueue(tx, { companyId: entry.companyId, agentId: owner.id, taskId: entry.channel,
+                reason: "commented", detail: `mail-answer:${turn}:${attempts.length + 1}`, requestedBy: null,
+                payload: { privateReplyRecovery: turn, savedReplyResult: original?.summary?.slice(0, 8000) ?? null, commentIds: [turn] } });
+            } else {
+              await tx.insert(taskComments).values({ companyId: entry.companyId, taskId: entry.channel, id: newId(),
+                authorKind: SYSTEM_ACTOR.kind, authorId: SYSTEM_ACTOR.id, mailKind: "final", replyTo: turn, body: "The team hasn’t delivered an answer to this message. You can follow up here." });
+            }
+          });
+          if (!remaining) break;
         }
-      });
+        if (page.length<50) break;
+      }
     },
     async list(companyId: string, userId: string): Promise<MailThread[]> {
       const last = db

@@ -1215,3 +1215,42 @@ it("uses the team member name when a generic job title would obscure the sender"
   expect(await screen.findByText("Evidence reviewer · Video team")).toBeVisible();
   expect(screen.getAllByText("Evidence reviewer").length).toBeGreaterThan(0);
 });
+
+it("reuses a failed private reply only for the same body and discussion action", async () => {
+  const thread = {
+    kind: "private", id: uid(7), introductionFor: null, subject: "Field notes", preview: "",
+    agentId: ids.writer, role: "Surveyor", team: "Operations", teamSlug: "ops", updatedAt: createdAt,
+    unread: false, discussionAction: "pause",
+  };
+  const calls = mockFetch(routes(review, [
+    { path: root + "/conversations", body: { items: [thread] } },
+    { path: path(thread.id), body: { ...thread, messages: [] } },
+    { path: root + "/threads/" + thread.id, method: "POST", status: 503, body: apiError("unavailable", "Try again") },
+  ]));
+  globalThis.__hosTestSearch = `view=all&item=${thread.id}`;
+  const mount = () => renderWithProviders(<MailboxPage />, { company: company() });
+  const page = mount();
+  const user = userEvent.setup();
+  const send = async () => {
+    const button = await screen.findByRole("button", { name: "Send reply" });
+    await waitFor(() => expect(button).toBeEnabled());
+    await user.click(button);
+    await waitFor(() => expect(button).toBeEnabled());
+    return calls.filter(call => call.method === "POST").at(-1)?.body as { deliveryKey: string };
+  };
+  await user.click(await screen.findByRole("button", { name: "Reply" }));
+  await user.type(screen.getByRole("textbox", { name: "Reply" }), "Check the gate");
+  const pause = await send();
+  expect(pause).toMatchObject({ assignmentAction: "pause", deliveryKey: expect.any(String) });
+  page.unmount();
+  mount();
+  expect(await send()).toEqual(pause);
+  await user.click(screen.getByRole("checkbox", { name: /pause/i }));
+  const plain = await send();
+  expect(plain.deliveryKey).not.toBe(pause.deliveryKey);
+  expect(plain).not.toHaveProperty("assignmentAction");
+  await user.type(screen.getByRole("textbox", { name: "Reply" }), " again");
+  const edited = await send();
+  expect(edited.deliveryKey).not.toBe(plain.deliveryKey);
+  expect(await send()).toEqual(edited);
+});

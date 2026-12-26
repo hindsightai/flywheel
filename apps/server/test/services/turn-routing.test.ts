@@ -1,3 +1,4 @@
+import { SYSTEM_ACTOR } from "@hindsightai/shared";
 import { afterEach, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { agentWakeupRequests as wakes, newId, tasks, taskComments, runs } from "@hindsightai/db";
@@ -128,6 +129,40 @@ it("rejects a reviewed source without recording a disposition",async()=>{
   expect((await readDashboardLifecycle(lab.db,x.id,x.team.businessFunctionId)).delivery?.phase).toBe("responding");
 });
 
+it("exhausts a missing reply once and lets the next user message recover the original first",async()=>{
+  const x=await setup();
+  const turn=await x.post();
+  const finish=async()=>{await lab.fakeAdapter.releaseAll();await lab.runtime.drain()};
+  await x.tick(x.t);
+  await finish();
+  let i=0;
+  const sweep=async()=>lab.services.mail.recoverReplies(new Date(Date.now()+ ++i*360000));
+  const notices=async()=> (await lab.db.select().from(taskComments).where(eq(taskComments.taskId,x.t))).filter(c=>c.authorKind==="system"&&c.replyTo);
+  for(let n=0;n<3;n++){
+    await sweep();
+    expect((await x.pending(x.t)).map(w=>w.payload.privateReplyRecovery)).toEqual([turn]);
+    await x.tick(x.t);
+    await finish();
+  }
+  await sweep();await sweep();
+  expect((await notices()).map(c=>c.replyTo)).toEqual([turn]);
+  expect(await x.pending(x.t)).toHaveLength(0);
+  const next=await x.post();
+  await x.tick(x.t);
+  await finish();
+  await sweep();
+  expect((await x.pending(x.t)).map(w=>w.payload.privateReplyRecovery)).toEqual([next]);
+  const recovery=await x.tick(x.t);
+  expect(recovery.prompt).toContain(turn);
+  expect(recovery.prompt.indexOf(turn)).toBeLessThan(recovery.prompt.lastIndexOf(next));
+  expect((await x.answer(next,recovery.runId)).status).toBe(409);
+  for(const id of [turn,next]) expect((await x.answer(id,recovery.runId)).status).toBe(201);
+  await finish();
+  await sweep();
+  expect(await x.pending(x.t)).toHaveLength(0);
+  expect(await x.starts()).toHaveLength(0);
+});
+
 it("a paused direct head keeps its place ahead of later Inbox messages",async()=>{
   const x=await setup();
   const pause=await x.post("pause");
@@ -164,4 +199,60 @@ it("does not replay an answer whose source link has changed",async()=>{
   expect((await x.answer(turn,run.runId,"unchanged",key)).status).toBe(201);
   await lab.db.update(taskComments).set({replyTo:null}).where(eq(taskComments.id,key));
   expect((await x.answer(turn,run.runId,"unchanged",key)).status).toBe(409);
+});
+
+it("advances past 51 ineligible direct sources without spending the recovery budget",async()=>{
+  const x=await setup();
+  const pre=await createTask(lab,x.id,{title:"Open the gate"});
+  await lab.services.tasks.addRelation(x.id,pre.id,{kind:"blocks",relatedTaskId:x.a},x.user);
+  await lab.db.insert(taskComments).values(Array.from({length:51},()=>({
+    companyId:x.id,taskId:x.a,id:newId(),body:"Check the entrance",authorKind:"user" as const,authorId:x.user.id,
+    createdAt:new Date(Date.now()-3600000)
+  })));
+  const second=await lab.services.solutions.instantiate(x.id,"start-from-nothing",{
+    name:"Second route",team:{kind:"new",name:"Field crew"},want:"Map a route",variables:{},harness:{kind:"fake",model:null}
+  },x.user);
+  const thread=second.introductionTaskId!, key=newId();
+  await lab.services.mail.reply(x.id,x.user.id,thread,{body:"Which road?",deliveryKey:key});
+  await x.clear(thread);
+  await lab.services.mail.recoverReplies(new Date(Date.now()+360000));
+  expect((await x.pending(thread)).map(w=>w.payload.privateReplyRecovery)).toEqual([key]);
+  expect(await x.pending()).toEqual([]);
+});
+
+it("keeps exhausted direct replies visible only to the author and allows one late answer", async()=>{
+  const x=await setup(), turn=await x.direct();
+  await x.clear(x.a);
+  await lab.db.insert(taskComments).values({id:newId(),companyId:x.id,taskId:x.a,replyTo:turn.id,
+    mailKind:"final",authorKind:"system",authorId:SYSTEM_ACTOR.id,body:"No reply"});
+  const home=async (userId:string)=>(await readDashboardLifecycle(lab.db,x.id,x.team.businessFunctionId,{userId,role:"owner"})).delivery;
+  expect(await home(x.user.id)).toMatchObject({followUpThread:null,phase:"responding"});
+  expect(await home(newId())).not.toHaveProperty("followUpThread");
+  await lab.services.mail.recoverReplies(new Date(Date.now()+360000));
+  expect(await x.pending()).toEqual([]);
+  const run=await startRun(lab,x.id,x.agent,x.a);
+  const reply=()=>lab.services.tasks.addComment(x.id,x.a,{body:"OK",assignmentResponse:{turnId:turn.id,
+    assignmentEffect:{effect:"unchanged"}}},{kind:"agent",id:x.agent,runId:run.id});
+  const [first,second]=await Promise.all([reply(),reply()]);
+  expect(first.id).toBe(second.id);
+  expect(await home(x.user.id)).not.toHaveProperty("followUpThread");
+});
+
+it.each(["start-from-nothing","watch-competitors"])("projects the same unstamped question into Home, duty, prompt, release and recovery for %s",async entry=>{
+  const x=await setup(entry),turn=await x.post();
+  const home=await readDashboardLifecycle(lab.db,x.id,x.team.businessFunctionId);
+  expect.soft(home.delivery?.phase,"Home").toBe("responding");
+  const worker=await startRun(lab,x.id,x.agent,x.a);
+  const key=await lab.services.keys.issueForAgent(x.id,x.agent,"worker","standing");
+  const delivery=await lab.request("POST","/api/v1/agents/me/assignment-delivery",{action:"read_delivery"},boundAgent(key.token,worker.id));
+  expect.soft((await delivery.json()).pending,"read_delivery").toBe(1);
+  await finishRun(lab,worker.id);
+  const prompt=await x.tick(x.t);
+  expect.soft(prompt.prompt,"executor").toContain(turn);
+  await lab.fakeAdapter.releaseAll();
+  await lab.runtime.drain();
+  const finish=lab.db.transaction(tx=>lab.services.tasks.doneWithin(tx,x.id,x.a,"Ready",{kind:"agent",id:x.agent}));
+  await expect.soft(finish,"finish").rejects.toThrow(/pending/i);
+  await lab.services.mail.recoverReplies(new Date(Date.now()+360000));
+  expect.soft((await x.pending(x.t)).map(w=>w.payload.privateReplyRecovery),"sweep").toEqual([turn]);
 });

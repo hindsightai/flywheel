@@ -301,7 +301,7 @@ export async function readDashboardLifecycle(db: Executor, companyId: string, id
     delivery = { identifier: active.task.identifier, title: active.task.title, phase: "blocked", outputs: [] };
   } else if (active) {
     const { task } = active;
-    const { inventory: { items, spec }, phase } = await readState(db, task);
+    const { inventory: { items, spec }, phase, followUp } = await readState(db, task);
     // Setup may have no products of its own. Show the visible children's work,
     // without changing the parent's dependency or concealing a human gate.
     const children = await db.select({ status: tasks.status, id: workProducts.id, title: workProducts.title })
@@ -313,6 +313,7 @@ export async function readDashboardLifecycle(db: Executor, companyId: string, id
     const progressing = task.blockedReasonCode === "dependency" && children.some(c => c.status === "in_progress");
     delivery = {
       identifier: task.identifier, title: task.title,
+      ...(followUp && followUp.userId===viewer?.userId && {followUpThread:followUp.thread===task.id ? null : followUp.thread}),
       phase: task.status === "blocked" ? (progressing ? "working" : "blocked") :
         phase ?? (task.status === "todo" ? "queued" : "working"),
       outputs: [
