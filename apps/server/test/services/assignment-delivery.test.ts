@@ -1,4 +1,4 @@
-import { it, expect } from "vitest";
+import { it, expect, vi } from "vitest";
 import { createTestContext } from "../support/harness";
 import { createCompany, boundAgent, startRun, finishRun } from "../support/fixtures";
 import { taskComments, agents, runs, routines, routineTriggers, agentWakeupRequests, businessFunctions, tasks, workProducts, newId, workProductLookbacks } from "@hindsightai/db";
@@ -14,8 +14,8 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { ensureAgentWorkDir } from "../../src/runtime/workdir";
 
-it.each(["unchanged","amend"] as const)("serializes %s inbox direction with accepted delivery", async effect => {
-  const lab = await createTestContext({}, {databaseSuffix: "turn_" + effect});
+it.each(["unchanged","amend","message-first","pause-first","release-first"] as const)("serializes %s inbox direction with accepted delivery", async effect => {
+  const lab = await createTestContext({}, {databaseSuffix: "turn_" + effect.replace("-","_")});
   try {
     const {id} = await createCompany(lab);
     const made = await lab.services.solutions.instantiate(id, "start-from-nothing", {
@@ -38,24 +38,64 @@ it.each(["unchanged","amend"] as const)("serializes %s inbox direction with acce
     await finishRun(lab,owner.id);
     const reviewer = await startRun(lab,id,agent,taskId);
     await command({action:"read_delivery",key:"map"},reviewer.id);
-    await command({action:"record_delivery_review",decision:"accept",requirements:["outputs"],assessment:"Correct."},reviewer.id);
+    const accept = {action:"record_delivery_review",decision:"accept",requirements:["outputs"],assessment:"Correct."};
     const finish = () => lab.db.transaction(tx => lab.services.tasks.doneWithin(tx,id,taskId,"Ready",{kind:"agent",id:agent}));
     const mailbox = "companies/"+id+"/mailbox/threads";
     const turnId = newId();
     const note = effect === "unchanged" ? "Thanks! Where can I see the work?" : "Thanks! Please change the entrance to south.";
-    expect((await lab.request("POST","/api/v1/"+mailbox+"/"+thread,{body:note,deliveryKey:turnId})).status).toBe(200);
+    const message = (pause = false) => lab.request("POST","/api/v1/"+mailbox+"/"+thread,
+      {body:note,deliveryKey:turnId,...(pause && {assignmentAction:"pause"})});
+    // Queue both commands at a held row, observing actual lock contention
+    // on separate connections before releasing the barrier.
+    const race = async (first:()=>Promise<number>, second:()=>Promise<number>) => {
+      const wait = (n:number) => vi.waitFor(async () => {
+        const rows = await lab.sql`select pid from pg_stat_activity where datname = current_database()
+          and wait_event_type = 'Lock' and cardinality(pg_blocking_pids(pid)) > 0`;
+        expect(rows.length).toBeGreaterThanOrEqual(n);
+      },{timeout:5000});
+      const calls: Promise<number>[] = [];
+      await lab.db.transaction(async tx => {
+        await tx.select().from(tasks).where(eq(tasks.id,taskId)).for("update");
+        calls.push(first());
+        await wait(1);
+        calls.push(second());
+        await wait(2);
+      });
+      return Promise.all(calls);
+    };
+    const approve = async () => (await post("agents/me/assignment-delivery",accept,reviewer.id)).status;
+    const reply = async () => (await message()).status;
+    if (effect === "message-first") {
+      expect(await race(reply,approve)).toEqual([200,409]);
+      expect((await lab.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.companyId,id)))).toHaveLength(0);
+      return;
+    }
+    if (effect === "pause-first" || effect === "release-first") {
+      await command(accept,reviewer.id);
+      const pause = async () => (await message(true)).status;
+      const close = async () => finish().then(ok=>ok?200:409, (e:Error) => {
+        expect(e.message).toMatch(/paused|pending/i);
+        return 409;
+      });
+      const releasing = effect === "release-first";
+      expect(await (releasing ? race(close,pause) : race(pause,close))).toEqual([200,409]);
+      const [product] = await lab.db.select().from(workProducts).where(eq(workProducts.id,item.workProductId));
+      expect(product!.approvedRevisionId).toBe(releasing ? item.revisionId : null);
+      return;
+    }
+    expect(await race(approve,reply)).toEqual([200,200]);
     await expect(finish()).rejects.toThrow(/pending/i);
     expect((await readDashboardLifecycle(lab.db,id,made.businessFunctionId)).delivery?.phase).toBe("responding");
     const conversation = await startRun(lab,id,agent,thread);
-    const reply = {turnId,deliveryKey:newId(),intent:"final"};
+    const envelope = {turnId,deliveryKey:newId(),intent:"final"};
     const answer = (privateReply:object) => post("companies/"+id+"/tasks/"+thread+"/comments",
       {body:effect === "unchanged" ? "On Home." : "I’ll change the entrance.",privateReply},conversation.id);
-    expect((await answer(reply)).status).toBe(409);
-    const response = {...reply,assignmentEffect:{effect,...(effect==="amend" && {productIds:[item.workProductId]})}};
+    expect((await answer(envelope)).status).toBe(409);
+    const response = {...envelope,assignmentEffect:{effect,...(effect==="amend" && {productIds:[item.workProductId]})}};
     const sent = await answer(response);
     expect(sent.status,await sent.clone().text()).toBe(201);
     expect((await answer(response)).status).toBe(201);
-    expect((await answer({...reply,assignmentEffect:{effect:effect==="amend"?"unchanged":"amend"}})).status).toBe(409);
+    expect((await answer({...envelope,assignmentEffect:{effect:effect==="amend"?"unchanged":"amend"}})).status).toBe(409);
     const preserved = effect === "unchanged";
     const home = await readDashboardLifecycle(lab.db,id,made.businessFunctionId);
     expect(home.delivery?.phase).toBe(preserved ? "accepted" : "working");
