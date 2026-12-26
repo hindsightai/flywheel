@@ -402,6 +402,7 @@ export const TaskActivityKind = z.enum([
   "relation_removed",
   "parent_changed",
   "project_changed",
+  "assignment_direction",
   "commented",
   "run_started",
   "run_finished",
