@@ -1,11 +1,11 @@
-import { decideDiscussion, decideResponse } from "./assignment-lifecycle";
+import { decideDiscussion } from "./assignment-lifecycle";
 import { assignmentForThread, guardTurnSource } from "../repos/assignment-replies";
 import { DELIVERY_MODE, usesDelivery } from "../repos/assignment-origin";
 import { taskResults as resultBindings } from "@hindsightai/db";
 import { authorizeMutation, revokeTaskRuns } from "../auth/run-authority";
 import { assertNoOutstandingReturns, checkCoordinator, completeDelegation } from "./delegation";
 import { researchSourceInstructions, requireResearchRead, validateResearchSource, type ResearchPermissions } from "./task-research-source";
-import { finishAssignment, taskResults, assignmentTurns, continueAssignment } from "./assignment-delivery";
+import { finishAssignment, taskResults, applyTurnWithin, continueAssignment } from "./assignment-delivery";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { acceptanceTurn, userRequiresAcceptance, taskRequiresReview, withdrawReviewsForTask } from "../repos/request-reviews";
@@ -871,7 +871,7 @@ export function createTaskService(deps: TaskServiceDeps) {
    */
   async function addCommentInTx(tx: Executor, companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor | null, options: AddCommentOptions = {}): Promise<TaskComment> {
     const addressed = input.privateReply;
-    const response = addressed?.intent === "final" ? addressed : input.assignmentResponse;
+    const response = addressed ?? input.assignmentResponse;
     if ((addressed && input.assignmentResponse) || (addressed?.intent === "progress" && addressed.assignmentEffect))
       throw new ConflictError("Include an assignment decision only on a final response.");
     const linked = addressed || actor?.kind==="user" ? await assignmentForThread(tx,companyId,taskId) : null;
@@ -884,8 +884,8 @@ export function createTaskService(deps: TaskServiceDeps) {
     let mailKind: typeof taskComments.$inferInsert.mailKind = assignment && linked && actor?.kind === "user"
       ? "question" : addressed?.intent ?? options.mailKind;
     let disposition;
-    if (response || addressed) {
-      const turnId = (addressed ?? response)!.turnId;
+    if (response) {
+      const { turnId, assignmentEffect: effect } = response;
       if (actor?.kind !== "agent" || !actor.runId || (addressed && task.conversationAgentId !== actor.id))
         throw new ForbiddenError("Only the recipient can answer this message.");
       const [source] = await tx.select({ kind: taskComments.mailKind }).from(taskComments)
@@ -894,25 +894,18 @@ export function createTaskService(deps: TaskServiceDeps) {
         .where(and(eq(taskComments.companyId, companyId), eq(taskComments.taskId, taskId), eq(taskComments.id, turnId),
           eq(taskComments.authorKind, "user"), isNull(taskComments.sourceTrust))).for("update");
       if (!source) throw new ForbiddenError("Use the active run for this turn.");
-      const effect = response?.assignmentEffect;
-      if (response && (assignment || (bound && effect))) {
-        if (options.sourceTrust || bound!.assigneeKind !== "agent" || actor.id !== bound!.assigneeId)
+      if (bound && (assignment || effect)) {
+        if (options.sourceTrust || bound.assigneeKind !== "agent" || actor.id !== bound.assigneeId)
           throw new ForbiddenError("Only the responsible agent can handle this turn.");
-        const scope = effect?.effect === "amend" ? [...new Set(effect.productIds)].sort() : [];
-        disposition = decideResponse(await assignmentTurns(tx, bound!), taskId, turnId, effect?.effect, scope, addressed?.deliveryKey);
-        if (disposition.kind === "deny") throw new ConflictError(disposition.reason);
-        if (disposition.kind === "record" && scope.length) {
-          const live = new Set((await taskResults(tx, bound!)).map(item => item.id));
-          if (scope.some(id => !live.has(id))) throw new ConflictError("Name only results of this assignment.");
-        }
+        if (addressed?.intent !== "progress")
+          disposition = await applyTurnWithin(tx, bound, taskId, turnId, effect, addressed?.deliveryKey);
       } else if (effect) throw new ConflictError("No active assignment is linked to this response.");
-      else if (!assignment && source.kind !== "question" && source.kind !== "reviewed_question")
+      else if (source.kind !== "question" && source.kind !== "reviewed_question")
         throw new ForbiddenError("Only the recipient can answer this inbox message.");
-      const replay = disposition?.kind === "replay";
       const key = disposition?.kind === "replay" ? disposition.id : addressed?.deliveryKey;
       if (key) {
         const [prior] = await tx.select().from(taskComments).where(eq(taskComments.id, key));
-        if (prior || replay) {
+        if (prior || disposition?.kind === "replay") {
           if (!prior || disposition?.kind === "record" || prior.taskId !== taskId || prior.companyId !== companyId ||
               prior.authorKind !== "agent" || prior.authorId !== actor.id || prior.body !== input.body ||
               !isDeepStrictEqual(prior.sharedDocument, addressed?.document ?? null) ||

@@ -1,4 +1,4 @@
-import type { DeliveryAction, DeliverySpecV1, RunMarks } from "@hindsightai/shared";
+import type { AssignmentEffect, DeliveryAction, DeliverySpecV1, RunMarks } from "@hindsightai/shared";
 import type { SpecRecord, ReviewRecord } from "../repos/assignment-review";
 
 type Snapshot = Pick<ReviewRecord, "checkpoint" | "attempt" | "direction" | "snapshot" | "specRevisionId" | "inventory">;
@@ -103,7 +103,7 @@ type Event = {data: Record<string,unknown>; at:number};
 // One ordered stream across public and private channels. A system notice
 // exhausts automatic recovery, but does not answer the original question.
 export function projectTurns(sources: Turn[], history: Event[], attempt?: Event) {
-  const settled = new Set(history.filter(e=>e.data.assignmentEffect).map(e=>e.data.turnId));
+  const settled = new Map(history.filter(e => e.data.assignmentEffect).map(e => [e.data.turnId, e.data]));
   const legacy = new Set(history.map(e=>e.data.pendingTurnId));
   const pending = sources.filter(t=>!settled.has(t.id) &&
     (!attempt || attempt.data.commentId===t.id || t.at>=attempt.at || legacy.has(t.id)));
@@ -117,22 +117,23 @@ export function projectTurns(sources: Turn[], history: Event[], attempt?: Event)
   const recovery = prefix.find(t=>!t.notice && t.at>notice);
   const ids = prefix.map(t=>t.id);
   return {head, pending:pending.length,
-    disposition: (id:string) => history.find(e=>e.data.turnId===id && e.data.assignmentEffect)?.data, recovery, exhausted:!!head?.notice,
+    disposition: (id:string) => settled.get(id), recovery, exhausted:!!head?.notice,
     actionable:(channel:string)=>head?.thread===channel ? ids : []};
 }
 
 export function decideResponse(turns: ReturnType<typeof projectTurns>, channel: string, turn: string,
-  effect: string | undefined, scope: string[], key?: string) {
+  effect: AssignmentEffect | undefined, key?: string) {
+  const scope = effect?.effect === "amend" ? [...new Set(effect.productIds)].sort() : [];
   const prior = turns.disposition(turn);
   if (prior) {
-    if (typeof prior.replyId !== "string" || prior.thread !== channel || prior.assignmentEffect !== effect ||
+    if (typeof prior.replyId !== "string" || prior.thread !== channel || prior.assignmentEffect !== effect?.effect ||
         JSON.stringify(prior.productIds ?? []) !== JSON.stringify(scope) || (key && key !== prior.replyId))
       return deny("This turn already has a different response.");
     return { kind: "replay", id: prior.replyId } as const;
   }
   if (turns.actionable(channel)[0] !== turn) return deny("Answer pending assignment turns in order.");
   if (!effect) return deny("Include assignmentEffect in the final reply.");
-  return { kind: "record", turnId: turn, thread: channel, assignmentEffect: effect, productIds: scope } as const;
+  return { kind: "record", turnId: turn, thread: channel, assignmentEffect: effect.effect, productIds: scope } as const;
 }
 
 export type TurnEvent =
