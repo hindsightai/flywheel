@@ -15,7 +15,7 @@ export function toTaskActivity(row: ActivityRow): TaskActivity {
     taskId: row.taskId,
     actor: toActor(row.actorKind, row.actorId),
     kind: row.kind,
-    data: row.data,
+    data: row.kind === "assignment_direction" ? {} : row.data,
     createdAt: row.createdAt.toISOString(),
   };
 }

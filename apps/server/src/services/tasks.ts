@@ -1,9 +1,10 @@
-import { DELIVERY_MODE } from "../repos/assignment-origin";
+import { assignmentForThread } from "../repos/assignment-replies";
+import { DELIVERY_MODE, usesDelivery } from "../repos/assignment-origin";
 import { taskResults as resultBindings } from "@hindsightai/db";
 import { authorizeMutation, revokeTaskRuns } from "../auth/run-authority";
 import { assertNoOutstandingReturns, checkCoordinator, completeDelegation } from "./delegation";
 import { researchSourceInstructions, requireResearchRead, validateResearchSource, type ResearchPermissions } from "./task-research-source";
-import { finishAssignment, taskResults } from "./assignment-delivery";
+import { finishAssignment, taskResults, applyTurnWithin } from "./assignment-delivery";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { acceptanceTurn, userRequiresAcceptance, taskRequiresReview, withdrawReviewsForTask } from "../repos/request-reviews";
@@ -213,7 +214,7 @@ export function mergeThread(commentRows: readonly comments.CommentRow[], activit
       .filter((row) => row.kind !== "commented")
       .filter((row) => !(row.kind === "comment_queued" && delivered.has(String(row.data.queuedCommentId))))
       // The card carries the question and its answer, so the two activity rows beside it would say it twice.
-      .filter((row) => row.kind !== "question_asked" && row.kind !== "question_answered")
+      .filter((row) => row.kind !== "assignment_direction" && row.kind !== "question_asked" && row.kind !== "question_answered")
       .map((row) => ({ at: row.createdAt.getTime(), id: row.id, item: { type: "activity" as const, activity: toTaskActivity(byAnswer(row) ? { ...row, data: { ...row.data, byAnswer: true } } : row) } })),
     ...interactionRows.map((row) => ({ at: row.createdAt.getTime(), id: row.id, item: { type: "interaction" as const, interaction: toTaskInteraction(row) } })),
   ];
@@ -862,9 +863,28 @@ export function createTaskService(deps: TaskServiceDeps) {
    * queued comment is already the wake (Task 7's deliverQueued).
    */
   async function addCommentInTx(tx: Executor, companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor | null, options: AddCommentOptions = {}): Promise<TaskComment> {
-    const task = await repo.lockTask(tx, companyId, taskId);
-    if (!task) throw new NotFoundError("Task not found", { companyId, taskId });
     const addressed = input.privateReply;
+    const response = addressed?.intent === "final" ? addressed : input.assignmentResponse;
+    if ((addressed && input.assignmentResponse) || (addressed?.intent === "progress" && addressed.assignmentEffect))
+      throw new ConflictError("Include an assignment decision only on a final response.");
+    const assignmentId = response && (addressed ? await assignmentForThread(tx,companyId,taskId) : taskId);
+    const assignment = assignmentId && await usesDelivery(tx,companyId,assignmentId)
+      ? await repo.lockTask(tx,companyId,assignmentId) : null;
+    const task = assignment?.id === taskId ? assignment : await repo.lockTask(tx, companyId, taskId);
+    if (!task) throw new NotFoundError("Task not found", { companyId, taskId });
+    let answerId: string | undefined;
+    if (response && assignment) {
+      if (actor?.kind !== "agent" || !actor.runId || options.sourceTrust) throw new ForbiddenError("Only the responsible agent can handle this turn.");
+      const outcome = await applyTurnWithin(tx,assignment,taskId,{kind:"agent",id:actor.id,runId:actor.runId},response,deps.wakes);
+      if (outcome?.replay) {
+        const [old] = await tx.select().from(taskComments).where(and(eq(taskComments.companyId,companyId),
+          eq(taskComments.id,outcome.replay),eq(taskComments.taskId,taskId),eq(taskComments.authorId,actor.id)));
+        if (!old || old.body !== input.body || !isDeepStrictEqual(old.sharedDocument,addressed?.document ?? null))
+          throw new ConflictError("Message delivery key already used");
+        return comments.toTaskComment(old);
+      }
+      answerId = outcome?.replyId;
+    } else if (response?.assignmentEffect) throw new ConflictError("No assignment is linked to this response.");
     let mailKind: typeof taskComments.$inferInsert.mailKind = options.mailKind;
     if (addressed || (task.conversationAgentId && actor?.kind === "agent")) {
       await tx.select({ id: taskRows.id }).from(taskRows).where(eq(taskRows.id, task.id)).for("update");
@@ -893,7 +913,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         mailKind = addressed.intent;
       } else if (turn?.mailKind === "question" || turn?.mailKind === "reviewed_question") mailKind = "internal";
     }
-    const inserted = await comments.insertComment(tx, { sharedDocument: addressed?.document ?? null, mailKind: mailKind ?? null, replyTo: addressed?.turnId ?? null, id: addressed?.deliveryKey ?? options.deliveryId ?? newId(), companyId, taskId, authorKind: actor?.kind ?? null, authorId: actor?.id ?? null, body: input.body, ...(options.sourceTrust ? { sourceTrust: options.sourceTrust } : {}), ...(options.at ? { createdAt: options.at } : {}) });
+    const inserted = await comments.insertComment(tx, { sharedDocument: addressed?.document ?? null, mailKind: mailKind ?? null, replyTo: addressed?.turnId ?? null, id: answerId ?? addressed?.deliveryKey ?? options.deliveryId ?? newId(), companyId, taskId, authorKind: actor?.kind ?? null, authorId: actor?.id ?? null, body: input.body, ...(options.sourceTrust ? { sourceTrust: options.sourceTrust } : {}), ...(options.at ? { createdAt: options.at } : {}) });
     // Part 1: an agent's first comment on a function's work is the first finding the person sees.
     if (actor?.kind === "agent" && task.businessFunctionId) await reach(tx, log, companyId, task.businessFunctionId, "first_finding", { taskId, commentId: inserted.id, agentId: actor.id });
     // A quarantined comment wakes nobody: until the operator publishes it there is nothing anyone else may read.
@@ -1450,6 +1470,8 @@ export function createTaskService(deps: TaskServiceDeps) {
         if (Object.keys(changes).length === 0) return current;
         const updated = await repo.updateTask(tx, companyId, id, changes);
         if (!updated) throw new NotFoundError("Task not found", { companyId, taskId: id });
+        if ((changes.title !== undefined || changes.description !== undefined) && await usesDelivery(tx,companyId,id))
+          await record(tx,companyId,id,actor,{kind:"assignment_direction",data:{assignmentEffect:"amend"}});
         if (sourceChanged && updated.requiredSource) await validateResearchSource(tx, companyId, id, updated.requiredSource, deps.researchPermissions?.current);
         if (changes.status !== undefined || changes.assigneeKind !== undefined) await clearInapplicableCapacityWait(tx, updated, changes.assigneeKind !== undefined);
         let statusActivityId: string | null = null;
@@ -1693,6 +1715,10 @@ export function createTaskService(deps: TaskServiceDeps) {
     async addComment(companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor, options: AddCommentOptions = {}): Promise<TaskComment> {
       await requireCompany(companyId);
       const comment = await retryOnLockConflict(() => db.transaction(async tx => {
+        if (input.privateReply?.intent === "final") {
+          const assignmentId = await assignmentForThread(tx,companyId,taskId);
+          if (assignmentId) await repo.lockTask(tx,companyId,assignmentId);
+        }
         await authorizeMutation(tx, actor, { companyId, taskIds: [taskId], standing: true });
         return addCommentInTx(tx, companyId, taskId, input, actor, options);
       }));

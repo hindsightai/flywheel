@@ -2,7 +2,7 @@ import type { DeliveryAction, DeliverySpecV1, RunMarks } from "@hindsightai/shar
 import type { SpecRecord } from "../repos/assignment-review";
 import type { ReviewRecord } from "../repos/assignment-review";
 
-type Snapshot = Pick<ReviewRecord, "direction" | "snapshot" | "specRevisionId" | "inventory">;
+type Snapshot = Pick<ReviewRecord, "checkpoint" | "attempt" | "direction" | "snapshot" | "specRevisionId" | "inventory">;
 
 function beginReview(info: Snapshot, previous: ReviewRecord | null, ownerRun: string): ReviewRecord {
   const prior = previous?.direction === info.direction ? previous : null;
@@ -36,6 +36,7 @@ type Facts = {
   current: Snapshot;
   spec: DeliverySpecV1 | null;
   pending: number;
+  scoped?: string[] | undefined;
   priorSpec?: SpecRecord | undefined;
 };
 type Actor = { runId: string; duty: RunMarks["assignment"] };
@@ -53,7 +54,7 @@ export function evaluate({ previous, current, pending }: Facts) {
   const review = changed ? null : previous;
   const phase = review?.status;
   return {
-    review, phase, generation: previous?.generation ?? 0, pending,
+    review: pending ? null : review, phase: pending ? "responding" as const : phase, generation: previous?.generation ?? 0, pending,
     duty: phase === "reviewing" || phase === "accepted" ? "deliveryReview" as const : "owner" as const,
     blocked: pending ? "Respond to the pending user direction before delivery." :
       changed ? "Delivery changed. Request a fresh review." :
@@ -71,13 +72,23 @@ function commitments(spec: DeliverySpecV1) {
 function record(review: ReviewRecord) {
   const effect = review.status === "changes" ? "correction" : review.status === "unresolved" ? "gap" :
     review.status === "reviewing" ? "review" : "none";
-  return { kind: "record", review, effect } as const;
+  return { kind: "record", review, effect, receipt: replay(review).receipt } as const;
 }
 
-export function transition(facts: Facts, actor: Actor | null, command: Command) {
+type ResponseFacts = {action:"response"; amended:boolean; last:boolean; waiting:boolean; held:boolean; direct:boolean};
+export function transition(facts: ResponseFacts): {handoff:boolean;wake:boolean};
+export function transition(facts: Facts, actor: Actor | null, command: Command): ReturnType<typeof deliveryTransition>;
+export function transition(...args: [ResponseFacts] | [Facts, Actor | null, Command]) {
+  if (args.length === 3) return deliveryTransition(...args);
+  const [turn] = args;
+  return { handoff: turn.amended && turn.direct, wake: !turn.held && (turn.amended || turn.last && turn.waiting) };
+}
+
+function deliveryTransition(facts: Facts, actor: Actor | null, command: Command) {
   const state = evaluate(facts);
   const { current, previous, spec } = facts;
-  const { review, phase } = state;
+  const { review } = state;
+  const phase = review?.status;
   if (command.action === "finish") return state.blocked ? deny(state.blocked) : { kind: "finish" } as const;
   if (!actor?.duty) return deny("This run has no assignment duty.");
   const { runId, duty } = actor;
@@ -106,7 +117,14 @@ export function transition(facts: Facts, actor: Actor | null, command: Command) 
   if (phase === "accepted") return deny("The accepted delivery is locked. Reopen it before editing.");
   if (command.action === "request_delivery_review") {
     if (reviewer || review?.reviewerRun === runId) return deny("Only the owner can request a fresh review.");
-    return record(beginReview(current, previous, runId));
+    const next = beginReview(current, previous, runId);
+    if (facts.scoped && previous?.corrections && previous.direction !== current.direction) {
+      next.corrections = previous.corrections;
+      next.remainingProductIds = [...new Set([...(previous.remainingProductIds ?? []), ...facts.scoped])];
+      if (previous.assessment) next.correction = { assessment: previous.assessment,
+        changedKeys: current.inventory.filter(i => facts.scoped!.includes(i.workProductId)).map(i => i.key) };
+    }
+    return record(next);
   }
   if (command.action === "record_delivery_review") {
     if (!reviewer || !review) return deny("A fresh review session is required.");

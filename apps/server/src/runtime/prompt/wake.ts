@@ -106,7 +106,11 @@ export function wakeSection(input: PromptInput): string[] {
   if (recoveringTurn && typeof payload.savedReplyResult === "string") lines.push("The earlier run recorded this result:", fence(payload.savedReplyResult));
   if (recoveringTurn && !payload.savedReplyResult) lines.push("There is no saved run summary. Use any recorded evidence or tell the boss what you could not verify.");
   if (recoveringTurn) lines.push("This run is only to deliver the missing answer. Read the recorded result of the work and reply with it. Do not perform the business operation again.");
+  if (input.assignmentComments?.length)
+    lines.push("Answer these assignment comments in order with add_comment and assignmentResponse (turnId and assignmentEffect): " + input.assignmentComments.join(", "));
   if (input.privateTurns) {
+    if (input.assignmentConversation && input.privateTurns.length)
+      lines.push("Answer in order. Include assignmentEffect on each final reply. Use unchanged for acknowledgments or questions that leave the work intact, amend for changed requirements (name productIds only for a scoped change). State what will change. If unclear, ask with a progress reply instead.");
     lines.push("You own the reply. Use reply_to_message with the turnId to answer the boss. Answer their question first. Keep working notes on the task. When your authored review request delivers the work requested in this turn, wait for the review. Do not send another summary. State the result and anything still needed from them. For comparisons, report the observed difference. Unless the evidence isolates a cause, keep attribution tentative throughout, including the first sentence. Do not present a projection as an achieved result. Keep a shorter window separate from the regular series when recording totals.");
     for (const turn of input.privateTurns) {
       lines.push(`Unanswered turnId ${turn.id}`, fence(turn.body));

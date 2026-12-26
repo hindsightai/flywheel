@@ -82,6 +82,8 @@ export interface TaskResults {
 
 export interface PromptInput {
   execution?: RunPolicy;
+  assignmentConversation?: boolean;
+  assignmentComments?: string[];
   privateTurns?: { id: string; body: string; requireAcceptance?: boolean }[];
   agent: { name: string; slug: string; title: string; charter: string };
   company: { name: string };

@@ -407,8 +407,14 @@ export type TaskComment = z.infer<typeof TaskComment>;
  * `clearsBlock` is for an agent that comments on a blocked task of another agent. Without it the comment wakes
  * nobody and the task stays blocked. A comment of a person wakes the agent of the task with or without it.
  */
-export const PrivateReply = z.object({ document: SharedMessageDocument.optional(), turnId: z.uuid(), deliveryKey: z.uuid(), intent: z.enum(["progress", "final"]) });
-export const TaskCommentCreate = z.object({ privateReply: PrivateReply.optional(), body: CommentBody, clearsBlock: z.boolean().optional() }).meta({ id: "TaskCommentCreate" });
+export const AssignmentEffect = z.discriminatedUnion("effect", [
+  z.object({ effect: z.literal("unchanged") }).strict(),
+  z.object({ effect: z.literal("amend"), productIds: z.array(z.uuid()).min(1).max(100).optional() }).strict(),
+]).describe("For an open assignment, say whether the instruction changes the work. Name affected product IDs only for a partial amendment. Leave unclear requests pending with a progress reply.");
+export type AssignmentEffect = z.infer<typeof AssignmentEffect>;
+export const AssignmentResponse = z.object({turnId: z.uuid(), assignmentEffect: AssignmentEffect});
+export const PrivateReply = z.object({ assignmentEffect: AssignmentEffect.optional(), document: SharedMessageDocument.optional(), turnId: z.uuid(), deliveryKey: z.uuid(), intent: z.enum(["progress", "final"]) });
+export const TaskCommentCreate = z.object({ assignmentResponse: AssignmentResponse.optional(), privateReply: PrivateReply.optional(), body: CommentBody, clearsBlock: z.boolean().optional() }).meta({ id: "TaskCommentCreate" });
 export type TaskCommentCreate = z.infer<typeof TaskCommentCreate>;
 
 export const TaskCommentPatch = z.object({ body: CommentBody }).strict().meta({ id: "TaskCommentPatch" });

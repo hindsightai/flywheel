@@ -1,4 +1,4 @@
-import { findRunById, mergeMarks } from "../repos/runs";
+import { findRunById, listRecentRunsForTask, mergeMarks } from "../repos/runs";
 import { evaluate, transition } from "./assignment-lifecycle";
 import type { DeliveryAction } from "@hindsightai/shared";
 import type { SpecRecord, ReviewRecord } from "../repos/assignment-review";
@@ -8,7 +8,7 @@ import { ValidationError } from "../errors";
 import { notifyDeliveryGap } from "./delivery-receipt";
 import { usesDelivery } from "../repos/assignment-origin";
 import { deliveryOrigin } from "../repos/assignment-origin";
-import { findTask } from "../repos/tasks";
+import { findTask, lockTask } from "../repos/tasks";
 import { classifyExecution } from "../runtime/execution-policy";
 import { producerOf, sourceIds, validateSources } from "../repos/task-results";
 import { deliveryThread, type Released, notifyDelivery } from "./delivery-receipt";
@@ -18,7 +18,7 @@ import { listOpenBlockersForTask } from "../repos/task-relations";
 import { SPEC, REVIEW, readSpec, readReview } from "../repos/assignment-review";
 import { taskActivity, agents, routines, routineTriggers, teams, deliverableTypes, businessFunctions, documentRevisions, workProductLookbacks, tasks } from "@hindsightai/db";
 import { isNotNull, ne, desc, inArray, notInArray, isNull, or } from "drizzle-orm";
-import { directionHash } from "../repos/assignment-replies";
+import { assignmentRequirements, recordTurnEffect } from "../repos/assignment-replies";
 
 import { mailRecipient } from "../repos/mail-recipient";
 import { createHash } from "node:crypto";
@@ -225,16 +225,22 @@ type Inventory = Awaited<ReturnType<typeof deliveryInventory>>;
 export async function readState(tx: Executor, task: TaskRow, inventory?: Inventory) {
   const data = inventory ?? await deliveryInventory(tx,task);
   const previous = (await readReview(tx, task))?.value ?? null;
-  const direction = await directionHash(tx, task);
+  const {direction, pending, changes, attempt} = await assignmentRequirements(tx,task);
+  const checkpoint = changes.at(-1)?.id;
   const current = {
-    direction, snapshot: digest([direction, data]), specRevisionId: data.revisionId ?? "",
+    direction, ...(checkpoint && {checkpoint}), ...(attempt && {attempt}), snapshot: digest([direction, data]), specRevisionId: data.revisionId ?? "",
     inventory: data.items.filter(i => !i.stopped).map(i => ({
       key: i.key, ...(i.reference && { reference: true }), workProductId: i.workProductId,
       revisionId: i.revisionId, sha256: i.file?.sha256 ?? null,
     })),
   };
-  const facts = { previous, current, spec: data.spec, pending: 0 };
-  return { facts, state: evaluate(facts), current, inventory: data };
+  const boundary = changes.findIndex(e => e.id === previous?.checkpoint);
+  const amended = changes.slice(boundary + 1).map(e => e.data.productIds as string[] | undefined);
+  const facts = { previous, current, spec: data.spec, pending: pending.length,
+    scoped: previous && previous.attempt === attempt && amended.length && amended.every(ids => ids?.length)
+      ? amended.flatMap(ids => ids!) : undefined };
+  const pendingTurns = pending.filter(t => t.thread === task.id).map(t => t.id);
+  return { facts, state: evaluate(facts), current, inventory: data, pendingTurns };
 }
 
 export async function resultOrigin(tx: Executor, work: typeof workProducts.$inferSelect) {
@@ -355,7 +361,7 @@ export async function applyWithin(tx: Executor, task: TaskRow, p: BoundAgent, co
   const functionId = task.businessFunctionId!;
   const by = { kind: "agent" as const, id: p.agentId, runId: p.runId };
   const inventory = await deliveryInventory(tx, task, true);
-  const { facts } = await readState(tx, task, inventory);
+  const { facts, pendingTurns } = await readState(tx, task, inventory);
   const duty = (await findRunById(tx,p.runId))?.marks.assignment;
   const priorSpec = command.action === "set_delivery_spec" ? (await readSpec(tx, task))?.value : undefined;
   const result = transition({ ...facts, priorSpec }, { runId: p.runId, duty }, command);
@@ -377,7 +383,6 @@ export async function applyWithin(tx: Executor, task: TaskRow, p: BoundAgent, co
       by,
       { taskId, deliveryRecord: true },
     );
-    return { generation: review.generation, status: review.status };
   };
   const wake = async (detail: string) => {
     const outcome = await deps.wakes.enqueue(tx, {
@@ -395,7 +400,7 @@ export async function applyWithin(tx: Executor, task: TaskRow, p: BoundAgent, co
 
   if (result.kind === "read") {
     if (result.updated) await persist(result.updated);
-    if (!result.item) return { ...inventory, review: result.review, priorFindings: await priorFindings(tx, p.companyId, functionId) };
+    if (!result.item) return { ...inventory, pendingTurns, pending: facts.pending, review: result.review, priorFindings: await priorFindings(tx, p.companyId, functionId) };
     const item = inventory.items.find(i => i.workProductId === result.item!.workProductId)!;
     const revision = item.revisionId && await findRevisionById(tx, p.companyId, item.revisionId);
     if (!revision) throw new ConflictError("No saved item with that key.");
@@ -404,7 +409,8 @@ export async function applyWithin(tx: Executor, task: TaskRow, p: BoundAgent, co
   }
   if (result.kind === "record") {
     if (result.effect === "review" || result.effect === "none") await inspectDelivery(tx,task,inventory);
-    const receipt = await persist(result.review);
+    await persist(result.review);
+    const { receipt } = result;
     if (result.effect !== "none") {
       if (result.effect === "gap") await notifyDeliveryGap(tx,task,result.review.assessment!);
       else await wake("delivery-" + result.effect + ":" + taskId + ":" + receipt.generation);
@@ -457,4 +463,32 @@ export async function applyWithin(tx: Executor, task: TaskRow, p: BoundAgent, co
     status: "in_progress",
     url: "/c/" + deps.slug + "/work/" + target.id,
   };
+}
+
+
+// Serialize the wait with the final response. If the response won, normal
+// completion runs. Otherwise the last answer resumes this exact wait.
+export async function deferForConversation(tx: Executor, companyId: string, taskId: string, runId: string) {
+  const task = await lockTask(tx,companyId,taskId);
+  if (!task || task.status !== "in_progress") return false;
+  const {pending} = await assignmentRequirements(tx,task);
+  if (!pending.length || pending[0]?.thread === taskId) return false;
+  await mergeMarks(tx,runId,{waitingForTurn:true});
+  return true;
+}
+
+export async function applyTurnWithin(tx: Executor, task: TaskRow, thread: string,
+  actor: {kind:"agent"; id:string; runId:string}, response: Parameters<typeof recordTurnEffect>[4], wakes: Ports["wakes"]) {
+  const outcome = await recordTurnEffect(tx,task,thread,actor,response);
+  if (!outcome?.replyId) return outcome;
+  const [lastRun] = await listRecentRunsForTask(tx,task.id,1);
+  const decision = transition({action:"response", amended:outcome.amended, last:outcome.last,
+    waiting:!!lastRun?.marks.waitingForTurn, held:task.status==="blocked", direct:task.id===thread});
+  if (decision.handoff) await mergeMarks(tx,actor.runId,{deliveryHandedOff:true});
+  if (decision.wake) {
+    const wake = await wakes.enqueue(tx,{companyId:task.companyId, taskId:task.id, agentId:actor.id, reason:"scheduled",
+      detail:"response:"+outcome.id,forceFreshSession:true,requestedBy:actor,payload:{note:"Read the current assignment and continue."}});
+    if (wake.kind === "refused") throw new ConflictError("Could not resume assignment: "+wake.reason);
+  }
+  return outcome;
 }

@@ -55,3 +55,13 @@ describe("the scope of a delivery correction", () => {
     expect(fresh.correction).toBeUndefined();
   });
 });
+
+it("a partial amendment never replenishes the allowance of an unrelated result",()=>{
+  const previous = change();
+  const current = {...next,direction:"new hours"};
+  const result = transition({current,previous,pending:0,spec:null,scoped:["hours-id"]},
+    {runId:"new owner",duty:{phase:"owner",generation:1,direction:current.direction}}, {action:"request_delivery_review"});
+  if (result.kind!=="record") throw new Error(result.kind);
+  expect(requestCorrections(result.review,"r","Still wrong",["map"]).status).toBe("unresolved");
+  expect(requestCorrections(result.review,"r","New hours",["hours"]).status).toBe("changes");
+});
