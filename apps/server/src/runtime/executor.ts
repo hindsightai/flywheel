@@ -1,5 +1,3 @@
-import { readReview } from "../repos/assignment-review";
-import { usesDelivery } from "../repos/assignment-origin";
 import { methodChanges } from "../services/feedback-decisions";
 import { join } from "node:path";
 import { asCurrentOwner, bindRunCredential, launchAsCurrentOwner } from "./run-leases";
@@ -27,7 +25,7 @@ import { slotOfTask } from "../services/connect-tasks";
 import { webToolAccessOfAgent } from "../services/web-tools";
 import { agentWaitsOnPerson, listInteractionsForTask, listRequestsAskedFromTask, toTaskInteraction } from "../repos/interactions";
 import { keyOfRule, listActiveRules, stageKeyOf } from "../repos/rules";
-import { executionForTask, directionHash } from "../services/assignment-delivery";
+import { executionForTask } from "../services/assignment-delivery";
 import { compatibleExecution, executionRecord, STANDARD_RUN, type RunPolicy } from "./execution-policy";
 import { findRunById, listOpenRuntimeFaults, listPastDeadline, listRecentRunsForTask, recordRuntimeFault, updateRun, type RunRow } from "../repos/runs";
 import { deleteSession, findSession, lastSessionRecordOf, upsertSession } from "../repos/sessions";
@@ -505,7 +503,7 @@ export function createExecutor(deps: ExecutorDeps) {
       delivered = await db.transaction((tx) => deps.agentApi.deliverQueued(tx, run.companyId, task.id, run.id));
     }
     const policy = task && !task.workProductId && !task.conversationAgentId && !task.routineRunId
-      ? await executionForTask(db, run.companyId, task.id, task) : STANDARD_RUN;
+      ? await executionForTask(db, run.companyId, task.id, task, run.id) : STANDARD_RUN;
     const comments = task ? await listCommentsForTask(db, run.companyId, task.id) : [];
     const wakeIds = new Set([...(payload.commentIds ?? []), ...delivered.map((c) => c.id)]);
     const wakeComments = [];
@@ -961,11 +959,7 @@ export function createExecutor(deps: ExecutorDeps) {
   }
 
   async function afterSuccess(run: RunRow, agent: AgentRow, task: TaskRow, outcome: RunOutcome): Promise<void> {
-    if (!task.workProductId && task.businessFunctionId && await usesDelivery(db,run.companyId,task.id)) {
-      const review=(await readReview(db,task))?.value;
-      if (review && (review.status==="unresolved" || review.ownerRun===run.id && review.status==="reviewing" ||
-          review.reviewerRun===run.id && review.status==="changes") && review.direction===await directionHash(db,task)) return;
-    }
+    if (run.marks.deliveryHandedOff) return;
     if (outcome === "advanced" || outcome === "completed" || outcome === "needs_followup") {
       // The run resolved what the runtime had left on the task, never a sentence the operator still owes an answer to:
       // an open approval or question outlives the run that happened to move the work along. One transaction, so the task

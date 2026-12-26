@@ -1,5 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { beginReview, requestCorrections } from "../../src/services/delivery-review";
+import { transition } from "../../src/services/assignment-lifecycle";
+import type { ReviewRecord } from "../../src/repos/assignment-review";
+
+function beginReview(current: typeof first, previous: ReviewRecord | null, runId: string) {
+  const duty = { phase: "owner" as const, direction: current.direction, generation: previous?.generation ?? 0 };
+  const result = transition({current, previous, spec: null, pending:0}, {runId, duty}, {action:"request_delivery_review"});
+  if (result.kind === "deny") throw new Error(result.reason);
+  if (result.kind !== "record") throw new Error(result.kind);
+  return result.review;
+}
+
+function requestCorrections(current: ReviewRecord, runId: string, assessment: string, affectedKeys?: string[]) {
+  const duty = {phase:"deliveryReview" as const, direction:current.direction, generation:current.generation};
+  const previous = {...current, reviewerRun:runId, reads:Object.fromEntries(current.inventory.map(i => [i.key,i.revisionId!]))};
+  const result = transition({current,previous,spec:null,pending:0}, {runId,duty},
+    {action:"record_delivery_review",decision:"changes",assessment,affectedKeys});
+  if (result.kind === "deny") throw new Error(result.reason);
+  if (result.kind !== "record") throw new Error(result.kind);
+  return result.review;
+}
 
 const item = (key: string, revisionId: string) => ({ key, revisionId, workProductId: key + "-id", sha256: null });
 const first = { direction: "route", snapshot: "v1", specRevisionId: "plan", inventory: [item("map", "a"), item("hours", "b")] };

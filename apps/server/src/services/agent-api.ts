@@ -1,14 +1,10 @@
-import { isDeepStrictEqual } from "node:util";
-import { REVIEW, SPEC, type SpecRecord, type ReviewRecord, readReview, readSpec } from "../repos/assignment-review";
 import { usesDelivery } from "../repos/assignment-origin";
-import { notifyDeliveryGap } from "./delivery-receipt";
-import { beginReview, requestCorrections } from "./delivery-review";
 import { authorizeMutation, mutationTransaction, revokeTaskRuns } from "../auth/run-authority";
 import { correctionText, resolveProducer, validateResultWrite, workProductOfCall } from "./result-writer";
-import { producerOf, sourceIds, validateSources } from "../repos/task-results";
+import { producerOf, sourceIds } from "../repos/task-results";
 import type { DeliveryAction, DelegationTransfer, ResultAudience, TaskReturnMode } from "@hindsightai/shared";
 import { findCompanyById } from "../repos/companies";
-import { priorFindings, directionHash, inspectDelivery, digest, deliveryInventory } from "./assignment-delivery";
+import { applyWithin, assignmentType } from "./assignment-delivery";
 import { productBaselines } from "../repos/owner-decision-baselines";
 import { notifyOrganization } from "../repos/organization-notify";
 import { findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
@@ -312,14 +308,6 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
   }
 
   /** The type by id or by key. With neither, the function's one type. A refusal names the types the function has. */
-  async function assignmentType(tx: Executor, companyId: string, functionId: string) {
-    const types = await tx.select().from(deliverableTypes).where(and(
-      eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.businessFunctionId, functionId),
-      eq(deliverableTypes.completedBy, "internal_assignment")));
-    if (types.length !== 1 || !types[0]) throw new ConflictError("Expected one internal assignment type.");
-    return types[0];
-  }
-
   async function typeOfNewWorkProduct(p: AgentPrincipal, input: { functionId?: string | undefined; typeId?: string | undefined; typeKey?: string | undefined }, preferInternal = false): Promise<DeliverableTypeRow> {
     if (input.typeId) {
       const type = await findDeliverableType(db, p.companyId, input.typeId);
@@ -664,155 +652,14 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         )
           throw new ConflictError("Only the active assignment owner can deliver.");
         await assertItsTeam(p, functionId, tx);
-        const inventory = await deliveryInventory(tx, task, true);
-        const previous = (await readReview(tx, task))?.value;
-        const persist = async (review: ReviewRecord) => {
-          await deps.documents.upsertWithin(
-            tx,
-            p.companyId,
-            {
-              ownerKind: "task",
-              ownerId: taskId,
-              key: REVIEW,
-              title: "Delivery review",
-              body: JSON.stringify(review),
-              summary: review.assessment ?? "Review requested",
-            },
-            by,
-            { taskId, deliveryRecord: true },
-          );
-          return { generation: review.generation, status: review.status };
-        };
-        const wake = async (detail: string) => {
-          const outcome = await deps.wakes.enqueue(tx, {
-            companyId: p.companyId,
-            agentId: p.agentId,
-            taskId,
-            reason: "scheduled",
-            detail,
-            forceFreshSession: true,
-            requestedBy: by,
-            payload: { note: "Inspect read_delivery before continuing." },
-          });
-          if (outcome.kind === "refused") throw new ConflictError("Could not start the next session: " + outcome.reason);
-        };
-        if (input.action === "read_delivery") {
-          if (!input.key) {
-            if (previous?.status === "reviewing" && previous.ownerRun !== p.runId && previous.reviewerRun !== p.runId && !inventory.items.some(item => !item.stopped))
-              await persist({ ...previous, reviewerRun: p.runId, reads: {} });
-            return { ...inventory, review: previous ?? null, priorFindings: await priorFindings(tx, p.companyId, functionId) };
-          }
-          const item = inventory.items.find((i) => i.key === input.key);
-          const revision = item?.revisionId && (await findRevisionById(tx, p.companyId, item.revisionId));
-          if (!item || !revision) throw new ConflictError("No saved item with that key.");
-          const copy = item.file ? await copyResultFile(p, item.file.assetId, item.file.filename, item.file.sha256) : null;
-          if (previous?.status === "reviewing" && previous.ownerRun !== p.runId) {
-            const reads = previous.reviewerRun === p.runId ? previous.reads : {};
-            await persist({ ...previous, reviewerRun: p.runId, reads: { ...reads, [item.key]: revision.id } });
-          }
-          return { ...item, body: revision.body, path: copy?.path ?? null };
-        }
-        if (input.action === "request_delivery_review") {
-          const info = await inspectDelivery(tx, task, inventory);
-          if (previous?.status === "reviewing" && previous.snapshot === info.snapshot)
-            return { generation: previous.generation, status: previous.status };
-          const result = await persist(beginReview(info, previous ?? null, p.runId));
-          await wake("delivery-review:" + taskId + ":" + result.generation);
-          return result;
-        }
-        if (input.action === "record_delivery_review") {
-          if (!previous || previous.ownerRun === p.runId || previous.status !== "reviewing")
-            throw new ConflictError("A fresh review session is required.");
-          const direction = await directionHash(tx, task);
-          if (previous.direction !== direction) throw new ConflictError("User direction changed. Reread and request a fresh review.");
-          if (input.decision === "changes") {
-            const result = await persist(requestCorrections(previous, p.runId, input.assessment, input.affectedKeys));
-            if (result.status === "changes") await wake("delivery-correction:" + taskId + ":" + previous.generation);
-            else await notifyDeliveryGap(tx, task, input.assessment);
-            return result;
-          }
-          const info = await inspectDelivery(tx, task, inventory);
-          const before = previous.inventory.filter(item => item.reference);
-          const now = info.inventory.filter(item => item.reference);
-          if (digest(before) !== digest(now)) throw new ConflictError("Delegated results changed. Request a fresh review.");
-          const required = input.requirements;
-          if (!required?.length || required.includes("team") !== !!inventory.spec?.agentIds?.length ||
-              required.includes("routine") !== !!inventory.spec?.routineIds?.length ||
-              required.includes("outputs") !== !!info.inventory.length)
-            throw new ConflictError("Compare the original request with the results, actual team and active routines. Request changes for any unmet requirement.");
-          if (previous.reviewerRun !== p.runId || info.inventory.some((i) => previous.reads[i.key] !== i.revisionId))
-            throw new ConflictError("Read each current result using read_delivery with its key before accepting.");
-          return persist({ ...previous, ...info, status: "accepted", assessment: input.assessment });
-        }
-        if (previous?.status === "reviewing" && previous.ownerRun === p.runId)
-          throw new ConflictError("The reviewer owns this delivery now.");
-
-        const setSpec = async (record: SpecRecord) => {
-          const prior = await readSpec(tx, task);
-          if (prior?.value.operationId === record.operationId) {
-            if (!isDeepStrictEqual(prior.value,record)) throw new ConflictError("Operation ID reused.");
-            return { revisionId: prior.revisionId };
-          }
-          if ((prior?.revisionId ?? null) !== record.baseRevisionId) throw new ConflictError("Reread the current delivery specification.");
-          if (previous?.status === "reviewing" && prior &&
-              (digest(prior.value.spec.agentIds ?? []) !== digest(record.spec.agentIds ?? []) ||
-               digest(prior.value.spec.routineIds ?? []) !== digest(record.spec.routineIds ?? [])))
-            throw new ConflictError("Request changes from the owner to revise staffing or scheduled responsibilities.");
-          for (const output of record.spec.outputs)
-            await validateSources(tx, p.companyId, taskId, output.sourceRevisionIds);
-          const { row } = await deps.documents.upsertWithin(
-            tx,
-            p.companyId,
-            {
-              ownerKind: "task",
-              ownerId: taskId,
-              key: SPEC,
-              title: "Delivery specification",
-              body: JSON.stringify(record),
-              summary: record.reason,
-            },
-            by,
-            { taskId, deliveryRecord: true },
-          );
-          return { revisionId: row.currentRevisionId };
-        };
-        if (input.action === "set_delivery_spec") {
-          const { action, ...record } = input;
-          return setSpec(record);
-        }
-        const type = await assignmentType(tx, p.companyId, functionId);
-        if (!file && type.deliverableMedia) {
-          const media = type.deliverableMedia;
-          throw new ValidationError("This assignment requires " + (media === "file" ? "a file" : (media === "video" ? "a " : "an ") + media + " file") + ". Save it using path.");
-        }
-        const spec = inventory.spec ?? input.initialSpec;
-        const expected = spec?.outputs.find((o) => o.key === input.key);
-        if (!expected || input.title !== expected.title)
-          throw new ConflictError("Declare the output key and title in set_delivery_spec first.");
-        if (!inventory.spec && input.initialSpec)
-          await setSpec({ spec: input.initialSpec, baseRevisionId: null, operationId: input.operationId, reason: "Initial delivery" });
-        const target = await resolveProducer(tx, deps.workProducts, p, taskId, functionId, type.id, input.key, input.title);
-        if (target.finalPolicyId) throw new ConflictError("Use the configured review workflow.");
-        const inline = target.closedAt && !type.deliverableMedia && file ? file.asText() : input.body;
-        const receipt = await writeDeliverableWithin(
-          tx,
-          p,
-          target,
-          { ...input, body: inline ?? input.description, declared: expected },
-          file && !inline ? { file, title: input.title, taskId } : undefined,
-        );
-        if (target.title !== input.title)
-          await tx
-            .update(workProducts)
-            .set({ title: input.title })
-            .where(and(eq(workProducts.companyId, p.companyId), eq(workProducts.id, target.id)));
-        return {
-          key: input.key,
-          workProductId: target.id,
-          revisionId: receipt.revisionId,
-          status: "in_progress",
-          url: "/c/" + company!.slug + "/work/" + target.id,
-        };
+        return applyWithin(tx, task, p, input, {
+          documents: deps.documents, wakes: deps.wakes,
+          copy: (assetId, filename, sha) => copyResultFile(p, assetId, filename, sha),
+          resolve: (typeId, key, title) => resolveProducer(tx, deps.workProducts, p, taskId, functionId, typeId, key, title),
+          write: (target, value, inline) => writeDeliverableWithin(tx, p, target, value,
+            file && !inline ? { file, title: value.title, taskId } : undefined),
+          file, slug: company!.slug,
+        });
       });
     } finally {
       await file?.discardUnused();

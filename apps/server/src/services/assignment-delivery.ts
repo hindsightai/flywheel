@@ -1,3 +1,11 @@
+import { findRunById, mergeMarks } from "../repos/runs";
+import { evaluate, transition } from "./assignment-lifecycle";
+import type { DeliveryAction } from "@hindsightai/shared";
+import type { SpecRecord, ReviewRecord } from "../repos/assignment-review";
+import type { AgentApiServiceDeps, BoundAgent } from "./agent-api";
+import type { resolveProducer } from "./result-writer";
+import { ValidationError } from "../errors";
+import { notifyDeliveryGap } from "./delivery-receipt";
 import { usesDelivery } from "../repos/assignment-origin";
 import { deliveryOrigin } from "../repos/assignment-origin";
 import { findTask } from "../repos/tasks";
@@ -11,7 +19,7 @@ import { SPEC, REVIEW, readSpec, readReview } from "../repos/assignment-review";
 import { taskActivity, agents, routines, routineTriggers, teams, deliverableTypes, businessFunctions, documentRevisions, workProductLookbacks, tasks } from "@hindsightai/db";
 import { isNotNull, ne, desc, inArray, notInArray, isNull, or } from "drizzle-orm";
 import { directionHash } from "../repos/assignment-replies";
-export { directionHash } from "../repos/assignment-replies";
+
 import { mailRecipient } from "../repos/mail-recipient";
 import { createHash } from "node:crypto";
 import { and, eq, asc, sql, notExists } from "drizzle-orm";
@@ -25,15 +33,15 @@ import type { TaskRow } from "../repos/tasks";
 
 export const digest = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
 
-export async function executionForTask(db: Executor, companyId: string, taskId: string, loaded?: TaskRow) {
+export async function executionForTask(db: Executor, companyId: string, taskId: string, loaded?: TaskRow, runId?: string) {
   const origin = await deliveryOrigin(db, companyId, taskId);
   if (origin === "ordinary" || origin === "legacy-direct") return classifyExecution(origin);
   const task = loaded ?? await findTask(db, companyId, taskId);
   if (!task) throw new ConflictError("Missing assignment");
-  const review = (await readReview(db,task))?.value;
-  const reviewing = review && (review.status === "reviewing" || review.status === "accepted")
-    && (task.status === "done" || review.direction === await directionHash(db,task));
-  return classifyExecution(origin, reviewing ? "deliveryReview" : "owner", review?.generation);
+  const { state, current } = await readState(db, task);
+  const { duty: phase, generation } = state;
+  if (runId) await mergeMarks(db, runId, { assignment: { phase, generation, direction: current.direction } });
+  return classifyExecution(origin, phase, generation);
 }
 
 // Task detail only needs links. Do not load or parse delivery contracts,
@@ -74,10 +82,10 @@ async function prepareDelivery(tx: Executor, task: TaskRow, openFile?: (id: stri
   if (!reviewed && !results.length) return null;
   if (results.some(item => !item.readable)) throw new ConflictError("Save each result in the required format before finishing.");
   if (reviewed) {
-    const review = (await readReview(tx, task))?.value;
-    if (review?.status !== "accepted") throw new ConflictError("Delivery review is required before closing.");
-    const current = await inspectDelivery(tx, task, inventory);
-    if (current.snapshot !== review.snapshot) throw new ConflictError("Delivery changed. Request a fresh review.");
+    const { facts } = await readState(tx, task, inventory);
+    const result = transition(facts, null, { action: "finish" });
+    if (result.kind === "deny") throw new ConflictError(result.reason);
+    await inspectDelivery(tx, task, inventory);
   }
   for (const item of results) {
     if (!item.file) continue;
@@ -210,15 +218,23 @@ export async function inspectDelivery(tx: Executor, task: TaskRow, inventory: Aw
   for (const item of items)
     if (!item.reference && !item.stopped && !spec.outputs.some((o) => o.key === item.key))
       throw new ConflictError("Account for or stop the superseded draft: " + item.key);
+}
+
+type Inventory = Awaited<ReturnType<typeof deliveryInventory>>;
+
+export async function readState(tx: Executor, task: TaskRow, inventory?: Inventory) {
+  const data = inventory ?? await deliveryInventory(tx,task);
+  const previous = (await readReview(tx, task))?.value ?? null;
   const direction = await directionHash(tx, task);
-  return {
-    direction,
-    snapshot: digest([direction, inventory]),
-    specRevisionId: revisionId,
-    inventory: items
-      .filter((i) => !i.stopped)
-      .map((i) => ({ key: i.key, ...(i.reference && {reference:true}), workProductId: i.workProductId, revisionId: i.revisionId, sha256: i.file?.sha256 ?? null })),
+  const current = {
+    direction, snapshot: digest([direction, data]), specRevisionId: data.revisionId ?? "",
+    inventory: data.items.filter(i => !i.stopped).map(i => ({
+      key: i.key, ...(i.reference && { reference: true }), workProductId: i.workProductId,
+      revisionId: i.revisionId, sha256: i.file?.sha256 ?? null,
+    })),
   };
+  const facts = { previous, current, spec: data.spec, pending: 0 };
+  return { facts, state: evaluate(facts), current, inventory: data };
 }
 
 export async function resultOrigin(tx: Executor, work: typeof workProducts.$inferSelect) {
@@ -313,4 +329,132 @@ async function collectResults(tx: Executor, task: TaskRow, own: Awaited<ReturnTy
     const subject = await deliveryThread(tx, parent);
     if (subject) await notifyDelivery(tx, parent, subject.taskId, changed);
   }
+}
+
+export async function assignmentType(tx: Executor, companyId: string, functionId: string) {
+  const types = await tx.select().from(deliverableTypes).where(and(
+    eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.businessFunctionId, functionId),
+    eq(deliverableTypes.completedBy, "internal_assignment")));
+  if (types.length !== 1 || !types[0]) throw new ConflictError("Expected one internal assignment type.");
+  return types[0];
+}
+
+type Save = Extract<DeliveryAction, { action: "save_work_product" }>;
+type Target = Awaited<ReturnType<typeof resolveProducer>>;
+type Ports = Pick<AgentApiServiceDeps, "documents" | "wakes"> & {
+  file: { asText(): string | undefined | null } | null;
+  slug: string;
+  copy(id: string, filename: string | null, sha: string): Promise<{ path: string }>;
+  resolve(typeId: string, key: string, title: string): Promise<Target>;
+  write(target: Target, value: Save & { declared: DeliverySpecV1["outputs"][number] }, inline: boolean): Promise<{ revisionId: string }>;
+};
+
+// The caller owns the mutation transaction, task lock, authority and workspace.
+export async function applyWithin(tx: Executor, task: TaskRow, p: BoundAgent, command: DeliveryAction, deps: Ports) {
+  const taskId = task.id;
+  const functionId = task.businessFunctionId!;
+  const by = { kind: "agent" as const, id: p.agentId, runId: p.runId };
+  const inventory = await deliveryInventory(tx, task, true);
+  const { facts } = await readState(tx, task, inventory);
+  const duty = (await findRunById(tx,p.runId))?.marks.assignment;
+  const priorSpec = command.action === "set_delivery_spec" ? (await readSpec(tx, task))?.value : undefined;
+  const result = transition({ ...facts, priorSpec }, { runId: p.runId, duty }, command);
+  if (result.kind === "deny") throw new ConflictError(result.reason);
+  if (result.kind === "replay") return result.receipt;
+
+  const persist = async (review: ReviewRecord) => {
+    await deps.documents.upsertWithin(
+      tx,
+      p.companyId,
+      {
+        ownerKind: "task",
+        ownerId: taskId,
+        key: REVIEW,
+        title: "Delivery review",
+        body: JSON.stringify(review),
+        summary: review.assessment ?? "Review requested",
+      },
+      by,
+      { taskId, deliveryRecord: true },
+    );
+    return { generation: review.generation, status: review.status };
+  };
+  const wake = async (detail: string) => {
+    const outcome = await deps.wakes.enqueue(tx, {
+      companyId: p.companyId,
+      agentId: p.agentId,
+      taskId,
+      reason: "scheduled",
+      detail,
+      forceFreshSession: true,
+      requestedBy: by,
+      payload: { note: "Inspect read_delivery before continuing." },
+    });
+    if (outcome.kind === "refused") throw new ConflictError("Could not start the next session: " + outcome.reason);
+  };
+
+  if (result.kind === "read") {
+    if (result.updated) await persist(result.updated);
+    if (!result.item) return { ...inventory, review: result.review, priorFindings: await priorFindings(tx, p.companyId, functionId) };
+    const item = inventory.items.find(i => i.workProductId === result.item!.workProductId)!;
+    const revision = item.revisionId && await findRevisionById(tx, p.companyId, item.revisionId);
+    if (!revision) throw new ConflictError("No saved item with that key.");
+    const copy = item.file ? await deps.copy(item.file.assetId, item.file.filename, item.file.sha256) : null;
+    return { ...item, body: revision.body, path: copy?.path ?? null };
+  }
+  if (result.kind === "record") {
+    if (result.effect === "review" || result.effect === "none") await inspectDelivery(tx,task,inventory);
+    const receipt = await persist(result.review);
+    if (result.effect !== "none") {
+      if (result.effect === "gap") await notifyDeliveryGap(tx,task,result.review.assessment!);
+      else await wake("delivery-" + result.effect + ":" + taskId + ":" + receipt.generation);
+      await mergeMarks(tx,p.runId,{ deliveryHandedOff: true });
+    }
+    return receipt;
+  }
+  const setSpec = async (record: SpecRecord) => {
+    for (const output of record.spec.outputs)
+      await validateSources(tx, p.companyId, taskId, output.sourceRevisionIds);
+    const { row } = await deps.documents.upsertWithin(
+      tx,
+      p.companyId,
+      {
+        ownerKind: "task",
+        ownerId: taskId,
+        key: SPEC,
+        title: "Delivery specification",
+        body: JSON.stringify(record),
+        summary: record.reason,
+      },
+      by,
+      { taskId, deliveryRecord: true },
+    );
+    return { revisionId: row.currentRevisionId };
+  };
+  if (result.kind === "spec") return setSpec(result.value);
+  if (result.kind !== "save") throw new ConflictError("Invalid delivery command.");
+  const { input } = result;
+  const { file } = deps;
+  const type = await assignmentType(tx, p.companyId, functionId);
+  if (!file && type.deliverableMedia) {
+    const media = type.deliverableMedia;
+    throw new ValidationError("This assignment requires " + (media === "file" ? "a file" : (media === "video" ? "a " : "an ") + media + " file") + ". Save it using path.");
+  }
+  if (result.initial) await setSpec(result.initial);
+  const target = await deps.resolve(type.id, input.key, input.title);
+  if (target.finalPolicyId) throw new ConflictError("Use the configured review workflow.");
+  const inline = target.closedAt && !type.deliverableMedia && file ? file.asText() : input.body;
+  const receipt = await deps.write(target, { ...input, body: inline ?? input.description, declared: result.declared }, !!inline);
+  if (target.title !== input.title)
+    await tx
+      .update(workProducts)
+      .set({ title: input.title })
+      .where(and(eq(workProducts.companyId, p.companyId), eq(workProducts.id, target.id)));
+  return {
+    key: input.key,
+    workProductId: target.id,
+    revisionId: receipt.revisionId,
+    status: "in_progress",
+    url: "/c/" + deps.slug + "/work/" + target.id,
+  };
 }
