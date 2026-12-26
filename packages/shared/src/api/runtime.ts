@@ -247,7 +247,10 @@ export const RuntimeFault = z.object({ kind: RuntimeFaultKind, path: z.string().
 export type RuntimeFault = z.infer<typeof RuntimeFault>;
 
 /** Written during the run by the agent action routes, the watchdog, and the log writer; its own `runs.marks` column so finish() can never overwrite it. */
-export const RunMarks = z.object({ browserCapacityWaitId: Id.optional(), blocked: z.boolean().optional(), reviewRequested: z.boolean().optional(), wakeScheduled: z.boolean().optional(), watchdogKill: z.boolean().optional(), logTruncated: z.boolean().optional(), runtimeFault: RuntimeFault.optional() });
+export const RunMarks = z.object({
+  assignment: z.object({ phase: z.enum(["owner", "deliveryReview"]), generation: z.number().int(), direction: z.string() }).optional(),
+  deliveryHandedOff: z.boolean().optional(),
+  browserCapacityWaitId: Id.optional(), blocked: z.boolean().optional(), reviewRequested: z.boolean().optional(), wakeScheduled: z.boolean().optional(), watchdogKill: z.boolean().optional(), logTruncated: z.boolean().optional(), runtimeFault: RuntimeFault.optional() });
 export type RunMarks = z.infer<typeof RunMarks>;
 
 export const Run = z

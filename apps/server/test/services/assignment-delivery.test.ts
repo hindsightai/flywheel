@@ -90,7 +90,8 @@ it("starts with zero products and resumes from the saved delivery after reopenin
     const other = await call({ ...save, key: "checklist", title: "checklist", body: "Bring boots.", operationId: newId() });
     expect(other.workProductId).not.toBe(a.workProductId);
     expect((await call({ action: "read_delivery" })).items).toHaveLength(2);
-    const requested = await call(handoff);
+    const [requested, duplicate] = await Promise.all([call(handoff), call(handoff)]);
+    expect(duplicate).toEqual(requested);
     expect((await call(handoff)).generation).toBe(requested.generation);
     expect((await dashboard()).delivery?.phase).toBe("reviewing");
     const approve = {
@@ -103,6 +104,10 @@ it("starts with zero products and resumes from the saved delivery after reopenin
     const reviewer = await startRun(lab, id, by.id, task!.id);
     expect(await executionForTask(lab.db, id, task!.id)).toMatchObject({ phase: "deliveryReview" });
     expect((await send(approve, reviewer.id)).status).toBe(409);
+    const rejectMap = { ...approve, decision: "changes", affectedKeys: ["map"] };
+    expect((await send(rejectMap, reviewer.id)).status).toBe(409);
+    expect((await send({ ...setup, operationId: newId(), baseRevisionId: original.revisionId,
+      spec: { ...spec, outputs: outputs.map(output => ({ ...output, completionCriteria: ["Any text"] })) } }, reviewer.id)).status).toBe(409);
     const read = (key: string) => call({ action: "read_delivery", key }, reviewer.id);
     expect((await read("map")).body).toBe("Enter north.");
     expect((await send(approve, reviewer.id)).status).toBe(409);
@@ -110,8 +115,19 @@ it("starts with zero products and resumes from the saved delivery after reopenin
     expect((await send({ ...approve, requirements: ["outputs", "team"] }, reviewer.id)).status).toBe(409);
     expect((await send({ ...approve, requirements: undefined }, reviewer.id)).status).toBe(409);
     expect((await call(approve, reviewer.id)).status).toBe("accepted");
+    const queue = () => lab.db.select({ id: agentWakeupRequests.id }).from(agentWakeupRequests)
+      .where(eq(agentWakeupRequests.taskId, task!.id)).orderBy(agentWakeupRequests.id);
+    const before = await queue();
+    expect(await call(handoff, reviewer.id)).toEqual({ generation: requested.generation, status: "accepted" });
+    expect(await queue()).toEqual(before);
+    const lateEdit = { ...save, operationId: newId(), baseRevisionId: a.revisionId, body: "Late edit." };
+    expect((await send(lateEdit, reviewer.id)).status).toBe(409);
     await lab.db.update(tasks).set({ description: "Also include the south entrance." }).where(eq(tasks.id, task!.id));
     await expect(finish()).rejects.toThrow(/delivery changed/i);
+    expect((await send(lateEdit, reviewer.id)).status).toBe(409);
+    expect((await dashboard()).delivery?.phase).toBe("working");
+    expect((await call({action:"read_delivery"},reviewer.id)).review).toBeNull();
+    expect(await queue()).toEqual(before);
     await lab.db.update(tasks).set({ description: task!.description }).where(eq(tasks.id, task!.id));
     const [last] = await lab.db.select().from(workProducts).where(eq(workProducts.id, other.workProductId));
     await lab.db.update(workProducts).set({ stageId: null }).where(eq(workProducts.id, other.workProductId));

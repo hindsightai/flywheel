@@ -1,0 +1,151 @@
+import type { DeliveryAction, DeliverySpecV1, RunMarks } from "@hindsightai/shared";
+import type { SpecRecord } from "../repos/assignment-review";
+import type { ReviewRecord } from "../repos/assignment-review";
+
+type Snapshot = Pick<ReviewRecord, "direction" | "snapshot" | "specRevisionId" | "inventory">;
+
+function beginReview(info: Snapshot, previous: ReviewRecord | null, ownerRun: string): ReviewRecord {
+  const prior = previous?.direction === info.direction ? previous : null;
+  const before = new Map(prior?.inventory.map(i => [i.workProductId, i.revisionId]));
+  const changedKeys = info.inventory.filter(i => before.get(i.workProductId) !== i.revisionId).map(i => i.key);
+  return {
+    ...info, ownerRun, status: "reviewing", generation: (previous?.generation ?? 0) + 1,
+    corrections: prior?.corrections ?? 0, reads: {},
+    ...(prior?.status === "changes" && prior.assessment && { correction: { assessment: prior.assessment, changedKeys } }),
+    ...(prior?.corrections && { remainingProductIds: prior.snapshot === info.snapshot ? [] : prior.remainingProductIds ?? [] }),
+  };
+}
+
+// A correction consumes all named products together. Only the original
+// inventory can fund another return. Rewording a finding or adding new items
+// cannot keep the assignment alive indefinitely.
+function requestCorrections(review: ReviewRecord, reviewerRun: string, assessment: string, keys?: string[]): ReviewRecord {
+  const products = new Map(review.inventory.map(i => [i.key, i.workProductId]));
+  const affected = new Set(keys?.map(key => products.get(key)));
+  const remaining = review.corrections ? review.remainingProductIds ?? [] : [...products.values()];
+  const canReturn = !review.corrections || remaining.some(id => affected.has(id));
+  return {
+    ...review, reviewerRun, assessment, corrections: review.corrections + 1,
+    status: canReturn ? "changes" : "unresolved",
+    remainingProductIds: affected.size ? remaining.filter(id => !affected.has(id)) : [],
+  };
+}
+
+type Facts = {
+  previous: ReviewRecord | null;
+  current: Snapshot;
+  spec: DeliverySpecV1 | null;
+  pending: number;
+  priorSpec?: SpecRecord | undefined;
+};
+type Actor = { runId: string; duty: RunMarks["assignment"] };
+type Command = DeliveryAction | { action: "finish" };
+const deny = (reason: string) => ({ kind: "deny", reason } as const);
+const replay = (record: ReviewRecord) => ({
+  kind: "replay", receipt: { generation: record.generation, status: record.status },
+} as const);
+
+export function evaluate({ previous, current, pending }: Facts) {
+  const changed = previous && (previous.direction !== current.direction ||
+    (previous.status === "accepted" && previous.snapshot !== current.snapshot) ||
+    (previous.status === "reviewing" && JSON.stringify(previous.inventory.filter(i => i.reference)) !==
+      JSON.stringify(current.inventory.filter(i => i.reference))));
+  const review = changed ? null : previous;
+  const phase = review?.status;
+  return {
+    review, phase, generation: previous?.generation ?? 0, pending,
+    duty: phase === "reviewing" || phase === "accepted" ? "deliveryReview" as const : "owner" as const,
+    blocked: pending ? "Respond to the pending user direction before delivery." :
+      changed ? "Delivery changed. Request a fresh review." :
+      phase !== "accepted" ? "Delivery review is required before closing." : null,
+  };
+}
+
+// Sources are evidence. The reviewer can refresh them, never rewrite the promise.
+function commitments(spec: DeliverySpecV1) {
+  return JSON.stringify([spec.outcome, spec.recipient, spec.intendedUse,
+    spec.outputs.map(o => [o.key, o.title, o.purpose, o.completionCriteria]),
+    spec.agentIds ?? [], spec.routineIds ?? []]);
+}
+
+function record(review: ReviewRecord) {
+  const effect = review.status === "changes" ? "correction" : review.status === "unresolved" ? "gap" :
+    review.status === "reviewing" ? "review" : "none";
+  return { kind: "record", review, effect } as const;
+}
+
+export function transition(facts: Facts, actor: Actor | null, command: Command) {
+  const state = evaluate(facts);
+  const { current, previous, spec } = facts;
+  const { review, phase } = state;
+  if (command.action === "finish") return state.blocked ? deny(state.blocked) : { kind: "finish" } as const;
+  if (!actor?.duty) return deny("This run has no assignment duty.");
+  const { runId, duty } = actor;
+  const active = duty.phase === state.duty && duty.generation === state.generation && duty.direction === current.direction;
+  const reviewer = active && phase === "reviewing" && review && review.ownerRun !== runId;
+  if (command.action === "read_delivery") {
+    const item = current.inventory.find(i => i.key === command.key);
+    if (command.key && !item?.revisionId) return deny("No saved item with that key.");
+    const reads = review?.reviewerRun === runId ? review.reads : {};
+    const track = reviewer && review && (item ? reads[item.key] !== item.revisionId : !current.inventory.length && review.reviewerRun !== runId);
+    const updated = track && review ? { ...review, reviewerRun: runId,
+      reads: item?.revisionId ? { ...reads, [item.key]: item.revisionId } : reads } : null;
+    return { kind: "read", updated, review: updated ?? review, item } as const;
+  }
+  if (state.pending) return deny(state.blocked!);
+  if (command.action === "request_delivery_review" && review && review.snapshot === current.snapshot &&
+      (phase === "reviewing" || phase === "accepted")) return replay(review);
+  if (command.action === "record_delivery_review" && review?.reviewerRun === runId && phase !== "reviewing") {
+    if (review.assessment === command.assessment && (phase === "accepted") === (command.decision === "accept") &&
+        JSON.stringify(review.affectedKeys ?? []) === JSON.stringify(command.affectedKeys ?? []) &&
+        JSON.stringify(review.requirements ?? []) === JSON.stringify(command.requirements ?? [])) return replay(review);
+    return deny("This review already has a different decision.");
+  }
+  if (!active) return deny("Assignment changed. A fresh session must continue.");
+  if (phase === "unresolved") return deny("Unresolved delivery. Record the gap and wait for guidance.");
+  if (phase === "accepted") return deny("The accepted delivery is locked. Reopen it before editing.");
+  if (command.action === "request_delivery_review") {
+    if (reviewer || review?.reviewerRun === runId) return deny("Only the owner can request a fresh review.");
+    return record(beginReview(current, previous, runId));
+  }
+  if (command.action === "record_delivery_review") {
+    if (!reviewer || !review) return deny("A fresh review session is required.");
+    const { assessment, affectedKeys, requirements } = command;
+    const decision = { ...review, assessment, ...(affectedKeys && {affectedKeys}), ...(requirements && {requirements}) };
+    if (command.decision === "changes") {
+      for (const key of affectedKeys ?? []) {
+        const item = current.inventory.find(i => i.key === key);
+        if (!item) return deny("Unknown review key: " + key);
+        if (!item.revisionId || review.reviewerRun !== runId || review.reads[key] !== item.revisionId)
+          return deny("Read the current result before requesting changes to " + key);
+      }
+      return record(requestCorrections({ ...decision, ...current }, runId, assessment, affectedKeys));
+    }
+    if (!requirements?.length || requirements.includes("team") !== !!spec?.agentIds?.length ||
+        requirements.includes("routine") !== !!spec?.routineIds?.length || requirements.includes("outputs") !== !!current.inventory.length)
+      return deny("Compare the original request with the results, actual team and active routines. Request changes for any unmet requirement.");
+    if (review.reviewerRun !== runId || current.inventory.some(i => review.reads[i.key] !== i.revisionId))
+      return deny("Read each current result using read_delivery with its key before accepting.");
+    return record({ ...decision, ...current, status: "accepted" });
+  }
+  if (command.action === "set_delivery_spec") {
+    const { action, ...value } = command;
+    const prior = facts.priorSpec;
+    if (prior?.operationId === value.operationId) {
+      const same = prior.reason === value.reason && prior.baseRevisionId === value.baseRevisionId &&
+        JSON.stringify(prior.spec) === JSON.stringify(value.spec);
+      return same ? { kind: "replay", receipt: { revisionId: current.specRevisionId } } as const : deny("Operation ID reused.");
+    }
+    if ((current.specRevisionId || null) !== value.baseRevisionId) return deny("Reread the current delivery specification.");
+    if (reviewer && (!spec || commitments(spec) !== commitments(value.spec)))
+      return deny("Request changes from the owner to revise requirements, staffing or schedules.");
+    return { kind: "spec", value } as const;
+  }
+  const declared = (spec ?? command.initialSpec)?.outputs.find(o => o.key === command.key);
+  if (!declared || declared.title !== command.title) return deny("Declare the output key and title in set_delivery_spec first.");
+  const initial: SpecRecord | null = !spec && command.initialSpec ?
+    { spec: command.initialSpec, baseRevisionId: null, operationId: command.operationId, reason: "Initial delivery" } : null;
+  return { kind: "save", declared, initial, input: command } as const;
+}
+
+export const historicalAcceptance = (record: ReviewRecord) => record.status === "accepted";

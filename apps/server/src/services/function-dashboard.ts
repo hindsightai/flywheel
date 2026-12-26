@@ -1,7 +1,7 @@
 import { commissioned, deliveryCandidate } from "../repos/assignment-origin";
-import { SPEC, REVIEW, readReview } from "../repos/assignment-review";
+import { SPEC, REVIEW } from "../repos/assignment-review";
 import { assignmentResult } from "../repos/task-results";
-import { deliveryInventory } from "./assignment-delivery";
+import { readState } from "./assignment-delivery";
 import { findPendingWakeForTask } from "../repos/wakes";
 import { openWorkSql } from "../repos/work-outcomes";
 import { and, asc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
@@ -300,8 +300,7 @@ export async function readDashboardLifecycle(db: Executor, companyId: string, id
   let delivery: FunctionDashboardLifecycle["delivery"];
   if (active) {
     const { task } = active;
-    const { items, spec } = await deliveryInventory(db, task);
-    const review = await readReview(db, task);
+    const { inventory: { items, spec }, state } = await readState(db, task);
     // Setup may have no products of its own. Show the visible children's work,
     // without changing the parent's dependency or concealing a human gate.
     const children = await db.select({ status: tasks.status, id: workProducts.id, title: workProducts.title })
@@ -314,12 +313,12 @@ export async function readDashboardLifecycle(db: Executor, companyId: string, id
     delivery = {
       identifier: task.identifier, title: task.title,
       phase: task.status === "blocked" ? (progressing ? "working" : "blocked") :
-        review?.value.status ?? (task.status === "todo" ? "queued" : "working"),
+        state.phase ?? (task.status === "todo" ? "queued" : "working"),
       outputs: [
         ...(spec?.outputs ?? []).map(({ key, title }) => ({
           key, title, workProductId: items.find(i => i.key === key && !i.stopped)?.workProductId ?? null,
         })),
-        ...children.flatMap(c => c.id && c.title ? [{ key: c.id, title: c.title, workProductId: c.id }] : []),
+        ...children.flatMap(c => c.id && c.title && !items.some(i => i.workProductId === c.id) ? [{ key: c.id, title: c.title, workProductId: c.id }] : []),
       ],
     };
   }

@@ -1,3 +1,4 @@
+import { historicalAcceptance } from "./assignment-lifecycle";
 import { producerOf } from "../repos/task-results";
 import { readWorkOutcome } from "../repos/work-outcomes";
 import { productBaselines } from "../repos/owner-decision-baselines";
@@ -436,7 +437,7 @@ export async function lookbackEvidence(
     const review = await reviewAtRelease(tx, companyId, businessFunctionId, work.origin, receipt.closedAt);
     if (review) {
       const entry = review.inventory.find(i => i.workProductId === workProductId);
-      if (entry && review.status === "accepted") list("Assignment delivery", [
+      if (entry && historicalAcceptance(review)) list("Assignment delivery", [
         review.inventory.length + " verified results. This result: " + entry.key + ", revision " + entry.revisionId,
         "Reviewer assessment: " + summary(review.assessment ?? null),
         "Delivery is not evidence of business impact. Check measured outcomes separately.",
