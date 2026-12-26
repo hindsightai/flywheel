@@ -2186,6 +2186,9 @@ it("a specialist saves independent results on a delegated task and completion pi
     await lab.db.update(agents).set({ teamId: made.teamId }).where(eq(agents.id, author.id));
     const job = await createTask(lab, company.id, { title: "Field kit", status: "in_progress", resultAudience: "recipient",
       parentTaskId: made.taskIds[0], businessFunctionId: made.businessFunctionId, assignee: { kind: "agent", id: author.id } });
+    const reassign = (id: string) => lab.services.tasks.patch(company.id, job.id, { assignee: { kind: "agent", id } }, actor);
+    await reassign(made.agentIds[0]!);
+    await reassign(author.id);
     const headers = boundAgent(author.apiKey.token, (await startRun(lab, company.id, author.id, job.id)).id);
     const search = () => lab.request("POST", "/api/v1/agents/me/similar-work", { description: "field safety training" }, headers);
     expect((await search()).status).toBe(403);
@@ -2251,6 +2254,8 @@ it("a specialist saves independent results on a delegated task and completion pi
     const spec = { version: 1, outcome: "Equip technicians", recipient: "Technicians", intendedUse: "Field safety",
       agentIds: [author.id], outputs: [] };
     await owner.send({ action:"set_delivery_spec", spec, operationId:newId(),baseRevisionId:null,reason:"Field kit" });
+    await expect(lab.services.tasks.patch(company.id, parentId, { assignee: { kind: "agent", id: author.id } }, actor))
+      .rejects.toThrow(/worker/);
     const request = { action: "request_delivery_review" };
     await owner.send(request,409);
     await lab.services.tasks.patch(company.id, missing.id, {status:"cancelled"}, actor);
@@ -2327,6 +2332,8 @@ it("a specialist saves independent results on a delegated task and completion pi
     expect(links[0]).toContainEqual(expect.objectContaining({ workProductId: first.id, revisionId: version }));
     await lab.services.tasks.patch(company.id, job.id, {status:"todo", parentTaskId:null, returnMode:"record"}, actor);
     await lab.services.tasks.patch(company.id, job.id, {status:"in_progress"}, actor);
+    expect((await dashboard()).delivery?.identifier).toBe(job.identifier);
+    await expect(reassign(lead)).rejects.toThrow(/worker/);
     const specialist = () => session(author.id, job.id, author.apiKey.token);
     const edit = await specialist();
     const children = (await edit.send({action:"read_delivery"})).items;

@@ -1,6 +1,6 @@
 import { ConflictError } from "../errors";
-import { and, eq, sql } from "drizzle-orm";
-import { taskActivity, taskResults, tasks, type Executor } from "@hindsightai/db";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { agents, businessFunctions, inboxSubjects, taskActivity, taskResults, tasks, type Executor } from "@hindsightai/db";
 
 /** The original assignee survives later task reassignment and changes to the team roster. */
 export async function originalAssignmentLead(db: Executor, companyId: string, functionId: string) {
@@ -15,32 +15,58 @@ export async function originalAssignmentLead(db: Executor, companyId: string, fu
 }
 
 export const DELIVERY_MODE = "delivery-v1";
-export function classifyOrigin(data: Record<string,unknown>, delivered: boolean) {
-  if (data.assignmentMode !== undefined) {
-    if (data.directAssignment !== true || data.assignmentMode !== DELIVERY_MODE)
-      throw new ConflictError("Unsupported assignment mode. Check the task creation record before retrying.");
-    return "commissioned";
-  }
-  return delivered ? "correction" : data.directAssignment === true ? "legacy-direct" : "ordinary";
-}
+export type AssignmentOrigin = "ordinary" | "legacy-direct" | "commissioned" | "correction";
 
-const deliveredChild = (company: string | typeof taskActivity.companyId, task: string | typeof taskActivity.taskId) => sql<boolean>`exists (
+/** Join the tenant's created activity first. A missing creation (left join) is ordinary. */
+export const originSql = sql<AssignmentOrigin | "invalid">`case
+  when ${taskActivity.data} @> ${JSON.stringify({directAssignment: true, assignmentMode: DELIVERY_MODE})}::jsonb then 'commissioned'
+  when ${taskActivity.data} ? 'assignmentMode' then 'invalid'
+  when exists (
     select 1 from ${taskResults} producer
     join ${taskResults} ref on ref.work_product_id=producer.work_product_id and ref.company_id=producer.company_id
     join ${tasks} coordinator on coordinator.id=ref.task_id and coordinator.company_id=ref.company_id
-    where producer.company_id=${company} and producer.task_id=${task} and producer.binding_kind='producer'
-      and ref.binding_kind='reference' and coordinator.status='done')`;
-export const commissioned = sql`${taskActivity.data} @> ${JSON.stringify({directAssignment:true,assignmentMode:DELIVERY_MODE})}::jsonb`;
-export const deliveryCandidate = sql`(${commissioned} or (not (${taskActivity.data} ? 'assignmentMode') and ${deliveredChild(taskActivity.companyId, taskActivity.taskId)}))`;
+    where producer.company_id=${taskActivity}.company_id and producer.task_id=${taskActivity}.task_id and producer.binding_kind='producer'
+      and ref.binding_kind='reference' and coordinator.status='done') then 'correction'
+  when ${taskActivity.data}->'directAssignment' = 'true'::jsonb then 'legacy-direct'
+  else 'ordinary' end`;
 
-export async function deliveryOrigin(db: Executor, companyId: string, taskId: string) {
-  const [created] = await db.select({ data: taskActivity.data, delivered: deliveredChild(companyId, taskId) }).from(taskActivity)
+export const deliveryCandidate = inArray(originSql, ["commissioned", "correction", "invalid"]);
+
+export async function deliveryOrigin(db: Executor, companyId: string, taskId: string): Promise<AssignmentOrigin> {
+  const [created] = await db.select({ origin: originSql }).from(taskActivity)
     .where(and(eq(taskActivity.companyId, companyId), eq(taskActivity.taskId, taskId), eq(taskActivity.kind, "created")))
     .limit(1);
-  return created ? classifyOrigin(created.data, created.delivered) : "ordinary";
+  if (created?.origin === "invalid")
+    throw new ConflictError("Unsupported assignment mode. Check the task creation record before retrying.");
+  return created?.origin ?? "ordinary";
+}
+
+export function isDelivery(origin: AssignmentOrigin) {
+  return origin === "commissioned" || origin === "correction";
 }
 
 export async function usesDelivery(db: Executor, companyId: string, taskId: string) {
-  const origin = await deliveryOrigin(db, companyId, taskId);
-  return origin === "commissioned" || origin === "correction";
+  return isDelivery(await deliveryOrigin(db, companyId, taskId));
+}
+
+type Worker = Pick<typeof tasks.$inferSelect, "assigneeKind" | "assigneeId" | "businessFunctionId">;
+
+export function workerChanged(current: Worker, changes: Partial<Worker>) {
+  return (changes.assigneeKind !== undefined && changes.assigneeKind !== current.assigneeKind)
+    || (changes.assigneeId !== undefined && changes.assigneeId !== current.assigneeId)
+    || (changes.businessFunctionId !== undefined && changes.businessFunctionId !== current.businessFunctionId);
+}
+
+/** A delegated producer can legitimately change hands before its first delivery. */
+export async function verifyReopen(db: Executor, task: typeof tasks.$inferSelect, origin: "commissioned" | "correction") {
+  const { companyId, businessFunctionId, assigneeId } = task;
+  const [member] = assigneeId && businessFunctionId && task.assigneeKind === "agent" ? await db.select({ id: agents.id })
+    .from(agents).innerJoin(businessFunctions, and(eq(businessFunctions.id, businessFunctionId),
+      eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, agents.teamId)))
+    .innerJoin(taskActivity, and(eq(taskActivity.companyId, companyId), eq(taskActivity.taskId, task.id), eq(taskActivity.kind, "created")))
+    .where(and(eq(agents.id, assigneeId), eq(agents.companyId, companyId), inArray(agents.status, ["active", "paused"]),
+      origin === "commissioned" ? sql`${taskActivity.data}->'assignee' @> ${JSON.stringify({kind: "agent", id: assigneeId})}::jsonb` : undefined,
+      sql`not exists (select 1 from ${inboxSubjects} s join ${tasks} t on t.id=s.task_id and t.company_id=s.company_id
+        where s.company_id=${companyId} and s.assignment_id=${task.id} and t.conversation_agent_id is distinct from ${agents.id})`)) : [];
+  if (!member) throw new ConflictError("Check the assignment worker, function and conversation before reopening.");
 }

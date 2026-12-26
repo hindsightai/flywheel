@@ -1,11 +1,11 @@
-import type { classifyOrigin } from "../repos/assignment-origin";
+import type { AssignmentOrigin } from "../repos/assignment-origin";
 export type RunPolicy =
   | { kind: "standard"; skillMode: "standard" | "legacy-direct" }
   | { kind: "delivery"; skillMode: "delivery"; phase: "owner" | "deliveryReview"; generation: number };
 
 export const STANDARD_RUN = { kind: "standard", skillMode: "standard" } as const;
 
-export function classifyExecution(origin: ReturnType<typeof classifyOrigin>, phase: "owner" | "deliveryReview" = "owner", generation = 0): RunPolicy {
+export function classifyExecution(origin: AssignmentOrigin, phase: "owner" | "deliveryReview" = "owner", generation = 0): RunPolicy {
   if (origin === "ordinary") return STANDARD_RUN;
   if (origin === "legacy-direct") return { kind: "standard", skillMode: "legacy-direct" };
   return { kind: "delivery", skillMode: "delivery", phase, generation };

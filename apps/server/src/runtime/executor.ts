@@ -985,7 +985,7 @@ export function createExecutor(deps: ExecutorDeps) {
       await deps.wakes.enqueue(null, { companyId: run.companyId, agentId: agent.id, taskId: task.id, reason: "continuation", detail: run.id, requestedBy: null, payload: { continuation: continuations + 1 } });
       return;
     }
-    await deps.tasks.addComment(run.companyId, task.id, { body: `I could not make progress on this task after ${continuations + 1} tries. Please add guidance in a comment, reassign it, or close it.` }, { kind: "agent", id: agent.id }, { silent: true });
+    await deps.tasks.addComment(run.companyId, task.id, { body: `I could not make progress on this task after ${continuations + 1} tries. Please add guidance in a comment or close the task.` }, { kind: "agent", id: agent.id }, { silent: true });
     await deps.blockers.block(null, { companyId: run.companyId, taskId: task.id, cause: "stranded", params: { agent: agent.name }, runId: run.id });
   }
 
