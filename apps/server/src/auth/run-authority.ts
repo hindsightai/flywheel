@@ -8,8 +8,8 @@ import type { AgentPrincipal, RequestActor } from "./current-actor";
 import { ownershipLockKey } from "../runtime/run-leases";
 import { grantedClaims } from "../services/trust";
 import { lockCompany } from "../repos/companies";
-import { agents, agentApiKeys, agentWakeupRequests, businessFunctions, tasks, workProducts, runs, type Database, type Executor, type Tx } from "@hindsightai/db";
-import { and, eq, gte, inArray, isNull, sql } from "drizzle-orm";
+import { agents, agentApiKeys, agentWakeupRequests, businessFunctions, inboxSubjects, tasks, workProducts, runs, type Database, type Executor, type Tx } from "@hindsightai/db";
+import { and, isNotNull, or, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import { ForbiddenError, NotFoundError } from "../errors";
 
 type Origin = { runId: string; companyId: string; agentId: string; leaseKey?: string };
@@ -91,23 +91,32 @@ async function lockResources(tx: Executor, target: Target, taskId: string | null
   const { companyId } = target;
   const requested = ids([taskId, target.documentTaskId, ...target.taskIds ?? []]);
 
+  // Lock both sides of a conversation in UUID order for review, close,
+  // comment and delivery. A link never contributes a destination grant.
+  const links = async () => requested.length ? tx.select({thread:inboxSubjects.taskId, assignment:inboxSubjects.assignmentId})
+    .from(inboxSubjects).where(and(eq(inboxSubjects.companyId,companyId),isNotNull(inboxSubjects.assignmentId),
+      or(inArray(inboxSubjects.taskId,requested),inArray(inboxSubjects.assignmentId,requested)))).orderBy(inboxSubjects.taskId) : [];
+  const beforeLinks = await links();
   const projection = { id: tasks.id, parent: tasks.parentTaskId, fn: tasks.businessFunctionId, product: tasks.workProductId };
   const snapshot = requested.length ? await tx.select(projection).from(tasks)
     .where(and(eq(tasks.companyId, companyId), inArray(tasks.id, requested))) : [];
   const related = ids([...requested, ...snapshot.map(t => t.parent)]);
+  const locked = ids([...related, ...beforeLinks.flatMap(l => [l.thread, l.assignment])]);
   const capacity = ids([...target.functionIds ?? [], ...snapshot.map(t => t.fn)]);
   if (capacity.length) await tx.select({ id: businessFunctions.id }).from(businessFunctions)
     .where(and(eq(businessFunctions.companyId, companyId), inArray(businessFunctions.id, capacity)))
     .orderBy(businessFunctions.id).for("no key update");
   const rows = related.length ? await tx.select({ ...projection, assigneeId: tasks.assigneeId, assigneeKind: tasks.assigneeKind,
     status: tasks.status, completedAt: tasks.completedAt, conversationAgentId: tasks.conversationAgentId }).from(tasks)
-    .where(and(eq(tasks.companyId, companyId), inArray(tasks.id, related))).orderBy(tasks.id).for("update") : [];
+    .where(and(eq(tasks.companyId, companyId), inArray(tasks.id, locked))).orderBy(tasks.id).for("update") : [];
+  if (JSON.stringify(beforeLinks) !== JSON.stringify(await links()))
+    throw Object.assign(new Error("Conversation changed during admission"), { code: "40001" });
   for (const before of snapshot) {
     const after = rows.find(t => t.id === before.id);
     if (!after || before.parent !== after.parent || before.fn !== after.fn || before.product !== after.product)
       throw Object.assign(new Error("Task relationships changed during admission"), { code: "40001" });
   }
-  return { rows, capacity, related, products: ids([...target.productIds ?? [], ...snapshot.map(t => t.product)]) };
+  return { rows: rows.filter(t => related.includes(t.id)), capacity, related, products: ids([...target.productIds ?? [], ...snapshot.map(t => t.product)]) };
 }
 
 async function lockProducts(tx: Executor, companyId: string, products: string[]) {

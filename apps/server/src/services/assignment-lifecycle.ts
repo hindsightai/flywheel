@@ -47,7 +47,7 @@ const replay = (record: ReviewRecord) => ({
 } as const);
 
 type Discussion = { status: string | null; blockedReasonCode: string | null; held: boolean };
-function discussionActions(task: Discussion) {
+export function discussionActions(task: Discussion) {
   if (!task.status || task.status === "done" || task.status === "cancelled")
     return { reason: "Work has finished. Refresh to reply with feedback." };
   if (task.held) return { discussionAction: "resume" as const };
@@ -57,18 +57,12 @@ function discussionActions(task: Discussion) {
   return { reason: "The assignment is already waiting. Refresh to see its status." };
 }
 
-export function evaluate(facts: Discussion): ReturnType<typeof discussionActions>;
-export function evaluate(facts: Facts): ReturnType<typeof deliveryState>;
-export function evaluate(facts: Facts | Discussion) {
-  return "status" in facts ? discussionActions(facts) : deliveryState(facts);
-}
-
 function references(snapshot: Snapshot) {
   return JSON.stringify(snapshot.inventory.filter(i => i.reference)
     .map(i => [i.key, i.workProductId, i.revisionId, i.sha256]));
 }
 
-function deliveryState({ previous, current, pending, frozen, spec }: Facts) {
+export function deliveryState({ previous, current, pending, frozen, spec }: Facts) {
   const changed = previous && (previous.direction !== current.direction ||
     (previous.status === "accepted" && previous.snapshot !== current.snapshot) ||
     (previous.status === "reviewing" && (references(previous) !== references(current) ||
@@ -91,37 +85,74 @@ function commitments(spec: DeliverySpecV1) {
     spec.agentIds ?? [], spec.routineIds ?? []]);
 }
 
-function record(review: ReviewRecord) {
-  const effect = review.status === "changes" ? "correction" : review.status === "unresolved" ? "gap" :
-    review.status === "reviewing" ? "review" : "none";
-  return { kind: "record", review, effect, receipt: replay(review).receipt } as const;
+function record<K extends "request" | "correction" | "gap" | "accept">(kind: K, review: ReviewRecord) {
+  return { kind, review, receipt: replay(review).receipt };
 }
 
-type ResponseFacts = {action:"response"; amended:boolean; next:string | undefined; waiting:boolean; status:string; direct:boolean; taskId:string; thread:string};
 type DiscussionCommand = { action: "pause" | "resume" };
-export function transition(facts: Discussion, command: DiscussionCommand): {kind:"apply"} | {kind:"replay"} | ReturnType<typeof deny>;
-export function transition(facts: ResponseFacts): {handoff:boolean;wake:"assignment" | "thread" | null};
-export function transition(facts: Facts, actor: Actor | null, command: Command): ReturnType<typeof deliveryTransition>;
-export function transition(...args: [Discussion, DiscussionCommand] | [ResponseFacts] | [Facts, Actor | null, Command]) {
-  if (args.length === 3) return deliveryTransition(...args);
-  if (args.length === 2) {
-    const [task, command] = args;
-    const allowed = discussionActions(task);
-    if (allowed.discussionAction === command.action) return {kind:"apply"} as const;
-    if (allowed.discussionAction === "resume") return {kind:"replay"} as const;
-    return deny(allowed.reason ?? "This discussion has already ended. Refresh to reply.");
-  }
-  const [turn] = args;
-  const available = turn.status === "todo" || turn.status === "in_progress";
-  const switchChannel = turn.next && turn.next !== turn.thread;
-  const resume = turn.amended || turn.waiting || switchChannel;
-  const wake = switchChannel && turn.next !== turn.taskId ? "thread" :
-    available && resume && (turn.amended || !turn.next || turn.next === turn.taskId) ? "assignment" : null;
-  return { handoff: turn.amended && turn.direct, wake } as const;
+export function decideDiscussion(task: Discussion, command: DiscussionCommand) {
+  const allowed = discussionActions(task);
+  if (allowed.discussionAction === command.action) return { kind: "apply" } as const;
+  if (allowed.discussionAction === "resume") return { kind: "replay" } as const;
+  return deny(allowed.reason ?? "This discussion has already ended. Refresh to reply.");
 }
 
-function deliveryTransition(facts: Facts, actor: Actor | null, command: Command) {
-  const state = evaluate(facts);
+type Turn = {id:string; thread:string; at:number; kind:string|null; notice:number|null; final:boolean; approval?:boolean; recipient:string|null; userId:string|null};
+type Event = {data: Record<string,unknown>; at:number};
+
+// One ordered stream across public and private channels. A system notice
+// exhausts automatic recovery, but does not answer the original question.
+export function projectTurns(sources: Turn[], history: Event[], attempt?: Event) {
+  const settled = new Set(history.filter(e=>e.data.assignmentEffect).map(e=>e.data.turnId));
+  const legacy = new Set(history.map(e=>e.data.pendingTurnId));
+  const pending = sources.filter(t=>!settled.has(t.id) &&
+    (!attempt || attempt.data.commentId===t.id || t.at>=attempt.at || legacy.has(t.id)));
+  const head = pending[0];
+  const prefix: Turn[] = [];
+  for (const turn of pending) {
+    if (turn.thread!==head!.thread || turn.kind==="reviewed_question" || turn.approval || turn.final) break;
+    prefix.push(turn);
+  }
+  const notice = Math.max(0,...prefix.map(t=>Number(t.notice)));
+  const recovery = prefix.find(t=>!t.notice && t.at>notice);
+  const ids = prefix.map(t=>t.id);
+  return {head, pending:pending.length,
+    disposition: (id:string) => history.find(e=>e.data.turnId===id && e.data.assignmentEffect)?.data, recovery, exhausted:!!head?.notice,
+    actionable:(channel:string)=>head?.thread===channel ? ids : []};
+}
+
+export function decideResponse(turns: ReturnType<typeof projectTurns>, channel: string, turn: string,
+  effect: string | undefined, scope: string[], key?: string) {
+  const prior = turns.disposition(turn);
+  if (prior) {
+    if (typeof prior.replyId !== "string" || prior.thread !== channel || prior.assignmentEffect !== effect ||
+        JSON.stringify(prior.productIds ?? []) !== JSON.stringify(scope) || (key && key !== prior.replyId))
+      return deny("This turn already has a different response.");
+    return { kind: "replay", id: prior.replyId } as const;
+  }
+  if (turns.actionable(channel)[0] !== turn) return deny("Answer pending assignment turns in order.");
+  if (!effect) return deny("Include assignmentEffect in the final reply.");
+  return { kind: "record", turnId: turn, thread: channel, assignmentEffect: effect, productIds: scope } as const;
+}
+
+export type TurnEvent =
+  | { kind:"answer"; channel:string; amended:boolean }
+  | { kind:"comment"; channel:string }
+  | { kind:"amend" | "unblock" | "resume" };
+
+export function continuation(task:string, turns:ReturnType<typeof projectTurns>, event:TurnEvent, prerequisite:boolean, owed:boolean) {
+  const target = turns.head?.thread ?? task;
+  if (target===task && prerequisite) return;
+  if (!turns.head) return owed ? task : undefined;
+  if (!turns.actionable(target).length) return;
+  if (event.kind==="answer" && event.channel===target) return;
+  if (event.kind==="comment" && event.channel!==target) return;
+  if (target!==task && (event.kind==="amend" || event.kind==="unblock")) return;
+  return target;
+}
+
+export function deliveryTransition(facts: Facts, actor: Actor | null, command: Command) {
+  const state = deliveryState(facts);
   const { current, previous, spec } = facts;
   const { review } = state;
   const phase = review?.status;
@@ -160,7 +191,7 @@ function deliveryTransition(facts: Facts, actor: Actor | null, command: Command)
       if (previous.assessment) next.correction = { assessment: previous.assessment,
         changedKeys: current.inventory.filter(i => facts.scoped!.includes(i.workProductId)).map(i => i.key) };
     }
-    return record(next);
+    return record("request", next);
   }
   if (command.action === "record_delivery_review") {
     if (!reviewer || !review) return deny("A fresh review session is required.");
@@ -175,7 +206,8 @@ function deliveryTransition(facts: Facts, actor: Actor | null, command: Command)
         if (!item.revisionId || review.reviewerRun !== runId || review.reads[key] !== item.revisionId)
           return deny("Read the current result before requesting changes to " + key);
       }
-      return record(requestCorrections({ ...decision, ...current }, runId, assessment, affectedKeys));
+      const correction = requestCorrections({ ...decision, ...current }, runId, assessment, affectedKeys);
+      return record(correction.status === "changes" ? "correction" : "gap", correction);
     }
     if (missingRequirement || affectedKeys?.length) return deny("Resolve outstanding findings before accepting.");
     if (!requirements?.length || requirements.includes("team") !== !!spec?.agentIds?.length ||
@@ -183,7 +215,7 @@ function deliveryTransition(facts: Facts, actor: Actor | null, command: Command)
       return deny("Compare the original request with the results, actual team and active routines. Request changes for any unmet requirement.");
     if (review.reviewerRun !== runId || current.inventory.some(i => review.reads[i.key] !== i.revisionId))
       return deny("Read each current result using read_delivery with its key before accepting.");
-    return record({ ...decision, ...current, status: "accepted" });
+    return record("accept", { ...decision, ...current, status: "accepted" });
   }
   if (command.action === "set_delivery_spec") {
     const { action, ...value } = command;

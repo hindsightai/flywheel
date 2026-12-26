@@ -16,6 +16,9 @@ it("keeps assignment decisions behind the transaction and policy boundaries", ()
     ["services/copied.ts", "const sql = `select body from documents where key='assignment-review-v1'`"],
     ["services/leak.ts", 'import {reviewAtRelease as get} from "../repos/assignment-review"; async function load(){ const {status: verdict} = (await get(null,"","","",new Date()))!; return verdict }'],
     ["services/write.ts", 'const options = {deliveryRecord:true}'],
+    ["services/bypass.ts", 'import {tasks as jobs} from "@hindsightai/db"; const patch = {assigneeId:null}; tx.update(jobs).set(patch)'],
+    ["services/raw.ts", 'const update = `update "flywheel"."tasks" as t set business_function_id = null`'],
+    ["services/interpolated.ts", 'import {tasks as board} from "@hindsightai/db"; sql`update ${board} set assignee_kind = null`'],
     ["services/side.ts", 'import type {ReviewRecord as Row} from "../repos/assignment-review"; function ok(x:Row){return x.status === "accepted"}'],
   ]);
   const options: ts.CompilerOptions = { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022,
@@ -33,11 +36,30 @@ it("keeps assignment decisions behind the transaction and policy boundaries", ()
     if (file === records) continue;
     const source = program.getSourceFile(path)!;
     const flag = (rule:string) => errors.add(file+" "+rule);
+    const isTaskTable = (expression: ts.Expression) => {
+      const type = checker.getTypeAtLocation(expression);
+      return ["assigneeId", "assigneeKind", "businessFunctionId", "identifier", "$inferSelect"].every(key => type.getProperty(key));
+    };
     function visit(n: ts.Node) {
+      if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === "set") {
+        const update = n.expression.expression;
+        if (ts.isCallExpression(update) && ts.isPropertyAccessExpression(update.expression) &&
+          update.expression.name.text === "update" && update.arguments[0] && isTaskTable(update.arguments[0]) && n.arguments[0]) {
+          const patch = checker.getTypeAtLocation(n.arguments[0]);
+          const changesWorker = ["assigneeKind", "assigneeId", "businessFunctionId"].some(key => patch.getProperty(key));
+          const writer = ts.findAncestor(n, ts.isFunctionDeclaration);
+          if (changesWorker && !(file === "repos/tasks.ts" && writer?.name?.text === "updateTask")) flag("worker write");
+        }
+      }
+      if (ts.isStringLiteralLike(n) || (ts.isTemplateExpression(n) && /\bupdate\b/i.test(n.getText(source)))) {
+        const query = ts.isTemplateExpression(n)
+          ? n.head.text + n.templateSpans.map(s => (isTaskTable(s.expression) ? "tasks" : "?") + s.literal.text).join("")
+          : n.text;
+        if (/\bupdate\s+(?:flywheel\.)?tasks\b[^;]*\bset\b[^;]*\b(?:assignee_id|assignee_kind|business_function_id)\s*=/i.test(query.replaceAll('"', "")))
+          flag("worker write");
+      }
       if (file === domain) {
-        if ((ts.isImportDeclaration(n) && !n.importClause?.isTypeOnly) ||
-          (ts.isIdentifier(n) && ["Date","fetch","require","process","setTimeout","performance","random","crypto"].includes(n.text)) ||
-          n.kind === ts.SyntaxKind.ImportKeyword) flag("impure");
+        if (impure(n)) flag("impure");
       }
       if ((ts.isStringLiteralLike(n) || ts.isTemplateLiteralToken(n)) && n.text.includes("assignment-review-v1")) flag("raw key");
       if (file !== owner && file !== "services/documents.ts" && (ts.isIdentifier(n) || ts.isStringLiteral(n)) &&
@@ -69,7 +91,50 @@ it("keeps assignment decisions behind the transaction and policy boundaries", ()
     }
     visit(source);
   }
-  expect([...errors].sort()).toEqual(["services/alias.ts raw record","services/copied.ts raw key",
-    "services/leak.ts historical reader","services/leak.ts raw status",
+  expect([...errors].sort()).toEqual(["services/alias.ts raw record","services/bypass.ts worker write","services/copied.ts raw key",
+    "services/interpolated.ts worker write",
+    "services/leak.ts historical reader","services/leak.ts raw status","services/raw.ts worker write",
     "services/side.ts raw status","services/side.ts raw type","services/write.ts write bypass"]);
+}, 90000);
+
+
+function impure(n: ts.Node) {
+  return (ts.isImportDeclaration(n) && !n.importClause?.isTypeOnly) ||
+    (ts.isExportDeclaration(n) && !!n.moduleSpecifier && !n.isTypeOnly) ||
+    (ts.isImportEqualsDeclaration(n) && !n.isTypeOnly) ||
+    (ts.isIdentifier(n) && ["Date","fetch","require","process","setTimeout","performance","random","crypto"].includes(n.text)) ||
+    n.kind === ts.SyntaxKind.ImportKeyword;
+}
+
+it.each([
+  'import { sql as query } from "drizzle-orm"',
+  'export { readSpec as current } from "../repos/assignment-review"',
+  'import db = require("@hindsightai/db")',
+  'const load = () => import("./wakes")',
+])("rejects runtime policy dependencies through %s", text => {
+  const source = ts.createSourceFile(domain, text, ts.ScriptTarget.Latest, true);
+  function violates(n: ts.Node): true | undefined {
+    return impure(n) || ts.forEachChild(n, violates);
+  }
+  expect(violates(source)).toBe(true);
+});
+
+it("a new delivery outcome fails typechecking in the real transaction adapter", () => {
+  const options: ts.CompilerOptions = { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022,
+    moduleResolution: ts.ModuleResolutionKind.Bundler, strict: true, types: [], skipLibCheck: true };
+  const host = ts.createCompilerHost(options);
+  const read = host.readFile;
+  host.readFile = path => {
+    const source = read(path);
+    if (relative(root, path) !== domain || !source) return source;
+    const file = ts.createSourceFile(path, source, options.target!, true);
+    const policy = file.statements.find(n => ts.isFunctionDeclaration(n) && n.name?.text === "deliveryTransition");
+    if (!policy || !ts.isFunctionDeclaration(policy)) throw new Error("Missing delivery policy");
+    const at = policy.body!.statements.pos;
+    return source.slice(0, at) + 'if (actor) return { kind: "futureOutcome" } as const;' + source.slice(at);
+  };
+  const path = resolve(root, owner);
+  const program = ts.createProgram([path], options, host);
+  const errors = program.getSemanticDiagnostics(program.getSourceFile(path)!);
+  expect(errors.some(e => /futureOutcome.*never/s.test(ts.flattenDiagnosticMessageText(e.messageText, " ")))).toBe(true);
 }, 90000);

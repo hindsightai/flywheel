@@ -1,22 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { evaluate, transition } from "../../src/services/assignment-lifecycle";
+import { deliveryState, deliveryTransition, discussionActions, decideDiscussion, continuation, projectTurns } from "../../src/services/assignment-lifecycle";
 import type { ReviewRecord } from "../../src/repos/assignment-review";
 
 function beginReview(current: typeof first, previous: ReviewRecord | null, runId: string) {
   const duty = { phase: "owner" as const, direction: current.direction, generation: previous?.generation ?? 0 };
-  const result = transition({current, previous, spec: null, pending:0}, {runId, duty}, {action:"request_delivery_review"});
+  const result = deliveryTransition({current, previous, spec: null, pending:0}, {runId, duty}, {action:"request_delivery_review"});
   if (result.kind === "deny") throw new Error(result.reason);
-  if (result.kind !== "record") throw new Error(result.kind);
+  if (result.kind !== "request") throw new Error(result.kind);
   return result.review;
 }
 
 function requestCorrections(current: ReviewRecord, runId: string, assessment: string, affectedKeys?: string[]) {
   const duty = {phase:"deliveryReview" as const, direction:current.direction, generation:current.generation};
   const previous = {...current, reviewerRun:runId, reads:Object.fromEntries(current.inventory.map(i => [i.key,i.revisionId!]))};
-  const result = transition({current,previous,spec:null,pending:0}, {runId,duty},
+  const result = deliveryTransition({current,previous,spec:null,pending:0}, {runId,duty},
     {action:"record_delivery_review",decision:"changes",assessment,affectedKeys, ...(!affectedKeys && {missingRequirement:assessment})});
   if (result.kind === "deny") throw new Error(result.reason);
-  if (result.kind !== "record") throw new Error(result.kind);
+  if (result.kind !== "correction" && result.kind !== "gap") throw new Error(result.kind);
   return result.review;
 }
 
@@ -59,9 +59,9 @@ describe("the scope of a delivery correction", () => {
 it("a partial amendment never replenishes the allowance of an unrelated result",()=>{
   const previous = change();
   const current = {...next,direction:"new hours"};
-  const result = transition({current,previous,pending:0,spec:null,scoped:["hours-id"]},
+  const result = deliveryTransition({current,previous,pending:0,spec:null,scoped:["hours-id"]},
     {runId:"new owner",duty:{phase:"owner",generation:1,direction:current.direction}}, {action:"request_delivery_review"});
-  if (result.kind!=="record") throw new Error(result.kind);
+  if (result.kind!=="request") throw new Error(result.kind);
   expect(requestCorrections(result.review,"r","Still wrong",["map"]).status).toBe("unresolved");
   expect(requestCorrections(result.review,"r","New hours",["hours"]).status).toBe("changes");
 });
@@ -72,9 +72,9 @@ it.each([
   ["in_progress","browser_capacity",false,undefined],["done",null,true,undefined],
 ] as const)("projects the same discussion action the command permits (%s, %s, %s)",(status,blockedReasonCode,held,expected)=>{
   const facts = {status,blockedReasonCode,held};
-  expect(evaluate(facts).discussionAction).toBe(expected);
+  expect(discussionActions(facts).discussionAction).toBe(expected);
   for (const action of ["pause","resume"] as const)
-    expect(transition(facts,{action}).kind === "apply").toBe(expected === action);
+    expect(decideDiscussion(facts,{action}).kind === "apply").toBe(expected === action);
 });
 
 it("does not let refreshed evidence rewrite the frozen criteria", () => {
@@ -82,16 +82,26 @@ it("does not let refreshed evidence rewrite the frozen criteria", () => {
     {key:"map",title:"Map",purpose:"Find the site",completionCriteria:["Accessible"],sourceRevisionIds:[]}]};
   const facts = {current:{...first,specRevisionId:"new"},previous:opened(),pending:0,frozen};
   const revise = (criteria:string) => ({...frozen,outputs:[{...frozen.outputs[0]!,completionCriteria:[criteria],sourceRevisionIds:["source"]}]});
-  expect(evaluate({...facts,spec:revise("Accessible")}).phase).toBe("reviewing");
-  expect(evaluate({...facts,spec:revise("Anything")}).duty).toBe("owner");
-  expect(evaluate({...facts,spec:revise("Accessible"),frozen:null}).review).toBeNull();
+  expect(deliveryState({...facts,spec:revise("Accessible")}).phase).toBe("reviewing");
+  expect(deliveryState({...facts,spec:revise("Anything")}).duty).toBe("owner");
+  expect(deliveryState({...facts,spec:revise("Accessible"),frozen:null}).review).toBeNull();
 });
 
 it("hands the next turn across channels without treating a thank-you as a new assignment",()=>{
-  const turn = {action:"response" as const,taskId:"task",thread:"mail",amended:false,direct:false,status:"in_progress",waiting:false,next:undefined};
-  expect(transition(turn).wake).toBeNull();
-  expect(transition({...turn,waiting:true,next:"task"}).wake).toBe("assignment");
-  expect(transition({...turn,thread:"task",next:"mail",direct:true}).wake).toBe("thread");
-  expect(transition({...turn,waiting:true,next:"mail"}).wake).toBeNull();
-  expect(transition({...turn,waiting:true,status:"blocked"}).wake).toBeNull();
+  const t={thread:"mail",id:"1",at:1,kind:null,notice:null,final:false,recipient:"agent",userId:"user"};
+  const mail=projectTurns([t],[]), empty=projectTurns([],[]);
+  const reply={kind:"answer" as const,channel:"mail",amended:false};
+  expect(continuation("task",empty,reply,false,false)).toBeUndefined();
+  expect(continuation("task",empty,reply,false,true)).toBe("task");
+  expect(continuation("task",mail,{...reply,channel:"task"},false,true)).toBe("mail");
+  expect(continuation("task",mail,reply,false,true)).toBeUndefined();
+  expect(continuation("task",empty,reply,true,true)).toBeUndefined();
+});
+
+it("distinguishes acceptance from a review request and a correction", () => {
+  const previous = { ...opened(), reviewerRun: "reader", reads: { map: "a", hours: "b" } };
+  const actor = { runId: "reader", duty: { phase: "deliveryReview" as const, generation: 1, direction: first.direction } };
+  expect(deliveryTransition({ current: first, previous, pending: 0, spec: null }, actor, {
+    action: "record_delivery_review", decision: "accept", assessment: "Checked both", requirements: ["outputs"],
+  })).toMatchObject({ kind: "accept", review: { status: "accepted" } });
 });
