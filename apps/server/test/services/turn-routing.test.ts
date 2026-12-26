@@ -1,5 +1,5 @@
 import { SYSTEM_ACTOR } from "@hindsightai/shared";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { agents, agentWakeupRequests as wakes, newId, tasks, taskComments, runs } from "@hindsightai/db";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -293,4 +293,62 @@ it("requires an addressed answer on every harness",async()=>{
   const x=await setup(), turn=await x.post();
   const [row]=await lab.db.select().from(taskComments).where(eq(taskComments.id,turn));
   expect(row?.mailKind).toBe("question");
+});
+
+it.each(["duplicate","refused"] as const)("rolls back a required handoff on %s without coverage",async kind=>{
+  const x=await setup(), turn=await x.post(), key=newId();
+  const run=await x.tick(x.t);
+  const queue=vi.spyOn(lab.services.wakes,"enqueue").mockResolvedValueOnce(kind==="duplicate" ?
+    {kind} : {kind,code:"agent_paused",reason:null,wake:null});
+  try{
+    expect((await x.answer(turn,run.runId,"amend",key)).status).toBe(409);
+    expect(await lab.db.select().from(taskComments).where(eq(taskComments.id,key))).toEqual([]);
+    expect((await readDashboardLifecycle(lab.db,x.id,x.team.businessFunctionId)).delivery?.phase).toBe("responding");
+  }finally{queue.mockRestore()}
+  expect((await x.answer(turn,run.runId,"amend",key)).status).toBe(201);
+  expect(await x.pending()).toHaveLength(1);
+});
+
+it("gives a direct message priority over a carry-on wake",async()=>{
+  const x=await setup();
+  await lab.services.wakes.enqueue(null,{companyId:x.id,taskId:x.a,agentId:x.agent,
+    reason:"continuation",detail:"carry",payload:{carryOn:true},requestedBy:null});
+  const turn=await x.direct();
+  expect((await x.pending()).map(w=>[w.reason,w.payload.commentIds])).toEqual([["commented",[turn.id]]]);
+});
+
+it("keeps a dropped recovery eligible and never spends an attempt before admission",async()=>{
+  const x=await setup(),turn=await x.post();
+  await x.clear(x.t);
+  for(let n=1;n<=5;n++){
+    await lab.services.mail.recoverReplies(new Date(Date.now()+n*360000));
+    const [request]=await x.pending(x.t);
+    expect(request?.payload.privateReplyRecovery).toBe(turn);
+    expect(request?.runId).toBeNull();
+    await x.clear(x.t);
+  }
+  expect((await x.events(x.t)).filter(w=>w.payload.privateReplyRecovery===turn)).toHaveLength(5);
+});
+
+it("crosses from Inbox to a direct answer then back before resuming the amended work",async()=>{
+  const x=await setup(), t1=await x.post(), direct=await x.direct(), t3=await x.post();
+  const run=await x.tick(x.t);
+  expect((await x.answer(t3,run.runId)).status).toBe(409);
+  expect((await x.answer(t1,run.runId,"amend")).status).toBe(201);
+  await lab.fakeAdapter.releaseAll();
+  await lab.runtime.drain();
+  const active=await x.tick();
+  const res=await lab.request("POST","/api/v1/companies/"+x.id+"/tasks/"+x.a+"/comments",{
+    body:"I’ll update the route.",assignmentResponse:{turnId:direct.id,assignmentEffect:{effect:"amend"}}
+  },boundAgent(active.env.FLYWHEEL_API_KEY!,active.runId));
+  expect(res.status,await res.clone().text()).toBe(201);
+  expect((await lab.db.select().from(runs).where(eq(runs.id,active.runId)))[0]?.marks.deliveryHandedOff).toBe(true);
+  await lab.fakeAdapter.releaseAll();
+  await lab.runtime.drain();
+  const last=await x.tick(x.t);
+  expect((await x.answer(t3,last.runId)).status).toBe(201);
+  await lab.fakeAdapter.releaseAll();
+  await lab.runtime.drain();
+  await x.tick();
+  expect(await x.starts()).toHaveLength(2);
 });
