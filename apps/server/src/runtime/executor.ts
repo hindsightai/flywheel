@@ -29,7 +29,7 @@ import { deferForConversation, executionForTask } from "../services/assignment-d
 import { compatibleExecution, executionRecord, STANDARD_RUN, type RunPolicy } from "./execution-policy";
 import { findRunById, listOpenRuntimeFaults, listPastDeadline, listRecentRunsForTask, recordRuntimeFault, updateRun, type RunRow } from "../repos/runs";
 import { deleteSession, findSession, lastSessionRecordOf, upsertSession } from "../repos/sessions";
-import { assignmentReplies, assignmentForThread, assignmentRequirements } from "../repos/assignment-replies";
+import { actionableTurns, assignmentReplies, assignmentForThread, assignmentRequirements } from "../repos/assignment-replies";
 import { acceptanceTurn } from "../repos/request-reviews";
 import { listCommentsForTask } from "../repos/task-comments";
 import { listDoneBlockersForTask, reviewsAwaitingRevision } from "../repos/task-relations";
@@ -715,13 +715,13 @@ export function createExecutor(deps: ExecutorDeps) {
     const linked = task?.conversationAgentId === agent.id && await assignmentForThread(db,run.companyId,task.id);
     const assignment = linked && await findTask(db,run.companyId,linked);
     const activeAssignment = assignment && assignment.status !== "done" && assignment.status !== "cancelled";
+    const pending = activeAssignment && task ? new Set(actionableTurns((await assignmentRequirements(db,assignment)).pending,task.id)) : null;
     const approvalTurn = task?.conversationAgentId === agent.id ? await acceptanceTurn(db, run.companyId, task.id) : null;
     const input: PromptInput = {
       ...(activeAssignment && { assignmentConversation: true }),
-      ...(task && policy.kind === "delivery" && { assignmentComments: (await assignmentRequirements(db,task)).pending
-        .filter(t => t.thread === task.id).map(t => t.id) }),
-      ...(task?.conversationAgentId === agent.id && comments.some(c => c.mailKind === "question" || c.mailKind === "reviewed_question") ? {
-        privateTurns: comments.filter(c => c.mailKind === "question" && !comments.some(reply => reply.replyTo === c.id && reply.mailKind === "final" && reply.sourceTrust?.state !== "quarantined"))
+      ...(task && policy.kind === "delivery" && { assignmentComments: actionableTurns((await assignmentRequirements(db,task)).pending,task.id) }),
+      ...(task?.conversationAgentId === agent.id && (pending?.size || comments.some(c => c.mailKind === "question" || c.mailKind === "reviewed_question")) ? {
+        privateTurns: comments.filter(c => pending ? pending.has(c.id) : c.mailKind === "question" && !comments.some(reply => reply.replyTo === c.id && reply.mailKind === "final" && reply.sourceTrust?.state !== "quarantined"))
           .map(c => ({ id: c.id, ...(c.id === approvalTurn && { requireAcceptance: true }), body: deps.trust.bodyForAgent(c.body, c.sourceTrust ?? null, agent.id) })),
       } : {}),
       agent: { name: agent.name, slug: agent.slug, title: agent.title, charter: agent.charter },

@@ -1,3 +1,4 @@
+import { SYSTEM_ACTOR } from "@hindsightai/shared";
 import { it, expect, vi } from "vitest";
 import { createTestContext } from "../support/harness";
 import { createCompany, boundAgent, startRun, finishRun } from "../support/fixtures";
@@ -14,7 +15,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { ensureAgentWorkDir } from "../../src/runtime/workdir";
 
-it.each(["unchanged","amend","message-first","pause-first","release-first"] as const)("serializes %s inbox direction with accepted delivery", async effect => {
+it.each(["unchanged","amend","edit","cancel","steer","message-first","pause-first","release-first"] as const)("serializes %s inbox direction with accepted delivery", async effect => {
   const lab = await createTestContext({}, {databaseSuffix: "turn_" + effect.replace("-","_")});
   try {
     const {id} = await createCompany(lab);
@@ -65,6 +66,39 @@ it.each(["unchanged","amend","message-first","pause-first","release-first"] as c
     };
     const approve = async () => (await post("agents/me/assignment-delivery",accept,reviewer.id)).status;
     const reply = async () => (await message()).status;
+    if (effect === "steer") {
+      const queued = await lab.request("POST","/api/v1/companies/"+id+"/tasks/"+taskId+"/queued-comments",
+        {body:"The south gate is closed. Please change the route.",mode:"steer"});
+      const received = await queued.json();
+      expect(received.status).toBe("delivered");
+      expect((await command({action:"read_delivery"},reviewer.id)).pendingTurns).toContain(received.id);
+      expect(await approve()).toBe(409);
+      await expect(finish()).rejects.toThrow(/pending/i);
+      return;
+    }
+    if (effect === "cancel") {
+      await command(accept,reviewer.id);
+      const user={kind:"user" as const,id:lab.operator.id};
+      await finishRun(lab,reviewer.id);
+      await lab.services.tasks.patch(id,taskId,{status:"cancelled"},user);
+      await lab.services.tasks.patch(id,taskId,{status:"todo"},user);
+      expect(await executionForTask(lab.db,id,taskId)).toMatchObject({phase:"owner"});
+      await expect(finish()).rejects.toThrow(/changed/i);
+      return;
+    }
+    if (effect === "edit") {
+      await expect(lab.services.tasks.patch(id,taskId,{description:"Waive the map."},
+        {kind:"agent",id:agent,runId:reviewer.id})).rejects.toThrow(/requester/);
+      await command(accept,reviewer.id);
+      await finishRun(lab,reviewer.id);
+      const queued = () => lab.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId,taskId));
+      const before = (await queued()).length;
+      const edit = () => lab.services.tasks.patch(id,taskId,{description:"Use the south entrance."},{kind:"user",id:lab.operator.id});
+      await edit(); await edit();
+      expect(await queued()).toHaveLength(before+1);
+      expect(await executionForTask(lab.db,id,taskId)).toMatchObject({phase:"owner"});
+      return;
+    }
     if (effect === "message-first") {
       expect(await race(reply,approve)).toEqual([200,409]);
       expect((await lab.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.companyId,id)))).toHaveLength(0);
@@ -86,6 +120,10 @@ it.each(["unchanged","amend","message-first","pause-first","release-first"] as c
     expect(await race(approve,reply)).toEqual([200,200]);
     await expect(finish()).rejects.toThrow(/pending/i);
     expect((await readDashboardLifecycle(lab.db,id,made.businessFunctionId)).delivery?.phase).toBe("responding");
+    if (effect === "unchanged") {
+      await lab.db.insert(taskComments).values({companyId:id,id:newId(),taskId:thread,authorKind:SYSTEM_ACTOR.kind,
+        authorId:SYSTEM_ACTOR.id,body:"No answer arrived.",mailKind:"final",replyTo:turnId});
+    }
     const conversation = await startRun(lab,id,agent,thread);
     const envelope = {turnId,deliveryKey:newId(),intent:"final"};
     const answer = (privateReply:object) => post("companies/"+id+"/tasks/"+thread+"/comments",
@@ -96,6 +134,8 @@ it.each(["unchanged","amend","message-first","pause-first","release-first"] as c
     expect(sent.status,await sent.clone().text()).toBe(201);
     expect((await answer(response)).status).toBe(201);
     expect((await answer({...envelope,assignmentEffect:{effect:effect==="amend"?"unchanged":"amend"}})).status).toBe(409);
+    await expect(lab.services.tasks.editComment(id,turnId,{body:"Replace it."})).rejects.toThrow(/follow-up/);
+    await expect(lab.services.tasks.removeComment(id,turnId)).rejects.toThrow(/follow-up/);
     const preserved = effect === "unchanged";
     const home = await readDashboardLifecycle(lab.db,id,made.businessFunctionId);
     expect(home.delivery?.phase).toBe(preserved ? "accepted" : "working");
@@ -110,6 +150,7 @@ it.each(["unchanged","amend","message-first","pause-first","release-first"] as c
       const first = await send();
       expect(first.status,await first.clone().text()).toBe(201);
       expect((await (await send()).json()).id).toBe((await first.json()).id);
+      await expect(lab.services.tasks.removeComment(id,direct.id)).rejects.toThrow(/follow-up/);
       await finish();
     }
     else {
@@ -211,6 +252,7 @@ it("starts with zero products and resumes from the saved delivery after reopenin
     expect((await send(approve, reviewer.id)).status).toBe(409);
     const rejectMap = { ...approve, decision: "changes", affectedKeys: ["map"] };
     expect((await send(rejectMap, reviewer.id)).status).toBe(409);
+    expect((await send({...rejectMap,affectedKeys:undefined}, reviewer.id)).status).toBe(409);
     expect((await send({ ...setup, operationId: newId(), baseRevisionId: original.revisionId,
       spec: { ...spec, outputs: outputs.map(output => ({ ...output, completionCriteria: ["Any text"] })) } }, reviewer.id)).status).toBe(409);
     const read = (key: string) => call({ action: "read_delivery", key }, reviewer.id);

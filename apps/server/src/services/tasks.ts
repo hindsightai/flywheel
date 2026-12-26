@@ -1,11 +1,11 @@
 import { transition as assignmentTransition } from "./assignment-lifecycle";
-import { assignmentForThread } from "../repos/assignment-replies";
+import { assignmentForThread, guardTurnSource } from "../repos/assignment-replies";
 import { DELIVERY_MODE, usesDelivery } from "../repos/assignment-origin";
 import { taskResults as resultBindings } from "@hindsightai/db";
 import { authorizeMutation, revokeTaskRuns } from "../auth/run-authority";
 import { assertNoOutstandingReturns, checkCoordinator, completeDelegation } from "./delegation";
 import { researchSourceInstructions, requireResearchRead, validateResearchSource, type ResearchPermissions } from "./task-research-source";
-import { finishAssignment, taskResults, applyTurnWithin } from "./assignment-delivery";
+import { finishAssignment, taskResults, applyTurnWithin, continueAssignment } from "./assignment-delivery";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { acceptanceTurn, userRequiresAcceptance, taskRequiresReview, withdrawReviewsForTask } from "../repos/request-reviews";
@@ -913,7 +913,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         addressed ? eq(taskComments.id, addressed.turnId) : undefined))
         .orderBy(desc(taskComments.createdAt), desc(taskComments.id)).limit(1).for("update");
       if (addressed) {
-        if (actor?.kind !== "agent" || !actor.runId || task.conversationAgentId !== actor.id || (turn?.mailKind !== "question" && turn?.mailKind !== "reviewed_question"))
+        if (actor?.kind !== "agent" || !actor.runId || task.conversationAgentId !== actor.id || !turn || (!answerId && turn.mailKind !== "question" && turn.mailKind !== "reviewed_question"))
           throw new ForbiddenError("Only the recipient can answer this inbox message.");
         const [ownerRun] = await tx.select({ id: runs.id }).from(runs).where(and(eq(runs.companyId, companyId),
           eq(runs.agentId, actor.id), eq(runs.taskId, taskId), eq(runs.id, actor.runId)));
@@ -924,12 +924,12 @@ export function createTaskService(deps: TaskServiceDeps) {
               !isDeepStrictEqual(prior.sharedDocument, addressed.document ?? null) || prior.replyTo !== turn.id || prior.mailKind !== addressed.intent) throw new ConflictError("Message delivery key already used");
           return comments.toTaskComment(prior);
         }
-        if (turn.mailKind === "reviewed_question") throw new ConflictError("Your review request already answered this inbox message. Wait for the person to review it.");
+        if (!answerId && turn.mailKind === "reviewed_question") throw new ConflictError("Your review request already answered this inbox message. Wait for the person to review it.");
         if (addressed.intent === "final" && turn.id === await acceptanceTurn(tx, companyId, taskId))
           throw new ConflictError("The sender requires approval. Submit the work with request_review and a draft.");
         const [final] = await tx.select({ id: taskComments.id }).from(taskComments)
           .where(and(eq(taskComments.taskId, taskId), eq(taskComments.replyTo, turn.id), eq(taskComments.mailKind, "final"), sql`coalesce(${taskComments.sourceTrust}->>'state','') <> 'quarantined'`));
-        if (final) throw new ConflictError("This inbox message has already been answered.");
+        if (final && !answerId) throw new ConflictError("This inbox message has already been answered.");
         mailKind = addressed.intent;
       } else if (turn?.mailKind === "question" || turn?.mailKind === "reviewed_question") mailKind = "internal";
     }
@@ -1471,8 +1471,11 @@ export function createTaskService(deps: TaskServiceDeps) {
         if (Object.keys(changes).length === 0) return current;
         const updated = await repo.updateTask(tx, companyId, id, changes);
         if (!updated) throw new NotFoundError("Task not found", { companyId, taskId: id });
-        if ((changes.title !== undefined || changes.description !== undefined) && await usesDelivery(tx,companyId,id))
-          await record(tx,companyId,id,actor,{kind:"assignment_direction",data:{assignmentEffect:"amend"}});
+        let amendment: string | undefined;
+        if ((changes.title !== undefined || changes.description !== undefined) && await usesDelivery(tx,companyId,id)) {
+          if (actor.kind === "agent") throw new ForbiddenError("Only the requester can change the assignment brief.");
+          amendment = await record(tx,companyId,id,actor,{kind:"assignment_direction",data:{assignmentEffect:"amend"}});
+        }
         if (sourceChanged && updated.requiredSource) await validateResearchSource(tx, companyId, id, updated.requiredSource, deps.researchPermissions?.current);
         if (changes.status !== undefined || changes.assigneeKind !== undefined) await clearInapplicableCapacityWait(tx, updated, changes.assigneeKind !== undefined);
         let statusActivityId: string | null = null;
@@ -1510,6 +1513,8 @@ export function createTaskService(deps: TaskServiceDeps) {
           // PRD 4.4: a person starts a scheduled task before its time. Its agent wakes as at the start.
           const wakeId = updated.assigneeKind === "agent" ? updated.assigneeId : null;
           if (wakeId) await deps.wakes.enqueue(tx, { companyId, agentId: wakeId, taskId: id, reason: "scheduled_start", detail: statusActivityId ?? id, requestedBy: actor, payload: { mutation: "patch" } });
+        } else if (amendment) {
+          await continueAssignment(tx,updated,actor,deps.wakes,{id:amendment,amended:true,next:undefined,thread:id,direct:false});
         }
         if (changes.status !== undefined && isClosed(updated.status)) {
           await onClosed(tx, companyId, updated, actor, current.status);
@@ -1761,7 +1766,10 @@ export function createTaskService(deps: TaskServiceDeps) {
      */
     async editComment(companyId: string, commentId: string, input: TaskCommentPatch): Promise<TaskComment> {
       await requireCompany(companyId);
-      const row = await comments.updateCommentBody(db, companyId, commentId, input.body);
+      const row = await db.transaction(async tx => {
+        await guardTurnSource(tx,companyId,commentId);
+        return comments.updateCommentBody(tx,companyId,commentId,input.body);
+      });
       if (!row) throw new NotFoundError("Comment not found", { companyId, commentId });
       return comments.toTaskComment(row);
     },
@@ -1769,7 +1777,10 @@ export function createTaskService(deps: TaskServiceDeps) {
     /** The comment goes; its `commented` activity row stays (append-only, spec §5). */
     async removeComment(companyId: string, commentId: string): Promise<void> {
       await requireCompany(companyId);
-      if (!(await comments.deleteComment(db, companyId, commentId))) throw new NotFoundError("Comment not found", { companyId, commentId });
+      await db.transaction(async tx => {
+        await guardTurnSource(tx,companyId,commentId);
+        if (!(await comments.deleteComment(tx, companyId, commentId))) throw new NotFoundError("Comment not found", { companyId, commentId });
+      });
     },
 
     async thread(companyId: string, taskId: string): Promise<TaskThread> {

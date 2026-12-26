@@ -31,6 +31,7 @@ export const deliveryInputs = {
     decision: z.enum(["accept", "changes"]),
     requirements: z.array(z.enum(["outputs", "team", "routine"])).min(1).optional()
       .describe("Required to accept. Identify every requested result from the original request independently of the inventory. Team means staffed, routine means continuing operation."),
+    missingRequirement: text.optional().describe("A missing obligation with no saved result to read. For defects in saved results use affectedKeys instead."),
     affectedKeys: z.array(key).min(1).optional().describe("Saved result keys with material defects, absent for setup alone."),
     assessment: text.describe("Consolidated findings, at most 2,000 characters."),
   },
