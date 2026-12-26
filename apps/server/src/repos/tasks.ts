@@ -1,7 +1,7 @@
 import { ConflictError } from "../errors";
 import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, lt, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { agents, businessFunctions, requestThreadSources, requestThreads, documents, routineRuns, routines, runs, taskRelations, tasks, workProducts, type Executor } from "@hindsightai/db";
+import { agents, businessFunctions, inboxSubjects, requestThreadSources, requestThreads, documents, routineRuns, routines, runs, taskRelations, tasks, workProducts, type Executor } from "@hindsightai/db";
 import type { Actor, ActorKind, BlockedReasonParams, Task, TaskStatus, TaskSummary } from "@hindsightai/shared";
 import { deliveryOrigin, isDelivery, verifyReopen, workerChanged } from "./assignment-origin";
 import { ConflictError } from "../errors";
@@ -182,6 +182,16 @@ export async function findRoutineOfRun(db: Executor, companyId: string, routineR
 export async function lockTask(db: Executor, companyId: string, id: string): Promise<TaskRow | null> {
   const [row] = await db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, id))).limit(1).for("no key update");
   return row ?? null;
+}
+
+// Closing can write a receipt on an older thread. Internal closures that
+// have no run admission must take those rows in the same order as admission.
+export async function lockTaskForClose(tx: Executor, companyId: string, id: string) {
+  const threads = tx.select({ id: inboxSubjects.taskId }).from(inboxSubjects)
+    .where(and(eq(inboxSubjects.companyId, companyId), eq(inboxSubjects.assignmentId, id)));
+  const rows = await tx.select().from(tasks).where(and(eq(tasks.companyId, companyId),
+    or(eq(tasks.id, id), inArray(tasks.id, threads)))).orderBy(tasks.id).for("no key update");
+  return rows.find(row => row.id === id) ?? null;
 }
 
 export async function findTaskByIdentifier(db: Executor, companyId: string, identifier: string): Promise<TaskRow | null> {

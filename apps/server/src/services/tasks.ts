@@ -714,7 +714,7 @@ export function createTaskService(deps: TaskServiceDeps) {
    * has just said yes. The agent's own resolution stays when it gave one. The approval's sentence fills it otherwise.
    */
   async function sendOutWithin(tx: Executor, companyId: string, taskId: string, resolution: string, by: Actor, winningInteractionId?: string): Promise<void> {
-    const current = await repo.lockTask(tx, companyId, taskId);
+    const current = await repo.lockTaskForClose(tx, companyId, taskId);
     if (!current) throw new NotFoundError("Task not found", { companyId, taskId });
     if (current.status === "done") throw new ConflictError("That task is already done", { taskId });
     if (current.status === "cancelled") throw new ConflictError("That task was cancelled, so it does not go out", { taskId });
@@ -736,7 +736,7 @@ export function createTaskService(deps: TaskServiceDeps) {
    * A task already done or cancelled is left as it is, and the answer is false.
    */
   async function doneWithin(tx: Executor, companyId: string, taskId: string, resolution: string, by: Actor, options: { sentBack?: boolean; winningInteractionId?: string } = {}): Promise<boolean> {
-    const current = await repo.lockTask(tx, companyId, taskId);
+    const current = await repo.lockTaskForClose(tx, companyId, taskId);
     if (!current || isClosed(current.status)) return false;
     const close = await prepareCloseWithin(tx, current, by, { kind: options.sentBack ? "sendBack" : "internal" });
     if (close.kind === "ready" && close.held) {

@@ -3,6 +3,7 @@ import { it, expect, vi } from "vitest";
 import { createTestContext } from "../support/harness";
 import { createTask, createCompany, boundAgent, startRun, finishRun } from "../support/fixtures";
 import { taskComments, agents, runs, routines, routineTriggers, agentWakeupRequests, businessFunctions, tasks, workProducts, newId, workProductLookbacks } from "@hindsightai/db";
+import * as db from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { readDashboardLifecycle } from "../../src/services/function-dashboard";
 import { assignmentReplies } from "../../src/repos/assignment-replies";
@@ -15,14 +16,24 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { ensureAgentWorkDir } from "../../src/runtime/workdir";
 
-it.each(["unchanged","amend","edit","cancel","steer","message-first","pause-first","release-first"] as const)("serializes %s inbox direction with accepted delivery", async effect => {
-  const lab = await createTestContext({}, {databaseSuffix: "turn_" + effect.replace("-","_")});
+const cases = ["unchanged","amend","edit","cancel","steer","message-first","pause-first","release-first"] as const;
+it.each([
+  ...cases.map(effect => ({effect, olderThread:false})),
+  ...(["unchanged","amend","message-first","pause-first","release-first"] as const).map(effect => ({effect, olderThread:true})),
+])("serializes $effect with accepted delivery (older thread $olderThread)", async ({effect,olderThread}) => {
+  const lab = await createTestContext({}, {databaseSuffix: "turn_" + effect.replace("-","_") + (olderThread ? "_rev" : "")});
   try {
     const {id} = await createCompany(lab);
+    // Exercise both UUID lock orders without changing any task or comment after creation.
+    let sequence = 99999999;
+    const original = db.newId;
+    const setup = olderThread && vi.spyOn(db, "newId").mockImplementation(() =>
+      String(sequence--) + original().slice(8));
     const made = await lab.services.solutions.instantiate(id, "start-from-nothing", {
       name:"Visitor kit", want:"Give technicians a route map.", variables:{}, harness:{kind:"claude_local",model:null},
-    }, {kind:"user",id:lab.operator.id});
+    }, {kind:"user",id:lab.operator.id}).finally(() => { if (setup) setup.mockRestore(); });
     const taskId = made.taskIds[0]!, thread = made.introductionTaskId!, agent = made.agentIds[0]!;
+    expect(thread < taskId).toBe(olderThread);
     const key = await lab.services.keys.issueForAgent(id,agent,"test","standing");
     const post = (path:string, body:object, run:string) => lab.request("POST", "/api/v1/" + path,body,boundAgent(key.token,run));
     const command = async (body:object, run:string) => {
