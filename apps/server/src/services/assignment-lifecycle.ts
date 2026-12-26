@@ -63,11 +63,15 @@ export function evaluate(facts: Facts | Discussion) {
   return "status" in facts ? discussionActions(facts) : deliveryState(facts);
 }
 
+function references(snapshot: Snapshot) {
+  return JSON.stringify(snapshot.inventory.filter(i => i.reference)
+    .map(i => [i.key, i.workProductId, i.revisionId, i.sha256]));
+}
+
 function deliveryState({ previous, current, pending }: Facts) {
   const changed = previous && (previous.direction !== current.direction ||
     (previous.status === "accepted" && previous.snapshot !== current.snapshot) ||
-    (previous.status === "reviewing" && JSON.stringify(previous.inventory.filter(i => i.reference)) !==
-      JSON.stringify(current.inventory.filter(i => i.reference))));
+    (previous.status === "reviewing" && references(previous) !== references(current)));
   const review = changed ? null : previous;
   const phase = review?.status;
   return {
