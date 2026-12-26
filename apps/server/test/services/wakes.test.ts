@@ -242,6 +242,11 @@ describe("wake enqueue", () => {
     const refused = await ctx.request("PATCH", path, { status: "done" });
     expect(refused.status).toBe(409);
     expect((await refused.json()).error.details.outstandingTaskIds).toEqual([child.id]);
+    const by = {kind:"user" as const,id:ctx.operator.id};
+    for (const close of ["doneWithin","sendOutWithin"] as const) {
+      await expect(ctx.db.transaction(async tx => {await ctx.services.tasks[close](tx,companyId,parent.id,"Done",by);}))
+        .rejects.toThrow(/required tasks/);
+    }
     expect((await ctx.request("PATCH", path, { status: "cancelled" })).status).toBe(200);
     expect((await ctx.request("PATCH", path, { status: "todo" })).status).toBe(200);
     expect((await ctx.request("PATCH", path, { status: "done" })).status).toBe(200);
