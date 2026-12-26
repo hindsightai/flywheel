@@ -5,7 +5,7 @@ import {
   requestReviewObligations as gates, routines, routineTriggers, taskActivity, taskResults as bindings,
   tasks, teams, workProductLookbacks, workProductRevisionSources as edges, workProducts, type Executor,
 } from "@hindsightai/db";
-import type { DeliveryAction, DeliverySpecV1 } from "@hindsightai/shared";
+import type { AssignmentEffect, DeliveryAction, DeliverySpecV1 } from "@hindsightai/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, ValidationError } from "../errors";
 import { deliveryOrigin, usesDelivery } from "../repos/assignment-origin";
@@ -20,7 +20,7 @@ import { listOpenBlockersForTask } from "../repos/task-relations";
 import { producerOf, validateSources } from "../repos/task-results";
 import { findTask, lockTask, type TaskRow } from "../repos/tasks";
 import { classifyExecution } from "../runtime/execution-policy";
-import { deliveryState, deliveryTransition, projectTurns, continuation, type TurnEvent } from "./assignment-lifecycle";
+import { decideResponse, deliveryState, deliveryTransition, projectTurns, continuation, type TurnEvent } from "./assignment-lifecycle";
 import { deliveryThread, notifyDelivery, notifyDeliveryGap, type Released } from "./delivery-receipt";
 import type { DocumentService } from "./documents";
 import type { StageMoves } from "./stage-moves";
@@ -236,6 +236,19 @@ async function inspectDelivery(tx: Executor, task: TaskRow, inventory: Awaited<R
 export async function assignmentTurns(tx: Executor, task: TaskRow) {
   const {sources, history, changes, attempt, direction} = await loadTurnFacts(tx, task);
   return { ...projectTurns(sources, history, attempt), direction, changes, attempt:attempt?.id, since:attempt?.at };
+}
+
+// Called with the assignment and source locked. Return a replay before
+// checking today's bindings, which may have changed since the original reply.
+export async function applyTurnWithin(tx: Executor, task: TaskRow, channel: string, turn: string,
+  effect: AssignmentEffect | undefined, key?: string) {
+  const decision = decideResponse(await assignmentTurns(tx, task), channel, turn, effect, key);
+  if (decision.kind === "deny") throw new ConflictError(decision.reason);
+  if (decision.kind === "record" && decision.productIds.length) {
+    const live = new Set((await taskResults(tx, task)).map(item => item.id));
+    if (decision.productIds.some(id => !live.has(id))) throw new ConflictError("Name only results of this assignment.");
+  }
+  return decision;
 }
 
 export async function readState(tx: Executor, task: TaskRow) {
