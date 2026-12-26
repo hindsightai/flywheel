@@ -294,6 +294,8 @@ export type FunctionGettingStartedStep = z.infer<typeof FunctionGettingStartedSt
 
 export const FunctionDashboardLifecycle = z.object({
   delivery:z.object({
+    /** Exhausted reply: null for the task itself, otherwise the viewer’s private Inbox thread. */
+    followUpThread: Id.nullish(),
     identifier:z.string(), title:z.string(), phase:z.enum(["working","responding","reviewing","changes","unresolved","accepted","blocked","queued"]),
     outputs:z.array(z.object({key:z.string(),title:z.string(),workProductId:Id.nullable()}))
   }).optional(),

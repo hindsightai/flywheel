@@ -7,14 +7,23 @@ import { companyHref, workProductHref } from "@/components/nav-items";
 
 export function AssignmentDelivery({ delivery, slug }: { delivery: NonNullable<FunctionDashboardLifecycle["delivery"]>; slug: string }) {
   const t = useTranslations("assignmentDelivery");
+  const taskHref = companyHref(slug, `tasks/${delivery.identifier}`);
   return (
     <section className="min-w-0 space-y-3" aria-label={delivery.title}>
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
         <span className="text-muted-foreground" role="status">
-          {t(delivery.phase)}
+          {delivery.followUpThread === undefined ? t(delivery.phase) : t("noReply")}
+          {delivery.followUpThread && (
+            <>
+              {" "}
+              <Link href={companyHref(slug, `inbox?view=all&item=${delivery.followUpThread}`)} className="text-info-text hover:underline">
+                {t("followUp")}
+              </Link>
+            </>
+          )}
         </span>
-        <Link href={companyHref(slug, `tasks/${delivery.identifier}`)} className="text-info-text hover:underline">
-          {t("task")} · {delivery.identifier}
+        <Link href={taskHref} className="text-info-text hover:underline">
+          {t(delivery.followUpThread === null ? "followUpTask" : "task")} · {delivery.identifier}
         </Link>
       </div>
       <h2 className="break-words text-xl font-semibold">{delivery.title}</h2>

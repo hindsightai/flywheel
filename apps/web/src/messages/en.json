@@ -1,5 +1,8 @@
 {
   "assignmentDelivery": {
+    "noReply": "No reply yet.",
+    "followUp": "Follow up in Inbox",
+    "followUpTask": "Follow up on the task",
     "working": "In progress",
     "reviewing": "Checking the results",
     "changes": "Revising the work",
