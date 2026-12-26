@@ -105,3 +105,16 @@ it("distinguishes acceptance from a review request and a correction", () => {
     action: "record_delivery_review", decision: "accept", assessment: "Checked both", requirements: ["outputs"],
   })).toMatchObject({ kind: "accept", review: { status: "accepted" } });
 });
+
+it("carries only unanswered receipt questions across an explicit reopen", () => {
+  const question = {thread:"inbox", id:"receipt", at:3, kind:"question", notice:null, final:false, userId:"user"};
+  const turns = projectTurns([
+    {...question, id:"previous", at:1},
+    {...question, id:"answered", final:true},
+    {...question, id:"settled"},
+    question,
+    {...question, id:"current", at:5},
+  ], [{at:3, data:{turnId:"settled", assignmentEffect:"unchanged"}}], {closedAt:2,at:4,data:{}});
+  expect(turns.actionable("inbox")).toEqual(["receipt","current"]);
+  expect(turns.recovery?.id).toBe("receipt");
+});

@@ -27,9 +27,12 @@ export async function loadTurnFacts(tx: Executor, task: TaskRow) {
     at: sql<number>`extract(epoch from ${taskActivity.createdAt})*1000`.mapWith(Number) }).from(taskActivity).where(and(
     eq(taskActivity.companyId, task.companyId), eq(taskActivity.taskId, task.id),
     or(eq(taskActivity.kind, "assignment_direction"), and(eq(taskActivity.kind, "status_changed"),
-      sql`${taskActivity.data}->>'before' in ('done','cancelled') and ${taskActivity.data}->>'after' not in ('done','cancelled')`))))
+      sql`(${taskActivity.data}->>'before' in ('done','cancelled') or ${taskActivity.data}->>'after' in ('done','cancelled'))`))))
     .orderBy(asc(taskActivity.createdAt), asc(taskActivity.id));
-  const attempt = history.filter(e => e.kind === "status_changed").at(-1);
+  const status = history.filter(e => e.kind === "status_changed").reverse();
+  const closed = (e: typeof status[number]) => e.data.after === "done" || e.data.after === "cancelled";
+  const reopened = status.find(e => !closed(e));
+  const attempt = reopened && { ...reopened, closedAt: status.find(e => closed(e) && e.at < reopened.at)?.at };
   const changes = history.filter(e => e.kind === "assignment_direction" && e.data.assignmentEffect === "amend");
   const sources = await tx.select({
     id:taskComments.id, thread:taskComments.taskId, at:sql<number>`extract(epoch from ${taskComments.createdAt})*1000`.mapWith(Number), userId:taskComments.authorId,

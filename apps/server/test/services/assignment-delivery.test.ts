@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { ensureAgentWorkDir } from "../../src/runtime/workdir";
 
-const cases = ["unchanged","amend","edit","cancel","steer","message-first","pause-first","release-first"] as const;
+const cases = ["receipt","unchanged","amend","edit","cancel","steer","message-first","pause-first","release-first"] as const;
 it.each([
   ...cases.map(effect => ({effect, olderThread:false})),
   ...(["unchanged","amend","message-first","pause-first","release-first"] as const).map(effect => ({effect, olderThread:true})),
@@ -77,6 +77,20 @@ it.each([
     };
     const approve = async () => (await post("agents/me/assignment-delivery",accept,reviewer.id)).status;
     const reply = async () => (await message()).status;
+    if (effect === "receipt") {
+      await command(accept,reviewer.id);
+      expect(await finish()).toBe(true);
+      await finishRun(lab,reviewer.id);
+      const sent = await message();
+      expect(sent.status,await sent.clone().text()).toBe(200);
+      await lab.services.tasks.patch(id,taskId,{status:"todo"},{kind:"user",id:lab.operator.id});
+      const conversation = await startRun(lab,id,agent,thread);
+      const answer = await post("companies/"+id+"/tasks/"+thread+"/comments",{
+        body:"I'll change the entrance.",privateReply:{turnId,deliveryKey:newId(),intent:"final",assignmentEffect:{effect:"amend"}}
+      },conversation.id);
+      expect(answer.status,await answer.clone().text()).toBe(201);
+      return;
+    }
     if (effect === "steer") {
       const queued = await lab.request("POST","/api/v1/companies/"+id+"/tasks/"+taskId+"/queued-comments",
         {body:"The south gate is closed. Please change the route.",mode:"steer"});
