@@ -4,13 +4,12 @@ import { Link } from "@/i18n/navigation";
 import { useArtifact } from "@/lib/api/artifacts";
 import { DeliverableMedia } from "@/components/teams/deliverable-media";
 
-export function AssignmentReplyOption({ state }: { state: NonNullable<MailThread["assignmentState"]> }) {
+export function AssignmentReplyOption({ action }: { action: NonNullable<MailThread["discussionAction"]> }) {
   const t = useTranslations("mailbox");
-  const working = state === "working";
   return (
     <label className="flex items-center gap-2 text-sm">
-      <input key={state} type="checkbox" name="assignmentAction" value={working ? "pause" : "resume"} defaultChecked={working} />
-      {working ? t("pauseForDiscussion") : t("resumeWithReply")}
+      <input key={action} type="checkbox" name="assignmentAction" value={action} defaultChecked={action === "pause"} />
+      {action === "pause" ? t("pauseForDiscussion") : t("resumeWithReply")}
     </label>
   );
 }

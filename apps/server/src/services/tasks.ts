@@ -1,3 +1,4 @@
+import { transition as assignmentTransition } from "./assignment-lifecycle";
 import { assignmentForThread } from "../repos/assignment-replies";
 import { DELIVERY_MODE, usesDelivery } from "../repos/assignment-origin";
 import { taskResults as resultBindings } from "@hindsightai/db";
@@ -1544,20 +1545,19 @@ export function createTaskService(deps: TaskServiceDeps) {
 
     async discussAssignment(tx: Executor, companyId: string, taskId: string, threadId: string, actor: RequestActor, action: "pause" | "resume") {
       const task = await repo.lockTask(tx, companyId, taskId);
-      if (!task || isClosed(task.status)) throw new ConflictError("Work has finished. Refresh to reply with feedback.");
+      if (!task) throw new ConflictError("Work has finished. Refresh to reply with feedback.");
       const [hold] = await tx.select().from(taskRelations).where(and(eq(taskRelations.companyId, companyId),
         eq(taskRelations.taskId, threadId), eq(taskRelations.relatedTaskId, taskId), eq(taskRelations.kind, "blocks")));
+      const change = assignmentTransition({status: task.status, blockedReasonCode: task.blockedReasonCode, held: !!hold}, {action});
+      if (change.kind === "deny") throw new ConflictError(change.reason);
+      if (change.kind === "replay") return;
       if (action === "pause") {
-        if (hold) return;
-        if (!["todo", "in_progress"].includes(task.status) || task.blockedReasonCode)
-          throw new ConflictError("The assignment is already waiting. Refresh to see its status.");
         await addBlockerWithin(tx, companyId, threadId, taskId, actor);
         await deps.blockers.block(tx, { companyId, taskId, cause: "dependency", params: { blocker: "your conversation with the lead" } });
         await blockStatus(tx, companyId, taskId, actor);
       } else {
-        if (!hold) throw new ConflictError("This discussion has already ended. Refresh to reply.");
-        await removeRelationWithin(tx, companyId, hold.id, actor);
-        await restateDependency(tx, companyId, taskId, actor, "discussion:" + hold.id);
+        await removeRelationWithin(tx, companyId, hold!.id, actor);
+        await restateDependency(tx, companyId, taskId, actor, "discussion:" + hold!.id);
       }
     },
 

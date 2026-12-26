@@ -594,12 +594,16 @@ it("uses reviewed delivery for Claude but preserves onboarding on an unsupported
         const mailbox = "/api/v1/companies/" + id + "/mailbox/threads";
         const thread = mailbox + "/" + made.introductionTaskId;
         const status = async () => (await lab.db.select().from(tasks).where(eq(tasks.id, made.taskIds[0]!)))[0]?.status;
+        await lab.db.update(tasks).set({blockedReasonCode:"deferred",blockedSince:new Date(),blockedReasonParams:{}})
+          .where(eq(tasks.id,made.taskIds[0]!));
+        const list = async () => (await (await lab.request("GET",mailbox)).json()).items.find((t:{id:string})=>t.id===made.introductionTaskId);
+        expect((await list()).discussionAction).toBe("pause");
         const hold = { body: "Let’s discuss first.", deliveryKey: newId(), assignmentAction: "pause" };
         expect((await lab.request("POST", thread, hold)).status).toBe(200);
         expect(await status()).toBe("blocked");
         expect((await lab.request("POST", thread, hold)).status).toBe(200);
         const summary = (await (await lab.request("GET", mailbox)).json()).items.find((t: {id:string}) => t.id === made.introductionTaskId);
-        expect(summary.assignmentState).toBe("paused");
+        expect(summary.discussionAction).toBe("resume");
         expect((await lab.request("POST", thread, { body: "Go ahead.", deliveryKey: newId(), assignmentAction: "resume" })).status).toBe(200);
         expect(await status()).toBe("todo");
         const mailWakes = await lab.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, made.introductionTaskId!));
