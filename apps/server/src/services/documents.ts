@@ -1,4 +1,4 @@
-import { SPEC, REVIEW } from "../repos/assignment-review";
+import { isDeliveryKey } from "../repos/assignment-review";
 import { bindSources, sourceIds } from "../repos/task-results";
 import { authorizeMutation, mutationTransaction } from "../auth/run-authority";
 import { isDeepStrictEqual } from "node:util";
@@ -137,7 +137,7 @@ async function validateOwner(db: Executor, companyId: string, ownerKind: Documen
 
 /** The quarantine stamp a reviewed agent's write carries; the route (or the agent API) computes it from the principal. */
 function guardRecord(owner:string,key:string|null|undefined,allowed=false) {
-  if(!allowed && owner==="task" && (key===SPEC || key===REVIEW))
+  if(!allowed && owner==="task" && isDeliveryKey(key))
     throw new ConflictError("Use assignment delivery tools to change this record.");
 }
 export interface DocumentWriteOptions {
@@ -408,7 +408,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
       await requireCompany(companyId);
       await validateOwner(db, companyId, ownerKind, ownerId);
       return (await repo.listDocumentLinesByOwner(db, companyId, ownerKind, ownerId))
-        .filter(d => ownerKind !== "task" || (d.key !== SPEC && d.key !== REVIEW))
+        .filter(d => ownerKind !== "task" || !isDeliveryKey(d.key))
         .map(repo.toDocumentListItem);
     },
 

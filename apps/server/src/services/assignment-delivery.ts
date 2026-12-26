@@ -15,9 +15,9 @@ import { deliveryThread, type Released, notifyDelivery } from "./delivery-receip
 import type { StageMoves } from "./stage-moves";
 import type { RequestActor } from "../auth/current-actor";
 import { listOpenBlockersForTask } from "../repos/task-relations";
-import { SPEC, REVIEW, readSpec, readReview } from "../repos/assignment-review";
+import { SPEC, REVIEW, readSpec, readReview, outsideDeliveryRecords } from "../repos/assignment-review";
 import { taskActivity, agents, routines, routineTriggers, teams, deliverableTypes, businessFunctions, documentRevisions, workProductLookbacks, tasks } from "@hindsightai/db";
-import { isNotNull, ne, desc, inArray, notInArray, isNull, or } from "drizzle-orm";
+import { isNotNull, ne, desc, inArray, isNull, or } from "drizzle-orm";
 import { assignmentRequirements, recordTurnEffect } from "../repos/assignment-replies";
 
 import { mailRecipient } from "../repos/mail-recipient";
@@ -38,9 +38,8 @@ export async function executionForTask(db: Executor, companyId: string, taskId: 
   if (origin === "ordinary" || origin === "legacy-direct") return classifyExecution(origin);
   const task = loaded ?? await findTask(db, companyId, taskId);
   if (!task) throw new ConflictError("Missing assignment");
-  const { state, current } = await readState(db, task);
-  const { duty: phase, generation } = state;
-  if (runId) await mergeMarks(db, runId, { assignment: { phase, generation, direction: current.direction } });
+  const { duty: phase, generation, direction } = await readState(db, task);
+  if (runId) await mergeMarks(db, runId, { assignment: { phase, generation, direction } });
   return classifyExecution(origin, phase, generation);
 }
 
@@ -82,7 +81,7 @@ async function prepareDelivery(tx: Executor, task: TaskRow, openFile?: (id: stri
   if (!reviewed && !results.length) return null;
   if (results.some(item => !item.readable)) throw new ConflictError("Save each result in the required format before finishing.");
   if (reviewed) {
-    const { facts } = await readState(tx, task, inventory);
+    const { facts } = await deliveryFacts(tx, task, inventory);
     const result = transition(facts, null, { action: "finish" });
     if (result.kind === "deny") throw new ConflictError(result.reason);
     await inspectDelivery(tx, task, inventory);
@@ -222,8 +221,14 @@ export async function inspectDelivery(tx: Executor, task: TaskRow, inventory: Aw
 
 type Inventory = Awaited<ReturnType<typeof deliveryInventory>>;
 
-export async function readState(tx: Executor, task: TaskRow, inventory?: Inventory) {
-  const data = inventory ?? await deliveryInventory(tx,task);
+export async function readState(tx: Executor, task: TaskRow) {
+  const inventory = await deliveryInventory(tx,task);
+  const { facts } = await deliveryFacts(tx,task,inventory);
+  const { phase, duty, generation, pending, blocked } = evaluate(facts);
+  return { phase, duty, generation, pending, blocked, direction: facts.current.direction, inventory };
+}
+
+async function deliveryFacts(tx: Executor, task: TaskRow, data: Inventory) {
   const previous = (await readReview(tx, task))?.value ?? null;
   const {direction, pending, changes, attempt} = await assignmentRequirements(tx,task);
   const checkpoint = changes.at(-1)?.id;
@@ -240,7 +245,7 @@ export async function readState(tx: Executor, task: TaskRow, inventory?: Invento
     scoped: previous && previous.attempt === attempt && amended.length && amended.every(ids => ids?.length)
       ? amended.flatMap(ids => ids!) : undefined };
   const pendingTurns = pending.filter(t => t.thread === task.id).map(t => t.id);
-  return { facts, state: evaluate(facts), current, inventory: data, pendingTurns };
+  return { facts, pendingTurns };
 }
 
 export async function resultOrigin(tx: Executor, work: typeof workProducts.$inferSelect) {
@@ -263,7 +268,7 @@ export async function resultOrigin(tx: Executor, work: typeof workProducts.$infe
     .innerJoin(documentRevisions, and(eq(documentRevisions.id, edges.sourceRevisionId), eq(documentRevisions.companyId, task.companyId)))
     .innerJoin(documents, eq(documents.id, documentRevisions.documentId))
     .where(and(eq(edges.companyId, task.companyId), eq(edges.outputRevisionId, id), eq(documents.companyId, task.companyId),
-      eq(documents.ownerKind, "task"), eq(documents.ownerId, task.id), notInArray(documents.key, [SPEC, REVIEW])))
+      eq(documents.ownerKind, "task"), eq(documents.ownerId, task.id), outsideDeliveryRecords))
     .orderBy(asc(edges.ordinal)) : [];
   return { identifier: task.identifier, sources };
 }
@@ -361,7 +366,7 @@ export async function applyWithin(tx: Executor, task: TaskRow, p: BoundAgent, co
   const functionId = task.businessFunctionId!;
   const by = { kind: "agent" as const, id: p.agentId, runId: p.runId };
   const inventory = await deliveryInventory(tx, task, true);
-  const { facts, pendingTurns } = await readState(tx, task, inventory);
+  const { facts, pendingTurns } = await deliveryFacts(tx, task, inventory);
   const duty = (await findRunById(tx,p.runId))?.marks.assignment;
   const priorSpec = command.action === "set_delivery_spec" ? (await readSpec(tx, task))?.value : undefined;
   const result = transition({ ...facts, priorSpec }, { runId: p.runId, duty }, command);

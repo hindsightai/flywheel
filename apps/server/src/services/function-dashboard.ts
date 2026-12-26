@@ -1,5 +1,5 @@
 import { commissioned, deliveryCandidate } from "../repos/assignment-origin";
-import { SPEC, REVIEW } from "../repos/assignment-review";
+import { outsideDeliveryRecords } from "../repos/assignment-review";
 import { assignmentResult } from "../repos/task-results";
 import { readState } from "./assignment-delivery";
 import { findPendingWakeForTask } from "../repos/wakes";
@@ -251,8 +251,7 @@ export async function readDashboardLifecycle(db: Executor, companyId: string, id
             eq(documents.companyId, companyId),
             scopedTask,
             inArray(tasks.id, evidenceTasks),
-            ne(documents.key,REVIEW),
-            ne(documents.key,SPEC),
+            outsideDeliveryRecords,
             ne(documents.key, PLAN_DOCUMENT.key),
             ne(documents.key, ANSWERS_DOCUMENT.key),
             assignment ? ne(documents.key, "output-manifest") : undefined,
@@ -300,7 +299,7 @@ export async function readDashboardLifecycle(db: Executor, companyId: string, id
   let delivery: FunctionDashboardLifecycle["delivery"];
   if (active) {
     const { task } = active;
-    const { inventory: { items, spec }, state } = await readState(db, task);
+    const { inventory: { items, spec }, phase } = await readState(db, task);
     // Setup may have no products of its own. Show the visible children's work,
     // without changing the parent's dependency or concealing a human gate.
     const children = await db.select({ status: tasks.status, id: workProducts.id, title: workProducts.title })
@@ -313,7 +312,7 @@ export async function readDashboardLifecycle(db: Executor, companyId: string, id
     delivery = {
       identifier: task.identifier, title: task.title,
       phase: task.status === "blocked" ? (progressing ? "working" : "blocked") :
-        state.phase ?? (task.status === "todo" ? "queued" : "working"),
+        phase ?? (task.status === "todo" ? "queued" : "working"),
       outputs: [
         ...(spec?.outputs ?? []).map(({ key, title }) => ({
           key, title, workProductId: items.find(i => i.key === key && !i.stopped)?.workProductId ?? null,

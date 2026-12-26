@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, notInArray, sql } from "drizzle-orm";
 import { documents, documentRevisions, tasks } from "@hindsightai/db";
 import { mailRecipient } from "./mail-recipient";
 import { DeliverySpecV1 } from "@hindsightai/shared";
@@ -10,6 +10,9 @@ import { z } from "zod";
 
 export const SPEC = "assignment-delivery-v1";
 export const REVIEW = "assignment-review-v1";
+const reserved = [SPEC, REVIEW];
+export const isDeliveryKey = (key:string | null | undefined) => key != null && reserved.includes(key);
+export const outsideDeliveryRecords = notInArray(documents.key, reserved);
 
 // One shape for the record the delivery service writes and the worker reads.
 export const ReviewRecord = z.object({
