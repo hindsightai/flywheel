@@ -3,6 +3,8 @@ import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, lt, notIn
 import { alias } from "drizzle-orm/pg-core";
 import { agents, businessFunctions, requestThreadSources, requestThreads, documents, routineRuns, routines, runs, taskRelations, tasks, workProducts, type Executor } from "@hindsightai/db";
 import type { Actor, ActorKind, BlockedReasonParams, Task, TaskStatus, TaskSummary } from "@hindsightai/shared";
+import { deliveryOrigin, isDelivery, verifyReopen, workerChanged } from "./assignment-origin";
+import { ConflictError } from "../errors";
 import { mailRecipient } from "./mail-recipient";
 import { toActor } from "../db/actors";
 import { toBlockedReason } from "../db/blocked";
@@ -203,8 +205,21 @@ export async function updateTask(db: Executor, companyId: string, id: string, ch
   }
   const update = async (tx: Executor) => (await tx.update(tasks).set({ ...changes, updatedAt: sql`now()` })
     .where(and(eq(tasks.companyId, companyId), eq(tasks.id, id))).returning())[0] ?? null;
-  if (changes.assigneeKind !== "agent" || !changes.assigneeId) return update(db);
+  const mayReopen = changes.status !== undefined && !isClosed(changes.status);
+  if (!mayReopen && changes.assigneeKind === undefined && changes.assigneeId === undefined && changes.businessFunctionId === undefined)
+    return update(db);
   return db.transaction(async tx => {
+    const current = await lockTask(tx, companyId, id);
+    if (!current) return null;
+    const changed = workerChanged(current, changes);
+    if (changed || (mayReopen && isClosed(current.status))) {
+      const origin = await deliveryOrigin(tx, companyId, id);
+      if (isDelivery(origin)) {
+        if (changed) throw new ConflictError("Keep the assignment worker and function. Delegate a child task for help.");
+        await verifyReopen(tx, current, origin);
+      }
+    }
+    if (changes.assigneeKind !== "agent" || !changes.assigneeId) return update(tx);
     const row = await update(tx);
     if (!row || !row.assigneeId || (row.conversationAgentId && row.assigneeId !== row.conversationAgentId)) return row;
     // The immutable request sender remains in history. Only transfer a decision within its original visibility.

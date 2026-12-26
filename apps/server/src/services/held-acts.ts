@@ -1,8 +1,9 @@
+import { deliveryCandidate } from "../repos/assignment-origin";
 import { authorizeMutation } from "../auth/run-authority";
 import { isNewTeamName } from "@hindsightai/shared";
 import { retryOnLockConflict } from "../db/errors";
 import { and, asc, eq, notInArray } from "drizzle-orm";
-import { businessFunctions, functionPathSteps, goals, newId, requestThreadSources, routines, tasks, teams, type Database, type Executor, type Tx } from "@hindsightai/db";
+import { businessFunctions, functionPathSteps, goals, newId, requestThreadSources, routines, taskActivity, tasks, teams, type Database, type Executor, type Tx } from "@hindsightai/db";
 import {
   ApprovePayload,
   BusinessFunctionCreate,
@@ -406,8 +407,9 @@ export async function retireAskerLeads(db: Executor, companyId: string, target: 
  */
 async function workToHandOn(db: Executor, companyId: string, agentId: string): Promise<string | null> {
   const open = await db
-    .select({ title: tasks.title })
+    .select({ title: tasks.title, protected: deliveryCandidate })
     .from(tasks)
+    .leftJoin(taskActivity, and(eq(taskActivity.companyId, companyId), eq(taskActivity.taskId, tasks.id), eq(taskActivity.kind, "created")))
     .where(and(eq(tasks.companyId, companyId), eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, agentId), notInArray(tasks.status, ["done", "cancelled"])))
     .orderBy(asc(tasks.createdAt));
   const on = await db
@@ -415,6 +417,8 @@ async function workToHandOn(db: Executor, companyId: string, agentId: string): P
     .from(routines)
     .where(and(eq(routines.companyId, companyId), eq(routines.agentId, agentId), eq(routines.enabled, true)))
     .orderBy(asc(routines.name));
+  const fixed = open.filter(row => row.protected);
+  if (fixed.length) return `Finish or cancel ${fixed.map(row => `"${row.title}"`).join(", ")} before retiring this agent.`;
   const names = [...open.map((row) => `the task "${row.title}"`), ...on.map((row) => `the routine "${row.name}"`)];
   return names.length === 0 ? null : `Hand these on first: ${names.join(", ")}.`;
 }

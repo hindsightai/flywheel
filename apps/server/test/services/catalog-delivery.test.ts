@@ -71,6 +71,8 @@ it("starts every catalog entry with one reviewed assignment and preserves origin
       expect(assigned, entry).toHaveLength(1);
       const task = assigned[0]!;
       expect(task.identifier, entry).toBe(made.assignmentIdentifier);
+      await expect(lab.services.tasks.patch(id, task.id, { assignee: null }, { kind: "user", id: lab.operator.id }))
+        .rejects.toThrow(/worker/);
       if (previousForm) expect(task.description).toBe(want);
       else expect(task.description).toContain("Internal use only.");
       if (ask) expect(task.description).toContain(option?.label ?? answer);

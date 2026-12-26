@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { actSamples, agents, businessFunctions, newId, routines, rules, taskInteractions, tasks, teams } from "@hindsightai/db";
+import { actSamples, agents, businessFunctions, newId, routines, rules, taskActivity, taskInteractions, tasks, teams } from "@hindsightai/db";
 import { defaultTeamName, ORGANIZATION_GUARDRAILS, PACING_DEFAULTS, pacingOf, STANDARD_GUARDRAILS, WATCH_COMPETITORS, type ActKind } from "@hindsightai/shared";
 import { rowLocked } from "../support/locks";
 import { ONLY_THE_TEAM_LEAD_ADDS } from "../../src/services/held-acts";
@@ -386,6 +386,16 @@ describe("retire_agent", () => {
     expect(res.status).toBe(403);
     expect((await res.json()).error.message).toBe("This agent leads a team or a function. Name another lead first, then retire it.");
     expect(await agentRow(writer.id)).toMatchObject({ status: "active" });
+  });
+
+  it("asks the lead to finish or cancel protected work before retirement", async () => {
+    await ofFunction(writer.id);
+    const id = await aTaskBy(person(), writer.id);
+    await ctx.db.update(taskActivity).set({ data: { directAssignment: true, assignmentMode: "delivery-v1" } })
+      .where(eq(taskActivity.taskId, id));
+    const response = await retire(lead, writer.id);
+    expect(response.status).toBe(409);
+    expect((await response.json()).error.message).toMatch(/finish or cancel.*Write the old page/i);
   });
 
   it("refuses at the ask while the agent holds open tasks or routines, and names them", async () => {

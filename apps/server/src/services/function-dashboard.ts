@@ -1,4 +1,4 @@
-import { commissioned, deliveryCandidate } from "../repos/assignment-origin";
+import { originSql, deliveryCandidate } from "../repos/assignment-origin";
 import { outsideDeliveryRecords } from "../repos/assignment-review";
 import { assignmentResult } from "../repos/task-results";
 import { readState } from "./assignment-delivery";
@@ -54,7 +54,7 @@ async function firstExecution(db: Executor, fn: BusinessFunctionRow): Promise<Fu
     if (!fn.optionalPlanning) return null;
     const [setup] = await db.select({ id: tasks.id, at: tasks.completedAt }).from(tasks)
       .innerJoin(taskActivity, and(eq(taskActivity.taskId, tasks.id), eq(taskActivity.companyId, fn.companyId),
-        eq(taskActivity.kind, "created"), commissioned))
+        eq(taskActivity.kind, "created"), eq(originSql, "commissioned")))
       .where(and(eq(tasks.companyId, fn.companyId), eq(tasks.businessFunctionId, fn.id),
         eq(tasks.status, "done"), isNotNull(tasks.completedAt)))
       .orderBy(asc(tasks.completedAt), asc(tasks.id)).limit(1);
@@ -291,13 +291,15 @@ export async function readDashboardLifecycle(db: Executor, companyId: string, id
           eq(inboxSubjects.origin, id), isNull(taskReadStates.lastReadAt)))
         .limit(1)
     : [];
-  const [active] = await db.select({ task: tasks }).from(tasks).innerJoin(taskActivity, and(
+  const [active] = await db.select({ task: tasks, origin: originSql }).from(tasks).innerJoin(taskActivity, and(
     eq(taskActivity.companyId, companyId), eq(taskActivity.taskId, tasks.id), eq(taskActivity.kind, "created"),
     deliveryCandidate))
     .where(and(scopedTask, ne(tasks.status, "done"), ne(tasks.status, "cancelled")))
     .orderBy(asc(tasks.createdAt), asc(tasks.id)).limit(1);
   let delivery: FunctionDashboardLifecycle["delivery"];
-  if (active) {
+  if (active?.origin === "invalid") {
+    delivery = { identifier: active.task.identifier, title: active.task.title, phase: "blocked", outputs: [] };
+  } else if (active) {
     const { task } = active;
     const { inventory: { items, spec }, phase } = await readState(db, task);
     // Setup may have no products of its own. Show the visible children's work,

@@ -12,6 +12,14 @@ describe("blocked reason sentences", () => {
     const internals = Object.entries(sentences).filter(([, sentence]) => /heartbeat|bank|hindsight|wake|adapter|watchdog|idempot/i.test(sentence)).map(([code]) => code);
     expect(internals).toEqual([]);
   });
+  it("offers guidance that works even when the worker cannot change", () => {
+    for (const code of ["task_locked", "run_incomplete", "retry_exhausted", "stranded", "awaiting_reply", "supervisor_retried_failed"] as const) {
+      const text = renderBlockedSentence({ code, params: { agent: "Writer", attempts: 3, other: "Editor", detail: "Timeout" }, since: "2026-10-19T00:00:00.000Z" });
+      expect(text).not.toMatch(/reassign/i);
+      if (code === "awaiting_reply") expect(text).toMatch(/reply/i);
+      if (code === "stranded") expect(text).toMatch(/comment/i);
+    }
+  });
   it("the time of a scheduled retry reads as a clock time, never as a machine instant", () => {
     const at = "2026-10-19T00:00:00.000Z";
     for (const code of ["adapter_failed", "provider_quota", "throttled", "upstream_error"] as const) {
@@ -81,7 +89,7 @@ describe("blocked reason sentences", () => {
       "The last run could not start: spawn codex ENOENT. It retries at Oct 19, 2026, 4:04 PM.",
     );
     expect(renderBlockedSentence({ code: "run_incomplete", params: { agent: "Writer", detail: "Reached max turns (1)", attempts: 1 }, since: at })).toBe(
-      "Writer's last run stopped partway through and will not start again on its own: Reached max turns (1). Start it again, change its setup, or reassign the task.",
+      "Writer's last run stopped partway through and will not start again on its own: Reached max turns (1). Start it again or change its setup.",
     );
   });
   it("a claim the scheduler gave up on says so, and asks for the one thing that restarts it", () => {

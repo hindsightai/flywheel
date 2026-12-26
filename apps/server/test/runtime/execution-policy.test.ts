@@ -1,4 +1,3 @@
-import { classifyOrigin } from "../../src/repos/assignment-origin";
 import { parseReview } from "../../src/repos/assignment-review";
 import { describe, expect, it } from "vitest";
 import { classifyExecution, compatibleExecution, executionRecord } from "../../src/runtime/execution-policy";
@@ -6,7 +5,6 @@ import { systemPrompt } from "../../src/runtime/prompt/charter";
 import type { PromptInput } from "../../src/runtime/prompt/types";
 
 describe("run boundaries", () => {
-  const direct = { directAssignment: true, assignmentMode: "delivery-v1" };
   const owner = classifyExecution("commissioned");
   const reviewing = {
     status: "reviewing", generation: 1, direction: "current", ownerRun: "original",
@@ -18,7 +16,6 @@ describe("run boundaries", () => {
   it("preserves old skill selection without granting delivery tools", () => {
     expect(classifyExecution("legacy-direct")).toEqual({ kind: "standard", skillMode: "legacy-direct" });
     expect(classifyExecution("ordinary")).toEqual({ kind: "standard", skillMode: "standard" });
-    expect(() => classifyOrigin({ ...direct, assignmentMode: "future" }, false)).toThrow();
     expect(() => parseReview(JSON.stringify({ status: "reviewing" }))).toThrow();
     expect(() => parseReview(JSON.stringify({ ...reviewing, ownerRun: undefined }))).toThrow();
     expect(() => parseReview(JSON.stringify({ ...reviewing, inventory: [null] }))).toThrow();
