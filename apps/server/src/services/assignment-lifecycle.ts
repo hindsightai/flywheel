@@ -102,11 +102,14 @@ type Event = {data: Record<string,unknown>; at:number};
 
 // One ordered stream across public and private channels. A system notice
 // exhausts automatic recovery, but does not answer the original question.
-export function projectTurns(sources: Turn[], history: Event[], attempt?: Event) {
+export function projectTurns(sources: Turn[], history: Event[], attempt?: Event & {closedAt:number | undefined}) {
   const settled = new Map(history.filter(e => e.data.assignmentEffect).map(e => [e.data.turnId, e.data]));
   const legacy = new Set(history.map(e=>e.data.pendingTurnId));
+  // A receipt reply can be the reason for reopening. Carry unanswered
+  // questions from the closed interval, never the previous working attempt.
   const pending = sources.filter(t=>!settled.has(t.id) &&
-    (!attempt || attempt.data.commentId===t.id || t.at>=attempt.at || legacy.has(t.id)));
+    (!attempt || attempt.data.commentId===t.id || t.at>=attempt.at || legacy.has(t.id) ||
+      (attempt.closedAt !== undefined && t.at >= attempt.closedAt && t.kind === "question" && !t.final)));
   const head = pending[0];
   const prefix: Turn[] = [];
   for (const turn of pending) {
