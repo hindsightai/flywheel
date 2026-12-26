@@ -6,7 +6,7 @@ const comment = (id: string, at: number): CommentRow => ({
   id,
   companyId: "c",
   taskId: "t",
-  mailKind: null, replyTo: null, sharedDocument: null, deliveredWork: null,
+  assignmentAction: null, mailKind: null, replyTo: null, sharedDocument: null, deliveredWork: null,
   authorKind: "user",
   authorId: "u",
   body: `body ${id}`,

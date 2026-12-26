@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -2399,6 +2400,10 @@ it("0230 refuses unresolved delegations and live filer wakes, preserving history
     ]);
     expect(await old.sql`select payload from flywheel.agent_wakeup_requests where id=${wake}`).toEqual([{ payload: { filedTasks: [] } }]);
     expect(await old.sql`select not_before = '2030-01-01T12:00:00Z'::timestamptz as preserved from flywheel.agent_wakeup_requests where id=${timer}`).toEqual([{ preserved: true }]);
+    await old.sql`insert into flywheel.tasks(id,company_id,identifier,title) values (${newId()},${org},'EX-6','Legacy insert')`;
+    expect(await old.sql`select return_mode from flywheel.tasks where identifier='EX-6'`).toEqual([{return_mode: "record"}]);
+    await expect(old.sql`update flywheel.tasks set return_mode=null where id=${parent}`).rejects.toMatchObject({ code: "23502" });
+    await expect(old.sql`update flywheel.tasks set parent_task_id=null where id=${child}`).rejects.toMatchObject({ code: "23514" });
     await expect(old.sql`update flywheel.tasks set return_mode='parent' where id=${parent}`).rejects.toMatchObject({ code: "23514" });
   } finally {
     await old.close();
@@ -2470,5 +2475,117 @@ it("0231 blocks unresolved active results and live snapshots, quarantines spoofe
   } finally {
     await old.close();
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it("0233 settles only proven pre-review answers, preserving review bytes and pending turns across retries", async () => {
+  const dir = await migrationsThrough(232);
+  const old = await createTestDatabase({ fresh: true, suffix: "historical_answers", dir });
+  const { sql } = old;
+  try {
+    const org = newId(), agent = newId(), task = newId(), thread = newId(), reviewed = newId();
+    const { userId } = await seed(old.db);
+    await sql`insert into flywheel.companies(id,name,slug,task_key,settings) values (${org},'Inventory','inventory','EX','{}')`;
+    await sql`insert into flywheel.agents(id,company_id,slug,name,title,avatar_seed)
+      values (${agent},${org},'lead','Lead','Lead','lead')`;
+    await sql`insert into flywheel.tasks(id,company_id,identifier,title,assignee_kind,assignee_id,conversation_agent_id) values
+      (${task},${org},'EX-1','Prepare','agent',${agent},null),
+      (${thread},${org},'EX-2','Discuss','agent',${agent},${agent}),
+      (${reviewed},${org},'EX-3','Count','agent',${agent},null)`;
+    await sql`insert into flywheel.task_relations(id,company_id,task_id,related_task_id,kind)
+      values (${newId()},${org},${task},${thread},'blocks')`;
+    await sql`insert into flywheel.inbox_subjects(task_id,company_id,user_id,origin,assignment_id)
+      values (${thread},${org},${userId},${newId()},${task})`;
+    await sql`insert into flywheel.task_activity(id,company_id,task_id,kind,data)
+      select gen_random_uuid(),company_id,id,'created','{"directAssignment":true,"assignmentMode":"delivery-v1"}'
+      from flywheel.tasks where id in (${task},${reviewed})`;
+
+    const question = async (channel = thread, author = userId) => {
+      const id = newId();
+      await sql`insert into flywheel.task_comments(id,company_id,task_id,author_kind,author_id,body)
+        values (${id},${org},${channel},'user',${author},'Count "A"')`;
+      return id;
+    };
+    const answer = async (source: string, author = agent, channel = thread) => {
+      const id = newId();
+      await sql`insert into flywheel.task_comments(id,company_id,task_id,author_kind,author_id,body,reply_to,mail_kind)
+        values (${id},${org},${channel},'agent',${author},'Counted',${source},'final')`;
+      return id;
+    };
+    await answer(await question());
+    await sql`insert into flywheel.task_activity(id,company_id,task_id,kind,data)
+      values (${newId()},${org},${task},'status_changed','{"before":"done","after":"todo"}')`;
+    const approval = await question();
+    await answer(approval);
+    await sql`update flywheel.inbox_subjects set origin=${approval} where task_id=${thread}`;
+    await sql`insert into flywheel.task_activity(id,company_id,task_id,kind,actor_kind,actor_id,data)
+      values (${newId()},${org},${thread},'created','user',${userId},'{"requireAcceptance":true}')`;
+    const source = await question(), reply = await answer(source);
+    const existing = await question(), prior = await answer(existing);
+    await sql`insert into flywheel.task_activity(id,company_id,task_id,kind,data) values
+      (${newId()},${org},${task},'assignment_direction',jsonb_build_object('pendingTurnId',${source}::uuid)),
+      (${newId()},${org},${task},'assignment_direction',jsonb_build_object('turnId',${existing}::uuid,'thread',${thread}::uuid,'assignmentEffect','unchanged','replyId',${prior}::uuid))`;
+    await question();
+    await question(task);
+    await answer(await question(thread, newId()));
+    await answer(await question(), newId());
+    await answer(await question(), agent, task);
+    const ambiguous = await question();
+    await answer(ambiguous);
+    await answer(ambiguous);
+    const quarantined = await question(), untrusted = await answer(await question());
+    await answer(quarantined);
+    await sql`update flywheel.task_comments set source_trust='{"state":"quarantined"}' where id in (${quarantined},${untrusted})`;
+    const failed = await answer(await question());
+    await sql`update flywheel.task_comments set author_kind='system',author_id=${newId()} where id=${failed}`;
+    const protectedTurn = await question();
+    await answer(protectedTurn);
+    await sql`update flywheel.task_comments set mail_kind='reviewed_question' where id=${protectedTurn}`;
+
+    const direct = await question(reviewed), document = newId(), revision = newId();
+    const digest = (parts: unknown[]) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+    const bound = digest(["Count", "", [{ id: direct, body: 'Count "A"' }]]);
+    const body = JSON.stringify({status: "reviewing", direction: bound});
+    await sql`insert into flywheel.documents(id,company_id,owner_kind,owner_id,key,title)
+      values (${document},${org},'task',${reviewed},'assignment-review-v1','Review')`;
+    await sql`insert into flywheel.document_revisions(id,company_id,document_id,revision_number,body)
+      values (${revision},${org},${document},1,${body})`;
+    await sql`update flywheel.documents set current_revision_id=${revision} where id=${document}`;
+    const snapshot = () => sql`select
+      (select jsonb_agg(c order by id) from flywheel.task_comments c) as comments,
+      (select jsonb_agg(r order by id) from flywheel.task_relations r) as holds,
+      (select jsonb_agg(v order by id) from flywheel.document_revisions v) as revisions`;
+    const before = await snapshot();
+    const convert = await readFile(join(MIGRATIONS_DIR, "0233_review_cutoff.sql"), "utf8");
+    await sql`update flywheel.task_activity set data='{"directAssignment":"true","assignmentMode":"delivery-v1"}'
+      where task_id=${task} and kind='created'`;
+    await sql.unsafe(convert);
+    expect(await sql`select id from flywheel.task_activity where data->>'turnId'=${source}`).toHaveLength(0);
+    await sql`update flywheel.task_activity set data='{"directAssignment":true,"assignmentMode":"delivery-v1"}'
+      where task_id=${task} and kind='created'`;
+    for (let pass = 0; pass < 2; pass++) {
+      await sql.unsafe(convert);
+      expect(await snapshot()).toEqual(before);
+      const activity = await sql`select task_id,data from flywheel.task_activity where kind='assignment_direction'`;
+      expect(activity.filter(a => a.task_id === reviewed).map(a => a.data)).toEqual(expect.arrayContaining([
+        {cutoff: digest(["Count", "", []]), bound}, {pendingTurnId: direct},
+      ]));
+      expect(activity.filter(a => a.task_id === task).map(a => a.data)).toEqual(expect.arrayContaining([
+        {turnId: source, thread, assignmentEffect: "addressed", replyId: reply},
+        {turnId: existing, thread, assignmentEffect: "unchanged", replyId: prior},
+        {pendingTurnId: source},
+      ]));
+      expect(activity).toHaveLength(5);
+    }
+    await migrate(old.db);
+    await migrate(old.db);
+    expect(await sql`select id from flywheel.task_comments where assignment_action is not null`).toHaveLength(0);
+    for (const action of ["pause", "resume"]) {
+      expect(await sql`update flywheel.task_comments set assignment_action=${action} where id=${source}
+        returning assignment_action`).toEqual([{assignment_action: action}]);
+    }
+  } finally {
+    await old.close();
+    await rm(dir, {recursive: true, force: true});
   }
 });

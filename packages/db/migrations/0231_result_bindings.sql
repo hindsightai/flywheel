@@ -1,3 +1,4 @@
+-- contract: 0.1.1-next.312
 CREATE TABLE "flywheel"."task_results" (
 	"company_id" uuid NOT NULL,
 	"task_id" uuid NOT NULL,

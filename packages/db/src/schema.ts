@@ -1,4 +1,4 @@
-import type { RequiredResearchSource } from "@hindsightai/shared";
+import type { MailReply, RequiredResearchSource } from "@hindsightai/shared";
 import type { DirectionAccount, AccessRequestTarget, AccessResourceCheck, ApprovePayload, RequestReplyIntent, DeliveryScope, TaskInteraction, ReviewedDocumentRevision, SharedMessageDocument, EvidenceDefinition, MetricSourceDeclaration, MeasureMeaning, MetricCalculation, WorkMemoryPolicy, SubmitWorkMemory, FeedbackDecisionReport, StageReview, RequestReviewEvidence } from "@hindsightai/shared";
 import type { PackageRelease, PackageSelection, EffectiveDefinition, DashboardDefinition, SolutionGettingStartedStep, SolutionInstantiated } from "@hindsightai/shared";
 import type { VaultResourceRead } from "@hindsightai/shared";
@@ -660,6 +660,7 @@ export const taskComments = flywheel.table(
       .references(() => tasks.id, { onDelete: "cascade" }),
     authorKind: actorKind("author_kind"),
     authorId: uuid("author_id"),
+    assignmentAction: text("assignment_action").$type<NonNullable<ReturnType<typeof MailReply.parse>["assignmentAction"]>>(),
     mailKind: text("mail_kind").$type<"question" | "reviewed_question" | "progress" | "final" | "internal">(),
     replyTo: uuid("reply_to"),
     sharedDocument: jsonb("shared_document").$type<SharedMessageDocument>(),
