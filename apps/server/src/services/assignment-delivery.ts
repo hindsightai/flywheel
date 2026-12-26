@@ -15,10 +15,10 @@ import { deliveryThread, type Released, notifyDelivery } from "./delivery-receip
 import type { StageMoves } from "./stage-moves";
 import type { RequestActor } from "../auth/current-actor";
 import { listOpenBlockersForTask } from "../repos/task-relations";
-import { SPEC, REVIEW, readSpec, readReview, outsideDeliveryRecords } from "../repos/assignment-review";
+import { SPEC, REVIEW, readSpec, readReview, readHandoffSpec, outsideDeliveryRecords } from "../repos/assignment-review";
 import { taskActivity, agents, routines, routineTriggers, teams, deliverableTypes, businessFunctions, documentRevisions, workProductLookbacks, tasks } from "@hindsightai/db";
 import { isNotNull, ne, desc, inArray, isNull, or } from "drizzle-orm";
-import { assignmentRequirements, recordTurnEffect } from "../repos/assignment-replies";
+import { actionableTurns, assignmentRequirements, recordTurnEffect } from "../repos/assignment-replies";
 
 import { mailRecipient } from "../repos/mail-recipient";
 import { createHash } from "node:crypto";
@@ -241,10 +241,12 @@ async function deliveryFacts(tx: Executor, task: TaskRow, data: Inventory) {
   };
   const boundary = changes.findIndex(e => e.id === previous?.checkpoint);
   const amended = changes.slice(boundary + 1).map(e => e.data.productIds as string[] | undefined);
-  const facts = { previous, current, spec: data.spec, pending: pending.length,
+  const frozen = previous && previous.specRevisionId !== data.revisionId
+    ? await readHandoffSpec(tx,task,previous.specRevisionId) : data.spec;
+  const facts = { previous, current, frozen, spec: data.spec, pending: pending.length,
     scoped: previous && previous.attempt === attempt && amended.length && amended.every(ids => ids?.length)
       ? amended.flatMap(ids => ids!) : undefined };
-  const pendingTurns = pending.filter(t => t.thread === task.id).map(t => t.id);
+  const pendingTurns = actionableTurns(pending,task.id);
   return { facts, pendingTurns };
 }
 
@@ -486,14 +488,20 @@ export async function applyTurnWithin(tx: Executor, task: TaskRow, thread: strin
   actor: {kind:"agent"; id:string; runId:string}, response: Parameters<typeof recordTurnEffect>[4], wakes: Ports["wakes"]) {
   const outcome = await recordTurnEffect(tx,task,thread,actor,response);
   if (!outcome?.replyId) return outcome;
-  const [lastRun] = await listRecentRunsForTask(tx,task.id,1);
-  const decision = transition({action:"response", amended:outcome.amended, last:outcome.last,
-    waiting:!!lastRun?.marks.waitingForTurn, held:task.status==="blocked", direct:task.id===thread});
-  if (decision.handoff) await mergeMarks(tx,actor.runId,{deliveryHandedOff:true});
+  await continueAssignment(tx,task,actor,wakes,{...outcome,thread,direct:task.id === thread});
+  return outcome;
+}
+
+export async function continueAssignment(tx: Executor, task: TaskRow, actor: RequestActor, wakes: Ports["wakes"],
+  response: {id:string; amended:boolean; next:string | undefined; thread:string; direct:boolean}) {
+  if (!task.assigneeId || task.assigneeKind !== "agent") return;
+  const [lastRun] = response.amended ? [] : await listRecentRunsForTask(tx,task.id,1);
+  const decision = transition({action:"response", taskId:task.id, thread:response.thread, amended:response.amended, next:response.next, direct:response.direct,
+    waiting:!!lastRun?.marks.waitingForTurn, status:task.status});
+  if (decision.handoff && actor.runId) await mergeMarks(tx,actor.runId,{deliveryHandedOff:true});
   if (decision.wake) {
-    const wake = await wakes.enqueue(tx,{companyId:task.companyId, taskId:task.id, agentId:actor.id, reason:"scheduled",
-      detail:"response:"+outcome.id,forceFreshSession:true,requestedBy:actor,payload:{note:"Read the current assignment and continue."}});
+    const wake = await wakes.enqueue(tx,{companyId:task.companyId, taskId:decision.wake === "assignment" ? task.id : response.next!, agentId:task.assigneeId, reason:"scheduled",
+      detail:"response:"+response.id, forceFreshSession:true, requestedBy:actor, payload:{note:"Read the current assignment and continue."}});
     if (wake.kind === "refused") throw new ConflictError("Could not resume assignment: "+wake.reason);
   }
-  return outcome;
 }

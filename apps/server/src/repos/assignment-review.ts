@@ -21,6 +21,7 @@ export const ReviewRecord = z.object({
   ownerRun: z.string().min(1),
   reviewerRun: z.string().optional(),
   assessment: z.string().optional(),
+  missingRequirement: z.string().optional(),
   affectedKeys: z.array(z.string()).optional(),
   requirements: z.array(z.string()).optional(),
   correction: z.object({ assessment: z.string(), changedKeys: z.array(z.string()) }).optional(),
@@ -74,4 +75,12 @@ export async function reviewAtRelease(tx: Executor, companyId: string, businessF
       isNull(tasks.conversationAgentId), isNull(mailRecipient), sql`${documentRevisions.createdAt} <= ${closedAt.toISOString()}`))
     .orderBy(desc(documentRevisions.createdAt), desc(documentRevisions.id)).limit(1);
   return record ? parseReview(record.body) : null;
+}
+
+export async function readHandoffSpec(tx: Executor, task: TaskRow, revisionId: string) {
+  const [row] = await tx.select({ body: documentRevisions.body }).from(documentRevisions)
+    .innerJoin(documents,eq(documents.id,documentRevisions.documentId))
+    .where(and(eq(documents.companyId,task.companyId),eq(documents.ownerKind,"task"),
+      eq(documents.ownerId,task.id),eq(documents.key,SPEC),eq(documentRevisions.id,revisionId)));
+  return row ? decode(row.body,SpecRecord,"handoff specification").spec : null;
 }

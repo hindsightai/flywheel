@@ -36,6 +36,7 @@ type Facts = {
   current: Snapshot;
   spec: DeliverySpecV1 | null;
   pending: number;
+  frozen?: DeliverySpecV1 | null;
   scoped?: string[] | undefined;
   priorSpec?: SpecRecord | undefined;
 };
@@ -68,10 +69,11 @@ function references(snapshot: Snapshot) {
     .map(i => [i.key, i.workProductId, i.revisionId, i.sha256]));
 }
 
-function deliveryState({ previous, current, pending }: Facts) {
+function deliveryState({ previous, current, pending, frozen, spec }: Facts) {
   const changed = previous && (previous.direction !== current.direction ||
     (previous.status === "accepted" && previous.snapshot !== current.snapshot) ||
-    (previous.status === "reviewing" && references(previous) !== references(current)));
+    (previous.status === "reviewing" && (references(previous) !== references(current) ||
+      (previous.specRevisionId !== current.specRevisionId && (!frozen || !spec || commitments(frozen) !== commitments(spec))))));
   const review = changed ? null : previous;
   const phase = review?.status;
   return {
@@ -96,10 +98,10 @@ function record(review: ReviewRecord) {
   return { kind: "record", review, effect, receipt: replay(review).receipt } as const;
 }
 
-type ResponseFacts = {action:"response"; amended:boolean; last:boolean; waiting:boolean; held:boolean; direct:boolean};
+type ResponseFacts = {action:"response"; amended:boolean; next:string | undefined; waiting:boolean; status:string; direct:boolean; taskId:string; thread:string};
 type DiscussionCommand = { action: "pause" | "resume" };
 export function transition(facts: Discussion, command: DiscussionCommand): {kind:"apply"} | {kind:"replay"} | ReturnType<typeof deny>;
-export function transition(facts: ResponseFacts): {handoff:boolean;wake:boolean};
+export function transition(facts: ResponseFacts): {handoff:boolean;wake:"assignment" | "thread" | null};
 export function transition(facts: Facts, actor: Actor | null, command: Command): ReturnType<typeof deliveryTransition>;
 export function transition(...args: [Discussion, DiscussionCommand] | [ResponseFacts] | [Facts, Actor | null, Command]) {
   if (args.length === 3) return deliveryTransition(...args);
@@ -111,7 +113,12 @@ export function transition(...args: [Discussion, DiscussionCommand] | [ResponseF
     return deny(allowed.reason ?? "This discussion has already ended. Refresh to reply.");
   }
   const [turn] = args;
-  return { handoff: turn.amended && turn.direct, wake: !turn.held && (turn.amended || turn.last && turn.waiting) };
+  const available = turn.status === "todo" || turn.status === "in_progress";
+  const switchChannel = turn.next && turn.next !== turn.thread;
+  const resume = turn.amended || turn.waiting || switchChannel;
+  const wake = switchChannel && turn.next !== turn.taskId ? "thread" :
+    available && resume && (turn.amended || !turn.next || turn.next === turn.taskId) ? "assignment" : null;
+  return { handoff: turn.amended && turn.direct, wake } as const;
 }
 
 function deliveryTransition(facts: Facts, actor: Actor | null, command: Command) {
@@ -137,7 +144,7 @@ function deliveryTransition(facts: Facts, actor: Actor | null, command: Command)
   if (command.action === "request_delivery_review" && review && review.snapshot === current.snapshot &&
       (phase === "reviewing" || phase === "accepted")) return replay(review);
   if (command.action === "record_delivery_review" && review?.reviewerRun === runId && phase !== "reviewing") {
-    if (review.assessment === command.assessment && (phase === "accepted") === (command.decision === "accept") &&
+    if (review.missingRequirement === command.missingRequirement && review.assessment === command.assessment && (phase === "accepted") === (command.decision === "accept") &&
         JSON.stringify(review.affectedKeys ?? []) === JSON.stringify(command.affectedKeys ?? []) &&
         JSON.stringify(review.requirements ?? []) === JSON.stringify(command.requirements ?? [])) return replay(review);
     return deny("This review already has a different decision.");
@@ -158,9 +165,11 @@ function deliveryTransition(facts: Facts, actor: Actor | null, command: Command)
   }
   if (command.action === "record_delivery_review") {
     if (!reviewer || !review) return deny("A fresh review session is required.");
-    const { assessment, affectedKeys, requirements } = command;
-    const decision = { ...review, assessment, ...(affectedKeys && {affectedKeys}), ...(requirements && {requirements}) };
+    const { assessment, affectedKeys, requirements, missingRequirement } = command;
+    const decision = { ...review, assessment, ...(missingRequirement && {missingRequirement}), ...(affectedKeys && {affectedKeys}), ...(requirements && {requirements}) };
     if (command.decision === "changes") {
+      if (current.inventory.length && !affectedKeys?.length && !missingRequirement)
+        return deny("Name the affected result keys or identify the missing requirement.");
       for (const key of affectedKeys ?? []) {
         const item = current.inventory.find(i => i.key === key);
         if (!item) return deny("Unknown review key: " + key);
@@ -169,6 +178,7 @@ function deliveryTransition(facts: Facts, actor: Actor | null, command: Command)
       }
       return record(requestCorrections({ ...decision, ...current }, runId, assessment, affectedKeys));
     }
+    if (missingRequirement || affectedKeys?.length) return deny("Resolve outstanding findings before accepting.");
     if (!requirements?.length || requirements.includes("team") !== !!spec?.agentIds?.length ||
         requirements.includes("routine") !== !!spec?.routineIds?.length || requirements.includes("outputs") !== !!current.inventory.length)
       return deny("Compare the original request with the results, actual team and active routines. Request changes for any unmet requirement.");

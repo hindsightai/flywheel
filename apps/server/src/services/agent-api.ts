@@ -802,8 +802,12 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const task = await findTask(db, companyId, taskId);
       if (!task) throw new NotFoundError("Task not found", { taskId });
       const active = await findRunningRunForTask(db, companyId, taskId);
-      if (!active) {
+      // A queued steer would otherwise be invisible to a concurrent release.
+      // Assignment comments already serialize with close and schedule the next run.
+      if (!active || (actor.kind === "user" && await usesDelivery(db, companyId, taskId))) {
         const comment = await deps.tasks.addComment(companyId, taskId, { body: input.body }, actor);
+        if (active && input.mode === "interrupt")
+          await deps.runs.requestCancel(companyId, active.id, "Interrupted by an assignment comment");
         return { id: comment.id, taskId, author: comment.author, body: comment.body, mode: input.mode, position: 0, status: "delivered", deliveredRunId: null, createdAt: comment.createdAt };
       }
       const row = await mutationTransaction(db, async (tx) => {

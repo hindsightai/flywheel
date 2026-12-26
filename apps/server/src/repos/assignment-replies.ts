@@ -1,8 +1,9 @@
 import type { AssignmentEffect } from "@hindsightai/shared";
 import { ConflictError } from "../errors";
+import { usesDelivery } from "./assignment-origin";
 import { insertActivity } from "./task-activity";
 import { createHash } from "node:crypto";
-import type { TaskRow } from "./tasks";
+import { lockTask, type TaskRow } from "./tasks";
 import { inboxSubjects, taskComments, taskActivity, tasks, newId, runs, taskResults, type Executor } from "@hindsightai/db";
 import { and, asc, or, inArray, eq, isNull, sql } from "drizzle-orm";
 
@@ -27,7 +28,7 @@ export async function assignmentRequirements(tx: Executor, task: TaskRow) {
     at: taskActivity.createdAt }).from(taskActivity).where(and(
     eq(taskActivity.companyId, task.companyId), eq(taskActivity.taskId, task.id),
     or(eq(taskActivity.kind, "assignment_direction"), and(eq(taskActivity.kind, "status_changed"),
-      sql`${taskActivity.data}->>'before' = 'done'`))))
+      sql`${taskActivity.data}->>'before' in ('done','cancelled') and ${taskActivity.data}->>'after' not in ('done','cancelled')`))))
     .orderBy(asc(taskActivity.createdAt), asc(taskActivity.id));
   const attempt = history.filter(e => e.kind === "status_changed").at(-1);
   const changes = history.filter(e => e.kind === "assignment_direction" && e.data.assignmentEffect === "amend");
@@ -41,7 +42,7 @@ export async function assignmentRequirements(tx: Executor, task: TaskRow) {
   const resolved = new Set(history.map(e => e.data.turnId));
   const legacy = new Set(history.map(e => e.data.pendingTurnId));
   const pending = [...direct.map(t => ({...t,thread: task.id})), ...inbox]
-    .filter(t => !resolved.has(t.id) && (!attempt || t.at >= attempt.at || legacy.has(t.id)))
+    .filter(t => !resolved.has(t.id) && (!attempt || attempt.data.commentId === t.id || t.at >= attempt.at || legacy.has(t.id)))
     .sort((a,b) => a.at.getTime()-b.at.getTime() || a.id.localeCompare(b.id));
   const basis: unknown[] = [task.title,task.description,changes.map(e => e.id)];
   if (attempt) basis.push({id:attempt.id});
@@ -91,5 +92,24 @@ export async function recordTurnEffect(tx: Executor, task: TaskRow, thread: stri
   const id = newId();
   await insertActivity(tx,{companyId,taskId,id,kind:"assignment_direction",actorKind:"agent",actorId:actor.id,
     data:{turnId,thread,assignmentEffect:effect.effect,productIds,runId:actor.runId,replyId}});
-  return {replyId, id, last: pending.length === 1, amended:effect.effect === "amend"};
+  return {replyId, id, next: pending[1]?.thread, amended:effect.effect === "amend"};
+}
+
+// A disposition cites the original user comment. Editing it in place would
+// silently change what was agreed, even in a historical lookback.
+export async function guardTurnSource(tx: Executor, companyId: string, commentId: string) {
+  const [comment] = await tx.select({taskId:taskComments.taskId}).from(taskComments)
+    .where(and(eq(taskComments.companyId,companyId),eq(taskComments.id,commentId),eq(taskComments.authorKind,"user")));
+  if (!comment) return;
+  const id = await assignmentForThread(tx,companyId,comment.taskId) ?? comment.taskId;
+  await lockTask(tx,companyId,id);
+  if (await usesDelivery(tx,companyId,id))
+    throw new ConflictError("This message is part of the assignment history. Send a follow-up to change the request.");
+}
+
+// Only the contiguous prefix is actionable. An Inbox turn can precede a
+// direct task instruction, or vice versa. Never prompt a run to skip ahead.
+export function actionableTurns(turns: {thread:string;id:string}[], thread:string) {
+  const end = turns.findIndex(t => t.thread !== thread);
+  return (end === -1 ? turns : turns.slice(0,end)).map(t=>t.id);
 }
