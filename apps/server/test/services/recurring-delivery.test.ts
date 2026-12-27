@@ -64,7 +64,7 @@ it.each([
 
     await dispatchPendingLookbacks(lab.db, lab.services.tasks, lab.services.skills);
     const [receipt] = await lab.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.workProductId, first.workProductId));
-    expect(await executionForTask(lab.db, id, receipt!.leadTaskId!)).toEqual({ kind: "standard", skillMode: "standard" });
+    expect(await executionForTask(lab.db, id, receipt!.leadTaskId!)).toEqual({ kind: "lookback", skillMode: "lookback", workProductId: first.workProductId, generation: receipt!.generation });
     const review = await startRun(lab, id, agentId, receipt!.leadTaskId!);
     await api(review.id, "lookback/complete", { disposition: "finding", findings: [
       { report: finding, sourceRefs: ["task:" + taskId], stageIds: [] },

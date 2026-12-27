@@ -1,19 +1,21 @@
-import { allWorkProductLookbacks, businessFunctions, tasks, type Executor } from "@hindsightai/db";
-import { and, eq, getViewSelectedFields } from "drizzle-orm";
+import { workProductLookbackHistory as history, workProductLookbacks, businessFunctions, tasks, type Executor } from "@hindsightai/db";
+import { and, eq } from "drizzle-orm";
 import { ForbiddenError } from "../errors";
 import { leadOfFunction } from "./function-of-task";
 
 type Reviewer = { companyId: string; agentId: string; taskId: string | null };
 
 export async function lookbackDuty(tx: Executor, companyId: string, taskId: string, agentId?: string) {
-  const receipts = allWorkProductLookbacks;
-  const [row] = await tx.select({ receipt: getViewSelectedFields(receipts), assignee: tasks.assigneeId, kind: tasks.assigneeKind,
+  const receipts = workProductLookbacks;
+  const [row] = await tx.select({ receipt: receipts, archived: history.leadTaskId, assignee: tasks.assigneeId, kind: tasks.assigneeKind,
     status: tasks.status, teamId: businessFunctions.teamId })
-    .from(receipts)
-    .innerJoin(tasks, eq(tasks.id, receipts.leadTaskId))
-    .innerJoin(businessFunctions, eq(businessFunctions.id, receipts.businessFunctionId))
-    .where(and(eq(receipts.companyId, companyId), eq(tasks.companyId, companyId), eq(tasks.id, taskId)));
-  if (!row) return null;
+    .from(tasks)
+    .leftJoin(receipts, and(eq(receipts.companyId, tasks.companyId), eq(receipts.leadTaskId, tasks.id)))
+    .leftJoin(history, and(eq(history.companyId, tasks.companyId), eq(history.leadTaskId, tasks.id)))
+    .leftJoin(businessFunctions, eq(businessFunctions.id, receipts.businessFunctionId))
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId)));
+  if (row?.archived) throw new ForbiddenError("This review was superseded.");
+  if (!row?.receipt) return null;
   if (row.receipt.retiredReason || row.kind !== "agent" || !row.assignee || (agentId && row.assignee !== agentId) ||
       row.teamId !== row.receipt.teamId || row.status === "cancelled" ||
       (await leadOfFunction(tx, companyId, row.receipt.businessFunctionId)) !== row.assignee)

@@ -78,6 +78,10 @@ export async function captureLookbackWithin(tx: Executor, product: Pick<WorkProd
   const evidenceKey = JSON.stringify([terminalOutcome, closedAt.toISOString(), work.firstDeliveredRevisionId ?? result.revisionId, row.observationId, result.confirmedAt]);
   if (prior) {
     if (prior.teamId !== fn.teamId || prior.businessFunctionId !== work.businessFunctionId || prior.retiredReason === "team_transferred") return false;
+    // A first delivery occurs once. Older reports used the specialist closure time.
+    // Reconciliation must retain that historical report even if the recipient got a later revision.
+    if (work.firstDeliveredAt && !work.finalPolicyId && terminalOutcome === "completed" &&
+        prior.terminalOutcome === "completed" && !prior.retiredReason) return false;
     const reviewed = await reviewedClosure(tx, prior);
     const previous = reviewed?.closure ?? prior;
     const previousOutcome = previous.terminalOutcome === "sent_out" ? "handed_over"
