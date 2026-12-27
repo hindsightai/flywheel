@@ -261,6 +261,13 @@ it("starts with zero products and resumes from the saved delivery after reopenin
     const other = await call({ ...save, key: "checklist", title: "checklist", body: "Bring boots.", operationId: newId() });
     expect(other.workProductId).not.toBe(a.workProductId);
     expect((await call({ action: "read_delivery" })).items).toHaveLength(2);
+    const consumed = vi.spyOn(lab.services.wakes, "enqueue").mockResolvedValueOnce({ kind: "duplicate" });
+    try {
+      expect((await send(handoff)).status).toBe(409);
+      expect((await dashboard()).delivery?.phase).not.toBe("reviewing");
+    } finally {
+      consumed.mockRestore();
+    }
     const [requested, duplicate] = await Promise.all([call(handoff), call(handoff)]);
     expect(duplicate).toEqual(requested);
     expect((await call(handoff)).generation).toBe(requested.generation);

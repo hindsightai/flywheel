@@ -75,7 +75,7 @@ const bookedAfter = (now: Date) => and(eq(agentWakeupRequests.reason, "scheduled
  *
  * `dueBy` leaves out a wake the agent booked for a time after it. A wake folded into that one would wait for its time.
  */
-export async function findPendingWakeForTask(db: Executor, companyId: string, agentId: string, taskId: string, options: { lock?: boolean; dueBy?: Date } = {}): Promise<WakeRow | null> {
+export async function findPendingWakeForTask(db: Executor, companyId: string, agentId: string, taskId: string, options: { lock?: boolean; dueBy?: Date; coverage?: { reason: WakeRow["reason"]; fresh: boolean } } = {}): Promise<WakeRow | null> {
   const query = db
     .select()
     .from(agentWakeupRequests)
@@ -84,7 +84,10 @@ export async function findPendingWakeForTask(db: Executor, companyId: string, ag
         eq(agentWakeupRequests.companyId, companyId),
         eq(agentWakeupRequests.agentId, agentId),
         eq(agentWakeupRequests.taskId, taskId),
-        eq(agentWakeupRequests.status, "pending"),
+        options.coverage ? inArray(agentWakeupRequests.status, ["pending","deferred"]) : eq(agentWakeupRequests.status, "pending"),
+        options.coverage ? isNull(agentWakeupRequests.notBefore) : undefined,
+        options.coverage ? eq(agentWakeupRequests.reason, options.coverage.reason) : undefined,
+        options.coverage?.fresh ? sql`${agentWakeupRequests.payload} @> '{"forceFreshSession":true}'::jsonb` : undefined,
         options.dueBy ? not(bookedAfter(options.dueBy)!) : undefined,
       ),
     )

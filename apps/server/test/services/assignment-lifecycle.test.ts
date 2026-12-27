@@ -91,11 +91,18 @@ it("hands the next turn across channels without treating a thank-you as a new as
   const t={thread:"mail",id:"1",at:1,kind:null,notice:null,final:false,recipient:"agent",userId:"user"};
   const mail=projectTurns([t],[]), empty=projectTurns([],[]);
   const reply={kind:"answer" as const,channel:"mail",amended:false};
-  expect(continuation("task",empty,reply,false,false)).toBeUndefined();
-  expect(continuation("task",empty,reply,false,true)).toBe("task");
-  expect(continuation("task",mail,{...reply,channel:"task"},false,true)).toBe("mail");
-  expect(continuation("task",mail,reply,false,true)).toBeUndefined();
-  expect(continuation("task",empty,reply,true,true)).toBeUndefined();
+  const latest = {direction:"d1", waitingForTurn:false};
+  const run = (turns: typeof mail, event: Parameters<typeof continuation>[2], duty = latest, prerequisite = false) =>
+    continuation("task", {...turns,direction:"d1"},event,prerequisite,duty);
+  expect(run(empty,reply).wake).toBeUndefined();
+  expect(run(empty,reply,{...latest,waitingForTurn:true}).wake?.taskId).toBe("task");
+  expect(run(mail,{...reply,channel:"task"}).wake?.taskId).toBe("mail");
+  expect(run(mail,reply).wake).toBeUndefined();
+  expect(run(empty,reply,{...latest,waitingForTurn:true},true).wake).toBeUndefined();
+  expect(run(mail,{kind:"resume"})).toMatchObject({wait:true,wake:{taskId:"mail", reason:"commented"}});
+  expect(run(empty,{...reply,channel:"task",amended:true},{direction:"old",waitingForTurn:false}))
+    .toMatchObject({handoff:true,wake:{taskId:"task", reason:"scheduled",forceFreshSession:true,required:true}});
+  expect(continuation("task",{...empty,direction:"d1"},reply,false,undefined).wake?.taskId).toBe("task");
 });
 
 it("distinguishes acceptance from a review request and a correction", () => {

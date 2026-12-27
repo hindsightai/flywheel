@@ -1,3 +1,4 @@
+import { ConflictError } from "../errors";
 import { newId, type Database, type Executor } from "@hindsightai/db";
 import type { Actor, AgentHarness, BlockedReason, BlockedReasonCode, WakeReason, WakeupRequest } from "@hindsightai/shared";
 import type { Logger } from "../log";
@@ -278,3 +279,16 @@ function mergePayload(existing: Record<string, unknown>, incoming: Record<string
 }
 
 export type WakeService = ReturnType<typeof createWakeService>;
+
+// Call under the task lock. A duplicate key can refer to a consumed wake.
+// Only a queued comment can cover another comment before admission.
+export async function ensureTaskWake(tx: Executor, queue: Pick<WakeService, "enqueue">,
+  {required, ...input}: EnqueueInput & {taskId: string; required: boolean}) {
+  const commented = input.reason === "commented";
+  const covered = () => findPendingWakeForTask(tx, input.companyId, input.agentId, input.taskId,
+    { coverage: { reason: input.reason, fresh: !!input.forceFreshSession } });
+  if (commented && await covered()) return;
+  const outcome = await queue.enqueue(tx, input);
+  if (required && (outcome.kind === "refused" || (outcome.kind === "duplicate" && !await covered())))
+    throw new ConflictError("Could not resume assignment: " + (outcome.kind === "refused" ? outcome.code : "no active wake"));
+}

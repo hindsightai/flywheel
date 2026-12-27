@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, notExists, or, sql } from "drizzle-orm";
 import {
-  agents, artifacts, assets, runs, agentWakeupRequests, businessFunctions, deliverableTypes, documentRevisions, documents,
+  agents, artifacts, assets, runs, businessFunctions, deliverableTypes, documentRevisions, documents,
   requestReviewObligations as gates, routines, routineTriggers, taskActivity, taskResults as bindings,
   tasks, teams, workProductLookbacks, workProductRevisionSources as edges, workProducts, type Executor,
 } from "@hindsightai/db";
@@ -24,7 +24,7 @@ import { decideResponse, deliveryState, deliveryTransition, projectTurns, contin
 import { deliveryThread, notifyDelivery, notifyDeliveryGap, type Released } from "./delivery-receipt";
 import type { DocumentService } from "./documents";
 import type { StageMoves } from "./stage-moves";
-import type { WakeService } from "./wakes";
+import { ensureTaskWake, type WakeService } from "./wakes";
 
 const digest = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
 
@@ -415,20 +415,6 @@ export async function applyWithin(tx: Executor, task: TaskRow, p: { companyId:st
     );
     return { revisionId: row.currentRevisionId };
   };
-  const wake = async (detail: string) => {
-    const outcome = await deps.wakes.enqueue(tx, {
-      companyId: p.companyId,
-      agentId: p.agentId,
-      taskId,
-      reason: "scheduled",
-      detail,
-      forceFreshSession: true,
-      requestedBy: by,
-      payload: { note: "Inspect read_delivery before continuing." },
-    });
-    if (outcome.kind === "refused") throw new ConflictError("Could not start the next session: " + outcome.reason);
-  };
-
   switch (result.kind) {
     case "deny": throw new ConflictError(result.reason);
     case "replay": return result.receipt;
@@ -452,7 +438,11 @@ export async function applyWithin(tx: Executor, task: TaskRow, p: { companyId:st
       if (result.kind === "request") await inspectDelivery(tx, task, inventory);
       await persist(REVIEW, result.review);
       if (result.kind === "gap") await notifyDeliveryGap(tx, task, result.review.assessment!);
-      else await wake(`delivery-${result.kind === "request" ? "review" : "correction"}:${taskId}:${result.receipt.generation}`);
+      else await ensureTaskWake(tx, deps.wakes, {
+        companyId:p.companyId, agentId:p.agentId, taskId, requestedBy:by, required:true,
+        reason:"scheduled", forceFreshSession:true, payload:{ note:"Inspect read_delivery before continuing." },
+        detail:`delivery-${result.kind === "request" ? "review" : "correction"}:${taskId}:${result.receipt.generation}`,
+      });
       await mergeMarks(tx, p.runId, { deliveryHandedOff: true });
       return result.receipt;
     }
@@ -511,22 +501,13 @@ export async function continueAssignment(tx: Executor, task: TaskRow, actor: Req
     eq(runs.companyId,companyId),eq(runs.taskId,id),eq(runs.agentId,assigneeId),
     sql`${runs.marks} ? 'assignment'`,turns.since ? sql`extract(epoch from ${runs.createdAt})*1000 >= ${turns.since}` : undefined))
     .orderBy(desc(runs.createdAt),desc(runs.id)).limit(1);
-  const unblocked = event.kind==="unblock" || event.kind==="resume";
-  const stale = duty?.marks.assignment?.direction !== turns.direction;
-  if (turns.head && unblocked && duty) await mergeMarks(tx,duty.id,{waitingForTurn:true});
-  if (event.kind==="answer" && event.channel===id && event.amended && actor?.runId)
-    await mergeMarks(tx,actor.runId,{deliveryHandedOff:true});
-  const target = continuation(id,turns,event,(await listOpenBlockersForTask(tx,companyId,id)).length>0,
-    unblocked || stale || !!duty?.marks.waitingForTurn);
-  if (!target) return;
-  const covered = async () => (await tx.select({id:agentWakeupRequests.id}).from(agentWakeupRequests).where(and(
-    eq(agentWakeupRequests.companyId,companyId),eq(agentWakeupRequests.taskId,target),eq(agentWakeupRequests.agentId,assigneeId),
-    inArray(agentWakeupRequests.status,["pending","deferred"]),isNull(agentWakeupRequests.notBefore),
-    turns.head ? eq(agentWakeupRequests.reason,"commented") : undefined)).limit(1)).length>0;
-  if (turns.head && await covered()) return;
-  const result = await wakes.enqueue(tx,{companyId, taskId:target, agentId:assigneeId, requestedBy:actor,
-    reason:turns.head?"commented":"scheduled", detail:"response:"+eventId, forceFreshSession:target===id && stale,
-    payload:turns.head?{commentIds:turns.actionable(target)}:{note:"Read the current assignment and continue."}});
-  if (event.kind==="answer" && (result.kind==="refused" || (result.kind==="duplicate" && !await covered())))
-    throw new ConflictError("Could not resume assignment: "+(result.kind==="refused"?result.reason:"no active wake"));
+  const blockers = await listOpenBlockersForTask(tx, companyId, id);
+  const {wait, handoff, wake} = continuation(id, turns, event, blockers.length > 0, duty?.marks.assignment && {
+    direction: duty.marks.assignment.direction, waitingForTurn: !!duty.marks.waitingForTurn,
+  });
+  if (wait && duty) await mergeMarks(tx, duty.id, {waitingForTurn:true});
+  if (handoff && actor?.runId) await mergeMarks(tx, actor.runId, {deliveryHandedOff:true});
+  if (wake) await ensureTaskWake(tx, wakes, {
+    ...wake, companyId, agentId:assigneeId, requestedBy:actor, detail:"response:"+eventId,
+  });
 }
