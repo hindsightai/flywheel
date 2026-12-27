@@ -26,7 +26,7 @@ async function review(title: string, observation?: string, existingStages?: Awai
   const agent = t.writer as { id: string; apiKey: { token: string } };
   const headers = boundAgent(agent.apiKey.token, run.id);
   const server = createAgentMcpServer({
-    apiUrl: "http://flywheel.test", apiKey: agent.apiKey.token, companyId: t.companyId, agentId: agent.id, runId: run.id, taskId,
+    lookback: true, apiUrl: "http://flywheel.test", apiKey: agent.apiKey.token, companyId: t.companyId, agentId: agent.id, runId: run.id, taskId,
   }, async (input, init) => t.ctx.app.request(String(input), init));
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await server.connect(serverSide);
@@ -65,8 +65,8 @@ it("opens an older finding beyond the recent preview through the assigned work r
 it("requires all selected stages and keeps the function and team scope when the lead widens the search", async () => {
   const { client, stages, team, headers } = await review("Conflicting approvals");
   try {
-    const leadSkills = await t.ctx.services.skills.forAgent(t.companyId, t.writer.id);
-    expect(leadSkills.map(skill => skill.slug)).toEqual(expect.arrayContaining(["reviewing-a-completed-work-product", "changing-how-the-team-works"]));
+    const leadSkills = await t.ctx.services.skills.forAgent(t.companyId, t.writer.id, { skillMode: "lookback" });
+    expect(leadSkills.map(skill => skill.slug)).toEqual(["reviewing-a-completed-work-product"]);
     const script = stages.get("draft")!, build = stages.get("review")!;
     const scope = ["kind:lookback", `team:${team.id}`, `business_function:${t.functionId}`];
     async function deliverFinding(report: string, stageIds: string[]) {
@@ -123,7 +123,7 @@ it("closes a clean screening locally when memory is unavailable, without sending
   const { client, headers, taskId } = await review("Stock exchange fact sheet", "The sources supported three of the six required steps. The team stopped before drafting.");
   try {
     const bypass = await t.ctx.request("PATCH", `/api/v1/companies/${t.companyId}/tasks/${taskId}`, { status: "done", resolution: "Reviewed" }, headers);
-    expect(bypass.status).toBe(409);
+    expect(bypass.status).toBe(403);
     expect(await bypass.text()).toContain("complete_lookback");
     t.ctx.hindsight.setUnreachable("offline");
     const result = await client.callTool({ name: "flywheel_complete_lookback", arguments: { disposition: "no_finding" } });
@@ -288,9 +288,11 @@ it("traces the reviewer version, anchored request, agent reply and acceptance to
   const { client, headers, openedTask } = await review("Review evidence");
   const taskId = openedTask!.id, companyId = t.companyId;
   try {
+    const producer = await createTask(t.ctx, companyId, { title: "Draft", status: "in_progress", assignee: { kind: "agent", id: t.writer.id } });
+    const run = await startRun(t.ctx, companyId, t.writer.id, producer.id);
     const write = (body: string, agent: boolean) => t.ctx.db.transaction(tx => t.ctx.services.documents.upsertWithin(tx, companyId,
       { ownerKind: "task", ownerId: taskId, key: "brief", title: "Brief", body },
-      agent ? { kind: "agent", id: t.writer.id, runId: headers["x-flywheel-run-id"] } : t.by(), { taskId }));
+      agent ? { kind: "agent", id: t.writer.id, runId: run.id } : t.by(), { taskId }));
     const original = await write("One.", true);
     const reviewer = await write("Might help.", false);
     const followup = await write("Might help. Source added.", true);

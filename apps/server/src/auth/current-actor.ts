@@ -1,3 +1,4 @@
+import { lookbackOperations } from "@hindsightai/shared";
 import { requireActiveRun } from "./run-authority";
 import type { Context, MiddlewareHandler } from "hono";
 import type { Database } from "@hindsightai/db";
@@ -55,6 +56,12 @@ export function createPrincipalResolver(db: Database, currentUser: CurrentUserRe
         if (!Id.safeParse(runHeader).success) throw new ForbiddenError("The run named by x-flywheel-run-id is not running for this agent", { code: "run_not_active", runId: runHeader });
         const run = await requireActiveRun(db, { runId: runHeader, companyId: found.agent.companyId, agentId: found.agent.id,
           ...(distributed && found.key.purpose === "run" ? { leaseKey: found.key.id } : {}) }, "admit");
+        if (run.marks.lookback) {
+          const operation = c.req.method + " " + new URL(c.req.url).pathname
+            .replace(/\/[0-9a-f-]{36}(?=\/|$)/gi, "/:id").replace(/\/\d+$/, "/:revision");
+          if (!Object.values(lookbackOperations).includes(operation) || (run.reviewClosed && operation !== lookbackOperations.complete_lookback))
+            throw new ForbiddenError("This run can only read evidence and complete_lookback.");
+        }
         taskId = run.taskId;
       }
       await touchAgentApiKey(db, found.key.id);

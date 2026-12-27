@@ -2230,10 +2230,9 @@ it("a specialist saves independent results on a delegated task and completion pi
     await lab.services.tasks.patch(company.id, job.id, { status: "done" }, actor);
     const saved = await read();
     expect(saved.every(x => x.closedAt && !x.sentOutAt && x.approvedRevisionId)).toBe(true);
-    const receipts = await lab.db.select().from(workProductLookbacks).where(inArray(workProductLookbacks.workProductId, saved.map(x => x.id)));
-    expect(receipts).toHaveLength(2);
-    const { lookbackEvidence } = await import("../../src/services/work-product-lookbacks");
-    expect((await lookbackEvidence(lab.db, receipts[0]!)).sourceRefs).toContain("task:" + job.id);
+    expect(saved.every(x => !x.firstDeliveredAt)).toBe(true);
+    expect(await lab.db.select().from(workProductLookbacks).where(inArray(workProductLookbacks.workProductId, saved.map(x => x.id)))).toHaveLength(0);
+    expect((await lab.services.workProducts.list(company.id, { library: true, limit: 10 })).items).toHaveLength(0);
     const lead = made.agentIds[0]!, parentId = made.taskIds[0]!;
     const leadKey = await lab.services.keys.issueForAgent(company.id, lead, "test", "standing");
     await lab.db.update(tasks).set({status:"in_progress",blockedReasonCode:null}).where(eq(tasks.id,parentId));
@@ -2312,12 +2311,6 @@ it("a specialist saves independent results on a delegated task and completion pi
     const accounts = await lab.db.select().from(cases).where(eq(cases.workProductId, first.id));
     expect(accounts.length).toBeGreaterThan(0);
     for (const account of accounts) expect(await isWorkMemoryCurrent(lab.db, account)).toBe(true);
-    const [updated] = await lab.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.workProductId, first.id));
-    // The original outcome remains the subject of the lookback. Corrections
-    // must not generate another whole-product review, even on reconciliation.
-    const original = receipts.find(r => r.workProductId === first.id)!;
-    expect(updated?.generation).toBe(original.generation);
-    expect(updated?.evidenceKey).toBe(original.evidenceKey);
     const { captureLookbackWithin } = await import("../../src/services/work-product-lookbacks");
     expect(await lab.db.transaction(tx => captureLookbackWithin(tx, first))).toBe(false);
     const finish = () => lab.db.transaction(tx => lab.services.tasks.doneWithin(tx, company.id, parentId, "Ready", {kind:"agent",id:lead}));
@@ -2330,6 +2323,11 @@ it("a specialist saves independent results on a delegated task and completion pi
     await check.send(accept);
     await check.end();
     await finish();
+    const receipts = await lab.db.select().from(workProductLookbacks).where(inArray(workProductLookbacks.workProductId, saved.map(x => x.id)));
+    expect(receipts).toHaveLength(2);
+    const { lookbackEvidence } = await import("../../src/services/work-product-lookbacks");
+    expect((await lookbackEvidence(lab.db, receipts[0]!)).sourceRefs).toContain("task:" + job.id);
+    expect((await read()).find(w => w.id === first.id)?.firstDeliveredRevisionId).toBe(version);
     const [thread] = await lab.db.select().from(inboxSubjects).where(eq(inboxSubjects.assignmentId, parentId));
     const receiptsForThread = async () => (await lab.db.select().from(taskComments).where(eq(taskComments.taskId, thread!.taskId)))
       .flatMap(row => row.deliveredWork ? [row.deliveredWork] : []);

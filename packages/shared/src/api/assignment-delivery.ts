@@ -24,10 +24,15 @@ export const DeliverySpecV1 = z
   .refine((s) => new Set(s.outputs.map((o) => o.key)).size === s.outputs.length, "Each output needs a distinct key");
 export type DeliverySpecV1 = z.infer<typeof DeliverySpecV1>;
 const write = { operationId: z.uuid(), baseRevisionId: z.uuid().nullable() };
+export const EvidenceRefresh = z.object({
+  key, revisionId: z.uuid(), specRevisionId: z.uuid(), sourceRevisionIds: z.array(z.uuid()).max(50),
+});
+
 export const deliveryInputs = {
   read_delivery: { key: key.optional() },
   request_delivery_review: {},
   record_delivery_review: {
+    evidenceRefresh: z.array(EvidenceRefresh).optional().describe("To accept unchanged content against changed sources, verify the evidence returned by each keyed read_delivery and return its evidenceRefresh tuple."),
     decision: z.enum(["accept", "changes"]),
     requirements: z.array(z.enum(["outputs", "team", "routine"])).min(1).optional()
       .describe("Required to accept. Identify every requested result from the original request independently of the inventory. Team means staffed, routine means continuing operation."),

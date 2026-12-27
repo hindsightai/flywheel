@@ -922,6 +922,7 @@ export function createSkillService(deps: SkillServiceDeps) {
       const direct = run?.skillMode === "delivery" || run?.skillMode === "legacy-direct";
       const out: PromptSkill[] = [];
       for (const row of ordered) {
+        if (run?.skillMode === "lookback" && row.slug !== "reviewing-a-completed-work-product") continue;
         const body = (await read(row)).body;
         const version = await filesOf(row.currentVersionId);
         const files = version.filter((file) => file.path !== "SKILL.md");

@@ -22,6 +22,7 @@ export function workOutcomeSql(workId: SQLWrapper = sql`"flywheel"."work_product
       'scheduledFor', case when result.status = 'scheduled' then facts.schedule end,
       'completedAt', ${utc(sql`(case when result.status = 'published' then coalesce(ir.created_at,e.observed_at,legacy.published_at)
         when result.status = 'draft_uploaded' and not facts.publication then (attempt.delivery_verification->>'verifiedAt')::timestamptz
+        when result.status = 'completed' and facts.assignment then w.first_delivered_at
         when result.status = 'completed' then coalesce(e.observed_at,w.closed_at,w.sent_out_at)
         when result.status = 'handed_over' and not facts.publication then facts.handed_at end)`)},
       'publicationTimePrecision', case when result.status = 'published'
@@ -73,6 +74,7 @@ export function workOutcomeSql(workId: SQLWrapper = sql`"flywheel"."work_product
             and m->>'outcome' = 'published' and m->>'evidence' = 'approved_summary')
     ) legacy on true
     cross join lateral (select
+      coalesce(t.completed_by = 'internal_assignment' and w.final_policy_id is null,false) as assignment,
       ir.revision_id is not null or coalesce(t.completed_by = 'publish',false)
         or exists (select 1 from jsonb_array_elements(t.work_memory_policy->'terminals') m
           where t.work_memory_policy->>'mode' <> 'disabled' and m->>'stageId' = w.stage_id::text and m->>'outcome' = 'published')
@@ -104,6 +106,7 @@ export function workOutcomeSql(workId: SQLWrapper = sql`"flywheel"."work_product
       when binding.scope->>'operation' in ('upload_draft','publish') then 'authorized'
       when facts.handed_at is not null then 'handed_over'
       when binding.scope is not null then 'authorized'
+      when facts.assignment and w.first_delivered_at is null then 'unverified'
       when w.closed_at is not null and not facts.publication and p.id is null then 'completed'
       else 'unverified' end as status
     ) result

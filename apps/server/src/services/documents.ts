@@ -1,5 +1,5 @@
 import { isDeliveryKey } from "../repos/assignment-review";
-import { bindSources, sourceIds } from "../repos/task-results";
+import { bindSources } from "../repos/task-results";
 import { authorizeMutation, mutationTransaction } from "../auth/run-authority";
 import { isDeepStrictEqual } from "node:util";
 import { productBaselines } from "../repos/owner-decision-baselines";
@@ -307,9 +307,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
     }
     assertWithinLimit(doc, input.body, { actor, before: current?.body.length ?? 0 });
     const newAccount = options.directionAccounts?.length && !isDeepStrictEqual(options.directionAccounts, current?.directionAccounts);
-    const sourcesChanged = current && options.sourceRevisionIds &&
-      !isDeepStrictEqual(options.sourceRevisionIds, await sourceIds(tx, companyId, current.id));
-    if (current && current.body === input.body && options.mediaArtifactId === undefined && !options.sameFile && !newAccount && !sourcesChanged)
+    if (current && current.body === input.body && options.mediaArtifactId === undefined && !options.sameFile && !newAccount)
       return { row: doc, revised: false };
     const revision = await repo.insertRevision(tx, {
       id: newId(),

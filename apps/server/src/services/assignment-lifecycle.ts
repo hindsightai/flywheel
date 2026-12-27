@@ -58,6 +58,10 @@ export function discussionActions(task: Discussion) {
   return { reason: "The assignment is already waiting. Refresh to see its status." };
 }
 
+function evidenceFor(snapshot: Snapshot) {
+  return snapshot.inventory.flatMap(i => i.evidenceRefresh ? [i.evidenceRefresh] : []);
+}
+
 function references(snapshot: Snapshot) {
   return JSON.stringify(snapshot.inventory.filter(i => i.reference)
     .map(i => [i.key, i.workProductId, i.revisionId, i.sha256]));
@@ -181,6 +185,9 @@ export function deliveryTransition(facts: Facts, actor: Actor | null, command: C
   const { current, previous, spec } = facts;
   const { review } = state;
   const phase = review?.status;
+  if (command.action === "finish" && review?.status === "accepted" &&
+      JSON.stringify(evidenceFor(review)) !== JSON.stringify(evidenceFor(current)))
+    return deny("Evidence changed. Request a fresh review.");
   if (command.action === "finish") return state.blocked ? deny(state.blocked) : { kind: "finish" } as const;
   if (!actor?.duty) return deny("This run has no assignment duty.");
   const { runId, duty } = actor;
@@ -200,7 +207,8 @@ export function deliveryTransition(facts: Facts, actor: Actor | null, command: C
   if (command.action === "request_delivery_review" && review && review.snapshot === current.snapshot &&
       (phase === "reviewing" || phase === "accepted")) return replay(review);
   if (command.action === "record_delivery_review" && review?.reviewerRun === runId && phase !== "reviewing") {
-    if (review.missingRequirement === command.missingRequirement && review.assessment === command.assessment && (phase === "accepted") === (command.decision === "accept") &&
+    if ((command.decision !== "accept" || JSON.stringify(command.evidenceRefresh ?? []) === JSON.stringify(evidenceFor(review))) &&
+        review.missingRequirement === command.missingRequirement && review.assessment === command.assessment && (phase === "accepted") === (command.decision === "accept") &&
         JSON.stringify(review.affectedKeys ?? []) === JSON.stringify(command.affectedKeys ?? []) &&
         JSON.stringify(review.requirements ?? []) === JSON.stringify(command.requirements ?? [])) return replay(review);
     return deny("This review already has a different decision.");
@@ -241,6 +249,10 @@ export function deliveryTransition(facts: Facts, actor: Actor | null, command: C
       return deny("Compare the original request with the results, actual team and active routines. Request changes for any unmet requirement.");
     if (review.reviewerRun !== runId || current.inventory.some(i => review.reads[i.key] !== i.revisionId))
       return deny("Read each current result using read_delivery with its key before accepting.");
+    const expected = evidenceFor(current);
+    if (JSON.stringify(command.evidenceRefresh ?? []) !== JSON.stringify(expected) ||
+        JSON.stringify(evidenceFor(review)) !== JSON.stringify(expected))
+      return deny("Read the changed sources and acknowledge each evidenceRefresh tuple in inventory order.");
     return record("accept", { ...decision, ...current, status: "accepted" });
   }
   if (command.action === "set_delivery_spec") {

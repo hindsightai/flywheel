@@ -225,7 +225,8 @@ export function createStageMoves(deps: StageMoveDeps) {
     const changes: repo.WorkProductChanges = sendsOut ? { sentOutAt: at } : { closedAt: at };
     const updated = (await repo.updateWorkProduct(tx, workProduct.companyId, workProduct.id, changes)) ?? workProduct;
     await repo.insertWorkProductActivity(tx, { companyId: workProduct.companyId, workProductId: workProduct.id, kind: sendsOut ? "sent_out" : "closed", toStageId: stage.id, actor: actorOf(by), taskId, observationId: evidence?.observation?.id ?? null });
-    await applyOutcomeWithin(tx, updated, { kind: "stage", taskId });
+    if (internal) await refreshWorkMemoryWithin(tx, updated.id);
+    else await applyOutcomeWithin(tx, updated, { kind: "stage", taskId });
     log.info(sendsOut ? "a work product went out" : "a work product closed", { companyId: workProduct.companyId, workProductId: workProduct.id });
     // Part 3: the pilot that goes out ends the pilot step, whether a rule asked the boss first or not.
     await deps.gettingStarted?.current?.pilotWentOutWithin(tx, workProduct.companyId, workProduct.id, actorOf(by) ?? SYSTEM_ACTOR);

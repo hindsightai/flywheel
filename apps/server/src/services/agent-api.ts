@@ -415,19 +415,22 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     if (input.baseRevisionId === undefined || !input.operationId)
       throw new DomainError("validation_failed", 428, "Read the deliverable and send its bodyRevisionId as baseRevisionId (null for creation) and a new operationId.", { currentRevisionId });
     const file = handover?.file;
-    const fingerprint = createHash("sha256").update(JSON.stringify([
+    const legacyFingerprint = createHash("sha256").update(JSON.stringify([
       input.baseRevisionId, input.title, input.body, input.note, input.sameFile ?? false,
       handover?.title, handover?.taskId, handover?.documentId, file?.path, file?.sha256,
       ...(input.directionAccounts ? [input.directionAccounts] : []),
     ])).digest("hex");
+    const fingerprint = input.declared
+      ? createHash("sha256").update(JSON.stringify([legacyFingerprint, input.declared.sourceRevisionIds])).digest("hex")
+      : legacyFingerprint;
     const [previous] = doc ? await tx.select().from(documentWriteOperations).where(and(eq(documentWriteOperations.documentId, doc.id),
       eq(documentWriteOperations.agentId, p.agentId), eq(documentWriteOperations.operationId, input.operationId))) : [];
     if (previous) {
       // The receipt identifies a revision. Its ordered source edges are immutable,
       // including for receipts created before evidence was added to the workflow.
-      const changedSources = input.declared && JSON.stringify(input.declared.sourceRevisionIds) !==
-        JSON.stringify(await sourceIds(tx, p.companyId, previous.revisionId));
-      if (previous.fingerprint !== fingerprint || changedSources) throw new ConflictError("That operationId was already used for a different write.", { currentRevisionId });
+      const legacy = previous.fingerprint === legacyFingerprint && input.declared &&
+        JSON.stringify(input.declared.sourceRevisionIds) === JSON.stringify(await sourceIds(tx, p.companyId, previous.revisionId));
+      if (previous.fingerprint !== fingerprint && !legacy) throw new ConflictError("That operationId was already used for a different write.", { currentRevisionId });
       return previous;
     }
     if (binding && !correction && (locked.closedAt || locked.sentOutAt || locked.finalPolicyId || locked.deliveryAuthorization))

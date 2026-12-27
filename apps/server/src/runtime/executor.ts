@@ -227,16 +227,17 @@ export function createExecutor(deps: ExecutorDeps) {
     }, CANCEL_POLL_MS);
     cancelPoll.unref();
     try {
+      const built = await asCurrentOwner(db, runId, () => buildContext(run, agent, company));
       // One short-lived key per run, revoked at the end: the child never holds a standing credential.
       key = await deps.keys.issueForAgent(run.companyId, agent.id, `run ${runId}`, "run");
       await bindRunCredential(db, key.id);
       // The tool server reads these claims.
-      const claims = await grantedClaims(db, run.companyId, agent);
-      const built = await asCurrentOwner(db, runId, () => buildContext(run, agent, company));
+      const learning = built.policy.kind === "lookback";
+      const claims = learning ? [] : await grantedClaims(db, run.companyId, agent);
       const deliveryMode = built.policy.kind === "delivery";
       const execution = executionRecord(built.policy, snapshot.revision);
       // The harness sends the definitions of the tools with each prompt. The event holds their size beside the size of the prompt.
-      await deps.runs.appendEvent(runId, "system", { message: "prompt built", execution, ...built.metrics, toolDefinitionChars: toolDefinitionChars(claims,deliveryMode) });
+      await deps.runs.appendEvent(runId, "system", { message: "prompt built", execution, ...built.metrics, toolDefinitionChars: toolDefinitionChars(claims,deliveryMode,learning) });
       const env: Record<string, string> = {
         // The company's provider credentials first, so nothing can shadow the run's own identity below.
         ...(await loadHarnessSecrets(deps.secrets, run.companyId)),
@@ -244,6 +245,7 @@ export function createExecutor(deps: ExecutorDeps) {
         FLYWHEEL_API_KEY: key.token,
         FLYWHEEL_COMPANY_ID: run.companyId,
         FLYWHEEL_AGENT_ID: agent.id,
+        ...(learning && { FLYWHEEL_LOOKBACK_RUN: "1" }),
         ...(deliveryMode ? {FLYWHEEL_DELIVERY_RUN:"1"} : {}),
         // The tool server offers only the tools these claims allow, so an agent is never handed a tool it is refused.
         FLYWHEEL_AGENT_CLAIMS: claims.join(","),
@@ -253,7 +255,7 @@ export function createExecutor(deps: ExecutorDeps) {
         ...(built.wakeCommentId ? { FLYWHEEL_WAKE_COMMENT_ID: built.wakeCommentId } : {}),
       };
       // Media parity, Task B3: the catalog role's env and MCP servers, from the organization's connections.
-      const role = await resolveRoleHarness(harness.config, run.companyId, { agentId: agent.id, runId, taskId: run.taskId }, deps.roleConnections);
+      const role = await resolveRoleHarness(learning ? {} : harness.config, run.companyId, { agentId: agent.id, runId, taskId: run.taskId }, deps.roleConnections);
       if (!role.ok) {
         await finalize(runId, failed("configuration", role.message), producedOutput, false);
         return;
@@ -325,7 +327,7 @@ export function createExecutor(deps: ExecutorDeps) {
         await finalize(runId, { ...failed("environment_unavailable", error), failureCode: "runtime_fault" }, false, false, environmentName);
         return;
       }
-      const session = (built.policy.kind === "delivery" && built.policy.phase === "deliveryReview") || run.forceFreshSession || !run.taskId ? null : await findSession(db, agent.id, run.taskId);
+      const session = learning || (built.policy.kind === "delivery" && built.policy.phase === "deliveryReview") || run.forceFreshSession || !run.taskId ? null : await findSession(db, agent.id, run.taskId);
       // Run six: a harness takes the charter only at a session's start. A resume carries it again when it changed.
       const systemPromptHash = createHash("sha256").update(built.systemPrompt).digest("hex");
       const resumable = session && session.harness === harness.kind ? session : null;
@@ -362,7 +364,8 @@ export function createExecutor(deps: ExecutorDeps) {
         prompt: providerArtifact ? built.prompt + "\nProvider output artifact: " + providerArtifact : built.prompt,
         ...(resumeBuilt && !providerArtifact ? { resumePrompt: resumeBuilt.prompt } : {}),
         systemPrompt: built.systemPrompt,
-        config: harness.config,
+        config: learning ? { ...harness.config, codeAccess: false, subAgents: undefined, extraArgs: [],
+          permissionMode: "dontAsk", sandbox: "read-only", networkAccess: false, bypassApprovalsAndSandbox: false } : harness.config,
         env,
         mcp: agentMcpSpec(env, deps.config.agentMcpBin),
         ...(Object.keys(role.mcp).length > 0 ? { roleMcp: role.mcp } : {}),
@@ -667,7 +670,7 @@ export function createExecutor(deps: ExecutorDeps) {
     if (stageSkillId && !givenSkills.some((skill) => skill.ofStage)) log.warn("the run of a stage task did not get the skill of its stage", { runId: run.id, taskId: task?.id, stageKey: runScope.stageKey, skillId: stageSkillId });
     let skills: (PromptSkill & { path?: string })[] = givenSkills;
     let skillsDir: string | null = null;
-    if (givenSkills.length > 0 && agent.harness && readsSkillFiles(deps.registry.get(agent.harness.kind), agent.harness.config)) {
+    if (policy.kind !== "lookback" && givenSkills.length > 0 && agent.harness && readsSkillFiles(deps.registry.get(agent.harness.kind), agent.harness.config)) {
       try {
         const dir = runSkillsDir({ instanceDir: deps.config.instanceDir, companyId: run.companyId, runId: run.id });
         const written = new Map(writeSkillFiles(dir, givenSkills).map((file) => [file.slug, file.path]));
@@ -814,7 +817,7 @@ export function createExecutor(deps: ExecutorDeps) {
     // A person asking for a change clears the wait, so a run that ignores that request still gets a continuation.
     const decided = decideOutcome(effects, task?.status ?? null, failureCode !== null);
     const outcome = (run.marks.browserCapacityWaitId || isAgentCapacityWait(task)) && failureCode === null && task?.status !== "done" && task?.status !== "cancelled" ? "blocked" : decided;
-    if (run.taskId && execution?.kind === "delivery" && execution.phase === "deliveryReview") {
+    if (run.taskId && (execution?.kind === "lookback" || (execution?.kind === "delivery" && execution.phase === "deliveryReview"))) {
       // A review is auditable on its run, but neither it nor the pre-review owner is resumable.
       await deleteSession(db, agent.id, run.taskId);
     } else if (result.sessionId && run.taskId && harness) {
