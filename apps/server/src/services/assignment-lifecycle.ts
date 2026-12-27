@@ -197,8 +197,12 @@ export function deliveryTransition(facts: Facts, actor: Actor | null, command: C
     const item = current.inventory.find(i => i.key === command.key);
     if (command.key && !item?.revisionId) return deny("No saved item with that key.");
     const reads = review?.reviewerRun === runId ? review.reads : {};
-    const track = reviewer && review && (item ? reads[item.key] !== item.revisionId : !current.inventory.length && review.reviewerRun !== runId);
+    const priorItem = item && review?.inventory.find(i => i.key === item.key);
+    const evidenceChanged = JSON.stringify(priorItem?.evidenceRefresh) !== JSON.stringify(item?.evidenceRefresh);
+    const track = reviewer && review && (item ? reads[item.key] !== item.revisionId || evidenceChanged
+      : !current.inventory.length && review.reviewerRun !== runId);
     const updated = track && review ? { ...review, reviewerRun: runId,
+      inventory: item ? review.inventory.map(i => i.key === item.key ? item : i) : review.inventory,
       reads: item?.revisionId ? { ...reads, [item.key]: item.revisionId } : reads } : null;
     const { phase, blocked, pending } = state;
     return { kind: "read", updated, review: updated ?? review, item, phase, blocked, pending } as const;

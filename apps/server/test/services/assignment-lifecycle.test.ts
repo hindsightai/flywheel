@@ -125,3 +125,25 @@ it("carries only unanswered receipt questions across an explicit reopen", () => 
   expect(turns.actionable("inbox")).toEqual(["receipt","current"]);
   expect(turns.recovery?.id).toBe("receipt");
 });
+
+it("requires the reviewer to reread changed evidence even when the result revision is unchanged", () => {
+  const spec = { version: 1 as const, outcome: "Route", recipient: "Crew", intendedUse: "Visit",
+    outputs: first.inventory.map(({ key }) => ({ key, title: key, purpose: "Visit", completionCriteria: ["Accessible"], sourceRevisionIds: ["new"] })) };
+  const previous = { ...opened(), reviewerRun: "reader", reads: { map: "a", hours: "b" } };
+  const actor = { runId: "reader", duty: { phase: "deliveryReview" as const, direction: first.direction, generation: previous.generation } };
+  const inventory = first.inventory.map(i => ({ ...i, evidenceRefresh: {
+    key: i.key, revisionId: i.revisionId, specRevisionId: "new", sourceRevisionIds: ["new"] } }));
+  const facts = { previous, spec, frozen: spec, pending: 0, current: { ...first, inventory, specRevisionId: "new", snapshot: "v2" } };
+  const accept = (previous: ReviewRecord) => deliveryTransition({ ...facts, previous }, actor, {
+    action: "record_delivery_review", decision: "accept", requirements: ["outputs"], assessment: "Checked",
+    evidenceRefresh: inventory.map(i => i.evidenceRefresh),
+  });
+  let review: ReviewRecord = previous;
+  for (const { key } of inventory) {
+    expect(accept(review).kind).toBe("deny");
+    const result = deliveryTransition({ ...facts, previous: review }, actor, { action: "read_delivery", key });
+    if (result.kind !== "read" || !result.updated) throw new Error("The changed evidence was not attached to the read");
+    review = result.updated;
+  }
+  expect(accept(review).kind).toBe("accept");
+});
