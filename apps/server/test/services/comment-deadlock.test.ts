@@ -18,7 +18,7 @@ let ctx: TestContext;
 let companyId: string;
 
 beforeAll(async () => {
-  ctx = await createTestContext({}, { runtime: "manual", databaseSuffix: "commentlock", freshDatabase: true });
+  ctx = await createTestContext({}, { runtime: "manual" });
 });
 beforeEach(async () => {
   await ctx.reset();
