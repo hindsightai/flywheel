@@ -11,6 +11,8 @@ const owner = "services/assignment-delivery.ts";
 // through the checker so renaming a reader or adding a barrel buys no exception.
 it("keeps assignment decisions behind the transaction and policy boundaries", () => {
   const bad = new Map([
+    ["routes/unsafe-receipt.ts", 'import {updateWorkProduct as write} from "../repos/work-products"; write()'],
+    ["services/unsafe-check.ts", 'import {putResultCheckWithin as schedule} from "./schedule"; schedule()'],
     ["services/barrel.ts", 'export {readReview as load} from "../repos/assignment-review"'],
     ["services/alias.ts", 'import {load as read} from "./barrel"; read(null,null)'],
     ["services/copied.ts", "const sql = `select body from documents where key='assignment-review-v1'`"],
@@ -68,6 +70,12 @@ it("keeps assignment decisions behind the transaction and policy boundaries", ()
         const ref = checker.getSymbolAtLocation(n);
         if (ref) {
           const symbol = ref.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(ref) : ref;
+          if (symbol.name === "putResultCheckWithin" && !["services/schedule.ts", "services/stage-moves.ts"].includes(file))
+            flag("result scheduling");
+          if (file.startsWith("routes/") && symbol.declarations?.some(d =>
+            (symbol.name === "updateWorkProduct" && relative(root, d.getSourceFile().fileName) === "repos/work-products.ts") ||
+            ["captureLookbackWithin", "recordPersonEvidenceWithin", "applyOutcomeWithin"].includes(symbol.name)))
+            flag("outcome write");
           if (symbol.declarations?.some(d => relative(root,d.getSourceFile().fileName) === records)) {
             const name = symbol.name;
             if (["readReview","parseReview","REVIEW","SPEC","readSpec","readHandoffSpec"].includes(name) && file !== owner) flag("raw record");
@@ -91,10 +99,10 @@ it("keeps assignment decisions behind the transaction and policy boundaries", ()
     }
     visit(source);
   }
-  expect([...errors].sort()).toEqual(["services/alias.ts raw record","services/bypass.ts worker write","services/copied.ts raw key",
+  expect([...errors].sort()).toEqual(["routes/unsafe-receipt.ts outcome write","services/alias.ts raw record","services/bypass.ts worker write","services/copied.ts raw key",
     "services/interpolated.ts worker write",
     "services/leak.ts historical reader","services/leak.ts raw status","services/raw.ts worker write",
-    "services/side.ts raw status","services/side.ts raw type","services/write.ts write bypass"]);
+    "services/side.ts raw status","services/side.ts raw type","services/unsafe-check.ts result scheduling","services/write.ts write bypass"]);
 }, 90000);
 
 
