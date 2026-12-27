@@ -1,3 +1,4 @@
+import { assignmentResultFor } from "./task-results";
 import { workProducts, type Executor } from "@hindsightai/db";
 import type { WorkOutcome } from "@hindsightai/shared";
 import { and, eq, sql, type SQLWrapper } from "drizzle-orm";
@@ -74,7 +75,8 @@ export function workOutcomeSql(workId: SQLWrapper = sql`"flywheel"."work_product
             and m->>'outcome' = 'published' and m->>'evidence' = 'approved_summary')
     ) legacy on true
     cross join lateral (select
-      coalesce(t.completed_by = 'internal_assignment' and w.final_policy_id is null,false) as assignment,
+      coalesce(t.completed_by = 'internal_assignment' and w.final_policy_id is null and
+        ${assignmentResultFor({ companyId: sql`w.company_id`, id: sql`w.id`, createdByTaskId: sql`w.created_by_task_id` })},false) as assignment,
       ir.revision_id is not null or coalesce(t.completed_by = 'publish',false)
         or exists (select 1 from jsonb_array_elements(t.work_memory_policy->'terminals') m
           where t.work_memory_policy->>'mode' <> 'disabled' and m->>'stageId' = w.stage_id::text and m->>'outcome' = 'published')
