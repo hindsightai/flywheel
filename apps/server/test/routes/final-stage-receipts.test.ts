@@ -1,3 +1,6 @@
+import * as reviews from "../../src/services/work-product-lookbacks";
+import * as schedule from "../../src/services/schedule";
+import { vi } from "vitest";
 import { tasks, taskInteractions, newId, workProductLookbacks, businessFunctions, deliverableTypes, workProductEvidence, workProductActivity, workProducts } from "@hindsightai/db";
 import { ORDER_TO_CASH } from "@hindsightai/shared";
 import { sql, eq } from "drizzle-orm";
@@ -193,10 +196,38 @@ it("lets the boss verify a text-only delivery against the current approved artic
   } finally {
     await t.ctx.db.execute(sql`drop function fail_receipt()`);
   }
-  const [posted, replay] = await Promise.all([
-    t.ctx.request("POST", path, input),
-    t.ctx.request("POST", path, input),
-  ]);
+  // Force both owner confirmations and a competing terminal-stage retry
+  // onto separate connections before the first writer can finish.
+  const captures = vi.spyOn(reviews, "captureLookbackWithin");
+  const checks = vi.spyOn(schedule, "putResultCheckWithin");
+  const calls: Promise<Response>[] = [];
+  let retry: Promise<void> | undefined;
+  try {
+    await t.ctx.db.transaction(async tx => {
+      await tx.select().from(workProducts).where(eq(workProducts.id, workProduct.id)).for("update");
+      const blocked = (count: number) => vi.waitFor(async () => {
+        await tx.execute(sql`select pg_stat_clear_snapshot()`);
+        const rows = await tx.execute(sql`select pid from pg_stat_activity where datname = current_database()
+          and wait_event_type = 'Lock' and cardinality(pg_blocking_pids(pid)) > 0`);
+        expect(rows.length).toBeGreaterThanOrEqual(count);
+      }, { timeout: 5000 });
+      calls.push(t.ctx.request("POST", path, input));
+      await blocked(1);
+      calls.push(t.ctx.request("POST", path, input));
+      await blocked(2);
+      retry = t.ctx.db.transaction(inner =>
+        t.ctx.services.stageMoves.finishOwnerlessWithin(inner, t.companyId, workProduct.id, t.by()));
+      await blocked(3);
+    });
+    await Promise.all([...calls, retry]);
+    expect(captures).toHaveBeenCalledTimes(1);
+    expect(checks).toHaveBeenCalledTimes(1);
+  } finally {
+    captures.mockRestore();
+    checks.mockRestore();
+  }
+  const posted = await calls[0]!;
+  const replay = await calls[1]!;
   expect(replay.status, await replay.clone().text()).toBe(200);
   expect(await replay.json()).toEqual(await posted.clone().json());
   const activities = await t.ctx.db.select().from(workProductActivity)
