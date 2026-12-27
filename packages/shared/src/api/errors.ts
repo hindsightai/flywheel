@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export const ApiErrorCode = z.enum([
   "validation_failed",
+  "inspection_unavailable",
   "not_found",
   "conflict",
   "connector_oauth_client_required",
