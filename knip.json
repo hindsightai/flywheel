@@ -7,6 +7,7 @@
   "ignoreBinaries": [
     "helm",
     "openssl",
+    "ffmpeg",
     "script",
     "kubectl"
   ],
@@ -21,7 +22,7 @@
     "apps/server": {
       "entry": [
         "eval/**/run.ts",
-        "eval/memory-parts/*.ts",
+        "eval/feedback-decisions/repair.ts",
         "test/**/*.test.ts"
       ],
       "project": [

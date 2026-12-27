@@ -88,6 +88,8 @@
      is the Experience-series chart color — different token. */
   --hs-success: #00BC7D;
   --hs-warning: #F59E0B;
+  --reader-hit-background: #ffe294;
+  --reader-hit-foreground: #241c09;
   --hs-danger: #D4183D;
   --hs-info: #0074D9;
   --hs-neutral: #6C7586;

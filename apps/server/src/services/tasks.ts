@@ -1,6 +1,6 @@
 import { decideDiscussion } from "./assignment-lifecycle";
 import { assignmentForThread, guardTurnSource, requiresAddressedReply } from "../repos/assignment-replies";
-import { DELIVERY_MODE, usesDelivery } from "../repos/assignment-origin";
+import { type DELIVERY_MODE, usesDelivery } from "../repos/assignment-origin";
 import { taskResults as resultBindings } from "@hindsightai/db";
 import { authorizeMutation, revokeTaskRuns } from "../auth/run-authority";
 import { assertNoOutstandingReturns, checkCoordinator, completeDelegation } from "./delegation";

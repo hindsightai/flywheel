@@ -1,3 +1,4 @@
+import type { StageMoves } from "./stage-moves";
 import type { AssignedRead } from "./settle-assigned-access-read";
 import type { TaskService, TaskHoldSeam } from "./tasks";
 import { claimDeliveryCall, recordDeliveryBlocker, resolveDeliveryExecutionTask, verifyDeliveryResult } from "./delivery-calls";
@@ -78,7 +79,7 @@ export interface ToolApprovalSeam {
 }
 
 export interface ToolInvocationsDeps {
-  applyOutcome: import("./stage-moves").StageMoves["applyOutcomeWithin"];
+  applyOutcome: StageMoves["applyOutcomeWithin"];
   tasks?: Pick<TaskService, "createWithin">;
   holds?: TaskHoldSeam;
   db: Database;
