@@ -14,7 +14,7 @@ import {createHash} from "node:crypto";
 import { insertComment } from "../repos/task-comments";
 import catalogue from "@hindsightai/shared/connectors/catalogue.json" with { type: "json" };
 import { and, eq, inArray, isNull, ne } from "drizzle-orm";
-import { inboxSubjects,catalogStartReceipts,tasks as taskRows, newId, agents as agentRows, businessFunctions as functionRows, deliverableTypes as typeRows, pipelineStages, routines as routineRows, teams as teamRows, users as userRows, type Database, type Executor } from "@hindsightai/db";
+import { catalogStartReceipts,tasks as taskRows, newId, agents as agentRows, businessFunctions as functionRows, deliverableTypes as typeRows, pipelineStages, routines as routineRows, teams as teamRows, users as userRows, type Database, type Executor } from "@hindsightai/db";
 import {
   stableStringify,Slug,
   initialRoleCharter,
@@ -99,7 +99,7 @@ export interface SolutionServiceDeps {
   interactions: Pick<InteractionService, "raiseSetupWithin">;
   agents: Pick<AgentService, "hireWithin">;
   /** The setup tasks. */
-  tasks: Pick<TaskService, "createWithin" | "openTriggered" | "cancelWithin">;
+  tasks: Pick<TaskService, "createConversationWithin" | "createWithin" | "openTriggered" | "cancelWithin">;
   routines: Pick<RoutineService, "createWithin">;
   documents: Pick<DocumentService, "createWithin" | "upsertWithin">;
   /** P2.5: the sign-in beside a connect task, which is what opens the browser at the sign-in page. */
@@ -962,24 +962,12 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     if (actor.kind === "user" && introductionLeadId) {
       const unnamed = team.made && !input.team && solution.identity.category === ANY_WORK_CATEGORY;
       const teamName = unnamed ? null : team.name;
-      const subject = await deps.tasks.createWithin(
-        tx,
-        companyId,
-        {
-          title: assignmentId ? name.slice(0, 160) : teamName ? "Getting started with " + teamName : "Getting started",
+      const subject = await deps.tasks.createConversationWithin(tx, companyId, actor.id, introductionLeadId,
+        assignmentId ? name.slice(0, 160) : teamName ? "Getting started with " + teamName : "Getting started", {
+          kind: "introduction", origin: assignmentId ?? businessFunctionId, assignmentId: assignmentId ?? null,
           description: assignmentId ? `Private conversation about assignment ${assignmentIdentifier}. Discuss the request here. Respect the assignment’s pause state. Handle feedback on the delivered revisions here without repeating the delivery or asking for approval.` : "",
-          status: "in_review",
-          priority: 0,
-          assignee: { kind: "agent", id: introductionLeadId },
-          parentTaskId: null,
-          dueDate: null,
-        },
-        actor,
-        { mailSubject: true, silentAssign: true, createdBy: SYSTEM_ACTOR },
-      );
+        });
       introductionTaskId = subject.id;
-      await tx.insert(inboxSubjects).values({ taskId: subject.id, companyId, userId: actor.id, origin: assignmentId ?? businessFunctionId, assignmentId: assignmentId ?? null });
-      await tx.update(taskRows).set({ conversationAgentId: introductionLeadId, conversationState: "answered" }).where(eq(taskRows.id, subject.id));
       await insertComment(tx, {
         id: newId(),
         companyId,

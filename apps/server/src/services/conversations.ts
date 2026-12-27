@@ -3,23 +3,16 @@ import { agents, tasks, type Database, type Executor } from "@hindsightai/db";
 import type { Task, User } from "@hindsightai/shared";
 import { ConflictError, NotFoundError } from "../errors";
 import { findCompanyById } from "../repos/companies";
+import { authorizeMutation } from "../auth/run-authority";
+import { retryOnLockConflict } from "../db/errors";
 import { toTask } from "../repos/tasks";
 import type { InstanceService } from "./instance";
 import type { TaskService } from "./tasks";
 
 export interface ConversationServiceDeps {
   db: Database;
-  tasks: Pick<TaskService, "create">;
+  tasks: Pick<TaskService, "createConversationWithin">;
   instance: Pick<InstanceService, "settings">;
-}
-
-/**
- * What makes a task a conversation: the agent, the person, and whose move it is (`waiting` for the agent's). One
- * write, on the caller's executor, so every caller sets the triple the same way. The unique index on the pair is
- * what refuses a second conversation.
- */
-export async function markConversation(executor: Executor, taskId: string, agentId: string, userId: string): Promise<void> {
-  await executor.update(tasks).set({ conversationAgentId: agentId, conversationUserId: userId, conversationState: "waiting" }).where(eq(tasks.id, taskId));
 }
 
 /**
@@ -62,6 +55,15 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     throw new NotFoundError("Agent not found", { agentRef });
   }
 
+  async function existing(tx: Executor, companyId: string, agentId: string, userId: string) {
+    const [row] = await tx
+      .select()
+      .from(tasks)
+      .where(and(eq(tasks.companyId, companyId), eq(tasks.conversationAgentId, agentId), eq(tasks.conversationUserId, userId)))
+      .limit(1);
+    return row ? toTask(row) : null;
+  }
+
   return {
     /** Every conversation this person has, newest first. Theirs only: a chat is not a company document. */
     async list(companyId: string, user: Pick<User, "id">): Promise<Task[]> {
@@ -79,52 +81,17 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     async find(companyId: string, agentRef: string, user: Pick<User, "id">): Promise<Task | null> {
       await requireEnabled();
       const agent = await findAgentByRef(companyId, agentRef);
-      const [row] = await db
-        .select()
-        .from(tasks)
-        .where(and(eq(tasks.companyId, companyId), eq(tasks.conversationAgentId, agent.id), eq(tasks.conversationUserId, user.id)))
-        .limit(1);
-      return row ? toTask(row) : null;
+      return existing(db, companyId, agent.id, user.id);
     },
 
-    /**
-     * The conversation, opening it if there is not one yet.
-     *
-     * Idempotent by the unique index rather than by a check: two clicks arriving together would both pass a
-     * read-then-create, and the person's history would be split across two threads with no way to tell which
-     * is which. On a collision it reads the one that won.
-     */
     async open(companyId: string, agentRef: string, user: Pick<User, "id">): Promise<Task> {
-      const existing = await this.find(companyId, agentRef, user);
-      if (existing) return existing;
+      await requireEnabled();
       const agent = await findAgentByRef(companyId, agentRef);
-      const created = await deps.tasks.create(
-        companyId,
-        {
-          title: `Chat with ${agent.name}`,
-          description: "",
-          // `in_review`: the work is with a person, which is what a chat is.
-          status: "in_review",
-          priority: 0,
-          assignee: { kind: "agent", id: agent.id },
-          parentTaskId: null,
-          dueDate: null,
-        },
-        { kind: "user", id: user.id },
-        { mailSubject: true },
-      );
-      try {
-        await markConversation(db, created.id, agent.id, user.id);
-      } catch {
-        // Somebody else opened it between the read and this write. Theirs is the conversation; drop ours.
-        await db.delete(tasks).where(eq(tasks.id, created.id));
-        const theirs = await this.find(companyId, agentRef, user);
-        if (!theirs) throw new ConflictError("That conversation could not be opened; try again");
-        return theirs;
-      }
-      const reopened = await this.find(companyId, agentRef, user);
-      if (!reopened) throw new Error("the conversation vanished after it was opened");
-      return reopened;
+      return retryOnLockConflict(() => db.transaction(async tx => {
+        await authorizeMutation(tx, { kind: "user", id: user.id }, { companyId, lockCompany: true });
+        return await existing(tx, companyId, agent.id, user.id) ??
+          deps.tasks.createConversationWithin(tx, companyId, user.id, agent.id, `Chat with ${agent.name}`, { kind: "chat" });
+      }));
     },
 
     /**

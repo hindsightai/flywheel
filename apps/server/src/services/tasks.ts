@@ -9,7 +9,7 @@ import { finishAssignment, taskResults, applyTurnWithin, continueAssignment } fr
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { acceptanceTurn, userRequiresAcceptance, taskRequiresReview, withdrawReviewsForTask } from "../repos/request-reviews";
-import { taskRelations, agentWakeupRequests, decisions, taskNamespaces, workProductLookbacks, newId, runs, taskActivity, taskComments, tasks as taskRows, type Database, type Executor, type Tx } from "@hindsightai/db";
+import { inboxSubjects, taskRelations, agentWakeupRequests, decisions, taskNamespaces, workProductLookbacks, newId, runs, taskActivity, taskComments, tasks as taskRows, type Database, type Executor, type Tx } from "@hindsightai/db";
 import { and, desc, eq, gte, inArray, isNull, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type {
@@ -1070,7 +1070,7 @@ export function createTaskService(deps: TaskServiceDeps) {
    *
    * `extra.waitsForStage` marks a task that an agent wrote for the next stage of its work product.
    */
-  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { blockedByTaskIds?: string[]; mailSubject?: boolean; teamBrowserSignIn?: boolean; routineRunId?: string; plannedRoutineId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null };   startsAt?: Date; goalId?: string | null; resultOfWorkProductId?: string; resultOffsetHours?: number; openedWith?: WakeReason; directAssignment?: boolean; assignmentMode?: typeof DELIVERY_MODE; fromPerson?: boolean; noteSourceId?: string; ruleId?: string; waitsForStage?: boolean } = {}): Promise<Task & { reused?: true }> {
+  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { blockedByTaskIds?: string[]; conversation?: Pick<repo.TaskRow, "conversationAgentId" | "conversationUserId" | "conversationState">; teamBrowserSignIn?: boolean; routineRunId?: string; plannedRoutineId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null };   startsAt?: Date; goalId?: string | null; resultOfWorkProductId?: string; resultOffsetHours?: number; openedWith?: WakeReason; directAssignment?: boolean; assignmentMode?: typeof DELIVERY_MODE; fromPerson?: boolean; noteSourceId?: string; ruleId?: string; waitsForStage?: boolean } = {}): Promise<Task & { reused?: true }> {
     // Spec 2026-11-03: a task has no type. The work product carries the type, the fields and the stage.
     if (input.deliverableTypeId) {
       throw new ValidationError("A task has no deliverable type. Create the deliverable with create_work_product.", { field: "deliverableTypeId" });
@@ -1097,7 +1097,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     }
     const declaredFunctionId = input.businessFunctionId ?? linkedFunctionId ?? parent?.businessFunctionId ?? null;
     const assigneeAgentId = input.assignee?.kind === "agent" ? input.assignee.id : null;
-    const assigneeFunctionId = !declaredFunctionId && !linked && !parent && !input.teamId && !extra.mailSubject && assigneeAgentId
+    const assigneeFunctionId = !declaredFunctionId && !linked && !parent && !input.teamId && !extra.conversation && assigneeAgentId
       ? await functionOfAssignee(tx, companyId, assigneeAgentId) : null;
     const work = await workOf(tx, companyId, { businessFunctionId: declaredFunctionId ?? assigneeFunctionId, fields: input.fields ?? {} });
     const parentTaskId = input.parentTaskId ?? null;
@@ -1122,6 +1122,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     const assignee = actorPair(assigneeActor);
     if (input.requiredSource && input.status === "done") throw new ValidationError("Start the research task before completing it.");
     const inserted = await repo.insertTask(tx, {
+      ...extra.conversation,
       requiredSource: input.requiredSource ?? null,
       id,
       companyId,
@@ -1174,7 +1175,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         ...(extra.assignmentMode && { assignmentMode: extra.assignmentMode }),
         ...(extra.directAssignment && { directAssignment: true }),
         ...(extra.teamBrowserSignIn ? { teamBrowserSignIn: true } : {}),
-        ...(extra.mailSubject && actor?.kind === "user" ? { mailSubjectHash: createHash("sha256").update(input.title).digest("hex") } : {}),
+        ...(extra.conversation && actor?.kind === "user" ? { mailSubjectHash: createHash("sha256").update(input.title).digest("hex") } : {}),
         ...(extra.plannedRoutineId ? { plannedRoutineId: extra.plannedRoutineId } : {}), ...(linked ? { workProductId: linked.id, workProductStageId: linked.stageId } : {}) },
     });
     for (const blockerId of new Set(extra.blockedByTaskIds)) {
@@ -1215,6 +1216,26 @@ export function createTaskService(deps: TaskServiceDeps) {
     },
 
     createWithin,
+
+    // Direct chat has one thread per person and agent. Inbox subjects have
+    // their own origin key and wake only when a message needs an answer.
+    async createConversationWithin(tx: Executor, companyId: string, userId: string, agentId: string, title: string,
+      input: { kind: "chat" } | { kind: "mail"; origin: string; requireAcceptance?: boolean | undefined }
+        | { kind: "introduction"; origin: string; assignmentId: string | null; description: string }) {
+      const chat = input.kind === "chat";
+      const intro = input.kind === "introduction";
+      const task = await createWithin(tx, companyId, {
+        title, description: intro ? input.description : "", status: "in_review", priority: 0,
+        assignee: { kind: "agent", id: agentId }, parentTaskId: null, dueDate: null,
+        ...(input.kind === "mail" && input.requireAcceptance && { requireAcceptance: true }),
+      }, { kind: "user", id: userId }, {
+        silentAssign: !chat, ...(intro && { createdBy: SYSTEM_ACTOR }),
+        conversation: { conversationAgentId: agentId, conversationUserId: chat ? userId : null, conversationState: intro ? "answered" : "waiting" },
+      });
+      if (!chat) await tx.insert(inboxSubjects).values({ companyId, userId, taskId: task.id,
+        origin: input.origin, assignmentId: intro ? input.assignmentId : null });
+      return task;
+    },
     researchInstructions(companyId: string, agentId: string, taskId: string, source: NonNullable<Task["requiredSource"]>) {
       return researchSourceInstructions(deps.db, companyId, agentId, taskId, source, deps.researchPermissions?.current);
     },
@@ -1226,7 +1247,7 @@ export function createTaskService(deps: TaskServiceDeps) {
      * `fromPerson` is true only when the person wrote the task. A task that the server writes for the person, such as
      * a chat, a sign-in or an import, leaves it unset.
      */
-    async create(companyId: string, input: TaskCreateArgs, actor: RequestActor, options: { blockedByTaskIds?: string[]; movesMeasureId?: string; fromPerson?: boolean; mailSubject?: boolean } = {}): Promise<Task & { reused?: true }> {
+    async create(companyId: string, input: TaskCreateArgs, actor: RequestActor, options: { blockedByTaskIds?: string[]; movesMeasureId?: string; fromPerson?: boolean } = {}): Promise<Task & { reused?: true }> {
       await requireCompany(companyId);
       const { fromPerson, ...rest } = options;
       const write = async (tx: Tx) => {
