@@ -137,7 +137,9 @@ it("starts every catalog entry with one reviewed assignment and preserves origin
       await call(owner.id, { action: "request_delivery_review" });
       await finishRun(lab, owner.id);
       const reviewer = await startRun(lab, id, agentId, task.id);
-      await call(reviewer.id, { action: "read_delivery", key: "reference" });
+      const read = await call(reviewer.id, { action: "read_delivery", key: "reference" });
+      if (solution.assignmentMedia) expect(read.inspection).toMatchObject({ version: 1, facts: { kind: "video", audio: "absent" } });
+      else expect(read).not.toHaveProperty("inspection");
       await call(reviewer.id, { action: "record_delivery_review", decision: "accept", requirements: ["outputs"], assessment: "Checked internal reference." });
       await lab.db.transaction((tx) => lab.services.tasks.doneWithin(tx, id, task.id, "Ready", { kind: "agent", id: agentId }));
       const [product] = await lab.db.select().from(workProducts).where(eq(workProducts.id, saved.workProductId));
