@@ -717,20 +717,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         if (existing && existing.agentId === p.agentId) return toTaskCheckout(existing.runId === runId ? existing : ((await updateCheckoutRun(tx, taskId, runId)) ?? existing));
         const row = await tryInsertCheckout(tx, { taskId, companyId: p.companyId, agentId: p.agentId, runId, forced: false });
         if (!row) throw new ConflictError("Task is checked out by another agent", { taskId });
-        const actor = { kind: "agent" as const, id: p.agentId };
         await insertActivity(tx, { id: newId(), companyId: p.companyId, taskId, actorKind: "agent", actorId: p.agentId, kind: "checked_out", data: { runId } });
-        const before = toActor(task.assigneeKind, task.assigneeId);
-        const changes: TaskChanges = {};
-        if (!before || before.kind !== "agent" || before.id !== p.agentId) {
-          changes.assigneeKind = "agent";
-          changes.assigneeId = p.agentId;
-          await insertActivity(tx, { id: newId(), companyId: p.companyId, taskId, actorKind: "agent", actorId: p.agentId, kind: "assigned", data: { before, after: actor, runId } });
-        }
-        if (task.status !== "in_progress") {
-          changes.status = "in_progress";
-          await insertActivity(tx, { id: newId(), companyId: p.companyId, taskId, actorKind: "agent", actorId: p.agentId, kind: "status_changed", data: { before: task.status, after: "in_progress", runId } });
-        }
-        if (Object.keys(changes).length > 0) await updateTask(tx, p.companyId, taskId, changes);
+        await deps.tasks.checkoutWithin(tx, task, p.agentId, runId);
         return toTaskCheckout(row);
       });
     },

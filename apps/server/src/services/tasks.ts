@@ -564,51 +564,47 @@ export function createTaskService(deps: TaskServiceDeps) {
     await deps.blockers.clear(tx, { companyId: task.companyId, taskId: task.id, resolvedBy: "superseded" });
   }
 
-  async function reassignWithin(tx: Executor, companyId: string, taskId: string, assignee: Actor, mutation: "lookback_lead_changed"): Promise<void> {
+  async function assignmentChange(tx: Executor, task: repo.TaskRow, after: Actor | null) {
+    const before = toActor(task.assigneeKind, task.assigneeId);
+    if (sameActor(before, after)) return;
+    await validateActor(tx, deps.tenancy, task.companyId, after, "assignee");
+    const pair = actorPair(after);
+    return { assigneeKind: pair.kind, assigneeId: pair.id };
+  }
+
+  // A worker change and its history are atomic. The caller owns the wake:
+  // checkout starts no new run, and rework must carry the reviewer's note.
+  async function assignWithin(tx: Executor, current: repo.TaskRow, after: Actor, by: RequestActor | null,
+    change: { status?: TaskStatus; waitsForStage?: false } = {}) {
+    const { companyId, id } = current;
+    const assignment = await assignmentChange(tx, current, after);
+    const moved = change.status !== undefined && change.status !== current.status;
+    if (!assignment && !moved && change.waitsForStage === undefined)
+      return { updated: current, activityId: id, reassigned: false };
+    const updated = await repo.updateTask(tx, companyId, id, {
+      ...assignment, ...change,
+    });
+    if (!updated) throw new NotFoundError("Task not found", { companyId, taskId: id });
+    if (assignment) await record(tx, companyId, id, by, { kind: "assigned", data: { before: toActor(current.assigneeKind, current.assigneeId), after } });
+    const activityId = moved ? await record(tx, companyId, id, by, { kind: "status_changed", data: { before: current.status, after: change.status } }) : id;
+    return { updated, activityId, reassigned: !!assignment };
+  }
+
+  async function reassignWithin(tx: Executor, companyId: string, taskId: string, assignee: Actor, mutation: "lookback_lead_changed") {
     const current = await load(tx, companyId, taskId);
-    const before = toActor(current.assigneeKind, current.assigneeId);
-    if (sameActor(before, assignee)) return;
-    await validateActor(tx, deps.tenancy, companyId, assignee, "assignee");
-    const pair = actorPair(assignee);
-    const updated = await repo.updateTask(tx, companyId, taskId, { assigneeKind: pair.kind, assigneeId: pair.id });
-    if (updated) await clearInapplicableCapacityWait(tx, updated, true);
-    await record(tx, companyId, taskId, null, { kind: "assigned", data: { before, after: assignee } });
+    const { updated, reassigned } = await assignWithin(tx, current, assignee, null);
+    if (!reassigned) return;
+    await clearInapplicableCapacityWait(tx, updated, true);
     if (assignee.kind === "agent" && !isClosed(current.status)) {
-      await deps.wakes.enqueue(tx, {
-        companyId,
-        agentId: assignee.id,
-        taskId,
-        reason: "reassigned",
-        detail: `${before?.id ?? "nobody"}>${assignee.id}`,
-        requestedBy: null,
-        payload: { mutation },
-      });
+      await deps.wakes.enqueue(tx, { companyId, agentId: assignee.id, taskId, reason: "reassigned",
+        detail: `${current.assigneeId ?? "nobody"}>${assignee.id}`, requestedBy: null, payload: { mutation } });
     }
   }
 
-  /**
-   * A deliverable came back for a change. One agent reworks it, on the caller's transaction.
-   *
-   * The task is assigned to that agent, with an `assigned` activity. A task in review goes back to `todo`.
-   * The caller wakes the agent. This writes no wake, so the one wake carries the note.
-   */
-  async function reworkWithin(tx: Executor, companyId: string, taskId: string, agentId: string, actor: RequestActor | null): Promise<void> {
+  async function reworkWithin(tx: Executor, companyId: string, taskId: string, agentId: string, actor: RequestActor | null) {
     const current = await load(tx, companyId, taskId);
-    if (isClosed(current.status)) return;
-    const before = toActor(current.assigneeKind, current.assigneeId);
-    const after: Actor = { kind: "agent", id: agentId };
-    const changes: repo.TaskChanges = {};
-    const assign = !sameActor(before, after);
-    if (assign) {
-      await validateActor(tx, deps.tenancy, companyId, after, "assignee");
-      changes.assigneeKind = "agent";
-      changes.assigneeId = agentId;
-    }
-    if (current.status === "in_review") changes.status = "todo";
-    if (Object.keys(changes).length === 0) return;
-    await repo.updateTask(tx, companyId, taskId, changes);
-    if (assign) await record(tx, companyId, taskId, actor, { kind: "assigned", data: { before, after } });
-    if (changes.status) await record(tx, companyId, taskId, actor, { kind: "status_changed", data: { before: current.status, after: changes.status } });
+    if (!isClosed(current.status)) await assignWithin(tx, current, { kind: "agent", id: agentId }, actor,
+      { status: current.status === "in_review" ? "todo" : current.status });
   }
 
   /**
@@ -754,15 +750,8 @@ export function createTaskService(deps: TaskServiceDeps) {
    */
   async function startWrittenWithin(tx: Executor, companyId: string, taskId: string, start: { assigneeAgentId: string }, actor: RequestActor | null): Promise<Task> {
     const current = await load(tx, companyId, taskId);
-    const before = toActor(current.assigneeKind, current.assigneeId);
-    const after: Actor = { kind: "agent", id: start.assigneeAgentId };
-    const assign = !sameActor(before, after);
-    if (assign) await validateActor(tx, deps.tenancy, companyId, after, "assignee");
-    const status = current.status === "backlog" ? "todo" : current.status;
-    const updated = await repo.updateTask(tx, companyId, taskId, { status, waitsForStage: false, ...(assign ? { assigneeKind: "agent" as const, assigneeId: start.assigneeAgentId } : {}) });
-    if (!updated) throw new NotFoundError("Task not found", { companyId, taskId });
-    if (assign) await record(tx, companyId, taskId, actor, { kind: "assigned", data: { before, after } });
-    const activityId = status !== current.status ? await record(tx, companyId, taskId, actor, { kind: "status_changed", data: { before: current.status, after: status } }) : taskId;
+    const { updated, activityId } = await assignWithin(tx, current, { kind: "agent", id: start.assigneeAgentId },
+      actor, { status: current.status === "backlog" ? "todo" : current.status, waitsForStage: false });
     await deps.wakes.enqueue(tx, { companyId, agentId: start.assigneeAgentId, taskId, reason: "assigned", detail: activityId, requestedBy: actor, payload: { mutation: "stage_entry" } });
     return repo.toTask(updated);
   }
@@ -1384,13 +1373,10 @@ export function createTaskService(deps: TaskServiceDeps) {
           events.push({ kind: "priority_changed", data: { before: current.priority, after: patch.priority } });
         }
         if (patch.assignee !== undefined) {
-          const before = toActor(current.assigneeKind, current.assigneeId);
-          if (!sameActor(before, patch.assignee)) {
-            await validateActor(tx, deps.tenancy, companyId, patch.assignee, "assignee");
-            const assignee = actorPair(patch.assignee);
-            changes.assigneeKind = assignee.kind;
-            changes.assigneeId = assignee.id;
-            events.push({ kind: "assigned", data: { before, after: patch.assignee } });
+          const assignment = await assignmentChange(tx, current, patch.assignee);
+          if (assignment) {
+            Object.assign(changes, assignment);
+            events.push({ kind: "assigned", data: { before: toActor(current.assigneeKind, current.assigneeId), after: patch.assignee } });
           }
         }
         if (patch.deliverableTypeId !== undefined && patch.deliverableTypeId !== null) {
@@ -1528,6 +1514,10 @@ export function createTaskService(deps: TaskServiceDeps) {
       return closeWithin(tx, companyId, taskId, by, options.sentBack ? "sendBack" : "internal", resolution, options.winningInteractionId);
     },
     cancelWithin,
+    async checkoutWithin(tx: Executor, task: repo.TaskRow, agentId: string, runId: string) {
+      const agent = { kind: "agent" as const, id: agentId };
+      await assignWithin(tx, task, agent, { ...agent, runId }, { status: "in_progress" });
+    },
     startWrittenWithin,
     reassignWithin,
     reworkWithin,
