@@ -247,7 +247,9 @@ it.each(["start-from-nothing","watch-competitors"])("projects the same unstamped
   const worker=await startRun(lab,x.id,x.agent,x.a);
   const key=await lab.services.keys.issueForAgent(x.id,x.agent,"worker","standing");
   const delivery=await lab.request("POST","/api/v1/agents/me/assignment-delivery",{action:"read_delivery"},boundAgent(key.token,worker.id));
-  expect.soft((await delivery.json()).pending,"read_delivery").toBe(1);
+  expect.soft(await delivery.json(), "read_delivery").toMatchObject({
+    phase: "responding", pending: 1, blocked: expect.stringMatching(/pending/i),
+  });
   await finishRun(lab,worker.id);
   const prompt=await x.tick(x.t);
   expect.soft(prompt.prompt,"executor").toContain(turn);
@@ -363,6 +365,12 @@ it("surfaces an answer missing its disposition without asking for a duplicate", 
   expect(await x.pending(x.t)).toHaveLength(0);
   const home = await readDashboardLifecycle(lab.db,x.id,x.team.businessFunctionId);
   expect(home.delivery?.phase).toBe("missingDisposition");
+  const worker = await startRun(lab, x.id, x.agent, x.a);
+  const key = await lab.services.keys.issueForAgent(x.id, x.agent, "worker", "standing");
+  const response = await lab.request("POST", "/api/v1/agents/me/assignment-delivery",
+    {action:"read_delivery"}, boundAgent(key.token, worker.id));
+  expect(await response.json()).toMatchObject({phase:"missingDisposition", blocked:expect.stringMatching(/reply.*decision/i), pendingTurns:[]});
+  await finishRun(lab, worker.id);
   await expect(lab.db.transaction(tx=>lab.services.tasks.doneWithin(tx,x.id,x.a,"Ready",x.user)))
     .rejects.toThrow(/reply.*decision/i);
 });
@@ -418,4 +426,14 @@ it("does not expose an unaddressed comment on an unstamped assignment thread", a
     { kind: "agent", id: x.agent, runId: run.runId });
   const [row] = await lab.db.select().from(taskComments).where(eq(taskComments.id, comment.id));
   expect(row?.mailKind).toBe("internal");
+});
+
+it("keeps a message for an unavailable recipient and records only one notice", async () => {
+  const x = await setup();
+  await lab.db.update(agents).set({ status: "retired" }).where(eq(agents.id, x.agent));
+  const turn = await x.post();
+  for (let i = 1; i <= 4; i++) await lab.services.mail.recoverReplies(new Date(Date.now() + i * 360000));
+  expect(await x.events(x.t)).toHaveLength(0);
+  const replies = await lab.db.select().from(taskComments).where(eq(taskComments.replyTo, turn));
+  expect(replies.map(r => r.authorKind)).toEqual(["system"]);
 });

@@ -193,7 +193,8 @@ export function deliveryTransition(facts: Facts, actor: Actor | null, command: C
     const track = reviewer && review && (item ? reads[item.key] !== item.revisionId : !current.inventory.length && review.reviewerRun !== runId);
     const updated = track && review ? { ...review, reviewerRun: runId,
       reads: item?.revisionId ? { ...reads, [item.key]: item.revisionId } : reads } : null;
-    return { kind: "read", updated, review: updated ?? review, item } as const;
+    const { phase, blocked, pending } = state;
+    return { kind: "read", updated, review: updated ?? review, item, phase, blocked, pending } as const;
   }
   if (state.pending) return deny(state.blocked!);
   if (command.action === "request_delivery_review" && review && review.snapshot === current.snapshot &&
