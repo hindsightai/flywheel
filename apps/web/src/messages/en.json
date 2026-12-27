@@ -1,6 +1,7 @@
 {
   "assignmentDelivery": {
     "noReply": "No reply yet.",
+    "missingDisposition": "The team replied but didn’t record a decision. Check the task history.",
     "followUp": "Follow up in Inbox",
     "followUpTask": "Follow up on the task",
     "working": "In progress",

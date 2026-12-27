@@ -42,3 +42,15 @@ it.each([
   expect(screen.getByRole("link", { name: /follow up/i })).toHaveAttribute("href", `/c/${org.slug}/${destination}`);
   expect(screen.queryByText("Considering your message")).toBeNull();
 });
+
+it("shows the missing decision without asking the person to send the message again", () => {
+  const org = company();
+  renderWithProviders(
+    <AssignmentDelivery slug={org.slug} delivery={{
+      phase: "missingDisposition", identifier: "OPS-3", title: "Field notes", outputs: []
+    }} />, { company: org }
+  );
+  expect(screen.getByRole("status")).toHaveTextContent("didn’t record a decision");
+  expect(screen.getAllByRole("link")).toHaveLength(1);
+  expect(screen.getByRole("link")).toHaveAttribute("href", expect.stringContaining("/tasks/OPS-3"));
+});

@@ -1,3 +1,4 @@
+import { lockTaskWithThreads } from "../repos/tasks";
 import { findAgent, type AgentRow } from "../repos/agents";
 import { assignmentForThread } from "../repos/assignment-replies";
 import { authorizeMutation } from "../auth/run-authority";
@@ -108,28 +109,23 @@ export function createMailThreads(db: Database, service: TaskService, wakes?: Pi
           cursor = entry;
           if (entry.origin==="invalid") continue;
           const linked = isDelivery(entry.origin) && entry.status!=="done" && entry.status!=="cancelled";
-          const group = entry.id + "/" + entry.channel;
-          if (linked && seen.has(group)) continue;
-          if (linked) seen.add(group);
+          if (linked && seen.has(entry.id)) continue;
+          if (linked) seen.add(entry.id);
           await db.transaction(async tx=>{
-            const locked = await tx.select().from(tasks).where(and(eq(tasks.companyId,entry.companyId),
-              inArray(tasks.id,[entry.id,entry.channel]))).orderBy(tasks.id).for("update",{skipLocked:true});
-            const work = locked.find(t=>t.id===entry.id), channel = locked.find(t=>t.id===entry.channel);
-            if (!work || !channel || work.status!==entry.status) return;
-            let turn = entry.turn;
-            if (linked) {
-              const { recovery } = await assignmentTurns(tx, work);
-              if (!recovery || recovery.thread !== channel.id || recovery.at >= cutoff.getTime()) return;
-              if (work.id === channel.id && (await listOpenBlockersForTask(tx,work.companyId,work.id)).length) return;
-              turn = recovery.id;
-            }
+            const {task: work, byId} = await lockTaskWithThreads(tx, entry.companyId, entry.id, true);
+            if (!work || work.status !== entry.status) return;
+            const recovery = linked ? (await assignmentTurns(tx, work)).recovery : undefined;
+            if (linked && (!recovery || recovery.at >= cutoff.getTime())) return;
+            const channel = byId.get(recovery?.thread ?? entry.channel);
+            if (!channel || (linked && work.id === channel.id && (await listOpenBlockersForTask(tx,work.companyId,work.id)).length)) return;
+            const turn = recovery?.id ?? entry.turn;
             const [source] = await tx.select({id:taskComments.id}).from(taskComments).where(and(
               eq(taskComments.id,turn),eq(taskComments.taskId,channel.id),idle(channel.id),
               linked ? undefined : and(missing,eq(taskComments.mailKind,"question")))).for("update",{skipLocked:true});
             if (!source) return;
             const agentId = channel.conversationAgentId ?? (linked ? work.assigneeId : null);
             const attempts = await tx.select({at:agentWakeupRequests.createdAt,run:agentWakeupRequests.runId}).from(agentWakeupRequests)
-              .where(and(eq(agentWakeupRequests.companyId,entry.companyId),eq(agentWakeupRequests.taskId,entry.channel),
+              .where(and(eq(agentWakeupRequests.companyId,entry.companyId),eq(agentWakeupRequests.taskId,channel.id),
                 sql`${agentWakeupRequests.payload}->>'privateReplyRecovery' = ${turn}`)).orderBy(desc(agentWakeupRequests.createdAt));
             if (attempts[0] && attempts[0].at > cutoff) return;
             const owner = agentId ? await findAgent(tx, entry.companyId, agentId) : null;
@@ -138,14 +134,14 @@ export function createMailThreads(db: Database, service: TaskService, wakes?: Pi
             if (owner?.status==="active" && attempts.filter(a=>!linked || a.run).length<3) {
               const [original] = await tx.select({ summary: runs.summary }).from(runs)
                 .innerJoin(agentWakeupRequests, eq(agentWakeupRequests.id, runs.wakeId))
-                .where(and(eq(runs.taskId, entry.channel), eq(runs.agentId, owner.id), eq(runs.companyId, entry.companyId),
+                .where(and(eq(runs.taskId, channel.id), eq(runs.agentId, owner.id), eq(runs.companyId, entry.companyId),
                   sql`(${agentWakeupRequests.payload}->'commentIds') ? ${turn} and not (${agentWakeupRequests.payload} ? 'privateReplyRecovery')`,
                   isNotNull(runs.finishedAt), isNotNull(runs.summary))).orderBy(desc(runs.finishedAt)).limit(1);
-              await wakes.enqueue(tx, { companyId: entry.companyId, agentId: owner.id, taskId: entry.channel,
+              await wakes.enqueue(tx, { companyId: entry.companyId, agentId: owner.id, taskId: channel.id,
                 reason: "commented", detail: `mail-answer:${turn}:${attempts.length + 1}`, requestedBy: null,
                 payload: { privateReplyRecovery: turn, savedReplyResult: original?.summary?.slice(0, 8000) ?? null, commentIds: [turn] } });
             } else {
-              await tx.insert(taskComments).values({ companyId: entry.companyId, taskId: entry.channel, id: newId(),
+              await tx.insert(taskComments).values({ companyId: entry.companyId, taskId: channel.id, id: newId(),
                 authorKind: SYSTEM_ACTOR.kind, authorId: SYSTEM_ACTOR.id, mailKind: "final", replyTo: turn, body: "The team hasn’t delivered an answer to this message. You can follow up here." });
             }
           });

@@ -186,12 +186,13 @@ export async function lockTask(db: Executor, companyId: string, id: string): Pro
 
 // Closing can write a receipt on an older thread. Internal closures that
 // have no run admission must take those rows in the same order as admission.
-export async function lockTaskForClose(tx: Executor, companyId: string, id: string) {
+export async function lockTaskWithThreads(tx: Executor, companyId: string, id: string, skipLocked = false) {
   const threads = tx.select({ id: inboxSubjects.taskId }).from(inboxSubjects)
     .where(and(eq(inboxSubjects.companyId, companyId), eq(inboxSubjects.assignmentId, id)));
   const rows = await tx.select().from(tasks).where(and(eq(tasks.companyId, companyId),
-    or(eq(tasks.id, id), inArray(tasks.id, threads)))).orderBy(tasks.id).for("no key update");
-  return rows.find(row => row.id === id) ?? null;
+    or(eq(tasks.id, id), inArray(tasks.id, threads)))).orderBy(tasks.id).for("no key update", skipLocked ? { skipLocked } : {});
+  const byId = new Map(rows.map(row => [row.id, row]));
+  return { task: byId.get(id), byId };
 }
 
 export async function findTaskByIdentifier(db: Executor, companyId: string, identifier: string): Promise<TaskRow | null> {

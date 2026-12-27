@@ -274,7 +274,7 @@ async function deliveryFacts(tx: Executor, task: TaskRow, [data, priorSpec]: Awa
   const amended = changes.slice(boundary + 1).map(e => e.data.productIds as string[] | undefined);
   const frozen = previous && previous.specRevisionId !== data.revisionId
     ? await readHandoffSpec(tx,task,previous.specRevisionId) : data.spec;
-  const facts = { previous, current, frozen, priorSpec, spec: data.spec, pending,
+  const facts = { previous, current, frozen, priorSpec, spec: data.spec, pending, missingDisposition: turns.missingDisposition,
     scoped: previous && previous.attempt === attempt && amended.length && amended.every(ids => ids?.length)
       ? amended.flatMap(ids => ids!) : undefined };
   return { facts, turns, pendingTurns: turns.actionable(task.id) };
