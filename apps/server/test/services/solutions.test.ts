@@ -1719,7 +1719,9 @@ describe("the team a pick goes into", () => {
       const [lead] = await ctx.db.select().from(agents).where(eq(agents.id, team.leadAgentId!));
       expect(lead!.charter).toContain(`You lead ${name}.`);
       const messages = await listCommentsForTask(ctx.db, companyId, made.introductionTaskId!);
-      expect(messages[0]?.body).toContain(`your team lead for ${name}.`);
+      const [subject] = await ctx.db.select().from(tasks).where(eq(tasks.id, made.introductionTaskId!));
+      expect(subject!.title).toBe(`Getting started with ${name}`);
+      expect(messages[0]?.body).toContain(input.want);
     }
   });
 

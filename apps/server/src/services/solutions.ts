@@ -960,7 +960,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     let introductionTaskId: string | null = null;
     const introductionLeadId = assignmentId ? leadAgentId : team.leadAgentId ?? leadAgentId;
     if (actor.kind === "user" && introductionLeadId) {
-      const unnamed = team.made && !input.team && solution.identity.category === ANY_WORK_CATEGORY;
+      const unnamed = team.made && !choice && solution.identity.category === ANY_WORK_CATEGORY;
       const teamName = unnamed ? null : team.name;
       const subject = await deps.tasks.createConversationWithin(tx, companyId, actor.id, introductionLeadId,
         assignmentId ? name.slice(0, 160) : teamName ? "Getting started with " + teamName : "Getting started", {
