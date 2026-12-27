@@ -8,9 +8,14 @@ import { graphOfPipeline, isTerminal, type StageGraph } from "./work-products";
 import { agents, artifacts, assets, businessFunctions, deliverableTypes, documentRevisions, documents, facts, goals, measures, pipelineStages, requestReviewObligations, runs, skills, taskInteractions, tasks, users, workProductActivity, workProducts, type Executor } from "@hindsightai/db";
 import { type WorkProductListQuery, type WorkProductHistoryQuery, type WorkProductHistoryItem, type RequestReviewEvidence, type DeliverableMedia, WORK_PRODUCT_DELIVERABLE_KEY, type ActorKind, type BlockedReasonParams, type TaskListItem, type TaskGoal, type TaskStatus, type TaskWorkProduct } from "@hindsightai/shared";
 
-/** A work product can start with a research task's name. Prefer the document the reader receives. */
+// Assignment review pins the product title. Other workflows can start with a research task's name.
+function assignmentTitle(completedBy: SQL) {
+  return sql<string | null>`case when ${completedBy} = 'internal_assignment' then ${workProducts.title} end`;
+}
+
 export function deliverableTitleSql() {
-  return sql<string>`coalesce((select nullif(trim(d.title), '') from ${documents} d
+  const owner = assignmentTitle(sql`(select t.completed_by from ${deliverableTypes} t where t.id = "work_products"."type_id")`);
+  return sql<string>`coalesce(${owner}, (select nullif(trim(d.title), '') from ${documents} d
     where d.company_id = "work_products"."company_id" and d.owner_kind = 'work_product'
       and d.owner_id = "work_products"."id" and d.key = ${WORK_PRODUCT_DELIVERABLE_KEY}
       and d.current_revision_id is not null limit 1), ${workProducts.title})`;
@@ -72,6 +77,7 @@ export async function listWorkProductRows(db: Executor, companyId: string, filte
   return db
     .select({
       workProduct: workProducts,
+      assignmentTitle: assignmentTitle(sql`${deliverableTypes.completedBy}`),
       revising: sql<boolean>`exists (select 1 from ${requestReviewObligations}
         where ${requestReviewObligations.companyId} = ${workProducts.companyId}
           and ${requestReviewObligations.workProductId} = ${workProducts.id}

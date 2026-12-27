@@ -147,6 +147,8 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     ]);
     const items = rows.map((row): WorkProductListItem => {
       const wp = row.workProduct;
+      const preview = previews.get(wp.id);
+      if (preview && row.assignmentTitle) preview.title = row.assignmentTitle;
       const mine = taskRows.filter((task) => task.workProductId === wp.id);
       const open = mine.filter((task) => reads.isOpen(task.status));
       // Newest run first, so the first one of this work product is the one that started last.
@@ -180,7 +182,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
           blockedReason: open.map(reasonOf).find((reason) => reason !== null) ?? null,
         },
         latestFacts: factRows.filter((fact) => fact.workProductId === wp.id).slice(0, LATEST_FACTS).map((fact) => toFact(fact, sentOutOf(row))),
-        preview: previews.get(wp.id) ?? null,
+        preview: preview ?? null,
       };
     });
     return { items, taskRows, waiting, factRows };
@@ -264,7 +266,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
         deliverableDoc && deliverableCurrent
           ? {
               documentId: deliverableDoc.id,
-              title: deliverableDoc.title,
+              title: row.assignmentTitle ?? deliverableDoc.title,
               body: deliverableCurrent.body,
               format: deliverableDoc.format,
               revisions: deliverableRevisions.map((revision) => ({
