@@ -1,8 +1,5 @@
 import { readWorkOutcome } from "../repos/work-outcomes";
 import { roleIn } from "../auth/capabilities";
-import { captureLookbackWithin } from "../services/work-product-lookbacks";
-import { refreshWorkMemoryWithin } from "../services/work-product-memory";
-import { recountFunctionWithin } from "../services/facts";
 import type { TenancySlot } from "@hindsightai/shared";
 import { findDeliveryApproval } from "../repos/interactions";
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
@@ -24,7 +21,7 @@ import { getWorkMemoryPolicy } from "../services/work-product-memory";
 import { CompanyScopedIdParam } from "./params";
 import { errorResponse } from "./responses";
 
-export type WorkReceiptCompletion = { tenancy: TenancySlot; tasks: Pick<TaskService, "patch">; stages: Pick<StageMoves, "finishOwnerlessWithin" | "recordResultWithin"> };
+export type WorkReceiptCompletion = { tenancy: TenancySlot; tasks: Pick<TaskService, "patch">; stages: Pick<StageMoves, "finishOwnerlessWithin" | "applyOutcomeWithin"> };
 
 export function registerWorkMemoryReceiptRoute(
   app: OpenAPIHono<AppEnv>,
@@ -202,10 +199,7 @@ export function registerWorkMemoryReceiptRoute(
           }
         }
         if (!bank && work.sentOutAt) {
-          await captureLookbackWithin(tx, work);
-          await refreshWorkMemoryWithin(tx, id);
-          await recountFunctionWithin(tx, c.get("log"), companyId, work.businessFunctionId);
-          await completion.stages.recordResultWithin(tx, work, null, { revisionId: input.revisionId });
+          await completion.stages.applyOutcomeWithin(tx, work, { kind: "publication", revisionId: input.revisionId });
         }
         return { revisionId };
       });
