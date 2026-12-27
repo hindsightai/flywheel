@@ -1,3 +1,4 @@
+-- contract: 0.1.1-next.313
 ALTER TABLE "flywheel"."work_product_lookback_history" ADD COLUMN "completion_digest" text;--> statement-breakpoint
 ALTER TABLE "flywheel"."work_product_lookbacks" ADD COLUMN "completion_digest" text;--> statement-breakpoint
 ALTER TABLE "flywheel"."work_products" ADD COLUMN "first_delivered_revision_id" uuid;--> statement-breakpoint
