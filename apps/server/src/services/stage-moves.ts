@@ -175,15 +175,30 @@ export function createStageMoves(deps: StageMoveDeps) {
     throw new ConflictError(await noTaskYet(tx, workProduct, stage), { code: "next_task_not_written", workProductId: workProduct.id, stageKey: stage.key, stageName: stage.name });
   }
 
-  /** The declared outcome starts its result window. The caller holds the work-product lock. */
-  async function recordResultWithin(tx: Executor, work: repo.WorkProductRow, taskId: string | null, detail: Record<string, unknown> = {}) {
+  // Caller holds the product lock. Only the persisted outcome determines result eligibility.
+  type OutcomeCause =
+    | { kind: "stage"; taskId: string | null }
+    | { kind: "stop" }
+    | { kind: "publication"; observationId: string; publicationTimePrecision?: "day" | "instant" | "observed_by" }
+    | { kind: "publication"; revisionId: string };
+
+  async function applyOutcomeWithin(tx: Executor, work: repo.WorkProductRow, cause: OutcomeCause) {
+    if (cause.kind === "publication") await recountFunctionWithin(tx, log, work.companyId, work.businessFunctionId);
+    await captureLookbackWithin(tx, work);
+    await refreshWorkMemoryWithin(tx, work.id);
+    if (cause.kind === "stop") return;
+
     const [row] = await tx.select({ outcome: workOutcomeSql() }).from(workProductsTable).where(eq(workProductsTable.id, work.id));
     if (!row?.outcome.completedAt) return;
     const type = await typeOf(tx, work.companyId, work.typeId);
     if (!type.isDeliverable) return;
     const at = new Date(row.outcome.completedAt);
     const published = row.outcome.status === "published";
-    if (published) await recordFirstPublicationWithin(tx, work, at, { ...detail, ...(taskId && { taskId }) });
+    const taskId = cause.kind === "stage" ? cause.taskId : null;
+    if (published) {
+      const { kind, ...source } = cause;
+      await recordFirstPublicationWithin(tx, work, at, kind === "stage" ? (taskId ? { taskId } : {}) : source);
+    }
     await putResultCheckWithin(tx, deps.tasks, log, work, type, taskId, at, published);
   }
 
@@ -210,9 +225,7 @@ export function createStageMoves(deps: StageMoveDeps) {
     const changes: repo.WorkProductChanges = sendsOut ? { sentOutAt: at } : { closedAt: at };
     const updated = (await repo.updateWorkProduct(tx, workProduct.companyId, workProduct.id, changes)) ?? workProduct;
     await repo.insertWorkProductActivity(tx, { companyId: workProduct.companyId, workProductId: workProduct.id, kind: sendsOut ? "sent_out" : "closed", toStageId: stage.id, actor: actorOf(by), taskId, observationId: evidence?.observation?.id ?? null });
-    await captureLookbackWithin(tx, updated);
-    await refreshWorkMemoryWithin(tx, updated.id);
-    await recordResultWithin(tx, updated, taskId);
+    await applyOutcomeWithin(tx, updated, { kind: "stage", taskId });
     log.info(sendsOut ? "a work product went out" : "a work product closed", { companyId: workProduct.companyId, workProductId: workProduct.id });
     // Part 3: the pilot that goes out ends the pilot step, whether a rule asked the boss first or not.
     await deps.gettingStarted?.current?.pilotWentOutWithin(tx, workProduct.companyId, workProduct.id, actorOf(by) ?? SYSTEM_ACTOR);
@@ -364,8 +377,7 @@ export function createStageMoves(deps: StageMoveDeps) {
     await pilotStoppedWithin(tx, input.companyId, workProduct.id);
     await repo.insertWorkProductActivity(tx, { companyId: input.companyId, workProductId: workProduct.id, kind: "closed", fromStageId: workProduct.stageId, actor: actorOf(input.by), taskId: input.taskId, note: reason });
     await recountFunctionWithin(tx, log, input.companyId, workProduct.businessFunctionId);
-    await captureLookbackWithin(tx, updated);
-    await refreshWorkMemoryWithin(tx, updated.id);
+    await applyOutcomeWithin(tx, updated, { kind: "stop" });
     log.info("a work product stopped", { companyId: input.companyId, workProductId: workProduct.id });
     return { workProduct: updated, openedTask: null, closedTaskIds };
   }
@@ -578,7 +590,7 @@ export function createStageMoves(deps: StageMoveDeps) {
     if (graph && stage && !stage.ownerAgentId && isTerminal(graph, stage)) await goOut(tx, work, type, stage, actor, null);
   }
 
-  return { recordResultWithin, resumePreparedHandoff, finishOwnerlessWithin, openGivenTask, enter, moveWithin, sendBackWithin, afterTaskDoneWithin, stopWithin, afterStop, askForNextTaskOfTaskWithin };
+  return { applyOutcomeWithin, resumePreparedHandoff, finishOwnerlessWithin, openGivenTask, enter, moveWithin, sendBackWithin, afterTaskDoneWithin, stopWithin, afterStop, askForNextTaskOfTaskWithin };
 }
 
 export type StageMoves = ReturnType<typeof createStageMoves>;

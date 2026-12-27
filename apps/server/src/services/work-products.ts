@@ -6,9 +6,7 @@ import { leadMayRecordPublication, ownerPublicationReport } from "./owner-public
 import { productBaselines } from "../repos/owner-decision-baselines";
 import { assertProtectedSelection } from "./owner-review-view";
 import { readWorkOutcome } from "../repos/work-outcomes";
-import { recountFunctionWithin } from "./facts";
 import { lockCompany } from "../repos/companies";
-import { captureLookbackWithin } from "./work-product-lookbacks";
 import type { DocumentService } from "./documents";
 import { z } from "zod";
 import { effectiveDefinition, validatePatchVersion } from "./work-definitions";
@@ -69,7 +67,7 @@ interface WorkProductServiceDeps {
   db: Database;
   log: Logger;
   /** Each change of stage that a create, a move or a stop of this service makes. */
-  moves: Pick<StageMoves, "openGivenTask" | "enter" | "moveWithin" | "stopWithin" | "afterStop" | "recordResultWithin">;
+  moves: Pick<StageMoves, "openGivenTask" | "enter" | "moveWithin" | "stopWithin" | "afterStop" | "applyOutcomeWithin">;
   now?: () => Date;
 }
 
@@ -367,10 +365,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
         companyId, workProductId: id, kind: "outcome_confirmed", actor, observationId: observation.observationId,
         note: source ? "The team lead recorded the published revision after checking the public release and the owner’s conversation." : "Confirmed publication of the delivered revision.",
       });
-      await recountFunctionWithin(tx, log, companyId, work.businessFunctionId);
-      await captureLookbackWithin(tx, work);
-      await refreshWorkMemoryWithin(tx, id);
-      await deps.moves.recordResultWithin(tx, work, null, { observationId: observation.observationId, ...(source && { publicationTimePrecision }) });
+      await deps.moves.applyOutcomeWithin(tx, work, { kind: "publication", observationId: observation.observationId, ...(source && { publicationTimePrecision }) });
       return detailWithin(tx, companyId, id);
     });
   }
