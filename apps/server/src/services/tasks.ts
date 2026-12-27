@@ -498,18 +498,22 @@ export function createTaskService(deps: TaskServiceDeps) {
     if (changed) await restateDependency(tx, companyId, taskId, actor, `relation:${changed}`);
   }
 
-  /**
-   * One task waits for another, on the caller's transaction: `blocker` blocks `blocked`. The relation is written on
-   * both tasks' threads, as `addRelation` writes it. A blocked task with an agent is refused by admission until the
-   * blocker closes. The close wakes its agent with `dependency_cleared`.
-   */
-  async function addBlockerWithin(tx: Executor, companyId: string, blockerId: string, blockedId: string, actor: RequestActor | null): Promise<string> {
-    await assertNoDependencyCycle(tx, companyId, blockerId, blockedId);
-    const inserted = await relations.insertRelation(tx, { id: newId(), companyId, taskId: blockerId, relatedTaskId: blockedId, kind: "blocks" });
-    const event: ActivityEvent = { kind: "relation_added", data: { relationId: inserted.id, kind: inserted.kind, taskId: inserted.taskId, relatedTaskId: inserted.relatedTaskId } };
-    await record(tx, companyId, inserted.taskId, actor, event);
-    await record(tx, companyId, inserted.relatedTaskId, actor, event);
-    return inserted.id;
+  // Both internal blockers and public edits write the same two activity rows.
+  async function linkWithin(tx: Executor, companyId: string, taskId: string, relatedTaskId: string, kind: TaskRelationKind, actor: RequestActor | null) {
+    if (kind === "blocks") await assertNoDependencyCycle(tx, companyId, taskId, relatedTaskId);
+    const ends = normalizeRelation(taskId, relatedTaskId, kind);
+    const inserted = await relations.insertRelation(tx, { id: newId(), companyId, ...ends, kind }).catch(err => {
+      if (isUniqueViolation(err)) throw new ConflictError("These tasks are already related this way", { kind, relatedTaskId });
+      throw err;
+    });
+    const event: ActivityEvent = { kind: "relation_added", data: { relationId: inserted.id, kind, ...ends } };
+    await record(tx, companyId, ends.taskId, actor, event);
+    await record(tx, companyId, ends.relatedTaskId, actor, event);
+    return inserted;
+  }
+
+  async function addBlockerWithin(tx: Executor, companyId: string, blockerId: string, blockedId: string, actor: RequestActor | null) {
+    return (await linkWithin(tx, companyId, blockerId, blockedId, "blocks", actor)).id;
   }
 
   /**
@@ -706,63 +710,39 @@ export function createTaskService(deps: TaskServiceDeps) {
     return {kind:"ready", checksPassed, held} as const;
   }
 
-  /**
-   * Part 3, Task 3.3: the held task is done, with its resolution, on the caller's transaction. Its done moves the
-   * work product out (spec 2026-11-03, rule 7).
-   *
-   * The approval effect `send_out` calls this when a person approves. It never asks the rule again: the person
-   * has just said yes. The agent's own resolution stays when it gave one. The approval's sentence fills it otherwise.
-   */
-  async function sendOutWithin(tx: Executor, companyId: string, taskId: string, resolution: string, by: Actor, winningInteractionId?: string): Promise<void> {
-    const {task: current} = await repo.lockTaskWithThreads(tx, companyId, taskId);
-    if (!current) throw new NotFoundError("Task not found", { companyId, taskId });
-    if (current.status === "done") throw new ConflictError("That task is already done", { taskId });
-    if (current.status === "cancelled") throw new ConflictError("That task was cancelled, so it does not go out", { taskId });
-    // An approval on a preview also lands here, and that work has not gone out. So the mark asks where the done leads.
-    await prepareCloseWithin(tx, current, by, { kind:"approved" });
-    const goesOut = await wouldSendOut(tx, current);
-    const updated = await repo.updateTask(tx, companyId, taskId, { status: "done", completedAt: new Date(), resolution: current.resolution ?? resolution, waitingOn: null, waitingSince: null });
-    if (!updated) throw new NotFoundError("Task not found", { companyId, taskId });
-    // Part 5: the mark counts the times this task went out.
-    await record(tx, companyId, taskId, by, { kind: "status_changed", data: { before: current.status, after: "done", ...(goesOut ? { sentOut: true } : {}) } });
-    // Rule 4: the done moves the work product into its terminal stage, which reaches `first_published`.
-    await onClosed(tx, companyId, updated, by, current.status, winningInteractionId);
-    log.info("a deliverable task went out", { companyId, taskId, identifier: updated.identifier });
-  }
-
-  /**
-   * The task is done, with its resolution, on the caller's transaction. A saved sign-in closes its connect task.
-   *
-   * A task already done or cancelled is left as it is, and the answer is false.
-   */
-  async function doneWithin(tx: Executor, companyId: string, taskId: string, resolution: string, by: Actor, options: { sentBack?: boolean; winningInteractionId?: string } = {}): Promise<boolean> {
-    const {task: current} = await repo.lockTaskWithThreads(tx, companyId, taskId);
-    if (!current || isClosed(current.status)) return false;
-    const close = await prepareCloseWithin(tx, current, by, { kind: options.sentBack ? "sendBack" : "internal" });
-    if (close.kind === "ready" && close.held) {
-      await repo.updateTask(tx, companyId, taskId, { status: "in_review" });
-      return true;
+  // Approval is a command. Automatic closures are idempotent, including a
+  // refusal racing another interaction. They all commit one terminal event.
+  async function closeWithin(tx: Executor, companyId: string, taskId: string, by: Actor,
+    route: "approved" | "internal" | "sendBack" | "cancel", resolution: string | null, winningInteractionId?: string) {
+    const current = route === "cancel" ? await repo.lockTask(tx, companyId, taskId)
+      : (await repo.lockTaskWithThreads(tx, companyId, taskId)).task;
+    if (!current || isClosed(current.status)) {
+      if (route !== "approved") return false;
+      if (!current) throw new NotFoundError("Task not found", { companyId, taskId });
+      throw new ConflictError(current.status === "done" ? "That task is already done" : "That task was cancelled, so it does not go out", { taskId });
     }
-    const updated = await repo.updateTask(tx, companyId, taskId, { status: "done", completedAt: new Date(), resolution: current.resolution ?? resolution, waitingOn: null, waitingSince: null });
-    if (!updated) return false;
-    await record(tx, companyId, taskId, by, { kind: "status_changed", data: { before: current.status, after: "done" } });
-    await onClosed(tx, companyId, updated, by, current.status, options.winningInteractionId);
+    if (route !== "cancel") {
+      const close = await prepareCloseWithin(tx, current, by, { kind: route });
+      if (close.kind === "ready" && close.held) {
+        await repo.updateTask(tx, companyId, taskId, { status: "in_review" });
+        return true;
+      }
+    }
+    // Preview approval does not necessarily send the work outside Flywheel.
+    const sentOut = route === "approved" && await wouldSendOut(tx, current);
+    const status = route === "cancel" ? "cancelled" : "done";
+    const updated = await repo.updateTask(tx, companyId, taskId, {
+      status, completedAt: status === "done" ? new Date() : null, waitingOn: null, waitingSince: null,
+      resolution: route === "cancel" ? resolution || current.resolution : current.resolution ?? resolution,
+    });
+    if (!updated) throw new NotFoundError("Task not found", { companyId, taskId });
+    await record(tx, companyId, taskId, by, { kind: "status_changed", data: { before: current.status, after: status, ...(sentOut && { sentOut }) } });
+    await onClosed(tx, companyId, updated, by, current.status, winningInteractionId);
     return true;
   }
 
-  /**
-   * Task 3.16: the task is cancelled, on the caller's transaction. A refused request closes the task made for it.
-   *
-   * A task already done or cancelled is left as it is, and the answer is false.
-   */
-  async function cancelWithin(tx: Executor, companyId: string, taskId: string, by: Actor, resolution: string | null = null, winningInteractionId?: string): Promise<boolean> {
-    const current = await repo.lockTask(tx, companyId, taskId);
-    if (!current || isClosed(current.status)) return false;
-    const updated = await repo.updateTask(tx, companyId, taskId, { status: "cancelled", completedAt: null, waitingOn: null, waitingSince: null, ...(resolution ? { resolution } : {}) });
-    if (!updated) return false;
-    await record(tx, companyId, taskId, by, { kind: "status_changed", data: { before: current.status, after: "cancelled" } });
-    await onClosed(tx, companyId, updated, by, current.status, winningInteractionId);
-    return true;
+  function cancelWithin(tx: Executor, companyId: string, taskId: string, by: Actor, resolution: string | null = null, winningInteractionId?: string) {
+    return closeWithin(tx, companyId, taskId, by, "cancel", resolution, winningInteractionId);
   }
 
   /**
@@ -1541,8 +1521,12 @@ export function createTaskService(deps: TaskServiceDeps) {
 
     blockStatus,
     unblockStatus,
-    sendOutWithin,
-    doneWithin,
+    async sendOutWithin(tx: Executor, companyId: string, taskId: string, resolution: string, by: Actor, winningInteractionId?: string) {
+      await closeWithin(tx, companyId, taskId, by, "approved", resolution, winningInteractionId);
+    },
+    doneWithin(tx: Executor, companyId: string, taskId: string, resolution: string, by: Actor, options: { sentBack?: boolean; winningInteractionId?: string } = {}) {
+      return closeWithin(tx, companyId, taskId, by, options.sentBack ? "sendBack" : "internal", resolution, options.winningInteractionId);
+    },
     cancelWithin,
     startWrittenWithin,
     reassignWithin,
@@ -1681,24 +1665,8 @@ export function createTaskService(deps: TaskServiceDeps) {
         if (!(await repo.findTask(tx, companyId, input.relatedTaskId))) {
           throw new NotFoundError("Related task not found in this organization", { field: "relatedTaskId", relatedTaskId: input.relatedTaskId });
         }
-        if (input.kind === "blocks") await assertNoDependencyCycle(tx, companyId, taskId, input.relatedTaskId);
-        const ends = normalizeRelation(taskId, input.relatedTaskId, input.kind);
-        let inserted: relations.TaskRelationRow;
-        try {
-          inserted = await relations.insertRelation(tx, { id: newId(), companyId, taskId: ends.taskId, relatedTaskId: ends.relatedTaskId, kind: input.kind });
-        } catch (err) {
-          if (isUniqueViolation(err)) throw new ConflictError("These tasks are already related this way", { kind: input.kind, relatedTaskId: input.relatedTaskId });
-          throw err;
-        }
-        // Written on both ends so each task's thread is complete without a join.
-        const event: ActivityEvent = { kind: "relation_added", data: { relationId: inserted.id, kind: inserted.kind, taskId: inserted.taskId, relatedTaskId: inserted.relatedTaskId } };
-        await record(tx, companyId, inserted.taskId, actor, event);
-        await record(tx, companyId, inserted.relatedTaskId, actor, event);
-        /*
-         * The speed check of 2026-11-02, F2. An agent adds the blockers of a new task one at a time. Admission can
-         * refuse the task between two of them, and its sentence then names only the blockers it saw. Nothing restated
-         * the sentence, so the card said "After SPEEDC-4" for a task that waited on 4, 5 and 6.
-         */
+        const inserted = await linkWithin(tx, companyId, taskId, input.relatedTaskId, input.kind, actor);
+        // Refresh the complete dependency list even if admission already refused the task.
         if (inserted.kind === "blocks") await restateDependency(tx, companyId, inserted.relatedTaskId, actor, `relation:${inserted.id}`);
         return inserted;
       }, { isolationLevel: "serializable" }));
