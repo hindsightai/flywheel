@@ -5917,9 +5917,12 @@ export const inboxSubjects = flywheel.table(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     origin: uuid("origin").notNull(),
-    assignmentId: uuid("assignment_id").references(() => tasks.id, { onDelete: "set null" }),
+    assignmentId: uuid("assignment_id"),
   },
-  (t) => [unique("inbox_subject_origin_uq").on(t.companyId, t.userId, t.origin)],
+  (t) => [
+    unique("inbox_subject_origin_uq").on(t.companyId, t.userId, t.origin),
+    foreignKey({ columns: [t.assignmentId], foreignColumns: [tasks.id], name: "inbox_subjects_assignment_id_fkey" }).onDelete("set null"),
+  ],
 );
 
 export const requestThreads = flywheel.table(

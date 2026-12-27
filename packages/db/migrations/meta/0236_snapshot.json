@@ -13128,8 +13128,8 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "inbox_subjects_assignment_id_tasks_id_fk": {
-          "name": "inbox_subjects_assignment_id_tasks_id_fk",
+        "inbox_subjects_assignment_id_fkey": {
+          "name": "inbox_subjects_assignment_id_fkey",
           "tableFrom": "inbox_subjects",
           "tableTo": "tasks",
           "schemaTo": "flywheel",
