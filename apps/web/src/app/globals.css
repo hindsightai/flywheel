@@ -36,6 +36,6 @@
 }
 
 [data-review-body] ::highlight(reader-hit) {
-  background-color: #ffe294;
-  color: #241c09;
+  background-color: var(--reader-hit-background);
+  color: var(--reader-hit-foreground);
 }

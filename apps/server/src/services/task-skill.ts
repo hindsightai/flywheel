@@ -1,6 +1,6 @@
 import { authorizeMutation } from "../auth/run-authority";
 import { and, eq } from "drizzle-orm";
-import { agentSkills, skills, tasks, type Database } from "@hindsightai/db";
+import { agentSkills, skills, tasks, type Database, type Executor } from "@hindsightai/db";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { bySlugFor, readableBy, skillTeamOfAgent, skillsOfEveryAgent, type SkillCatalog } from "../repos/skill-scope";
@@ -22,7 +22,7 @@ export function createTaskSkillService(deps: TaskSkillDeps) {
   const { db, log } = deps;
 
   /** The agent's own open task, or a refusal that says why not. */
-  async function ownOpenTask(p: BoundAgent, taskId: string, what: string, executor: import("@hindsightai/db").Executor = db): Promise<TaskRow> {
+  async function ownOpenTask(p: BoundAgent, taskId: string, what: string, executor: Executor = db): Promise<TaskRow> {
     const task = await findTask(executor, p.companyId, taskId);
     if (!task) throw new NotFoundError("Task not found", { taskId });
     if (task.assigneeKind !== "agent" || task.assigneeId !== p.agentId) throw new ForbiddenError(`${what} on your own task only.`, { code: "forbidden", taskId });
