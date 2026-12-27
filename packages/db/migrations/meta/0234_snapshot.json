@@ -1,6 +1,6 @@
 {
   "id": "60570a29-5b89-48fc-8de5-c73ad814c042",
-  "prevId": "3650c4d4-bc6d-4164-8378-57e8b75c844f",
+  "prevId": "272dc560-1ec8-42ca-a0ae-c95dc8a0c7eb",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -13122,8 +13122,8 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "inbox_subjects_assignment_id_tasks_id_fk": {
-          "name": "inbox_subjects_assignment_id_tasks_id_fk",
+        "inbox_subjects_assignment_id_fkey": {
+          "name": "inbox_subjects_assignment_id_fkey",
           "tableFrom": "inbox_subjects",
           "tableTo": "tasks",
           "schemaTo": "flywheel",
