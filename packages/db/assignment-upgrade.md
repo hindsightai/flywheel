@@ -39,3 +39,18 @@ Drizzle stores the journal timestamp in created_at. It does not record the actua
 Release the compatibility change separately on the previous schema.
 Verify its actual package against both schemas before recording that version on 0230 and 0232.
 Run both migration checks. Verify the release records the new rollback boundary in flywheel.contractSince.
+
+## 0235 delivery learning, 27 December 2026
+
+Keep the rollout blocked. The new foreign key from work_products.first_delivered_revision_id to document_revisions.id prevents deleting a delivered revision. The migration checker flags this constraint. An older producer could also release work without recording the original revision. Nullable columns alone do not make that writer compatible.
+
+Before rollout, prove the rollback target can preserve release pins and read both schemas. Record the actual compatible release through the normal migration process. Rehearse on a restored backup with writers stopped. Apply 0235 there, then run from the repository root against that copy.
+
+```sh
+psql "$RESTORED_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f packages/db/reconcile-assignment-releases.sql
+# Inspect unresolved organizations before committing any backfill.
+psql "$RESTORED_DATABASE_URL" -X -v ON_ERROR_STOP=1 -v apply=1 -f packages/db/reconcile-assignment-releases.sql
+psql "$RESTORED_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f packages/db/reconcile-assignment-releases.sql
+```
+
+Resolve ambiguous receipts before enabling workers. Compare original receipt bytes and pins and verify that reconciliation creates no duplicate lookbacks. A successful rehearsal does not clear the compatibility hold.
