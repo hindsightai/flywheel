@@ -1653,6 +1653,13 @@
       "when": 1798387487403,
       "tag": "0235_delivery_learning",
       "breakpoints": true
+    },
+    {
+      "idx": 236,
+      "version": "7",
+      "when": 1798404495224,
+      "tag": "0236_artifact_inspection",
+      "breakpoints": true
     }
   ]
 }

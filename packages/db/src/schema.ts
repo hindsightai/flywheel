@@ -1,3 +1,4 @@
+import type { ArtifactInspection } from "@hindsightai/shared";
 import type { MailReply, RequiredResearchSource } from "@hindsightai/shared";
 import type { DirectionAccount, AccessRequestTarget, AccessResourceCheck, ApprovePayload, RequestReplyIntent, DeliveryScope, TaskInteraction, ReviewedDocumentRevision, SharedMessageDocument, EvidenceDefinition, MetricSourceDeclaration, MeasureMeaning, MetricCalculation, WorkMemoryPolicy, SubmitWorkMemory, FeedbackDecisionReport, StageReview, RequestReviewEvidence } from "@hindsightai/shared";
 import type { PackageRelease, PackageSelection, EffectiveDefinition, DashboardDefinition, SolutionGettingStartedStep, SolutionInstantiated } from "@hindsightai/shared";
@@ -2952,6 +2953,7 @@ export const assets = flywheel.table(
     contentType: text("content_type").notNull(),
     byteSize: bigint("byte_size", { mode: "number" }).notNull(),
     sha256: text("sha256").notNull(),
+    inspection: jsonb("inspection").$type<ArtifactInspection>(),
     /** What the uploader called it. Rendered as a label, never used to build a path. */
     originalFilename: text("original_filename"),
     /** Standalone assets added to request mail use its recipient-scoped content URL. */
