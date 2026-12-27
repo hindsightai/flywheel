@@ -1,7 +1,7 @@
 ---
 name: reviewing-a-completed-work-product
 description: "Open this when you lead a function and receive a lookback task for a delivered, closed or stopped work product."
-version: 9
+version: 10
 tags: [doctrine, review]
 ---
 
@@ -18,6 +18,6 @@ Finish once with `complete_lookback`. Choose `no_finding` when there is no suppo
 
 ## Evaluate a change
 
-Find the first event that changed the outcome. Check where later assignments copied the workaround when the evidence covers more than one case. Credit the person who proposed the change and the person who made it. Leave the edit in place. A proposal, an edit and evidence that the edit helped are different facts.
+Find the first event that changed the outcome. Check where later assignments copied the workaround when the evidence covers more than one case. Identify who proposed the change and who made it. Leave the edit in place. A proposal, an edit and evidence that the edit helped are different facts.
 
 When recommending a change, explain which useful behavior it preserves. Name a later observation that would show whether the change helped.
