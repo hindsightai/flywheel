@@ -1,5 +1,5 @@
 import { and, desc, eq } from "drizzle-orm";
-import { agentWakeupRequests, agents as agentsTable, businessFunctions, deliverableTypes, facts, functionMilestones, goals, hypotheses, measures, newId, pipelineStages, resultCheckMeasures, runs, skills as skillsTable, tasks as tasksTable, workProducts } from "@hindsightai/db";
+import { workProductLookbacks, agentWakeupRequests, agents as agentsTable, businessFunctions, deliverableTypes, facts, functionMilestones, goals, hypotheses, measures, newId, pipelineStages, resultCheckMeasures, runs, skills as skillsTable, tasks as tasksTable, workProducts } from "@hindsightai/db";
 import { MeasureDefine, TaskPatch } from "@hindsightai/shared";
 import { FIRST_TASK, hireAgent } from "../support/fixtures";
 import { expectFactLines } from "../support/fact-lines";
@@ -688,6 +688,7 @@ describe("the result check", () => {
       }
       expect((await resultChecksOf(workProduct.id)).map(check => check.startsAt?.getTime())).toEqual([publishedAt.getTime() + 72 * HOUR_MS]);
       const [first] = await ctx.db.select().from(functionMilestones).where(and(eq(functionMilestones.businessFunctionId, functionId), eq(functionMilestones.key, "first_published")));
+      expect(await ctx.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.workProductId, workProduct.id))).toHaveLength(1);
       expect(first?.reachedAt).toEqual(publishedAt);
       expect(first?.detail.workProductId).toBe(workProduct.id);
     }
@@ -701,6 +702,7 @@ describe("the result check", () => {
     const { workProduct, openedTask } = await anArticle("Long page");
     await ctx.db.update(workProducts).set({ createdByTaskId: taskId }).where(eq(workProducts.id, workProduct.id));
     const out = await sendOut(workProduct.id, openedTask!.id);
+    expect(await ctx.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.workProductId, workProduct.id))).toHaveLength(1);
     const checks = await resultChecksOf(workProduct.id);
     expect(checks).toHaveLength(1);
     const [check] = checks;
