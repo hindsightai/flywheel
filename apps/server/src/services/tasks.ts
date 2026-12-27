@@ -1218,7 +1218,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     // their own origin key and wake only when a message needs an answer.
     async createConversationWithin(tx: Executor, companyId: string, userId: string, agentId: string, title: string,
       input: { kind: "chat" } | { kind: "mail"; origin: string; requireAcceptance?: boolean | undefined }
-        | { kind: "introduction"; origin: string; assignmentId: string | null; description: string }) {
+        | { kind: "introduction"; createdBy: typeof SYSTEM_ACTOR; origin: string; assignmentId: string | null; description: string }) {
       const chat = input.kind === "chat";
       const intro = input.kind === "introduction";
       const task = await createWithin(tx, companyId, {
@@ -1226,7 +1226,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         assignee: { kind: "agent", id: agentId }, parentTaskId: null, dueDate: null,
         ...(input.kind === "mail" && input.requireAcceptance && { requireAcceptance: true }),
       }, { kind: "user", id: userId }, {
-        silentAssign: !chat, ...(intro && { createdBy: SYSTEM_ACTOR }),
+        silentAssign: !chat, ...(intro && { createdBy: input.createdBy }),
         conversation: { conversationAgentId: agentId, conversationUserId: chat ? userId : null, conversationState: intro ? "answered" : "waiting" },
       });
       if (!chat) await tx.insert(inboxSubjects).values({ companyId, userId, taskId: task.id,
