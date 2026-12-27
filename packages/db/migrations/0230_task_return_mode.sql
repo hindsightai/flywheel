@@ -1,3 +1,4 @@
+-- contract: 0.1.1-next.313
 -- Stop admissions and drain old workers first. An operator can pre-stage the nullable
 -- column and record verified exceptions before retrying. See engineering/delegation-upgrade.md.
 ALTER TABLE flywheel.tasks ADD COLUMN IF NOT EXISTS return_mode text;
