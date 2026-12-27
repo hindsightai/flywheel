@@ -29,7 +29,7 @@ import { deferForConversation, executionForTask, assignmentTurns } from "../serv
 import { compatibleExecution, executionRecord, STANDARD_RUN, type RunPolicy } from "./execution-policy";
 import { findRunById, listOpenRuntimeFaults, listPastDeadline, listRecentRunsForTask, recordRuntimeFault, updateRun, type RunRow } from "../repos/runs";
 import { deleteSession, findSession, lastSessionRecordOf, upsertSession } from "../repos/sessions";
-import { assignmentReplies, assignmentForThread } from "../repos/assignment-replies";
+import { assignmentReplies, assignmentForThread, requiresAddressedReply } from "../repos/assignment-replies";
 import { acceptanceTurn } from "../repos/request-reviews";
 import { listCommentsForTask } from "../repos/task-comments";
 import { listDoneBlockersForTask, reviewsAwaitingRevision } from "../repos/task-relations";
@@ -858,9 +858,7 @@ export function createExecutor(deps: ExecutorDeps) {
   async function landConversationReply(run: RunRow, agent: AgentRow, task: TaskRow, summary: string | null): Promise<void> {
     const body = summary?.trim() ?? "";
     if (!body || task.conversationAgentId !== agent.id) return;
-    const mail = await listCommentsForTask(db, run.companyId, task.id);
-    const turn = mail.reverse().find(c => c.authorKind === "user" && c.createdAt <= run.createdAt);
-    if (turn?.mailKind === "question" || turn?.mailKind === "reviewed_question") return;
+    if (await requiresAddressedReply(db, task, run.createdAt)) return;
     if (run.invocationSource === "scheduled" || run.invocationSource === "timer") return;
     const activity = await deps.tasks.activityForRun(run.companyId, task.id, run.id);
     if (activity.some((a) => a.kind === "commented")) return;

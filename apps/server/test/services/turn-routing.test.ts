@@ -381,3 +381,41 @@ it("loads one ordered set per assignment when both channels need recovery", asyn
     expect(facts).toHaveBeenCalledTimes(1);
   } finally { facts.mockRestore(); }
 });
+
+it("keeps every source on the wake used to recover an interrupted reply", async () => {
+  const x = await setup();
+  const first = await x.post(), second = await x.post();
+  const queued = await x.pending(x.t);
+  expect(queued.map(w => w.payload.commentIds)).toEqual([[first, second]]);
+  const run = await x.tick(x.t);
+  expect((await x.answer(first, run.runId)).status).toBe(201);
+  await lab.fakeAdapter.releaseAll();
+  await lab.runtime.drain();
+  await lab.db.update(runs).set({ summary: "Route verified." }).where(eq(runs.id, run.runId));
+  await lab.services.mail.recoverReplies(new Date(Date.now() + 360000));
+  expect((await x.pending(x.t))[0]?.payload).toMatchObject({ privateReplyRecovery: second, savedReplyResult: "Route verified." });
+});
+
+it("leaves an unanswered direct turn to bounded recovery after every start", async () => {
+  const x = await setup();
+  const turn = await x.direct();
+  for (let i = 0; i <= 3; i++) {
+    await x.tick();
+    await lab.fakeAdapter.releaseAll();
+    await lab.runtime.drain();
+    expect((await x.pending()).map(w => w.reason)).toEqual([]);
+    await lab.services.mail.recoverReplies(new Date(Date.now() + 360000));
+    expect((await x.pending()).map(w => w.payload.privateReplyRecovery)).toEqual(i === 3 ? [] : [turn.id]);
+  }
+  expect(await x.starts()).toHaveLength(4);
+});
+
+it("does not expose an unaddressed comment on an unstamped assignment thread", async () => {
+  const x = await setup(), turn = await x.post();
+  await lab.db.update(taskComments).set({ mailKind: null }).where(eq(taskComments.id, turn));
+  const run = await x.tick(x.t);
+  const comment = await lab.services.tasks.addComment(x.id, x.t, { body: "Internal notes." },
+    { kind: "agent", id: x.agent, runId: run.runId });
+  const [row] = await lab.db.select().from(taskComments).where(eq(taskComments.id, comment.id));
+  expect(row?.mailKind).toBe("internal");
+});

@@ -486,8 +486,10 @@ export async function deferForConversation(tx: Executor, companyId: string, task
   const task = await lockTask(tx,companyId,taskId);
   if (!task || task.status !== "in_progress") return false;
   const {head} = await assignmentTurns(tx,task);
-  if (!head || head.thread === taskId) return false;
-  await mergeMarks(tx,runId,{waitingForTurn:true});
+  if (!head) return false;
+  // Direct answers also belong to the bounded recovery sweep. Only a
+  // different channel needs to return control to a waiting worker.
+  if (head.thread !== taskId) await mergeMarks(tx, runId, { waitingForTurn: true });
   return true;
 }
 
