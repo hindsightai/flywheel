@@ -13,7 +13,7 @@ it("preserves review snapshot bytes and reads each specification revision once",
   try {
     const { id: companyId } = await createCompany(lab);
     const made = await lab.services.solutions.instantiate(companyId, "start-from-nothing", {
-      name: "Travel", want: "Publish the route", variables: {}, harness: { kind: "claude_local", model: null },
+      name: "Travel", want: "Publish the route", variables: {}, harness: { kind: "fake", model: null },
     }, { kind: "user", id: lab.operator.id });
     const taskId = made.taskIds[0]!, agentId = made.agentIds[0]!;
     const key = await lab.services.keys.issueForAgent(companyId, agentId, "test", "standing");

@@ -1,6 +1,6 @@
 import { updateTask } from "../../src/repos/tasks";
 import { SYSTEM_ACTOR } from "@hindsightai/shared";
-import { it, expect, vi } from "vitest";
+import { it, expect, vi, beforeEach } from "vitest";
 import { createTestContext } from "../support/harness";
 import { createTask, createCompany, boundAgent, startRun, finishRun } from "../support/fixtures";
 import { taskComments, agents, runs, routines, routineTriggers, agentWakeupRequests, businessFunctions, tasks, workProducts, newId, workProductLookbacks } from "@hindsightai/db";
@@ -15,7 +15,15 @@ import { executionForTask } from "../../src/services/assignment-delivery";
 import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+import * as claude from "../../src/adapters/claude-local/args";
 import { ensureAgentWorkDir } from "../../src/runtime/workdir";
+
+const fakeClaude = fileURLToPath(new URL("../adapters/claude-local/__fixtures__/fake-claude.mjs", import.meta.url));
+beforeEach(() => {
+  const binary = vi.spyOn(claude, "resolveClaudeBinary").mockReturnValue(fakeClaude);
+  return () => binary.mockRestore();
+});
 
 const cases = ["receipt","unchanged","amend","edit","cancel","steer","message-first","pause-first","release-first"] as const;
 it.each([
