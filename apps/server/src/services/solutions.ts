@@ -964,7 +964,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       const teamName = unnamed ? null : team.name;
       const subject = await deps.tasks.createConversationWithin(tx, companyId, actor.id, introductionLeadId,
         assignmentId ? name.slice(0, 160) : teamName ? "Getting started with " + teamName : "Getting started", {
-          kind: "introduction", origin: assignmentId ?? businessFunctionId, assignmentId: assignmentId ?? null,
+          kind: "introduction", createdBy: SYSTEM_ACTOR, origin: assignmentId ?? businessFunctionId, assignmentId: assignmentId ?? null,
           description: assignmentId ? `Private conversation about assignment ${assignmentIdentifier}. Discuss the request here. Respect the assignment’s pause state. Handle feedback on the delivered revisions here without repeating the delivery or asking for approval.` : "",
         });
       introductionTaskId = subject.id;
