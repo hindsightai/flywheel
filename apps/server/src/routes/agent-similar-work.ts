@@ -2,7 +2,8 @@ import { authorizeMutation } from "../auth/run-authority";
 import { producerOf } from "../repos/task-results";
 
 import { roleIn } from "../auth/capabilities";
-import type { WorkReceiptCompletion } from "./work-memory-receipts";
+import type { TenancySlot } from "@hindsightai/shared";
+import type { WorkProductService } from "../services/work-products";
 import { registerWorkMemoryReceiptRoute } from "./work-memory-receipts";
 import type { Context } from "hono";
 import { OpenAPIHono, createRoute } from "@hono/zod-openapi";
@@ -46,10 +47,11 @@ export function similarWorkRoutes(
   documentService: DocumentService,
   search: ReturnType<typeof createWorkProductMemorySearch>,
   settings: ReturnType<typeof createWorkMemorySettings>,
-  completion: WorkReceiptCompletion,
+  tenancy: TenancySlot,
+  workProducts: Pick<WorkProductService, "recordReceipt">,
 ) {
   const app = new OpenAPIHono<AppEnv>();
-  registerWorkMemoryReceiptRoute(app, db, principal, documentService, completion);
+  registerWorkMemoryReceiptRoute(app, db, principal, workProducts);
   const base = "/api/v1/agents/me/similar-work";
   async function agent(c: Context<AppEnv>) {
     const p = requireRun(await requireAgentPrincipal(principal, c));
@@ -194,7 +196,7 @@ export function similarWorkRoutes(
   }), async c => {
     const user = await requireUser(principal, c);
     const { companyId, id: functionId, typeId } = c.req.valid("param");
-    if (await roleIn({ db, tenancy: completion.tenancy }, user, companyId) !== "owner")
+    if (await roleIn({ db, tenancy }, user, companyId) !== "owner")
       throw new ForbiddenError("The organization owner confirms a team memory destination.");
     return c.json(await settings.reconnect(companyId, functionId, typeId, c.req.valid("json")), 200);
   });
