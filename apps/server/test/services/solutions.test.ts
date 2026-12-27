@@ -2307,6 +2307,11 @@ it("a specialist saves independent results on a delegated task and completion pi
     await lab.services.tasks.patch(company.id, job.id, { status: "done" }, actor);
     expect(await read()).toHaveLength(2);
     expect((await read()).find(w => w.id === first.id)).toMatchObject({ approvedRevisionId: version, sentOutAt: null });
+    const { workProductMemoryCases: cases } = await import("@hindsightai/db");
+    const { isWorkMemoryCurrent } = await import("../../src/services/work-product-memory");
+    const accounts = await lab.db.select().from(cases).where(eq(cases.workProductId, first.id));
+    expect(accounts.length).toBeGreaterThan(0);
+    for (const account of accounts) expect(await isWorkMemoryCurrent(lab.db, account)).toBe(true);
     const [updated] = await lab.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.workProductId, first.id));
     // The original outcome remains the subject of the lookback. Corrections
     // must not generate another whole-product review, even on reconciliation.
