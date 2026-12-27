@@ -147,15 +147,33 @@ export type TurnEvent =
   | { kind:"comment"; channel:string }
   | { kind:"amend" | "unblock" | "resume" };
 
-export function continuation(task:string, turns:ReturnType<typeof projectTurns>, event:TurnEvent, prerequisite:boolean, owed:boolean) {
+type Duty = { direction: string; waitingForTurn: boolean };
+
+// Only a duty from this attempt can satisfy the work. In particular an Inbox
+// answer cannot discharge a worker that stopped to wait for that answer.
+export function continuation(task: string, turns: ReturnType<typeof projectTurns> & {direction: string},
+  event: TurnEvent, prerequisite: boolean, duty: Duty | undefined) {
+  const resumed = event.kind === "unblock" || event.kind === "resume";
+  const required = event.kind === "answer";
+  const handoff = required && event.channel === task && event.amended;
+  const stale = duty?.direction !== turns.direction;
+  const wait = !!turns.head && resumed && !!duty;
   const target = turns.head?.thread ?? task;
-  if (target===task && prerequisite) return;
-  if (!turns.head) return owed ? task : undefined;
-  if (!turns.actionable(target).length) return;
-  if (event.kind==="answer" && event.channel===target) return;
-  if (event.kind==="comment" && event.channel!==target) return;
-  if (target!==task && (event.kind==="amend" || event.kind==="unblock")) return;
-  return target;
+  const next = () => {
+    if (target === task && prerequisite) return;
+    if (!turns.head) {
+      if (!resumed && !stale && !duty?.waitingForTurn) return;
+      return { taskId: task, reason: "scheduled" as const, required, forceFreshSession: stale,
+        payload: { note: "Read the current assignment and continue." } };
+    }
+    const commentIds = turns.actionable(target);
+    if (!commentIds.length || (required && event.channel === target)) return;
+    if (event.kind === "comment" && event.channel !== target) return;
+    if (target !== task && (event.kind === "amend" || event.kind === "unblock")) return;
+    return { taskId: target, reason: "commented" as const, required, forceFreshSession: target === task && stale,
+      payload: { commentIds } };
+  };
+  return { wait, handoff, wake: next() };
 }
 
 export function deliveryTransition(facts: Facts, actor: Actor | null, command: Command) {
