@@ -219,28 +219,8 @@ export function createMailThreads(db: Database, service: TaskService, wakes?: Pi
           throw new ConflictError("Message delivery key already used");
         const agent = await findAgent(tx, companyId, input.agentId);
         if (!agent || agent.status === "retired") throw new ConflictError("The recipient is unavailable");
-        const task =
-          prior ??
-          (await service.createWithin(
-            tx,
-            companyId,
-            {
-              title: input.subject,
-              ...(input.requireAcceptance && { requireAcceptance: true }),
-              description: "",
-              status: "in_review",
-              priority: 0,
-              assignee: { kind: "agent", id: agent.id },
-              parentTaskId: null,
-              dueDate: null,
-            },
-            { kind: "user", id: userId },
-            { mailSubject: true, silentAssign: true },
-          ));
-        if (!prior) {
-          await tx.insert(inboxSubjects).values({ companyId, userId, taskId: task.id, origin: input.deliveryKey });
-          await tx.update(tasks).set({ conversationAgentId: agent.id, conversationState: "waiting" }).where(eq(tasks.id, task.id));
-        }
+        const task = prior ?? await service.createConversationWithin(tx, companyId, userId, agent.id, input.subject,
+          { kind: "mail", origin: input.deliveryKey, requireAcceptance: input.requireAcceptance });
         await deliver(tx, companyId, userId, task.id, agent, input, afterCommit);
         return { id: task.id };
       });

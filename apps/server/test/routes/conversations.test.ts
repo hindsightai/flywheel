@@ -1,6 +1,6 @@
 import { seedApproval } from "../support/decisions";
 import { appendRequestMessage, appendRequestAttempt, createRequestThread } from "../../src/repos/request-threads";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { agentWakeupRequests, newId, requestThreadAttempts, requestThreads, tasks, taskInteractions } from "@hindsightai/db";
 import { createCompany, createTask, createTeam, hireAgent, startRun, wakesFor } from "../support/fixtures";
@@ -40,6 +40,26 @@ describe("a conversation with one agent", () => {
     expect((await ctx.request("POST", `${base()}/tasks/${chat.id}/comments`, { body: "Hello" })).status).toBe(201);
   });
 
+  it("binds the conversation before its first wake can reach the scheduler", async () => {
+    await enable();
+    const agent = await hireAgent(ctx, companyId, { role: "engineer", name: "Nora" });
+    const enqueue = ctx.services.wakes.enqueue;
+    let bound: string | null | undefined;
+    const spy = vi.spyOn(ctx.services.wakes, "enqueue").mockImplementation(async (tx, input) => {
+      if (tx && input.taskId && input.reason === "assigned") {
+        const [row] = await tx.select().from(tasks).where(eq(tasks.id, input.taskId));
+        bound = row?.conversationAgentId;
+      }
+      return enqueue(tx, input);
+    });
+    try {
+      expect((await ctx.request("POST", `${base()}/chats/${agent.slug}`)).status).toBe(200);
+      expect(bound).toBe(agent.id);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   /** A GET that created one would mean a link preview, a prefetch or a double render opened a conversation. */
   it("is never started by a read", async () => {
     await enable();
@@ -65,6 +85,8 @@ describe("a conversation with one agent", () => {
     expect(ids.size).toBe(1);
     const conversations = await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId));
     expect(conversations.filter((task) => task.conversationAgentId !== null)).toHaveLength(1);
+    const starts = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.companyId, companyId));
+    expect(starts.filter(w => w.reason === "assigned").map(w => w.taskId)).toEqual([...ids]);
   });
 
   it("finds an agent by slug or by id, and refuses one that is neither", async () => {
