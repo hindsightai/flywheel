@@ -3,7 +3,7 @@ import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, lt, notIn
 import { alias } from "drizzle-orm/pg-core";
 import { agents, businessFunctions, inboxSubjects, requestThreadSources, requestThreads, documents, routineRuns, routines, runs, taskRelations, tasks, workProducts, type Executor } from "@hindsightai/db";
 import type { Actor, ActorKind, BlockedReasonParams, Task, TaskStatus, TaskSummary } from "@hindsightai/shared";
-import { deliveryOrigin, isDelivery, verifyReopen, workerChanged } from "./assignment-origin";
+import { deliveryOrigin, isDelivery, assignmentOwners, workerChanged } from "./assignment-origin";
 import { ConflictError } from "../errors";
 import { mailRecipient } from "./mail-recipient";
 import { toActor } from "../db/actors";
@@ -227,7 +227,8 @@ export async function updateTask(db: Executor, companyId: string, id: string, ch
       const origin = await deliveryOrigin(tx, companyId, id);
       if (isDelivery(origin)) {
         if (changed) throw new ConflictError("Keep the assignment worker and function. Delegate a child task for help.");
-        await verifyReopen(tx, current, origin);
+        const [owner] = await assignmentOwners(tx, current);
+        if (!owner || owner.reasons.length) throw new ConflictError("Check the assignment worker, function and conversation before reopening.", { reasons: owner?.reasons });
       }
     }
     if (changes.assigneeKind !== "agent" || !changes.assigneeId) return update(tx);

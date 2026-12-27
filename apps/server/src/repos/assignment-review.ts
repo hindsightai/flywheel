@@ -12,6 +12,11 @@ export const SPEC = "assignment-delivery-v1";
 export const REVIEW = "assignment-review-v1";
 const reserved = [SPEC, REVIEW];
 export const isDeliveryKey = (key:string | null | undefined) => key != null && reserved.includes(key);
+// Correlate only the staff IDs with the owner audit, never the review record.
+export const specifiedStaff = sql`select member.id from ${documents} d
+  join ${documentRevisions} v on v.id=d.current_revision_id and v.document_id=d.id
+  cross join lateral jsonb_array_elements_text(v.body::jsonb->'spec'->'agentIds') member(id)
+  where d.company_id=t.company_id and d.owner_kind='task' and d.owner_id=t.id and d.key=${SPEC}`;
 export const outsideDeliveryRecords = notInArray(documents.key, reserved);
 
 // One shape for the record the delivery service writes and the worker reads.
