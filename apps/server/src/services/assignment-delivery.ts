@@ -421,7 +421,10 @@ export async function applyWithin(tx: Executor, task: TaskRow, p: { companyId:st
     case "finish": throw new ConflictError("Finish through the task transaction.");
     case "read": {
       if (result.updated) await persist(REVIEW, result.updated);
-      if (!result.item) return { ...inventory, pendingTurns, pending: facts.pending, review: result.review, priorFindings: await priorFindings(tx, p.companyId, functionId) };
+      if (!result.item) {
+        const { phase, blocked, pending, review } = result;
+        return { ...inventory, pendingTurns, pending, phase: phase ?? null, blocked, review, priorFindings: await priorFindings(tx, p.companyId, functionId) };
+      }
       const item = inventory.items.find(i => i.workProductId === result.item!.workProductId)!;
       const revision = item.revisionId && await findRevisionById(tx, p.companyId, item.revisionId);
       if (!revision) throw new ConflictError("No saved item with that key.");
