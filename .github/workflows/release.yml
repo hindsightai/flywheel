@@ -39,15 +39,20 @@ jobs:
     timeout-minutes: 5
     outputs:
       version: ${{ steps.version.outputs.version }}
+      manifest: ${{ steps.prepare.outputs.manifest }}
     steps:
       - uses: actions/checkout@v4
       # A call from next.yml gives the version. The commit keeps the version that scripts/release.mjs wrote.
-      - if: inputs.version != ''
+      - id: prepare
+        if: inputs.version != ''
         env:
           NEXT_VERSION: ${{ inputs.version }}
           NEXT_NOTES: ${{ inputs.notes }}
         run: |
-          node -e 'const fs = require("fs"); const p = "packages/cli/package.json"; const j = JSON.parse(fs.readFileSync(p, "utf8")); j.version = process.env.NEXT_VERSION; j.releaseNotes = JSON.parse(process.env.NEXT_NOTES); fs.writeFileSync(p, JSON.stringify(j, null, 2) + "\n");'
+          prior="$(mktemp -d)"
+          archive="$(npm pack @hindsightai/flywheel@next --ignore-scripts --silent --pack-destination "$prior")"
+          tar -xzf "$prior/$archive" -C "$prior" package/package.json package/dist/migrations/meta/_journal.json
+          node scripts/next-release.mjs "$prior/package"
       # The tag and the package must name the same version. The release script writes both. The pattern is the one
       # in scripts/release.mjs.
       - id: version
@@ -149,10 +154,9 @@ jobs:
       # A call from next.yml gives the version. The commit keeps the version that scripts/release.mjs wrote.
       - if: inputs.version != ''
         env:
-          NEXT_VERSION: ${{ inputs.version }}
-          NEXT_NOTES: ${{ inputs.notes }}
+          NEXT_MANIFEST: ${{ needs.version.outputs.manifest }}
         run: |
-          node -e 'const fs = require("fs"); const p = "packages/cli/package.json"; const j = JSON.parse(fs.readFileSync(p, "utf8")); j.version = process.env.NEXT_VERSION; j.releaseNotes = JSON.parse(process.env.NEXT_NOTES); fs.writeFileSync(p, JSON.stringify(j, null, 2) + "\n");'
+          node -e 'const pkg = JSON.parse(process.env.NEXT_MANIFEST); require("fs").writeFileSync("packages/cli/package.json", JSON.stringify(pkg, null, 2) + "\n")'
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
