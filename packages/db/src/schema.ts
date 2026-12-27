@@ -5029,6 +5029,8 @@ export const workProducts = flywheel.table(
     /** The revision selected for delivery. Legacy selections can predate an attributable authorization. */
     deliveryAuthorization: jsonb("delivery_authorization").$type<{ revisionId: string | null; kind: "review" | "policy"; scope?: DeliveryScope; blocker?: string; interactionId: string | null; ruleId: string | null }>(),
     approvedRevisionId: uuid("approved_revision_id").references((): AnyPgColumn => documentRevisions.id, { onDelete: "set null" }),
+    firstDeliveredRevisionId: uuid("first_delivered_revision_id").references((): AnyPgColumn => documentRevisions.id),
+    firstDeliveredAt: tz("first_delivered_at"),
     source: text("source").notNull(),
     externalRef: text("external_ref"),
     createdByKind: actorKind("created_by_kind"),
@@ -5135,6 +5137,7 @@ const lookbackColumns = (archived = false) => ({
   retainedRevisionId: uuid("retained_revision_id").references(() => documentRevisions.id, { onDelete: archived ? "set null" : "no action" }),
   nextDeliveryAt: tz("next_delivery_at").notNull().defaultNow(),
   lastDeliveryError: text("last_delivery_error"),
+  completionDigest: text("completion_digest"),
 });
 
 export const workProductLookbacks = flywheel.table(
