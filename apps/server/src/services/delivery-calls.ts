@@ -2,7 +2,7 @@ import type { DeliveryScope, EvidenceDefinition } from "@hindsightai/shared";
 import { z } from "zod";
 import { isDeepStrictEqual } from "node:util";
 import { deliveryScopeForProduct } from "./delivery-scope";
-import { captureLookbackWithin } from "./work-product-lookbacks";
+import type { StageMoves } from "./stage-moves";
 import { recordDeliveryEvidence } from "./work-evidence";
 import { createHash } from "node:crypto";
 import { artifacts, assets, browserSessions, evidenceTypeVersions, pipelineStages, tasks, type Executor, documentRevisions, toolInvocations, workProducts, type Tx } from "@hindsightai/db";
@@ -17,6 +17,7 @@ import { deliveryAuthorization, type TaskHold } from "./rule-holds";
 import { graphOf, typeOf } from "./stage-graph";
 
 interface DeliveryProof {
+  companyId: string; workProductId: string;
   key: string; hash: string | null; scope: DeliveryScope; invocationId: string; revisionId: string;
 }
 type Claim = {
@@ -168,7 +169,7 @@ async function scopedClaim(tx: Tx, target: Target, args: Record<string, unknown>
   if (material === null) throw new ConflictError("The approved file is missing.");
   const key = sha256(JSON.stringify([work.id, revisionId, scope.planRevisionId, scope.policyId, scope.destination, scope.account, scope.operation]));
   const hash = binding?.assetArgument && !browser ? version.assetHash : sha256(material);
-  const proof = { key, hash, scope, invocationId: target.invocationId, revisionId };
+  const proof = { companyId: work.companyId, workProductId: work.id, key, hash, scope, invocationId: target.invocationId, revisionId };
   const outgoing: Record<string, unknown> = {};
   let browserDelivery: BrowserDelivery | undefined;
   if (browser) {
@@ -217,7 +218,7 @@ const remoteReceipt = z.object({
   contentSha256: z.string(), remoteReference: z.string().trim().min(1).max(1000),
   values: z.record(z.string(), z.union([z.string(), z.boolean(), z.number()])).optional(),
 });
-export async function verifyDeliveryResult(tx: Tx, proof: DeliveryProof, result: unknown, lookup = false) {
+export async function verifyDeliveryResult(tx: Tx, applyOutcome: StageMoves["applyOutcomeWithin"], proof: DeliveryProof, result: unknown, lookup = false) {
   const envelope = z.object({ structuredContent: z.unknown().optional(), isError: z.boolean().optional() }).safeParse(result);
   if (envelope.success && envelope.data.isError) return false;
   const receipt = remoteReceipt.safeParse(envelope.success ? envelope.data.structuredContent ?? result : result);
@@ -225,14 +226,16 @@ export async function verifyDeliveryResult(tx: Tx, proof: DeliveryProof, result:
   const r = receipt.data;
   if (r.operation !== proof.scope.operation || r.account !== proof.scope.account || r.destination !== proof.scope.destination ||
       r.contentSha256 !== proof.hash || ((lookup || r.operationKey !== undefined) && r.operationKey !== proof.key)) return false;
+  // Match dispatch lock order. Recheck the binding after acquiring both locks.
+  const work = await findWorkProduct(tx, proof.companyId, proof.workProductId, { lock: true });
+  if (!work) return false;
   const [claim] = await tx.select().from(toolInvocations).where(and(eq(toolInvocations.id, proof.invocationId), eq(toolInvocations.deliveryKey, proof.key))).for("update");
-  if (!claim?.deliveryWorkProductId || !claim.agentId || !isDeepStrictEqual(claim.deliveryScope, proof.scope)) return false;
+  if (claim?.deliveryWorkProductId !== work.id || claim.companyId !== work.companyId || !claim.agentId || !isDeepStrictEqual(claim.deliveryScope, proof.scope)) return false;
   if (claim.deliveryVerification) return claim.deliveryVerification.remoteReference === r.remoteReference;
   const now = new Date();
   if (!await recordDeliveryEvidence(tx, claim, proof.scope, r, now)) return false;
   await tx.update(toolInvocations).set({ deliveryVerification: { remoteReference: r.remoteReference, verifiedAt: now.toISOString() } }).where(eq(toolInvocations.id, claim.id));
-  const work = await findWorkProduct(tx, claim.companyId, claim.deliveryWorkProductId);
-  if (work) await captureLookbackWithin(tx, work);
+  await applyOutcome(tx, work, { kind: "verification", taskId: claim.taskId });
   return true;
 }
 

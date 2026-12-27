@@ -177,7 +177,7 @@ export function createStageMoves(deps: StageMoveDeps) {
 
   // Caller holds the product lock. Only the persisted outcome determines result eligibility.
   type OutcomeCause =
-    | { kind: "stage"; taskId: string | null }
+    | { kind: "stage" | "verification"; taskId: string | null }
     | { kind: "stop" }
     | { kind: "publication"; observationId: string; publicationTimePrecision?: "day" | "instant" | "observed_by" }
     | { kind: "publication"; revisionId: string };
@@ -194,10 +194,10 @@ export function createStageMoves(deps: StageMoveDeps) {
     if (!type.isDeliverable) return;
     const at = new Date(row.outcome.completedAt);
     const published = row.outcome.status === "published";
-    const taskId = cause.kind === "stage" ? cause.taskId : null;
+    const taskId = cause.kind === "publication" ? null : cause.taskId;
     if (published) {
       const { kind, ...source } = cause;
-      await recordFirstPublicationWithin(tx, work, at, kind === "stage" ? (taskId ? { taskId } : {}) : source);
+      await recordFirstPublicationWithin(tx, work, at, kind === "publication" ? source : (taskId ? { taskId } : {}));
     }
     await putResultCheckWithin(tx, deps.tasks, log, work, type, taskId, at, published);
   }
