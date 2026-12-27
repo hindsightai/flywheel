@@ -483,6 +483,7 @@ export function createStageMoves(deps: StageMoveDeps) {
     if (hasFile || type.deliverableMedia) throw new ConflictError("Use the file delivery workflow.");
     await tx.update(workProductsTable).set({ approvedRevisionId: revisionId, updatedAt: now() })
       .where(and(eq(workProductsTable.companyId, work.companyId), eq(workProductsTable.id, work.id)));
+    await refreshWorkMemoryWithin(tx, work.id);
   }
 
   async function releaseAssignmentItem(tx: Executor, task: TaskRow, by: RequestActor | null,
