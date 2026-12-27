@@ -544,6 +544,11 @@ it("reads the stored file even after the author changes the workspace copy", asy
         outputs: [{ key: "manual", title: "Manual", purpose: "Directions", completionCriteria: ["Opens offline"] }],
       },
     };
+    // An extensionless filename is not evidence of a supported content type.
+    await writeFile(join(dir, "txt"), "not a .txt file");
+    const bare = await lab.request("POST", "/api/v1/agents/me/assignment-delivery",
+      { ...save, path: "txt" }, boundAgent(key.token, owner.id));
+    expect((await bare.json()).error?.message).toBe("That kind of file cannot be uploaded here");
     const result = await call(save);
     expect((await call(save)).revisionId).toBe(result.revisionId);
     await call({ action: "request_delivery_review" });
