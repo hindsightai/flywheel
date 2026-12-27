@@ -1,3 +1,4 @@
+import { videoFixture } from "../support/media-fixture";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,7 +23,7 @@ beforeEach(async () => {
 const base = () => `/api/v1/companies/${companyId}`;
 
 /** Upload goes as multipart, like the browser sends it; `ctx.request` takes a JSON body, so this is direct. */
-async function upload(filename: string, contentType: string, bytes = "hello", fields: Record<string, string> = {}): Promise<Response> {
+async function upload(filename: string, contentType: string, bytes: string | Uint8Array<ArrayBuffer> = "hello", fields: Record<string, string> = {}): Promise<Response> {
   const form = new FormData();
   form.set("file", new File([bytes], filename, { type: contentType }));
   for (const [name, value] of Object.entries(fields)) form.set(name, value);
@@ -131,10 +132,15 @@ describe("uploads", () => {
  * Without `as` the content type list refuses an 18 MB mp4, whatever its size.
  */
 describe("deliverable uploads", () => {
+  it("rejects invalid media before inserting an asset", async () => {
+    const response = await upload("fake.mp4", "video/mp4", "not a movie", {as: "deliverable"});
+    expect(response.status).toBe(400);
+    expect(await ctx.db.select().from(assets)).toHaveLength(0);
+  });
   const EIGHTEEN_MB = 18 * 1024 * 1024;
 
   it("takes an 18 MB mp4 as a deliverable, and refuses the same file as an attachment", async () => {
-    const video = "v".repeat(EIGHTEEN_MB);
+    const video = videoFixture(EIGHTEEN_MB);
     const asDeliverable = await upload("short.mp4", "video/mp4", video, { as: "deliverable" });
     expect(asDeliverable.status).toBe(201);
     expect(await asDeliverable.json()).toMatchObject({ filename: "short.mp4", contentType: "video/mp4", byteSize: EIGHTEEN_MB });
@@ -146,7 +152,7 @@ describe("deliverable uploads", () => {
   });
 
   it("stores the digest of what it wrote, counting the bytes as they go past", async () => {
-    const video = "v".repeat(1024 * 1024);
+    const video = videoFixture(1024 * 1024);
     const asset = await (await upload("one.mp4", "video/mp4", video, { as: "deliverable" })).json();
     const [row] = await ctx.db.select().from(assets);
     expect(row?.byteSize).toBe(video.length);
@@ -184,19 +190,19 @@ describe("deliverable uploads", () => {
       expect((await over.json()).error.details).toMatchObject({ field: "file", maxBytes: 1024 * 1024 });
       expect(await ctx.db.select().from(assets)).toEqual([]);
 
-      const under = await upload("small.mp4", "video/mp4", "v".repeat(1000), { deliverableTypeId });
+      const under = await upload("small.mp4", "video/mp4", videoFixture(), { deliverableTypeId });
       expect(under.status).toBe(201);
     });
 
     /** Naming a type is asking for the deliverable treatment: the type is what the file is for. */
     it("lets a video through on the type alone, with no `as`", async () => {
       const deliverableTypeId = await typeWithLimit(null);
-      expect((await upload("short.mp4", "video/mp4", "v".repeat(1000), { deliverableTypeId })).status).toBe(201);
+      expect((await upload("short.mp4", "video/mp4", videoFixture(), { deliverableTypeId })).status).toBe(201);
     });
 
     it("leaves the deliverable ceiling in place when the type names no number", async () => {
       const deliverableTypeId = await typeWithLimit(null);
-      const res = await upload("short.mp4", "video/mp4", "v".repeat(EIGHTEEN_MB), { deliverableTypeId });
+      const res = await upload("short.mp4", "video/mp4", videoFixture(EIGHTEEN_MB), { deliverableTypeId });
       expect(res.status).toBe(201);
     });
 
@@ -211,7 +217,7 @@ describe("deliverable uploads", () => {
 /** A `<video>` element cannot seek without these. The scrub bar does nothing when the server answers no range. */
 describe("ranges", () => {
   const BODY = "0123456789abcdef";
-  const stored = async () => (await (await upload("clip.mp4", "video/mp4", BODY, { as: "deliverable" })).json()) as { id: string };
+  const stored = async () => (await (await upload("clip.txt", "text/plain", BODY, { as: "deliverable" })).json()) as { id: string };
   const get = (id: string, range?: string) => ctx.app.request(`/api/v1/assets/${id}/content`, range ? { headers: { range } } : undefined);
 
   it("says it takes ranges, and serves the whole file when none is asked for", async () => {
@@ -351,13 +357,13 @@ it("reads a video's bytes across replica directories and still serves older loca
     const legacy = createAttachmentService(a);
     const writer = createAttachmentService({ ...a, sharedAssetDir });
     const reader = createAttachmentService({ db: ctx.db, dataDir: join(root, "api-b"), sharedAssetDir });
-    const video = { filename: "clip.mp4", contentType: "video/mp4", bytes: Buffer.from("streamable-video"), by: null, as: "deliverable" as const };
+    const video = { filename: "clip.mp4", contentType: "video/mp4", bytes: videoFixture(), by: null, as: "deliverable" as const };
     const old = await legacy.upload(companyId, video);
     const item = await writer.upload(companyId, video);
     const [row] = await ctx.db.select().from(assets).where(eq(assets.id, item.id));
     expect(row).toMatchObject({ companyId, provider: "shared", sha256: createHash("sha256").update(video.bytes).digest("hex") });
     const part = await reader.openContent(item.id, "bytes=4-8");
-    expect(await new Response(part.stream).text()).toBe("amabl");
+    expect(Buffer.from(await new Response(part.stream).arrayBuffer())).toEqual(video.bytes.subarray(4,9));
     expect((await writer.content(old.id)).bytes).toEqual(video.bytes);
     await expect(reader.openContent(old.id)).rejects.toMatchObject({ status: 404 });
   } finally {
@@ -367,7 +373,7 @@ it("reads a video's bytes across replica directories and still serves older loca
 
 it("checks the reader's organization before serving a shared file or range", async () => {
   const other = await createCompany(ctx, { name: "Other", slug: "other" });
-  const media = { filename: "clip.mp4", contentType: "video/mp4", bytes: Buffer.from("video"), by: null, as: "deliverable" as const };
+  const media = { filename: "clip.mp4", contentType: "video/mp4", bytes: videoFixture(), by: null, as: "deliverable" as const };
   const own = await ctx.services.attachments.upload(companyId, media);
   const theirs = await ctx.services.attachments.upload(other.id, media);
   const role = vi.spyOn(ctx.slots.TENANCY, "role").mockImplementation(async (_user, org) => org.id === companyId ? "viewer" : null);
@@ -375,7 +381,7 @@ it("checks the reader's organization before serving a shared file or range", asy
     const range = { headers: { range: "bytes=0-1" } };
     const accepted = await ctx.app.request(own.url, range);
     expect(accepted.status).toBe(206);
-    expect(await accepted.text()).toBe("vi");
+    expect(Buffer.from(await accepted.arrayBuffer())).toEqual(media.bytes.subarray(0,2));
     expect((await ctx.app.request(theirs.url, range)).status).toBe(403);
   } finally { role.mockRestore(); }
 });

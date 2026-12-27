@@ -10,7 +10,7 @@ FROM node:22-bookworm-slim AS harnesses
 RUN npm install --prefix /opt/harness --no-fund --no-audit @openai/codex@0.172.0 @anthropic-ai/claude-code@2.1.218
 
 FROM node:22-bookworm-slim AS runtime
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tini procps git openssh-client libatomic1 libssl3 libgssapi-krb5-2 tzdata libreadline8 \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tini procps git openssh-client libatomic1 libssl3 libgssapi-krb5-2 tzdata libreadline8 bubblewrap util-linux ffmpeg poppler-utils python3 \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /opt/flywheel
 COPY release.tgz /tmp/release.tgz
@@ -30,7 +30,7 @@ CMD ["flywheel","start","--foreground"]
 FROM runtime AS all
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    caddy chromium chromium-sandbox xvfb openbox xdotool ffmpeg x11-utils x11vnc novnc websockify \
+    caddy chromium chromium-sandbox xvfb openbox xdotool x11-utils x11vnc novnc websockify \
     fonts-liberation fonts-noto-core fonts-noto-color-emoji librsvg2-bin xz-utils curl util-linux \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix

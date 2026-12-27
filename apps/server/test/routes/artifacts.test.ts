@@ -1,3 +1,4 @@
+import { fileFixture } from "../support/media-fixture";
 import { mkdtemp, readdir, mkdir, readFile, rename, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -83,7 +84,7 @@ describe("the artifact gallery", () => {
     const shared = companySharedDir({ instanceDir, companyId });
     const file = join(shared, "production", "guide.pdf");
     await mkdir(dirname(file), { recursive: true });
-    await writeFile(file, Buffer.from("%PDF-1.6\nnot really a pdf\n%%EOF"));
+    await writeFile(file, fileFixture("guide.pdf"));
 
     const handed = await ctx.request("POST", `/api/v1/agents/me/artifacts`, { title: "The field guide", path: file }, boundAgent(agent.apiKey.token, run.id));
     expect(handed.status).toBe(201);
@@ -102,7 +103,7 @@ describe("the artifact gallery", () => {
     const run = await startRun(ctx, companyId, agent.id, task.id);
     const own = agentWorkDir({ instanceDir, companyId, taskId: task.id });
     await mkdir(own, { recursive: true });
-    await writeFile(join(own, "out.pdf"), Buffer.from("%PDF-1.6"));
+    await writeFile(join(own, "out.pdf"), fileFixture("out.pdf"));
 
     expect((await ctx.request("POST", `/api/v1/agents/me/artifacts`, { title: "Mine", path: "out.pdf" }, boundAgent(agent.apiKey.token, run.id))).status).toBe(201);
     const out = await ctx.request("POST", `/api/v1/agents/me/artifacts`, { title: "Not mine", path: "../../../../etc/passwd" }, boundAgent(agent.apiKey.token, run.id));
@@ -121,7 +122,7 @@ describe("the artifact gallery", () => {
     const as = boundAgent(agent.apiKey.token, run.id);
     const own = agentWorkDir({ instanceDir, companyId, taskId: task!.id });
     await mkdir(own, { recursive: true });
-    await writeFile(join(own, "draft-3.mp4"), Buffer.from("old"));
+    await writeFile(join(own, "draft-3.mp4"), fileFixture("draft-3.mp4"));
     await writeFile(join(own, "draft-8.mp4"), Buffer.from("new"));
     await writeFile(join(own, "notes.txt"), Buffer.from("notes"));
     expect((await ctx.request("POST", `/api/v1/agents/me/artifacts`, { title: "Draft 3", path: "draft-3.mp4" }, as)).status).toBe(201);

@@ -275,7 +275,7 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
     responses:{200:{description:"Delivery receipt",content:{"application/json":{schema:z.record(z.string(),z.unknown())}}}}}),async c=>{
     const p=requireRun(await requireAgentPrincipal(deps.principal,c));
     await deps.trust.assertInsideBoundary(p,{taskId:p.taskId});
-    return c.json(await deps.agentApi.assignmentDelivery(p,c.req.valid("json")),200);
+    return c.json(await deps.agentApi.assignmentDelivery(p,c.req.valid("json"), c.req.raw.signal),200);
   });
   app.openapi(writeDeliverableRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
@@ -324,7 +324,7 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
   });
   app.openapi(handOverRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
-    return c.json(await deps.agentApi.handOver(p, c.req.valid("json")), 201);
+    return c.json(await deps.agentApi.handOver(p, c.req.valid("json"), c.req.raw.signal), 201);
   });
   app.openapi(requestChangesRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
