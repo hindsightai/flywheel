@@ -220,3 +220,19 @@ describe("the size of the tool definitions of a run", () => {
     expect(toolDefinitionChars([])).toBeGreaterThan(0);
   });
 });
+
+it("retries a rejected lookback but sends no requests after the first success", async () => {
+  const answers: Record<string, unknown> = {};
+  const { impl, calls } = recordingFetch(answers);
+  const client = await connect(impl);
+  const complete = () => client.callTool({ name: "flywheel_complete_lookback", arguments: { disposition: "no_finding" } });
+  try {
+    expect((await complete()).isError).toBe(true);
+    answers["POST /api/v1/agents/me/lookback/complete"] = { ok: true };
+    expect((await complete()).isError).toBeFalsy();
+    expect((await complete()).isError).toBe(true);
+    expect(calls).toHaveLength(2);
+  } finally {
+    await client.close();
+  }
+});
