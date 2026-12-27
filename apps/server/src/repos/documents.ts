@@ -1,4 +1,3 @@
-import { ConflictError } from "../errors";
 import { directionAccountsForWrite } from "./direction-accounts";
 import { refreshWorkMemoryWithin } from "../services/work-product-memory";
 import { WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsightai/shared";
