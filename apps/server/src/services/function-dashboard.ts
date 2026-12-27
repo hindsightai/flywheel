@@ -314,7 +314,7 @@ export async function readDashboardLifecycle(db: Executor, companyId: string, id
     delivery = {
       identifier: task.identifier, title: task.title,
       ...(followUp && followUp.userId===viewer?.userId && {followUpThread:followUp.thread===task.id ? null : followUp.thread}),
-      phase: task.status === "blocked" ? (progressing ? "working" : "blocked") :
+      phase: phase === "missingDisposition" ? phase : task.status === "blocked" ? (progressing ? "working" : "blocked") :
         phase ?? (task.status === "todo" ? "queued" : "working"),
       outputs: [
         ...(spec?.outputs ?? []).map(({ key, title }) => ({

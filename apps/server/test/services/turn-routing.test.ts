@@ -1,3 +1,4 @@
+import * as turnRepo from "../../src/repos/assignment-replies";
 import { SYSTEM_ACTOR } from "@hindsightai/shared";
 import { afterEach, expect, it, vi } from "vitest";
 import { eq, sql } from "drizzle-orm";
@@ -351,4 +352,32 @@ it("crosses from Inbox to a direct answer then back before resuming the amended 
   await lab.runtime.drain();
   await x.tick();
   expect(await x.starts()).toHaveLength(2);
+});
+
+it("surfaces an answer missing its disposition without asking for a duplicate", async () => {
+  const x = await setup(), turn = await x.post();
+  await x.clear(x.t);
+  await lab.db.insert(taskComments).values({companyId:x.id,id:newId(),taskId:x.t,authorKind:"agent",
+    authorId:x.agent,body:"Answered without a decision.",replyTo:turn,mailKind:"final"});
+  await lab.services.mail.recoverReplies(new Date(Date.now()+360000));
+  expect(await x.pending(x.t)).toHaveLength(0);
+  const home = await readDashboardLifecycle(lab.db,x.id,x.team.businessFunctionId);
+  expect(home.delivery?.phase).toBe("missingDisposition");
+  await expect(lab.db.transaction(tx=>lab.services.tasks.doneWithin(tx,x.id,x.a,"Ready",x.user)))
+    .rejects.toThrow(/reply.*decision/i);
+});
+
+it("loads one ordered set per assignment when both channels need recovery", async () => {
+  const x = await setup();
+  await x.post();
+  await x.direct();
+  await x.clear(x.t);
+  await x.clear(x.a);
+  const facts = vi.spyOn(turnRepo, "loadTurnFacts");
+  try {
+    await lab.services.mail.recoverReplies(new Date(Date.now()+360000));
+    expect(await x.pending(x.t)).toHaveLength(1);
+    expect(await x.pending(x.a)).toHaveLength(0);
+    expect(facts).toHaveBeenCalledTimes(1);
+  } finally { facts.mockRestore(); }
 });

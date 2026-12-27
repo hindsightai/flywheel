@@ -35,6 +35,7 @@ type Facts = {
   current: Snapshot;
   spec: DeliverySpecV1 | null;
   pending: number;
+  missingDisposition?: boolean;
   frozen?: DeliverySpecV1 | null;
   scoped?: string[] | undefined;
   priorSpec?: SpecRecord | undefined;
@@ -62,7 +63,7 @@ function references(snapshot: Snapshot) {
     .map(i => [i.key, i.workProductId, i.revisionId, i.sha256]));
 }
 
-export function deliveryState({ previous, current, pending, frozen, spec }: Facts) {
+export function deliveryState({ previous, current, pending, missingDisposition, frozen, spec }: Facts) {
   const changed = previous && (previous.direction !== current.direction ||
     (previous.status === "accepted" && previous.snapshot !== current.snapshot) ||
     (previous.status === "reviewing" && (references(previous) !== references(current) ||
@@ -70,9 +71,10 @@ export function deliveryState({ previous, current, pending, frozen, spec }: Fact
   const review = changed ? null : previous;
   const phase = review?.status;
   return {
-    review: pending ? null : review, phase: pending ? "responding" as const : phase, generation: previous?.generation ?? 0, pending,
+    review: pending ? null : review, phase: missingDisposition ? "missingDisposition" as const : pending ? "responding" as const : phase, generation: previous?.generation ?? 0, pending,
     duty: phase === "reviewing" || phase === "accepted" ? "deliveryReview" as const : "owner" as const,
-    blocked: pending ? "Respond to the pending user direction before delivery." :
+    blocked: missingDisposition ? "A reply has no recorded decision. Check the task history before continuing." :
+      pending ? "Respond to the pending user direction before delivery." :
       changed ? "Delivery changed. Request a fresh review." :
       phase !== "accepted" ? "Delivery review is required before closing." : null,
   };
@@ -119,8 +121,9 @@ export function projectTurns(sources: Turn[], history: Event[], attempt?: Event 
   const notice = Math.max(0,...prefix.map(t=>Number(t.notice)));
   const recovery = prefix.find(t=>!t.notice && t.at>notice);
   const ids = prefix.map(t=>t.id);
-  return {head, pending:pending.length,
-    disposition: (id:string) => settled.get(id), recovery, exhausted:!!head?.notice,
+  const missingDisposition = !!head?.final && !head.approval && head.kind !== "reviewed_question";
+  return {head, missingDisposition, pending:pending.length,
+    disposition: (id:string) => settled.get(id), recovery, exhausted:!!head?.notice && !missingDisposition,
     actionable:(channel:string)=>head?.thread===channel ? ids : []};
 }
 
