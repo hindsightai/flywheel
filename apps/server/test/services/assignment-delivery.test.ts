@@ -228,23 +228,36 @@ it("starts with zero products and resumes from the saved delivery after reopenin
     const spec = { version: 1, recipient: "Technician", outcome: "Find site", intendedUse: "On arrival", outputs };
     const setup = { action: "set_delivery_spec", spec, operationId: newId(), baseRevisionId: null, reason: "Initial" };
     expect((await send({ ...setup, spec: { ...spec, outputs: [outputs[0], outputs[0]] } })).status).toBe(400);
-    const plan = await call(setup);
-    expect((await call(setup)).revisionId).toBe(plan.revisionId);
+    const draftSpec = { ...setup, operationId: newId(),
+      spec: { ...spec, outputs: outputs.map(o => o.key === "map" ? { ...o, title: "Draft route" } : o) } };
+    const draft = await call(draftSpec);
+    const firstWrite = { action: "save_work_product", key: "map", title: "Draft route",
+      note: "Draft", body: "Entrance unknown", baseRevisionId: null, operationId: newId() };
+    const first = await call(firstWrite);
+    const revised = { ...setup, baseRevisionId: draft.revisionId };
+    const plan = await call(revised);
+    expect((await call(revised)).revisionId).toBe(plan.revisionId);
     const save = {
       action: "save_work_product",
       key: "map",
       title: "map",
       operationId: newId(),
-      baseRevisionId: null,
+      baseRevisionId: first.revisionId,
       note: "Ready",
       body: "Enter north.",
     };
     const [a, b] = await Promise.all([call(save), call(save)]);
     expect(a.revisionId).toBe(b.revisionId);
+    // The original key and title can become valid again. Replaying an older operation must remain read-only.
+    const back = await call({ ...draftSpec, operationId: newId(), baseRevisionId: plan.revisionId });
+    expect((await call(firstWrite)).revisionId).toBe(first.revisionId);
+    expect(await lab.services.workProducts.get(id, a.workProductId)).toMatchObject({
+      title: save.title, deliverable: { title: save.title, body: save.body },
+    });
     const source = await lab.services.documents.create(id,
       { ownerKind: "task", ownerId: task!.id, title: "Source", key: "source", body: "North gate" },
       { kind: "user", id: lab.operator.id });
-    const changed = await call({ ...setup, operationId: newId(), baseRevisionId: plan.revisionId,
+    const changed = await call({ ...setup, operationId: newId(), baseRevisionId: back.revisionId,
       spec: { ...spec, outputs: outputs.map(output => ({ ...output, sourceRevisionIds: [source.currentRevision.id] })) } });
     expect((await send(save)).status).toBe(409);
     const original = await call({ ...setup, operationId: newId(), baseRevisionId: changed.revisionId });
@@ -259,7 +272,7 @@ it("starts with zero products and resumes from the saved delivery after reopenin
     expect((await dashboard()).delivery?.outputs.map((o) => o.workProductId)).toEqual([a.workProductId, null]);
     const handoff = { action: "request_delivery_review" };
     expect((await send(handoff)).status).toBe(409);
-    const other = await call({ ...save, key: "checklist", title: "checklist", body: "Bring boots.", operationId: newId() });
+    const other = await call({ ...save, baseRevisionId: null, key: "checklist", title: "checklist", body: "Bring boots.", operationId: newId() });
     expect(other.workProductId).not.toBe(a.workProductId);
     expect((await call({ action: "read_delivery" })).items).toHaveLength(2);
     const consumed = vi.spyOn(lab.services.wakes, "enqueue").mockResolvedValueOnce({ kind: "duplicate" });
@@ -318,6 +331,7 @@ it("starts with zero products and resumes from the saved delivery after reopenin
     await finish();
     expect((await dashboard()).delivery).toBeUndefined();
     const published = await lab.services.workProducts.list(id, { library: true, limit: 10 });
+    expect(published.items.find(i => i.id === a.workProductId)).toMatchObject({ title: save.title, preview: { title: save.title } });
     expect(published.items.map((i) => i.id).sort()).toEqual([a.workProductId, other.workProductId].sort());
     expect((await lab.services.tasks.get(id, task!.id)).results?.map((i) => i.id).sort()).toEqual(
       [a.workProductId, other.workProductId].sort(),
