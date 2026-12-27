@@ -231,7 +231,7 @@ export async function takeBackup(paths: InstancePaths, config: InstanceConfig, v
  * `cpSync` keeps the mode of each file, but gives each directory the default mode. Postgres refuses a data directory
  * that others can read, so each directory gets the mode of its source.
  */
-function copyDirectory(from: string, to: string): void {
+export function copyDirectory(from: string, to: string): void {
   cpSync(from, to, { recursive: true, verbatimSymlinks: true });
   const keepModes = (src: string, dest: string) => {
     const info = lstatSync(src);
