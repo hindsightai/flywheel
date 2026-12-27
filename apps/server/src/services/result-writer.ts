@@ -55,8 +55,7 @@ export async function resolveProducer(tx: Executor, products: Pick<WorkProductSe
   taskId: string, functionId: string, typeId: string, key: string, title: string) {
   const prior = await resultForWrite(tx, p.companyId, taskId, key);
   if (prior) {
-    if (prior.typeId !== typeId || prior.businessFunctionId !== functionId || prior.stopReason || prior.finalPolicyId ||
-        (prior.closedAt && prior.title !== title)) throw new ConflictError("This work product is no longer editable here.");
+    if (prior.typeId !== typeId || prior.businessFunctionId !== functionId || prior.stopReason || prior.finalPolicyId) throw new ConflictError("This work product is no longer editable here.");
     return prior;
   }
   return (await products.createWithin(tx, { companyId: p.companyId, functionId, typeId, title,
@@ -64,7 +63,8 @@ export async function resolveProducer(tx: Executor, products: Pick<WorkProductSe
     createdByTaskId: taskId, resultKey: key, task: null, scheduled: null })).workProduct;
 }
 
-export async function validateResultWrite(tx: Executor, p: Writer, locked: WorkProductRow, key: string | undefined, textOnly: boolean) {
+export async function validateResultWrite(tx: Executor, p: Writer, locked: WorkProductRow,
+  { key, title, textOnly }: { key: string | undefined; title: string | undefined; textOnly: boolean }) {
   const binding = await scopedProducer(tx, p, locked);
   const correction = !!locked.closedAt && binding?.mode === "assignment";
   if (binding?.mode === "stage") {
@@ -96,7 +96,9 @@ export async function validateResultWrite(tx: Executor, p: Writer, locked: WorkP
         throw new ConflictError("This finished revision requires its original delivery workflow.");
     }
   }
-  return { binding, correction };
+  // Only an authorized assignment revision can change a result name with its content.
+  const rename = binding?.mode === "assignment" && title && title !== locked.title ? title : undefined;
+  return { binding, correction, rename };
 }
 
 // A workspace path describes transport. A correction cannot replace an

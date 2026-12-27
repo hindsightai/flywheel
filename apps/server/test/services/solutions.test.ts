@@ -2275,7 +2275,7 @@ it("a specialist saves independent results on a delegated task and completion pi
     await reviewer.send(accept);
     await reviewer.end();
     const first = saved[0]!;
-    const correction = { workProductId: first.id, baseRevisionId: first.approvedRevisionId,
+    const correction = { workProductId: first.id, title: "Two entrances", baseRevisionId: first.approvedRevisionId,
       operationId: newId(), body: "Check both gates.", note: "Include the second entrance." };
     const revise = (key: Record<string, string>) => lab.request("PUT", "/api/v1/agents/me/deliverable", correction, key);
     const rejected = await revise(headers);
@@ -2286,7 +2286,9 @@ it("a specialist saves independent results on a delegated task and completion pi
     const correctionHeaders = boundAgent(author.apiKey.token, (await startRun(lab, company.id, author.id, job.id)).id);
     const corrected = await revise(correctionHeaders);
     expect(corrected.status, await corrected.clone().text()).toBe(200);
-    const version = (await corrected.json()).bodyRevisionId;
+    const updatedResult = await corrected.json();
+    expect(updatedResult).toMatchObject({ workProductTitle: correction.title, deliverable: { title: correction.title } });
+    const version = updatedResult.bodyRevisionId;
     expect(version).not.toBe(first.approvedRevisionId);
     expect((await revise(correctionHeaders)).status).toBe(200);
     const reader = await startRun(lab, company.id, lead, parentId);
@@ -2329,7 +2331,7 @@ it("a specialist saves independent results on a delegated task and completion pi
     const links = await receiptsForThread();
     expect(links).toHaveLength(1);
     expect(links[0]).toHaveLength(2);
-    expect(links[0]).toContainEqual(expect.objectContaining({ workProductId: first.id, revisionId: version }));
+    expect(links[0]).toContainEqual(expect.objectContaining({ workProductId: first.id, revisionId: version, title: correction.title }));
     await lab.services.tasks.patch(company.id, job.id, {status:"todo", parentTaskId:null, returnMode:"record"}, actor);
     await lab.services.tasks.patch(company.id, job.id, {status:"in_progress"}, actor);
     expect((await dashboard()).delivery?.identifier).toBe(job.identifier);
@@ -2339,7 +2341,9 @@ it("a specialist saves independent results on a delegated task and completion pi
     const children = (await edit.send({action:"read_delivery"})).items;
     const outputs = children.map((i: {key:string; title:string}) => ({key:i.key,title:i.title,purpose:"Field use",completionCriteria:["Both exits"]}));
     const key = children.find((i: {workProductId:string}) => i.workProductId === first.id).key;
-    await edit.send({action:"save_work_product",key,title:first.title,baseRevisionId:version,operationId:newId(),
+    const retitled = "North and south exits";
+    outputs.find((o: { key: string }) => o.key === key).title = retitled;
+    await edit.send({action:"save_work_product",key,title:retitled,baseRevisionId:version,operationId:newId(),
       initialSpec:{...spec,agentIds:[],outputs},body:"Use the north and south exits.",note:"Name exits."});
     await edit.send(request);
     await edit.end();
@@ -2352,7 +2356,7 @@ it("a specialist saves independent results on a delegated task and completion pi
     const updatedLinks = await receiptsForThread();
     expect(updatedLinks).toHaveLength(2);
     expect(updatedLinks).toContainEqual(links[0]);
-    expect(updatedLinks).toContainEqual([expect.objectContaining({workProductId:first.id,revisionId:expect.not.stringMatching(version)})]);
+    expect(updatedLinks).toContainEqual([expect.objectContaining({workProductId:first.id,title:retitled,revisionId:expect.not.stringMatching(version)})]);
     expect((await lab.services.tasks.get(company.id,parentId)).status).toBe("done");
   } finally { await lab.close(); }
 });

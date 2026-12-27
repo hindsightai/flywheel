@@ -396,14 +396,16 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
    * document, with the title given, else the work product's title.
    */
   async function writeDeliverableWithin(tx: Executor, p: BoundAgent, workProduct: { id: string },
-    input: WritePreconditions & { title?: string | undefined; body?: string | undefined; note: string; sameFile?: boolean | undefined; declared?: { key: string; title: string; sourceRevisionIds: string[] } },
+    input: WritePreconditions & { title?: string | undefined; body?: string | undefined; note: string; sameFile?: boolean | undefined; declared?: { key: string; sourceRevisionIds: string[] } },
     handover?: { title: string; taskId: string | null; documentId?: string | undefined;
       file?: { path: string; sha256: string; kind: Artifact["kind"]; commit(tx: Executor): Promise<{ id: string }>; namesHash: boolean } }) {
     await authorizeMutation(tx, p, { companyId: p.companyId, taskIds: [handover?.taskId], productIds: [workProduct.id] });
     const locked = await findWorkProduct(tx, p.companyId, workProduct.id, { lock: true });
     if (!locked) throw new NotFoundError("Work product not found");
     await assertItsTeam(p, locked.businessFunctionId, tx);
-    const { binding, correction } = await validateResultWrite(tx, p, locked, input.declared?.key, !!input.body?.trim() && !handover);
+    const { binding, correction, rename } = await validateResultWrite(tx, p, locked, {
+      key: input.declared?.key, title: input.title?.trim(), textOnly: !!input.body?.trim() && !handover,
+    });
     if (binding && handover && handover.taskId !== binding.taskId)
       throw new ConflictError("Hand over this result from its producer task.");
     if (binding?.mode !== "assignment") await assertMay(p, locked, "writes its deliverable", tx);
@@ -455,8 +457,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       { kind: "agent", id: p.agentId, runId: p.runId },
       { taskId: p.taskId, sourceRevisionIds: input.declared?.sourceRevisionIds, baseRevisionId: input.baseRevisionId, directionAccounts: input.directionAccounts, sourceTrust: stamp ?? undefined, ...(file && artifact ? { mediaArtifactId: artifact.id } : {}), sameFile: input.sameFile });
     // Rename only on a new revision. An operation replay returns above without changing the product.
-    if (input.declared && locked.title !== input.declared.title)
-      await tx.update(workProducts).set({ title: input.declared.title }).where(eq(workProducts.id, locked.id));
+    if (rename) await tx.update(workProducts).set({ title: rename }).where(eq(workProducts.id, locked.id));
     if (artifact && !file) await tx.insert(artifacts).values({ ...artifact, kind: "document", documentId: row.id });
     const receipt = { documentId: row.id, revisionId: row.currentRevisionId!, agentId: p.agentId, operationId: input.operationId, fingerprint, artifactId };
     await tx.insert(documentWriteOperations).values(receipt);
