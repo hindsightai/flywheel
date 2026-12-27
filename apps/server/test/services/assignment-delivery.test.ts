@@ -351,14 +351,12 @@ it("starts with zero products and resumes from the saved delivery after reopenin
       expect(JSON.stringify(evidence.facts)).toContain(approve.assessment);
     }
     expect(await finish()).toBe(false);
-    // Two lookbacks can ask for changes on one completed set. A late
-    // reopen must not demote the author already addressing the first.
+    // A second correction request must not demote the author already working on the first.
     await finishRun(lab, reviewer.id);
     await lab.services.tasks.patch(id, task!.id, { status: "todo" }, by);
     const writer = await startRun(lab, id, by.id, task!.id);
     const peer = await startRun(lab, id, by.id, cases[0]!.leadTaskId!);
-    await lab.services.tasks.patch(id, task!.id, { status: "todo" }, { ...by, runId: peer.id });
-    expect((await lab.services.tasks.get(id, task!.id)).status).toBe("in_progress");
+    await lab.services.tasks.patch(id, task!.id, { status: "todo" }, { ...by, runId: peer.id });    expect((await lab.services.tasks.get(id, task!.id)).status).toBe("in_progress");
     expect(await executionForTask(lab.db, id, task!.id)).toMatchObject({ phase: "owner" });
     const dir = ensureAgentWorkDir({ instanceDir, companyId: id, taskId: task!.id });
     // Both items cite a refreshed source. Only the map changes for the recipient.
@@ -392,6 +390,10 @@ it("starts with zero products and resumes from the saved delivery after reopenin
     await call({ ...approve, evidenceRefresh: [evidence] }, check.id);
     await finish();
     expect(await pin()).toBe(corrected.revisionId);
+    const firstCase = cases.find(c => c.workProductId === a.workProductId)!;
+    const afterCorrection = await lookbackEvidence(lab.db, firstCase);
+    expect(JSON.stringify(afterCorrection.facts)).toContain("Later correction");
+    expect(afterCorrection.sourceRefs).toEqual(expect.arrayContaining(["revision:" + a.revisionId, "revision:" + corrected.revisionId]));
     const [checklist] = await lab.db.select().from(workProducts).where(eq(workProducts.id, other.workProductId));
     expect(checklist!.approvedRevisionId).toBe(refreshed.revisionId);
     expect((await lab.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.companyId, id))).map(x => x.leadTaskId).sort())
