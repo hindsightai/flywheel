@@ -464,6 +464,34 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     return receipt;
   }
 
+  async function readWorkspaceFile(p: BoundAgent, path: string, attach = false) {
+    const { instanceDir } = deps.config;
+    const full = resolveHandoverPath({ instanceDir, companyId: p.companyId, taskId: p.taskId, path });
+    if (!full) throw new ValidationError(`A file you ${attach ? "attach" : "hand over"} must be in your own working directory or the organization's shared directory`,
+      { fields: [{ path: "path", message: "outside the directories this run may read" }] });
+    const filename = basename(full);
+    const extension = filename.includes(".") ? filename.split(".").pop()!.toLowerCase() : "";
+    const contentType = CONTENT_TYPE_BY_EXTENSION[extension] ?? "application/octet-stream";
+    const as = attach && contentType === "image/svg+xml" ? "attachment" : "deliverable";
+    const bytes = await readHandoverBytes(instanceDir, p, full, { maxBytes: as === "attachment" ? MAX_ASSET_BYTES : MAX_DELIVERABLE_BYTES });
+    if (!bytes) throw new NotFoundError("There is no file at that path", { path });
+    return { filename, contentType, as, bytes } as const;
+  }
+
+  async function stageWorkspaceFile(p: BoundAgent, path: string, target?: DeliverableTypeRow | "attachment") {
+    const type = target === "attachment" ? null : target;
+    const source = await readWorkspaceFile(p, path, target === "attachment");
+    const { filename, contentType, bytes } = source;
+    const required = type?.deliverableMedia;
+    if (required && required !== "file" && !contentType.startsWith(required + "/"))
+      throw new ValidationError(`This work product requires a ${required} file.`, { field: "path", contentType });
+    const staged = await deps.attachments.stageUpload(p.companyId, {
+      ...source, by: { kind: "agent", id: p.agentId }, deliverableTypeId: type?.id ?? null,
+    });
+    return { ...staged, path, filename, kind: artifactKindFor(contentType),
+      namesHash: !!type?.fields.some(f => f.name === "sha256"), asText: () => correctionText(filename, bytes) };
+  }
+
   /** Inside a delivery stage hand_over transfers an immutable copy. Earlier handovers supply material for review. */
   async function handOverSelected(p: BoundAgent, input: HandOverInput, taskId: string | null, workProductId: string) {
     const product = await findWorkProduct(db, p.companyId, workProductId);
@@ -475,10 +503,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     await assertMay(p, product, "hands over the selected delivery revision");
     let checksum: string | null = null;
     if (input.path) {
-      const file = resolveHandoverPath({ instanceDir: deps.config.instanceDir, companyId: p.companyId, taskId: p.taskId, path: input.path });
-      if (!file) throw new ValidationError("Choose a file in this run's workspace.");
-      const bytes = await readHandoverBytes(deps.config.instanceDir, p, file);
-      if (!bytes) throw new NotFoundError("There is no file at that path");
+      const { bytes } = await readWorkspaceFile(p, input.path);
       checksum = createHash("sha256").update(bytes).digest("hex");
     }
     const id = await mutationTransaction(db, async tx => {
@@ -538,25 +563,13 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     const workProduct = await findWorkProduct(db, p.companyId, workProductId);
     if (!workProduct) throw new NotFoundError("Work product not found", { field: "workProductId", workProductId });
     await assertMay(p, workProduct, "hands over the file of its deliverable");
-    const full = resolveHandoverPath({ instanceDir: deps.config.instanceDir, companyId: p.companyId, taskId: p.taskId, path: input.path });
-    if (!full) throw new ValidationError("A file you hand over must be in your own working directory or the organization's shared directory", { fields: [{ path: "path", message: "outside the directories this run may read" }] });
-    const bytes = await readHandoverBytes(deps.config.instanceDir, p, full);
-    if (!bytes) throw new NotFoundError("There is no file at that path", { path: input.path });
-    const filename = basename(full);
-    const extension = filename.includes(".") ? (filename.split(".").pop() ?? "").toLowerCase() : "";
-    const contentType = CONTENT_TYPE_BY_EXTENSION[extension] ?? "application/octet-stream";
-    const kind = artifactKindFor(contentType);
     const type = await findDeliverableType(db, p.companyId, workProduct.typeId);
-    const required = type?.deliverableMedia;
-    if (required && required !== "file" && !contentType.startsWith(`${required}/`)) {
-      throw new ValidationError(`This work product requires a ${required} file.`, { field: "path", contentType });
-    }
-    const staged = await deps.attachments.stageUpload(p.companyId, { filename, contentType, bytes, by: { kind: "agent", id: p.agentId }, as: "deliverable", deliverableTypeId: workProduct.typeId });
+    if (!type) throw new NotFoundError("Deliverable type not found");
+    const staged = await stageWorkspaceFile(p, input.path, type);
     try {
       const receipt = await mutationTransaction(db, tx => writeDeliverableWithin(tx, p, workProduct,
-        { baseRevisionId: input.baseRevisionId, operationId: input.operationId, directionAccounts: input.directionAccounts, body: input.text, note: input.note?.trim() || `Handed over the file ${filename}` },
-        { title: input.title, taskId, file: { path: input.path!, kind, sha256: staged.sha256, commit: staged.commit,
-          namesHash: (type?.fields ?? []).some(field => field.name === "sha256") } }));
+        { baseRevisionId: input.baseRevisionId, operationId: input.operationId, directionAccounts: input.directionAccounts, body: input.text, note: input.note?.trim() || `Handed over the file ${staged.filename}` },
+        { title: input.title, taskId, file: staged }));
       return await deps.artifacts.get(p.companyId, receipt.artifactId!);
     } finally {
       await staged.discardUnused();
@@ -616,29 +629,9 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     if (!original?.businessFunctionId || original.assigneeId !== p.agentId)
       throw new ForbiddenError("Only the assignment owner can deliver.");
     const functionId = original.businessFunctionId;
-    const by = { kind: "agent" as const, id: p.agentId, runId: p.runId };
     const company = await findCompanyById(db, p.companyId);
-    const prepare = async (path: string) => {
-      const full = resolveHandoverPath({ instanceDir: deps.config.instanceDir, companyId: p.companyId, taskId, path });
-      if (!full) throw new ValidationError("Choose a file in this assignment's workspace.");
-      const bytes = await readHandoverBytes(deps.config.instanceDir, p, full);
-      if (!bytes) throw new NotFoundError("No file at that path");
-      const filename = basename(full);
-      const contentType = CONTENT_TYPE_BY_EXTENSION[filename.split(".").pop()!.toLowerCase()] ?? "application/octet-stream";
-      const type = await assignmentType(db, p.companyId, functionId);
-      if (type.deliverableMedia && type.deliverableMedia !== "file" && !contentType.startsWith(type.deliverableMedia + "/"))
-        throw new ValidationError("Wrong file type for this assignment.");
-      const staged = await deps.attachments.stageUpload(p.companyId, {
-        filename,
-        bytes,
-        contentType,
-        by,
-        as: "deliverable",
-        deliverableTypeId: type.id,
-      });
-      return { ...staged, path, asText: () => correctionText(filename, bytes), kind: artifactKindFor(contentType), namesHash: type.fields.some((f) => f.name === "sha256") };
-    };
-    const file = input.action === "save_work_product" && input.path ? await prepare(input.path) : null;
+    const file = input.action === "save_work_product" && input.path
+      ? await stageWorkspaceFile(p, input.path, await assignmentType(db, p.companyId, functionId)) : null;
     try {
       return await mutationTransaction(db, async (tx) => {
         await authorizeMutation(tx, p, { companyId: p.companyId, functionIds: [functionId], taskIds: [taskId] });
@@ -949,20 +942,12 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         return deps.artifacts.create(p.companyId, { kind: "text", title: input.title, assetId: null, documentId: null, body: input.body, taskId, workProductId }, by);
       }
 
-      const full = resolveHandoverPath({ instanceDir: deps.config.instanceDir, companyId: p.companyId, taskId: p.taskId, path: input.path ?? "" });
-      // Its own words, never a server path: the agent learns the rule and not the filesystem.
-      if (!full) throw new ValidationError("A file you hand over must be in your own working directory or the organization's shared directory", { fields: [{ path: "path", message: "outside the directories this run may read" }] });
-      const bytes = await readHandoverBytes(deps.config.instanceDir, p, full);
-      if (!bytes) throw new NotFoundError("There is no file at that path", { path: input.path ?? "" });
-      const filename = basename(full);
-      const extension = filename.includes(".") ? (filename.split(".").pop() ?? "").toLowerCase() : "";
-      const contentType = CONTENT_TYPE_BY_EXTENSION[extension] ?? "application/octet-stream";
-      const staged = await deps.attachments.stageUpload(p.companyId, { filename, contentType, bytes, by: { kind: "agent", id: p.agentId }, as: "deliverable" });
+      const staged = await stageWorkspaceFile(p, input.path ?? "");
       try {
         const id = await retryOnLockConflict(() => db.transaction(async tx => {
           await authorizeMutation(tx, p, { companyId: p.companyId, taskIds: [taskId], productIds: [workProductId] });
           const asset = await staged.commit(tx);
-          return deps.artifacts.createWithin(tx, p.companyId, { kind: artifactKindFor(contentType), title: input.title,
+          return deps.artifacts.createWithin(tx, p.companyId, { kind: staged.kind, title: input.title,
             assetId: asset.id, documentId: null, body: null, taskId, workProductId }, by);
         }));
         return await deps.artifacts.get(p.companyId, id);
@@ -980,15 +965,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
      */
     async attachFile(p: BoundAgent, taskId: string, input: { path: string; comment?: string | undefined }): Promise<TaskAttachment> {
       await deps.trust.assertInsideBoundary(p, { taskId });
-      const full = resolveHandoverPath({ instanceDir: deps.config.instanceDir, companyId: p.companyId, taskId: p.taskId, path: input.path });
-      if (!full) throw new ValidationError("A file you attach must be in your own working directory or the organization's shared directory", { fields: [{ path: "path", message: "outside the directories this run may read" }] });
-      const filename = basename(full);
-      const extension = filename.includes(".") ? (filename.split(".").pop() ?? "").toLowerCase() : "";
-      const contentType = CONTENT_TYPE_BY_EXTENSION[extension] ?? "application/octet-stream";
-      const as = contentType === "image/svg+xml" ? "attachment" : "deliverable";
-      const bytes = await readHandoverBytes(deps.config.instanceDir, p, full, { maxBytes: as === "attachment" ? MAX_ASSET_BYTES : MAX_DELIVERABLE_BYTES });
-      if (!bytes) throw new NotFoundError("There is no file at that path", { path: input.path });
-      const staged = await deps.attachments.stageUpload(p.companyId, { filename, contentType, bytes, by: { kind: "agent", id: p.agentId }, as });
+      const staged = await stageWorkspaceFile(p, input.path, "attachment");
       try {
         return await retryOnLockConflict(() => db.transaction(async tx => {
           await authorizeMutation(tx, p, { companyId: p.companyId, taskIds: [taskId] });
@@ -1000,7 +977,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
           const kind = artifactKindFor(asset.contentType);
           const workProductId = kind === "file" ? null : (await findTask(tx, p.companyId, taskId))?.workProductId;
           if (workProductId) await deps.artifacts.createWithin(tx, p.companyId,
-            { kind, title: filename, assetId: asset.id, documentId: null, body: null, taskId, workProductId },
+            { kind, title: staged.filename, assetId: asset.id, documentId: null, body: null, taskId, workProductId },
             { runId: p.runId, agentId: p.agentId });
           return attached;
         }));
