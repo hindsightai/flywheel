@@ -1,3 +1,4 @@
+import { fileFixture } from "../support/media-fixture";
 import { createHash } from "node:crypto";
 import { MIGRATIONS_DIR, runs, tasks, assets, artifacts, documentRevisions, evidenceTypes, evidenceTypeVersions, finalStagePolicies, workProductMemoryCases, pipelineStages, workProductLookbacks, businessFunctions, deliverableTypes, taskComments, workProductActivity, agentWakeupRequests, newId, requestThreads, requestReviewObligations, requestThreadAttempts, taskInteractions } from "@hindsightai/db";
 import { readFileSync } from "node:fs";
@@ -38,7 +39,7 @@ beforeEach(async () => {
 });
 
 const base = () => `/api/v1/companies/${companyId}`;
-const sha = (name: string) => createHash("sha256").update(name).digest("hex");
+const sha = (name: string) => createHash("sha256").update(fileFixture(name)).digest("hex");
 type Agent = { id: string; apiKey: { token: string } };
 
 /**
@@ -89,12 +90,12 @@ async function aShort(options: { finalFile?: "file" | "audio"; stages?: boolean;
     claim: async (hash: string) => ok(await ctx.request("PATCH", `/api/v1/agents/me/work-products/${made.workProduct.id}`, { fields: { sha256: hash } }, key), 200),
     /** A working file: a hand-over with no flag. */
     upload: async (name: string) => {
-      await writeFile(join(own, name), Buffer.from(name));
+      await writeFile(join(own, name), fileFixture(name));
       return (await (await ok(await ctx.request("POST", "/api/v1/agents/me/artifacts", { title: name, path: name }, key), 201)).json()) as { id: string; createdAt: string };
     },
     /** The file of the deliverable: a hand-over with `deliverable: true`, and new text when `text` is given. */
     final: async (name: string, text?: string) => {
-      await writeFile(join(own, name), Buffer.from(name));
+      await writeFile(join(own, name), fileFixture(name));
       const body = { ...await deliverableBase(ctx, key), title: name, path: name, deliverable: true, note: `Handed over ${name}`, ...(text !== undefined ? { text } : {}) };
       return (await (await ok(await ctx.request("POST", "/api/v1/agents/me/artifacts", body, key), 201)).json()) as { id: string; createdAt: string };
     },
@@ -241,7 +242,7 @@ describe("the file of a version of a video work product", () => {
     const beforeFiles = await storedFiles();
     const filename = "updated.mp4";
     const own = agentWorkDir({ instanceDir, companyId, taskId: short.task.id });
-    await writeFile(join(own, filename), filename);
+    await writeFile(join(own, filename), fileFixture(filename));
     const send = (preconditions: typeof guard) => ctx.request("POST", "/api/v1/agents/me/artifacts", {
       ...preconditions, title: filename, path: filename, deliverable: true,
     }, short.key);
@@ -269,7 +270,7 @@ describe("the file of a version of a video work product", () => {
       const afterSave = await counts();
       const afterFiles = await storedFiles();
       expect((await (await send(fresh)).json()).id).toBe(id);
-      await writeFile(join(own, filename), "other bytes");
+      await writeFile(join(own, filename), fileFixture("other.mp4"));
       expect((await send(fresh)).status).toBe(409);
       expect(await counts()).toEqual(afterSave);
       expect(await storedFiles()).toEqual(afterFiles);
@@ -470,7 +471,7 @@ describe("the boss's approval of a version", () => {
       expect((await short.review()).status).toBe(200);
       const asked = (await detailOf(short.workProduct.id)).deliverable!.revisions[0]!;
       const request = await pendingOf(short.task.id);
-      await writeFile(join(agentWorkDir({ instanceDir, companyId, taskId: short.task.id }), "final-v5.mp4"), Buffer.from("final-v5.mp4"));
+      await writeFile(join(agentWorkDir({ instanceDir, companyId, taskId: short.task.id }), "final-v5.mp4"), fileFixture("final-v5.mp4"));
       const [approval, write] = await Promise.all([
         accept(request.id, { shownRevision: asked.id }),
         ctx.request("POST", "/api/v1/agents/me/artifacts", { ...await deliverableBase(ctx, short.key), title: "final-v5.mp4", path: "final-v5.mp4", deliverable: true, note: "A re-render" }, short.key),
@@ -1061,7 +1062,7 @@ describe("the version shown in an inbox publishing review", () => {
     const first = await read(entry!.id);
     expect(first).toMatchObject({ needsAction: true, messages: [{ review: { mediaArtifactId: firstCut.id, effectKind: "send_out" } }] });
     const firstAttachment = first.messages[0]!.attachments[0]!;
-    expect(await (await ctx.request("GET", firstAttachment.contentUrl)).text()).toBe("cut-84s.mp4");
+    expect(Buffer.from(await (await ctx.request("GET", firstAttachment.contentUrl)).arrayBuffer())).toEqual(fileFixture("cut-84s.mp4"));
     const reply = await ctx.services.requestThreadMutations.replyToRequest(first.id, {
       deliveryKey: newId(), body: "Please tighten the story to 71 seconds.", expectedAttemptId: first.currentAttemptId,
     }, actor);
@@ -1083,8 +1084,8 @@ describe("the version shown in an inbox publishing review", () => {
     expect((await ctx.request("POST", `${base()}/interactions/${second.source!.id}/accept`, {})).status).toBe(409);
     expect(revised.review).toMatchObject({ mediaArtifactId: secondCut.id, markdown: "Revised cut, 71 seconds." });
     expect(revised.attachments.map(({ filename }) => filename)).toEqual(["cut-71s.mp4"]);
-    expect(await (await ctx.request("GET", firstAttachment.contentUrl)).text()).toBe("cut-84s.mp4");
-    expect(await (await ctx.request("GET", revised.attachments[0]!.contentUrl)).text()).toBe("cut-71s.mp4");
+    expect(Buffer.from(await (await ctx.request("GET", firstAttachment.contentUrl)).arrayBuffer())).toEqual(fileFixture("cut-84s.mp4"));
+    expect(Buffer.from(await (await ctx.request("GET", revised.attachments[0]!.contentUrl)).arrayBuffer())).toEqual(fileFixture("cut-71s.mp4"));
     await expect(ctx.services.requestThreadMutations.actOnRequest(first.id, {
       action: "approve", deliveryKey: newId(), attemptId: first.currentAttemptId!,
     }, actor)).rejects.toMatchObject({ status: 409 });

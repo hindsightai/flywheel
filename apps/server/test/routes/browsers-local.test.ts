@@ -1,3 +1,4 @@
+import { fileFixture } from "../support/media-fixture";
 import { reportGrid } from "../support/report-grid";
 import { createHash } from "node:crypto";
 import { installEvidencePolicy } from "../../src/services/work-evidence";
@@ -321,7 +322,7 @@ describe("the agent drives it", () => {
     const { workProduct } = await aWorkProduct(ctx, companyId, { functionId: fn.id, typeId: fn.deliverableTypes[0]!.id, title: "Short 6" });
     const by = { runId, agentId: agent.id };
     const file = async (name: string) => {
-      const asset = await ctx.services.attachments.upload(companyId, { filename: name, contentType: "video/mp4", bytes: Buffer.from(name), by: null, as: "deliverable" });
+      const asset = await ctx.services.attachments.upload(companyId, { filename: name, contentType: "video/mp4", bytes: fileFixture(name), by: null, as: "deliverable" });
       const artifact = await ctx.services.artifacts.create(companyId, { kind: "video", title: name, assetId: asset.id, documentId: null, body: null, taskId: null, workProductId: workProduct.id }, by);
       return { assetId: asset.id, artifactId: artifact.id };
     };
@@ -373,7 +374,7 @@ describe("the agent drives it", () => {
       const put = (sent("DOM.setFileInputFiles").at(-1)!.params as { files: string[] }).files;
       expect(put).toHaveLength(1);
       expect(put[0]!.endsWith("short-6-v4-final.mp4")).toBe(true);
-      expect((await readFile(put[0]!)).toString()).toBe("short-6-v4-final.mp4");
+      expect(await readFile(put[0]!)).toEqual(fileFixture("short-6-v4-final.mp4"));
     });
   }, 15_000);
 
@@ -384,11 +385,11 @@ describe("the agent drives it", () => {
     await short.approve();
     await withBrowser(async (sessionId) => {
       // The clip's bytes under a picture's name: the server reads the bytes.
-      const disguised = await call("browser_upload", { sessionId, ref: "e1", paths: [await onDisk("thumbnail.png", "loop-seam-sample-d14.mp4")] });
+      const disguised = await call("browser_upload", { sessionId, ref: "e1", paths: [await onDisk("thumbnail.png", fileFixture("loop-seam-sample-d14.mp4"))] });
       expect(disguised.status).not.toBe("ok");
       expect(disguised.message).toContain("That file is not the file the boss approved.");
 
-      const sameBytes = await call("browser_upload", { sessionId, ref: "e1", paths: [await onDisk("short-6.mp4", "short-6-v4-final.mp4")] });
+      const sameBytes = await call("browser_upload", { sessionId, ref: "e1", paths: [await onDisk("short-6.mp4", fileFixture("short-6-v4-final.mp4"))] });
       expect(sameBytes.status, sameBytes.message).toBe("ok");
       const thumbnail = await call("browser_upload", { sessionId, ref: "e1", paths: [await onDisk("thumbnail.png", PNG)] });
       expect(thumbnail.status, thumbnail.message).toBe("ok");
@@ -413,7 +414,7 @@ describe("the agent drives it", () => {
     const guard = createPublishFileGuard({ db: ctx.db, instanceDir: undefined, attachments: ctx.services.attachments });
     const stage = vi.fn(async (file: ApprovedUpload) => {
       const bytes = Buffer.from(await new Response(file.stream).arrayBuffer());
-      expect(bytes.toString()).toBe("short-6-v4-final.mp4");
+      expect(bytes).toEqual(fileFixture("short-6-v4-final.mp4"));
       expect(bytes.length).toBe(file.byteSize);
       expect(createHash("sha256").update(bytes).digest("hex")).toBe(file.sha256);
       return "/relay/uploads/" + file.filename;
@@ -429,10 +430,10 @@ describe("the agent drives it", () => {
     await short.name(short.final.artifactId);
     await short.approve();
     await withBrowser(async (sessionId) => {
-      const draft = await call("browser_upload", { sessionId, ref: "e1", paths: [await onDisk("upload.mp4", "loop-seam-sample-d14.mp4")] });
+      const draft = await call("browser_upload", { sessionId, ref: "e1", paths: [await onDisk("upload.mp4", fileFixture("loop-seam-sample-d14.mp4"))] });
       expect(draft.status).not.toBe("ok");
       expect(draft.message).toContain("not the file the boss approved");
-      const approved = await call("browser_upload", { sessionId, ref: "e1", paths: [await onDisk("upload.mp4", "short-6-v4-final.mp4")] });
+      const approved = await call("browser_upload", { sessionId, ref: "e1", paths: [await onDisk("upload.mp4", fileFixture("short-6-v4-final.mp4"))] });
       expect(approved.status, approved.message).toBe("ok");
     });
   });
@@ -441,7 +442,7 @@ describe("the agent drives it", () => {
     const short = await aShort();
     await short.name(short.clip.artifactId);
     await withBrowser(async (sessionId) => {
-      const path = await onDisk("anything.bin", "loop-seam-sample-d14.mp4");
+      const path = await onDisk("anything.bin", fileFixture("loop-seam-sample-d14.mp4"));
       const refused = await call("browser_upload", { sessionId, ref: "e1", paths: [path] });
       expect(refused.status).not.toBe("ok");
       expect(refused.message).toContain("The boss has not approved a version");

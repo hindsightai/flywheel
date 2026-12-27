@@ -479,21 +479,18 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     const filename = basename(full);
     const extension = filename.includes(".") ? filename.split(".").pop()!.toLowerCase() : "";
     const contentType = CONTENT_TYPE_BY_EXTENSION[extension] ?? "application/octet-stream";
-    const as = attach && contentType === "image/svg+xml" ? "attachment" : "deliverable";
+    const as = !attach ? "deliverable" : contentType === "image/svg+xml" ? "attachment" : "task-file";
     const bytes = await readHandoverBytes(instanceDir, p, full, { maxBytes: as === "attachment" ? MAX_ASSET_BYTES : MAX_DELIVERABLE_BYTES });
     if (!bytes) throw new NotFoundError("There is no file at that path", { path });
     return { filename, contentType, as, bytes } as const;
   }
 
-  async function stageWorkspaceFile(p: BoundAgent, path: string, target?: DeliverableTypeRow | "attachment") {
+  async function stageWorkspaceFile(p: BoundAgent, path: string, target?: DeliverableTypeRow | "attachment", signal?: AbortSignal) {
     const type = target === "attachment" ? null : target;
     const source = await readWorkspaceFile(p, path, target === "attachment");
     const { filename, contentType, bytes } = source;
-    const required = type?.deliverableMedia;
-    if (required && required !== "file" && !contentType.startsWith(required + "/"))
-      throw new ValidationError(`This work product requires a ${required} file.`, { field: "path", contentType });
     const staged = await deps.attachments.stageUpload(p.companyId, {
-      ...source, by: { kind: "agent", id: p.agentId }, deliverableTypeId: type?.id ?? null,
+      ...source, ...(signal && { signal }), by: { kind: "agent", id: p.agentId }, deliverableTypeId: type?.id ?? null,
     });
     return { ...staged, path, filename, kind: artifactKindFor(contentType),
       namesHash: !!type?.fields.some(f => f.name === "sha256"), asText: () => correctionText(filename, bytes) };
@@ -562,7 +559,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
    * version carries over unless the call gives new text. On 2026-11-22 a 10 s working clip, attached after the
    * final of Short 6, reached the person for approval (MYORGA-818).
    */
-  async function handOverDeliverableFile(p: BoundAgent, input: HandOverInput, taskId: string | null, workProductId: string | null): Promise<Artifact> {
+  async function handOverDeliverableFile(p: BoundAgent, input: HandOverInput, taskId: string | null, workProductId: string | null, signal?: AbortSignal): Promise<Artifact> {
     if (!input.path || input.documentId !== undefined || input.body !== undefined) {
       throw new ValidationError("A hand-over with deliverable: true gives the file in path, and no documentId or body. Give new text for the version in text.", { fields: [{ path: "path", message: "required with deliverable: true" }] });
     }
@@ -572,7 +569,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     await assertMay(p, workProduct, "hands over the file of its deliverable");
     const type = await findDeliverableType(db, p.companyId, workProduct.typeId);
     if (!type) throw new NotFoundError("Deliverable type not found");
-    const staged = await stageWorkspaceFile(p, input.path, type);
+    const staged = await stageWorkspaceFile(p, input.path, type, signal);
     try {
       const receipt = await mutationTransaction(db, tx => writeDeliverableWithin(tx, p, workProduct,
         { baseRevisionId: input.baseRevisionId, operationId: input.operationId, directionAccounts: input.directionAccounts, body: input.text, note: input.note?.trim() || `Handed over the file ${staged.filename}` },
@@ -628,7 +625,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     return { path };
   }
 
-  async function assignmentDelivery(p: BoundAgent, input: DeliveryAction) {
+  async function assignmentDelivery(p: BoundAgent, input: DeliveryAction, signal?: AbortSignal) {
     const taskId = p.taskId;
     if (!taskId || !(await usesDelivery(db, p.companyId, taskId)))
       throw new ConflictError("This task does not use assignment delivery.");
@@ -638,7 +635,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     const functionId = original.businessFunctionId;
     const company = await findCompanyById(db, p.companyId);
     const file = input.action === "save_work_product" && input.path
-      ? await stageWorkspaceFile(p, input.path, await assignmentType(db, p.companyId, functionId)) : null;
+      ? await stageWorkspaceFile(p, input.path, await assignmentType(db, p.companyId, functionId), signal) : null;
     try {
       return await mutationTransaction(db, async (tx) => {
         await authorizeMutation(tx, p, { companyId: p.companyId, functionIds: [functionId], taskIds: [taskId] });
@@ -891,7 +888,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
      * A `path` is read off disk, so `resolveHandoverPath` is the boundary: the run's own directory and the
      * company's shared one, and nothing else.
      */
-    async handOver(p: BoundAgent, input: HandOverInput): Promise<Artifact> {
+    async handOver(p: BoundAgent, input: HandOverInput, signal?: AbortSignal): Promise<Artifact> {
       const named = [input.path, input.documentId, input.body].filter((v) => v !== undefined && v !== "");
       if (named.length !== 1) throw new ValidationError("Hand over exactly one of a file path, a document, or a piece of text", { fields: [{ path: "path", message: "exactly one of path, documentId or body" }] });
       if (input.deliverable && !input.path) throw new ValidationError("A deliverable file handover requires a path.", { field: "path" });
@@ -908,7 +905,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         const taskId = input.taskId ?? p.taskId ?? null;
         if (taskId) await deps.trust.assertInsideBoundary(p, { taskId });
         const workProductId = input.workProductId ?? (taskId ? ((await findTask(db, p.companyId, taskId))?.workProductId ?? null) : null);
-        return handOverDeliverableFile(p, input, taskId, workProductId);
+        return handOverDeliverableFile(p, input, taskId, workProductId, signal);
       }
       const taskId = input.taskId ?? p.taskId ?? null;
       if (taskId) await deps.trust.assertInsideBoundary(p, { taskId });
@@ -937,7 +934,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         return deps.artifacts.create(p.companyId, { kind: "text", title: input.title, assetId: null, documentId: null, body: input.body, taskId, workProductId }, by);
       }
 
-      const staged = await stageWorkspaceFile(p, input.path ?? "");
+      const staged = await stageWorkspaceFile(p, input.path ?? "", undefined, signal);
       try {
         const id = await retryOnLockConflict(() => db.transaction(async tx => {
           await authorizeMutation(tx, p, { companyId: p.companyId, taskIds: [taskId], productIds: [workProductId] });

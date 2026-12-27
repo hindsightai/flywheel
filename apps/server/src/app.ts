@@ -544,7 +544,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   governance.register((tx, companyId, taskId) => budgets.provider(tx, companyId, taskId));
   // Both depend on nothing but the database and the configured directory, and the agent API needs them to take
   // a handover, so they are built here rather than further down.
-  const attachments = createAttachmentService({ db: deps.db, sharedAssetDir: config.sharedAssetDir, dataDir: config.instanceDir ?? join(tmpdir(), "flywheel") });
+  const attachments = createAttachmentService({ db: deps.db, log: deps.log, sharedAssetDir: config.sharedAssetDir, dataDir: config.instanceDir ?? join(tmpdir(), "flywheel") });
   const artifacts = createArtifactService({ db: deps.db });
   const agentApi = createAgentApiService({ holds: holdsRef, db: deps.db, log: deps.log, tasks, runs, wakes, blockers, documents, trust, attachments, artifacts, config, requests: interactions, workProducts, moves: stageMoves, reviews });
   // The connector seam is chosen exactly once, here: everything downstream takes whatever this hands it. The

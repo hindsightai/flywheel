@@ -111,6 +111,7 @@ export function attachmentRoutes(deps: AttachmentRouteDeps) {
       filename: file.name || null,
       contentType: file.type,
       stream: file.stream(),
+      signal: c.req.raw.signal,
       byteSize: file.size,
       by: actor,
       as,

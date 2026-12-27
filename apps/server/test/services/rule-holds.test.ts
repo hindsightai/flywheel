@@ -1,3 +1,4 @@
+import { videoFixture } from "../support/media-fixture";
 import { and, eq } from "drizzle-orm";
 import { newId } from "@hindsightai/db";
 import { agents, requestThreads, requestThreadAttempts, workProducts, workProductActivity, agentWakeupRequests, artifacts, businessFunctions, companies, deliverableTypes, rules, taskActivity, taskComments, taskInteractions, toolPermissions } from "@hindsightai/db";
@@ -1528,7 +1529,7 @@ describe("a video with an Upload stage", () => {
   /** The file of the work, and a version of its deliverable that names it, as a hand-over with `deliverable: true` writes. */
   async function aNamedFile(workProductId: string, createdAt = new Date()) {
     const id = newId();
-    const asset = await ctx.services.attachments.upload(companyId, { filename: "short-1.mp4", contentType: "video/mp4", bytes: Buffer.from(`short-1 ${id}`), by: null, as: "deliverable" });
+    const asset = await ctx.services.attachments.upload(companyId, { filename: "short-1.mp4", contentType: "video/mp4", bytes: videoFixture(), by: null, as: "deliverable" });
     await ctx.db.insert(artifacts).values({ id, companyId, kind: "video", title: "Short 1", assetId: asset.id, workProductId, createdAt });
     await ctx.services.documents.create(companyId, { ownerKind: "work_product", ownerId: workProductId, key: "deliverable", title: "Short 1", body: "Short 1" }, { kind: "user", id: ctx.operator.id }, { mediaArtifactId: id });
   }
