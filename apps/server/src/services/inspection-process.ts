@@ -33,6 +33,10 @@ function command(path: string, tool: Program, args: string[]) {
       "--setenv",
       "LC_ALL",
       "C",
+      // Bound glibc arena reservations so decoder threads fit within RLIMIT_AS.
+      "--setenv",
+      "MALLOC_ARENA_MAX",
+      "1",
       "--ro-bind",
       "/usr",
       "/usr",
@@ -112,7 +116,7 @@ function run(path: string, signal: AbortSignal): Probe {
           signal.aborted ||
           code === 75 ||
           code === 127 ||
-          /sandbox-exec:|bwrap:|prlimit:|No such file or directory|cannot allocate memory|MemoryError|permission denied/i.test(
+          /sandbox-exec:|bwrap:|prlimit:|No such file or directory|cannot allocate memory|pthread_create\(\) failed|MemoryError|permission denied/i.test(
             errors,
           )
         )
