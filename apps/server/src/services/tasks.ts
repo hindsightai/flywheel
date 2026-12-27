@@ -11,7 +11,6 @@ import type {
   SourceTrust,
   Task,
   TaskActivity,
-  TaskActivityKind,
   TaskBlockerList,
   TaskComment,
   TaskCommentCreate,
@@ -169,7 +168,7 @@ interface WorkInput {
 }
 
 interface ActivityEvent {
-  kind: TaskActivityKind;
+  kind: ActivityRow["kind"];
   data: Record<string, unknown>;
 }
 
