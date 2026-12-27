@@ -1,5 +1,5 @@
 import { decideDiscussion } from "./assignment-lifecycle";
-import { assignmentForThread, guardTurnSource } from "../repos/assignment-replies";
+import { assignmentForThread, guardTurnSource, requiresAddressedReply } from "../repos/assignment-replies";
 import { DELIVERY_MODE, usesDelivery } from "../repos/assignment-origin";
 import { taskResults as resultBindings } from "@hindsightai/db";
 import { authorizeMutation, revokeTaskRuns } from "../auth/run-authority";
@@ -893,10 +893,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         if (final) throw new ConflictError("This inbox message has already been answered.");
       }
     } else if (task.conversationAgentId && actor?.kind === "agent") {
-      const [latest] = await tx.select({kind:taskComments.mailKind}).from(taskComments)
-        .where(and(eq(taskComments.taskId, taskId), eq(taskComments.authorKind, "user")))
-        .orderBy(desc(taskComments.createdAt), desc(taskComments.id)).limit(1);
-      if (latest?.kind === "question" || latest?.kind === "reviewed_question") mailKind = "internal";
+      if (await requiresAddressedReply(tx, task)) mailKind = "internal";
     }
     const inserted = await comments.insertComment(tx, { sharedDocument: addressed?.document ?? null, mailKind: mailKind ?? null, replyTo: addressed?.turnId ?? null, assignmentAction: options.assignmentAction ?? null, id: addressed?.deliveryKey ?? options.deliveryId ?? newId(), companyId, taskId, authorKind: actor?.kind ?? null, authorId: actor?.id ?? null, body: input.body, ...(options.sourceTrust ? { sourceTrust: options.sourceTrust } : {}), ...(options.at ? { createdAt: options.at } : {}) });
     if (assignment && disposition?.kind === "record") {

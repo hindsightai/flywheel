@@ -4,7 +4,7 @@ import { usesDelivery } from "./assignment-origin";
 import { createHash } from "node:crypto";
 import { lockTask, type TaskRow } from "./tasks";
 import { inboxSubjects, taskComments, taskActivity, tasks, type Executor } from "@hindsightai/db";
-import { and, asc, or, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, lte, notInArray, or, eq, isNull, sql } from "drizzle-orm";
 
 // Private direction follows the original recipient. Never copy the conversation into a public task.
 export function assignmentReplies(db: Executor, companyId: string, assignmentId: string, agentId: string) {
@@ -56,6 +56,19 @@ export async function loadTurnFacts(tx: Executor, task: TaskRow) {
   const hash = createHash("sha256").update(JSON.stringify(basis)).digest("hex");
   const direction = baseline?.data.cutoff === hash && typeof baseline.data.bound === "string" ? baseline.data.bound : hash;
   return { direction, sources, history, changes, attempt };
+}
+
+// Neither a run summary nor an unaddressed comment is a reply on a live
+// assignment channel. Older questions may have no mail kind at all.
+export async function requiresAddressedReply(tx: Executor, task: TaskRow, at?: Date) {
+  const [latest] = await tx.select({ kind: taskComments.mailKind, assignment: tasks.id }).from(taskComments)
+    .leftJoin(inboxSubjects, and(eq(inboxSubjects.companyId, task.companyId), eq(inboxSubjects.taskId, task.id)))
+    .leftJoin(tasks, and(eq(tasks.companyId, task.companyId), eq(tasks.id, inboxSubjects.assignmentId),
+      notInArray(tasks.status, ["done", "cancelled"])))
+    .where(and(eq(taskComments.companyId, task.companyId), eq(taskComments.taskId, task.id), eq(taskComments.authorKind, "user"),
+      at ? lte(taskComments.createdAt, at) : undefined))
+    .orderBy(desc(taskComments.createdAt), desc(taskComments.id)).limit(1);
+  return !!latest?.assignment || latest?.kind === "question" || latest?.kind === "reviewed_question";
 }
 
 export async function assignmentForThread(tx: Executor, companyId: string, thread: string) {

@@ -286,8 +286,13 @@ export async function ensureTaskWake(tx: Executor, queue: Pick<WakeService, "enq
   {required, ...input}: EnqueueInput & {taskId: string; required: boolean}) {
   const commented = input.reason === "commented";
   const covered = () => findPendingWakeForTask(tx, input.companyId, input.agentId, input.taskId,
-    { coverage: { reason: input.reason, fresh: !!input.forceFreshSession } });
-  if (commented && await covered()) return;
+    { lock: true, coverage: { reason: input.reason, fresh: !!input.forceFreshSession } });
+  const pending = commented && await covered();
+  if (pending) {
+    // Recovery locates the saved run by its original comment IDs.
+    await bumpCoalesced(tx, pending.id, mergePayload(pending.payload, input.payload));
+    return;
+  }
   const outcome = await queue.enqueue(tx, input);
   if (required && (outcome.kind === "refused" || (outcome.kind === "duplicate" && !await covered())))
     throw new ConflictError("Could not resume assignment: " + (outcome.kind === "refused" ? outcome.code : "no active wake"));
