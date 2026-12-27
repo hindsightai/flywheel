@@ -1,15 +1,17 @@
 import { taskResults, tasks, workProducts, workProductRevisionSources, documents, documentRevisions, type Executor } from "@hindsightai/db";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql, type SQLWrapper } from "drizzle-orm";
 import { outsideDeliveryRecords } from "./assignment-review";
 import { mailRecipient } from "./mail-recipient";
 import { ConflictError } from "../errors";
 
 // For queries whose outer relation is work_products. A reference conveys no ownership.
-export const assignmentResult = sql<boolean>`exists (
+export const assignmentResultFor = (work: { companyId: SQLWrapper; id: SQLWrapper; createdByTaskId: SQLWrapper }) => sql<boolean>`exists (
   select 1 from ${taskResults} b join ${tasks} t on t.id=b.task_id and t.company_id=b.company_id
-  where b.company_id=${workProducts.companyId} and b.work_product_id=${workProducts.id}
-    and b.task_id=${workProducts.createdByTaskId} and b.binding_kind='producer'
+  where b.company_id=${work.companyId} and b.work_product_id=${work.id}
+    and b.task_id=${work.createdByTaskId} and b.binding_kind='producer'
     and t.work_product_id is null and t.conversation_agent_id is null)`;
+
+export const assignmentResult = assignmentResultFor(workProducts);
 
 export async function producerOf(tx: Executor, companyId: string, productId: string) {
   const [row] = await tx.select({ taskId: tasks.id, key: taskResults.resultKey, functionId: tasks.businessFunctionId,
