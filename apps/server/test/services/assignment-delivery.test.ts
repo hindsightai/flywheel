@@ -234,6 +234,11 @@ it("starts with zero products and resumes from the saved delivery after reopenin
     const firstWrite = { action: "save_work_product", key: "map", title: "Draft route",
       note: "Draft", body: "Entrance unknown", baseRevisionId: null, operationId: newId() };
     const first = await call(firstWrite);
+    // Delegated producers can rename the product independently of the document.
+    const renamed = await lab.services.workProducts.patch(id, first.workProductId, { title: "Revised route" },
+      { kind: "user", id: lab.operator.id });
+    expect(renamed).toMatchObject({ title: "Revised route", preview: { title: "Revised route" },
+      deliverable: { title: "Revised route", body: "Entrance unknown" } });
     const revised = { ...setup, baseRevisionId: draft.revisionId };
     const plan = await call(revised);
     expect((await call(revised)).revisionId).toBe(plan.revisionId);
