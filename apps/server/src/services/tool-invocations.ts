@@ -78,6 +78,7 @@ export interface ToolApprovalSeam {
 }
 
 export interface ToolInvocationsDeps {
+  applyOutcome: import("./stage-moves").StageMoves["applyOutcomeWithin"];
   tasks?: Pick<TaskService, "createWithin">;
   holds?: TaskHoldSeam;
   db: Database;
@@ -326,7 +327,7 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
             }
           }
           const proof = claim.proof;
-          if (found) reconciled = await db.transaction(tx => verifyDeliveryResult(tx, proof, found, true));
+          if (found) reconciled = await db.transaction(tx => verifyDeliveryResult(tx, deps.applyOutcome, proof, found, true));
         }
         const status = reconciled ? "ok" : "waiting";
         if (claim.invocationId !== t.invocationId) await finish({ status: reconciled ? "succeeded" : "failed", reason: "prior_delivery" });
@@ -377,7 +378,7 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
     }
     if (claim?.dispatch && claim.proof) {
       const proof = claim.proof;
-      const verified = await db.transaction(tx => verifyDeliveryResult(tx, proof, result));
+      const verified = await db.transaction(tx => verifyDeliveryResult(tx, deps.applyOutcome, proof, result));
       if (!verified) {
         await finish({ status: "failed", errorCode: "delivery_uncertain", resultBytes, latencyMs });
         await step("failed", { errorCode: "delivery_uncertain", latencyMs });
