@@ -1,3 +1,5 @@
+import { ArtifactInspection } from "@hindsightai/shared";
+import { matchesRequiredMedia } from "./artifact-inspection";
 import { lookbackDuty } from "../repos/lookback-duty";
 import { createHash } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, notExists, or, sql } from "drizzle-orm";
@@ -181,7 +183,7 @@ async function loadInventory(tx: Executor, task: TaskRow, lock = false) {
     if (reference && (!visible || !rev || product.approvedRevisionId !== id || !product.closedAt))
       throw new ConflictError("Referenced result changed. Refresh the delivery.");
     const file = asset && { assetId: asset.assetId, sha256: asset.sha256, filename: asset.filename };
-    const matches = !requiredMedia || (!!asset && (requiredMedia === "file" || asset.contentType.startsWith(requiredMedia + "/")));
+    const matches = matchesRequiredMedia(requiredMedia, asset?.contentType);
     items.push({
       key, reference, producerTaskId: product.createdByTaskId, visible, changed: product.approvedRevisionId !== id, mediaArtifactId: rev?.mediaArtifactId ?? null,
       sourceRevisionIds: sources,
@@ -474,13 +476,21 @@ export async function applyWithin(tx: Executor, task: TaskRow, p: { companyId:st
       const revision = item.revisionId && await findRevisionById(tx, p.companyId, item.revisionId);
       if (!revision) throw new ConflictError("No saved item with that key.");
       const copy = item.file ? await deps.copy(item.file.assetId, item.file.filename, item.file.sha256) : null;
+      const response = { ...item, body: revision.body, path: copy?.path ?? null };
+      let observation = {};
+      if (item.file) {
+        const [asset] = await tx.select({inspection: assets.inspection}).from(assets).where(and(
+          eq(assets.companyId,p.companyId),eq(assets.id,item.file.assetId),eq(assets.sha256,item.file.sha256)));
+        if (!asset) throw new ConflictError("The reviewed file has changed.");
+        observation = {inspection: asset.inspection === null ? null : ArtifactInspection.parse(asset.inspection)};
+      }
       const refresh = result.item.evidenceRefresh;
-      if (!refresh) return { ...item, body: revision.body, path: copy?.path ?? null };
+      if (!refresh) return { ...response, ...observation };
       await validateSources(tx, p.companyId, taskId, refresh.sourceRevisionIds);
       const evidence = await Promise.all(refresh.sourceRevisionIds.map(async id => ({
         id, body: (await findRevisionById(tx, p.companyId, id))!.body,
       })));
-      return { ...item, body: revision.body, path: copy?.path ?? null, evidenceRefresh: refresh, evidence };
+      return { ...response, ...observation, evidenceRefresh: refresh, evidence };
     }
     case "accept":
       await inspectDelivery(tx, task, inventory);

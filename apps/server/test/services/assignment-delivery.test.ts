@@ -570,6 +570,12 @@ it("reads the stored file even after the author changes the workspace copy", asy
         outputs: [{ key: "manual", title: "Manual", purpose: "Directions", completionCriteria: ["Opens offline"] }],
       },
     };
+    await writeFile(join(dir, "fake.mp4"), "not a movie");
+    const malformed = await lab.request("POST", "/api/v1/agents/me/assignment-delivery",
+      { ...save, path: "fake.mp4" }, boundAgent(key.token, owner.id));
+    expect(malformed.status).toBe(400);
+    expect(await lab.db.$count(db.assets, eq(db.assets.companyId, id))).toBe(0);
+    expect(await lab.db.$count(workProducts, eq(workProducts.companyId, id))).toBe(0);
     // An extensionless filename is not evidence of a supported content type.
     await writeFile(join(dir, "txt"), "not a .txt file");
     const bare = await lab.request("POST", "/api/v1/agents/me/assignment-delivery",
@@ -583,6 +589,7 @@ it("reads the stored file even after the author changes the workspace copy", asy
     const reviewer = await startRun(lab, id, agentId, taskId);
     const read = await call({ action: "read_delivery", key: "manual" }, reviewer.id);
     expect(await readFile(read.path, "utf8")).toBe("<h1>Manual</h1>");
+    expect(read.inspection).toMatchObject({version: 1, facts: {kind: "text", syntax: "html"}});
     await call({ action: "record_delivery_review", decision: "accept", requirements: ["outputs"], assessment: "The stored file opens." }, reviewer.id);
     await lab.db.transaction((tx) => lab.services.tasks.doneWithin(tx, id, taskId, "Ready", { kind: "agent", id: agentId }));
     expect((await lab.services.workProducts.list(id, { library: true, limit: 10 })).items.map((i) => i.id)).toEqual([result.workProductId]);
