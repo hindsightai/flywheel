@@ -1,3 +1,4 @@
+import { updateTask } from "../../src/repos/tasks";
 import { SYSTEM_ACTOR } from "@hindsightai/shared";
 import { it, expect, vi } from "vitest";
 import { createTestContext } from "../support/harness";
@@ -857,6 +858,10 @@ it("keeps a recurring service active without manufacturing work products", async
     expect(await readDashboardLifecycle(lab.db, id, made.businessFunctionId)).toMatchObject({ phase: "ongoing" });
     expect(await lab.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.companyId, id))).toEqual([]);
     expect(await lab.db.select().from(workProducts).where(eq(workProducts.companyId, id))).toEqual([]);
+    await lab.db.update(agents).set({ teamId: null }).where(eq(agents.id, auditor.id));
+    await expect(updateTask(lab.db, id, taskId, { status: "todo" })).rejects.toThrow(/worker/);
+    await lab.db.update(agents).set({ teamId: made.teamId }).where(eq(agents.id, auditor.id));
+    expect((await updateTask(lab.db, id, taskId, { status: "todo" }))?.status).toBe("todo");
   } finally {
     await lab.close();
   }

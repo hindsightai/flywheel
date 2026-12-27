@@ -1,6 +1,7 @@
 import { ConflictError } from "../errors";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { agents, businessFunctions, inboxSubjects, taskActivity, taskResults, tasks, type Executor } from "@hindsightai/db";
+import { specifiedStaff } from "./assignment-review";
+import { taskActivity, taskResults, tasks, type Executor } from "@hindsightai/db";
 
 /** The original assignee survives later task reassignment and changes to the team roster. */
 export async function originalAssignmentLead(db: Executor, companyId: string, functionId: string) {
@@ -57,16 +58,31 @@ export function workerChanged(current: Worker, changes: Partial<Worker>) {
     || (changes.businessFunctionId !== undefined && changes.businessFunctionId !== current.businessFunctionId);
 }
 
-/** A delegated producer can legitimately change hands before its first delivery. */
-export async function verifyReopen(db: Executor, task: typeof tasks.$inferSelect, origin: "commissioned" | "correction") {
-  const { companyId, businessFunctionId, assigneeId } = task;
-  const [member] = assigneeId && businessFunctionId && task.assigneeKind === "agent" ? await db.select({ id: agents.id })
-    .from(agents).innerJoin(businessFunctions, and(eq(businessFunctions.id, businessFunctionId),
-      eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, agents.teamId)))
-    .innerJoin(taskActivity, and(eq(taskActivity.companyId, companyId), eq(taskActivity.taskId, task.id), eq(taskActivity.kind, "created")))
-    .where(and(eq(agents.id, assigneeId), eq(agents.companyId, companyId), inArray(agents.status, ["active", "paused"]),
-      origin === "commissioned" ? sql`${taskActivity.data}->'assignee' @> ${JSON.stringify({kind: "agent", id: assigneeId})}::jsonb` : undefined,
-      sql`not exists (select 1 from ${inboxSubjects} s join ${tasks} t on t.id=s.task_id and t.company_id=s.company_id
-        where s.company_id=${companyId} and s.assignment_id=${task.id} and t.conversation_agent_id is distinct from ${agents.id})`)) : [];
-  if (!member) throw new ConflictError("Check the assignment worker, function and conversation before reopening.");
+// Preflight checks the active set. Reopening checks the same evidence for
+// one locked historical task, whose producer may differ from its coordinator.
+export function assignmentOwners(db: Executor, task?: Pick<typeof tasks.$inferSelect, "companyId" | "id">) {
+  return db.execute<{company_id: string; identifier: string; origin: string; reasons: string[]}>(sql`
+    with active as (
+      select t.*, ${originSql} as origin, ${taskActivity.data}->'assignee' as original
+      from flywheel.tasks t join ${taskActivity}
+        on ${taskActivity.taskId}=t.id and ${taskActivity.companyId}=t.company_id and ${taskActivity.kind}='created'
+      where ${task ? sql`t.company_id=${task.companyId} and t.id=${task.id}` : sql`t.status not in ('done','cancelled')`} and ${deliveryCandidate}
+    )
+    select t.company_id, t.identifier, t.origin, array_remove(array[
+      case when t.origin='invalid' then 'unknown mode' end,
+      case when t.origin='commissioned' and ((t.original->>'kind') is distinct from 'agent' or (t.original->>'id') is distinct from t.assignee_id::text) then 'creation' end,
+      case when a.id is null or a.status not in ('active','paused') then 'team or worker' end,
+      case when exists (select from flywheel.inbox_subjects s join flywheel.tasks c on c.id=s.task_id and c.company_id=t.company_id
+        where s.company_id=t.company_id and s.assignment_id=t.id and c.conversation_agent_id is distinct from a.id) then 'recipient' end,
+      case when exists (select from (${specifiedStaff}) member where not exists (
+        select from flywheel.agents m where m.company_id=t.company_id and m.team_id=f.team_id
+          and m.id::text=member.id and m.status='active' and m.paused_at is null
+          and m.id is distinct from f.lead_agent_id and m.id<>t.assignee_id)) then 'staffing' end,
+      case when t.origin='commissioned' and first.owner_agent_id is distinct from t.assignee_id then 'first stage' end
+    ], null) as reasons
+    from active t left join flywheel.business_functions f on f.company_id=t.company_id and f.id=t.business_function_id
+      left join flywheel.agents a on a.id=t.assignee_id and t.assignee_kind='agent' and a.company_id=t.company_id and a.team_id=f.team_id
+      left join lateral (select s.owner_agent_id from flywheel.pipeline_stages s join flywheel.deliverable_types dt
+        on dt.company_id=s.company_id and dt.pipeline_id=s.pipeline_id where dt.company_id=t.company_id
+        and dt.business_function_id=f.id and dt.completed_by='internal_assignment' order by s.position limit 1) first on true`);
 }

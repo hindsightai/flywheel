@@ -1,5 +1,5 @@
 import { and, eq, inArray } from "drizzle-orm";
-import { agents, agentWakeupRequests, taskComments, runs, taskActivity, taskCheckouts, tasks } from "@hindsightai/db";
+import { pipelineStages, agents, agentWakeupRequests, taskComments, runs, taskActivity, taskCheckouts, tasks } from "@hindsightai/db";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { createTestContext, type TestContext } from "../support/harness";
 import { boundAgent, createCompany, createTask, createTeam, hireAgent, startRun } from "../support/fixtures";
@@ -83,10 +83,11 @@ it("cannot rebind to another team, while an ordinary task can change hands and c
   expect((await lab.services.tasks.patch(id, ordinary.id, { assignee: null }, actor)).assignee).toBeNull();
 });
 
-it.each(["retired", "membership", "thread", "creation"])("checks historical %s on reopening", async damage => {
+it.each(["retired", "membership", "thread", "creation", "stage"])("checks historical %s on reopening", async damage => {
   const { id, task, agent, other, thread } = await example();
   await updateTask(lab.db, id, task, { status: "cancelled" });
   switch (damage) {
+    case "stage": await lab.db.update(pipelineStages).set({ ownerAgentId: other.id }).where(eq(pipelineStages.companyId, id)); break;
     case "retired": await lab.db.update(agents).set({ status: "retired" }).where(eq(agents.id, agent)); break;
     case "membership": await lab.db.update(agents).set({ teamId: null }).where(eq(agents.id, agent)); break;
     case "thread": await lab.db.update(tasks).set({ conversationAgentId: other.id }).where(eq(tasks.id, thread)); break;
