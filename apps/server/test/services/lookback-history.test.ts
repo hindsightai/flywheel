@@ -27,7 +27,8 @@ it("recovers the reviewed handoff from the original report even after the receip
   await t.ctx.db.update(workProductLookbacks).set({ evidenceKey: null, terminalOutcome: "sent_out" });
   await dispatch();
   const oldTask = (await current()).leadTaskId!;
-  const { revisionId: firstReport } = await t.ctx.services.lookbackReports.complete(await lead(oldTask), { disposition: "finding",
+  const originalLead = await lead(oldTask);
+  const { revisionId: firstReport } = await t.ctx.services.lookbackReports.complete(originalLead, { disposition: "finding",
     findings: [{ report: "The team completed the handoff.", sourceRefs: ["work_product:" + work.id], stageIds: [] }] });
   const released = new Date(first.closedAt.getTime() - 1000); // The observed date can be backdated.
   await t.ctx.db.update(deliverableTypes).set({ workMemoryPolicy: { mode: "all", terminals: [
@@ -55,7 +56,7 @@ it("recovers the reviewed handoff from the original report even after the receip
   const [task] = await t.ctx.db.select().from(tasks).where(eq(tasks.id, nextTask));
   for (const source of [proof.row.currentRevisionId, doc.row.currentRevisionId, firstReport, correction]) expect(task?.description).toContain(source);
   expect(task?.description).toContain("The owner confirmed publication after handoff.");
-  await expect(t.ctx.services.lookbackReports.complete(await lead(oldTask), { disposition: "no_finding" })).rejects.toThrow();
+  await expect(t.ctx.services.lookbackReports.complete(originalLead, { disposition: "no_finding" })).rejects.toThrow();
   expect(await current()).toMatchObject({ disposition: null });
 });
 
@@ -123,11 +124,12 @@ it("rejects a superseded open assignment before dispatch and cancels its origina
   await t.moveTo(work.id, "settled");
   await dispatch();
   const firstTask = (await current()).leadTaskId!;
+  const originalLead = await lead(firstTask);
   await t.ctx.db.transaction(async tx => {
     await tx.update(workProducts).set({ closedAt: new Date(Date.now() - 3600_000) }).where(eq(workProducts.id, work.id));
     await captureLookbackWithin(tx, { companyId: t.companyId, id: work.id });
   });
-  await expect(t.ctx.services.lookbackReports.complete(await lead(firstTask), { disposition: "no_finding" })).rejects.toThrow();
+  await expect(t.ctx.services.lookbackReports.complete(originalLead, { disposition: "no_finding" })).rejects.toThrow();
   expect(await dispatch()).toBe(1);
   const [original] = await t.ctx.db.select().from(tasks).where(eq(tasks.id, firstTask));
   expect(original?.status).toBe("cancelled");

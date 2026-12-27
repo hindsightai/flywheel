@@ -259,7 +259,7 @@ it("reads original messages and attempts only for the assigned product's public 
     expect((await saved.json()).content.files).toEqual([{ path: "SKILL.md", body: "Compare the story the viewer hears." }]);
 
     await client.callTool({ name: "flywheel_complete_lookback", arguments: { disposition: "no_finding" } });
-    expect((await read(`thread:${threadId}`)).status).toBe(409);
+    expect((await read(`thread:${threadId}`)).status).toBe(403);
   } finally {
     await client.close();
   }
@@ -331,4 +331,29 @@ it("traces the reviewer version, anchored request, agent reply and acceptance to
     expect((await t.ctx.request("GET", path + "/" + annotationId)).status).toBe(404);
     expect((await t.ctx.request("GET", "/api/v1/agents/me/lookback/source?sourceRef=annotation:" + annotationId, undefined, headers)).status).toBe(404);
   } finally { await client.close(); }
+});
+
+it("isolates the same lead's review credentials from production and seals the tool session on completion", async () => {
+  const { client, headers, openedTask, workProduct } = await review("Learning boundary");
+  try {
+    const menu = (await client.listTools()).tools.map(t => t.name);
+    expect(menu).toContain("flywheel_complete_lookback");
+    expect(menu).not.toContain("flywheel_update_task");
+    expect(menu).not.toContain("flywheel_save_work_product");
+    const response = await t.ctx.request("PATCH", `/api/v1/companies/${t.companyId}/tasks/${openedTask!.id}`,
+      { status: "todo" }, headers);
+    expect(response.status).toBe(403);
+    const source = `/api/v1/agents/me/lookback/source?sourceRef=work_product:${workProduct.id}`;
+    expect((await t.ctx.request("GET", source, undefined, headers)).status).toBe(200);
+    const input = { disposition: "no_finding" };
+    const result = await client.callTool({ name: "flywheel_complete_lookback", arguments: input });
+    expect(result.isError).toBeFalsy();
+    expect((await client.callTool({ name: "flywheel_reflect_on_lookbacks",
+      arguments: { question: "What happened?", stageIds: [] } })).isError).toBe(true);
+    expect((await t.ctx.request("GET", source, undefined, headers)).status).toBe(403);
+    const retry = await t.ctx.request("POST", "/api/v1/agents/me/lookback/complete", input, headers);
+    expect(retry.status, await retry.clone().text()).toBe(200);
+  } finally {
+    await client.close();
+  }
 });

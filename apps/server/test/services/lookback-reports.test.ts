@@ -172,3 +172,10 @@ it("delivers the lead's cited account even when the review finds nothing to chan
   expect(docs[0]?.content).toContain(account.passages[0]!.text);
   expect(docs[0]?.tags).not.toContain("kind:lookback");
 });
+
+it("refuses a production mutation even when a review bypasses the tool menu and route", async () => {
+  const { agent } = await review();
+  const { authorizeMutation } = await import("../../src/auth/run-authority");
+  await expect(t.ctx.db.transaction(tx => authorizeMutation(tx, agent, { companyId: t.companyId })))
+    .rejects.toThrow("only complete its assigned lookback");
+});
