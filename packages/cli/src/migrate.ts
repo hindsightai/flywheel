@@ -21,3 +21,37 @@ export async function migrateAndSeed(url: string): Promise<{ operatorCreated: bo
     await sql.end({ timeout: 2 });
   }
 }
+
+/** Never boot the backup itself. PostgreSQL writes to its data directory even on a clean start. */
+export async function rehearseMigrations(backup: string, dir: string): Promise<void> {
+  const { EmbeddedCluster } = await import("./postgres");
+  const { findFreePort } = await import("./ports");
+  const { copyDirectory } = await import("./instance-backup");
+  const { existsSync, mkdtempSync, rmSync, realpathSync, readdirSync } = await import("node:fs");
+  const source = join(backup, "control");
+  if (!existsSync(join(source, "PG_VERSION"))) throw new Error("The backup lacks an embedded database.");
+  if (readdirSync(source, { recursive: true, withFileTypes: true }).some(file => file.isSymbolicLink())) {
+    throw new Error("Cannot safely rehearse a database with linked files.");
+  }
+  const port = await findFreePort(54530);
+  const dataDir = mkdtempSync(join(dirname(backup), ".rehearsal-"));
+  const cluster = new EmbeddedCluster({ dataDir, port, log: () => {} });
+  try {
+    copyDirectory(source, dataDir);
+    await cluster.start();
+    const client = postgres(cluster.url("flywheel"), { max: 1, onnotice: () => {} });
+    try {
+      const [row] = await client`show data_directory`;
+      if (realpathSync(row!.data_directory) !== realpathSync(dataDir)) throw new Error("Unexpected rehearsal database.");
+      await migrate(createDatabase(client), { dir });
+    } finally {
+      await client.end({ timeout: 2 });
+    }
+  } catch (error) {
+    const detail = error instanceof Error && error.cause instanceof Error ? error.cause : error;
+    throw new Error(`Migration rehearsal failed. The installed version is unchanged. ${detail instanceof Error ? detail.message : detail}`, { cause: error });
+  } finally {
+    await cluster.stop();
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+}

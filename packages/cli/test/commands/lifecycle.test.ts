@@ -394,6 +394,7 @@ function upgradeHarness(id: string, o: { service?: "running" | "stopped" | "none
     serviceInstalled: async () => service !== "none",
     supervisorRunning: () => o.supervisorRunning ?? false,
     freeBytes: () => 1e12,
+    rehearse: async () => void events.push("rehearse"),
     installDependencies: () => void events.push("npm install"),
     copy: (from: string, to: string) => {
       events.push(`copy (shim ${shimVersion()})`);
@@ -1166,7 +1167,11 @@ test("rollback --keep-data needs the server to report the previous version", asy
 });
 
 test("a contractSince that is not a version makes --keep-data refuse, and the rollback with the backup still runs", async () => {
-  const h = await updatedHarness("keep-data-bad-since", { contractSince: "soon" });
+  const h = await updatedHarness("keep-data-bad-since");
+  const file = join(h.paths.home, "lib", "0.3.0", "package.json");
+  const pkg = JSON.parse(readFileSync(file, "utf8"));
+  pkg.flywheel.contractSince = "soon";
+  writeFileSync(file, JSON.stringify(pkg));
   const refused = await runRollback({ yes: true, keepData: true }, h.deps);
   assert.equal(refused.rolledBack, false);
   assert.equal(refused.exitCode, 1);
@@ -1229,4 +1234,26 @@ test("update fails the command when npm cannot be reached, and when there is no 
 test("--wait-minutes takes only a positive whole number", () => {
   assert.equal(positiveMinutes("5"), 5);
   for (const bad of ["0", "-1", "1.5", "soon", ""]) assert.throws(() => positiveMinutes(bad), /positive whole number/);
+});
+
+test("a failed schema rehearsal restarts the old service without changing the shim or backup", async () => {
+  const h = upgradeHarness("failed-rehearsal", { contractSince: "0.3.0" });
+  await assert.rejects(runUpdate({ check: false, yes: true }, {
+    ...h.deps,
+    rehearse: async (backup: string, migrations: string) => {
+      assert.equal(h.shimVersion(), "0.2.1");
+      assert.equal(readFileSync(join(backup, "control", "PG_VERSION"), "utf8"), "18\n");
+      assert.equal(migrations, join(h.paths.home, "lib", "0.3.0", "dist", "migrations"));
+      throw new Error("Resolve active delegation destinations before cutover: fixture");
+    },
+  }), /Resolve active delegation destinations before cutover: fixture/);
+  assert.equal(h.shimVersion(), "0.2.1");
+  assert.ok(h.events.includes("start (shim 0.2.1)"));
+  assert.equal(listBackups(h.paths).length, 1);
+});
+
+test("an embedded contract upgrade cannot silently bypass rehearsal", async () => {
+  const h = upgradeHarness("contract-skip", { contractSince: "0.3.0" });
+  await assert.rejects(runUpdate({ check: false, yes: true, skipBackup: true }, h.deps), /requires a backup/);
+  assert.equal(h.shimVersion(), "0.2.1");
 });
