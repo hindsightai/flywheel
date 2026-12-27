@@ -139,7 +139,17 @@ it("lets the boss verify a text-only delivery against the current approved artic
   await t.moveTo(workProduct.id, "out");
   const path = `/api/v1/companies/${t.companyId}/work-products/${workProduct.id}/work-memory-receipt`;
   const input = { kind: "publication", revisionId, publishedAt: new Date().toISOString() };
-  const posted = await t.ctx.request("POST", path, input);
+  const [posted, replay] = await Promise.all([
+    t.ctx.request("POST", path, input),
+    t.ctx.request("POST", path, input),
+  ]);
+  expect(replay.status, await replay.clone().text()).toBe(200);
+  expect(await replay.json()).toEqual(await posted.clone().json());
+  const activities = await t.ctx.db.select().from(workProductActivity)
+    .where(eq(workProductActivity.workProductId, workProduct.id));
+  expect(activities.filter(row => row.kind === "sent_out")).toHaveLength(1);
+  const changed = { ...input, publishedAt: new Date(Date.parse(input.publishedAt) - 1000).toISOString() };
+  expect((await t.ctx.request("POST", path, changed)).status).toBe(409);
   expect(posted.status, await posted.clone().text()).toBe(200);
   const [result] = await t.ctx.db.select().from(workProducts).where(eq(workProducts.id, workProduct.id));
   expect(result?.sentOutAt).toBeInstanceOf(Date);
