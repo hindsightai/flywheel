@@ -7,7 +7,7 @@ import { findCompanyById } from "../repos/companies";
 import { applyWithin, assignmentType } from "./assignment-delivery";
 import { productBaselines } from "../repos/owner-decision-baselines";
 import { notifyOrganization } from "../repos/organization-notify";
-import { findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
+import { findDocumentByOwnerKey, findRevisionById, updateDocumentTitle } from "../repos/documents";
 import { unverifiedLegacyHandoff } from "../repos/unverified-handoffs";
 import { pinCurrentEvidencePolicy } from "./work-evidence";
 import { deliveryAuthorization } from "./rule-holds";
@@ -395,8 +395,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
    * A new revision of the work product's deliverable, on the caller's transaction. The first write creates the
    * document, with the title given, else the work product's title.
    */
-  async function writeDeliverableWithin(tx: Executor, p: BoundAgent, workProduct: { id: string; title: string },
-    input: WritePreconditions & { title?: string | undefined; body?: string | undefined; note: string; sameFile?: boolean | undefined; declared?: { key: string; sourceRevisionIds: string[] } },
+  async function writeDeliverableWithin(tx: Executor, p: BoundAgent, workProduct: { id: string },
+    input: WritePreconditions & { title?: string | undefined; body?: string | undefined; note: string; sameFile?: boolean | undefined; declared?: { key: string; title: string; sourceRevisionIds: string[] } },
     handover?: { title: string; taskId: string | null; documentId?: string | undefined;
       file?: { path: string; sha256: string; kind: Artifact["kind"]; commit(tx: Executor): Promise<{ id: string }>; namesHash: boolean } }) {
     await authorizeMutation(tx, p, { companyId: p.companyId, taskIds: [handover?.taskId], productIds: [workProduct.id] });
@@ -454,6 +454,12 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       { ownerKind: "work_product", ownerId: locked.id, key: WORK_PRODUCT_DELIVERABLE_KEY, title: input.title?.trim() || locked.title, body, summary: input.note.trim() },
       { kind: "agent", id: p.agentId, runId: p.runId },
       { taskId: p.taskId, sourceRevisionIds: input.declared?.sourceRevisionIds, baseRevisionId: input.baseRevisionId, directionAccounts: input.directionAccounts, sourceTrust: stamp ?? undefined, ...(file && artifact ? { mediaArtifactId: artifact.id } : {}), sameFile: input.sameFile });
+    // A declared result has one title. Apply it only on a new write, never on an operation replay.
+    if (input.declared) {
+      const { title } = input.declared;
+      if (row.title !== title) await updateDocumentTitle(tx, p.companyId, row.id, title);
+      if (locked.title !== title) await tx.update(workProducts).set({ title }).where(eq(workProducts.id, locked.id));
+    }
     if (artifact && !file) await tx.insert(artifacts).values({ ...artifact, kind: "document", documentId: row.id });
     const receipt = { documentId: row.id, revisionId: row.currentRevisionId!, agentId: p.agentId, operationId: input.operationId, fingerprint, artifactId };
     await tx.insert(documentWriteOperations).values(receipt);

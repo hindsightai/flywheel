@@ -372,7 +372,7 @@ export async function assignmentType(tx: Executor, companyId: string, functionId
 }
 
 type Save = Extract<DeliveryAction, { action: "save_work_product" }>;
-type Target = Pick<typeof workProducts.$inferSelect, "id" | "title" | "finalPolicyId" | "closedAt">;
+type Target = Pick<typeof workProducts.$inferSelect, "id" | "finalPolicyId" | "closedAt">;
 type Ports = {
   documents: Pick<DocumentService,"upsertWithin">;
   wakes: Pick<WakeService,"enqueue">;
@@ -463,11 +463,6 @@ export async function applyWithin(tx: Executor, task: TaskRow, p: { companyId:st
       if (target.finalPolicyId) throw new ConflictError("Use the configured review workflow.");
       const inline = target.closedAt && !type.deliverableMedia && file ? file.asText() : input.body;
       const receipt = await deps.write(target, { ...input, body: inline ?? input.description, declared: result.declared }, !!inline);
-      if (target.title !== input.title)
-        await tx
-          .update(workProducts)
-          .set({ title: input.title })
-          .where(and(eq(workProducts.companyId, p.companyId), eq(workProducts.id, target.id)));
       return {
         key: input.key,
         workProductId: target.id,
