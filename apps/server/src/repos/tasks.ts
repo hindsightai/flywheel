@@ -1,4 +1,3 @@
-import { ConflictError } from "../errors";
 import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, lt, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { agents, businessFunctions, inboxSubjects, requestThreadSources, requestThreads, documents, routineRuns, routines, runs, taskRelations, tasks, workProducts, type Executor } from "@hindsightai/db";
@@ -207,13 +206,6 @@ export async function insertTask(db: Executor, row: NewTaskRow): Promise<TaskRow
 }
 
 export async function updateTask(db: Executor, companyId: string, id: string, changes: TaskChanges): Promise<TaskRow | null> {
-  if (changes.parentTaskId !== undefined) {
-    const [bound] = await db.select({ id: tasks.id }).from(tasks).where(and(
-      eq(tasks.companyId, companyId), eq(tasks.id, id),
-      sql`to_jsonb(tasks)->>'return_mode' = 'parent' and ${tasks.parentTaskId} is distinct from ${changes.parentTaskId}::uuid`,
-    )).for("update");
-    if (bound) throw new ConflictError("This task must return to its parent.");
-  }
   const update = async (tx: Executor) => (await tx.update(tasks).set({ ...changes, updatedAt: sql`now()` })
     .where(and(eq(tasks.companyId, companyId), eq(tasks.id, id))).returning())[0] ?? null;
   const mayReopen = changes.status !== undefined && !isClosed(changes.status);
@@ -312,11 +304,6 @@ export async function listTasks(db: Executor, companyId: string, filter: TaskFil
 
 /** Comments, activity, and relations cascade; children keep their rows with `parent_task_id` set to null (FK rules). */
 export async function deleteTask(db: Executor, companyId: string, id: string): Promise<boolean> {
-  const [bound] = await db.select({ id: tasks.id }).from(tasks).where(and(
-    eq(tasks.companyId, companyId), eq(tasks.parentTaskId, id),
-    sql`to_jsonb(tasks)->>'return_mode' = 'parent'`,
-  )).for("update");
-  if (bound) throw new ConflictError("A task must return to this parent.");
   const rows = await db
     .delete(tasks)
     .where(and(eq(tasks.companyId, companyId), eq(tasks.id, id)))
