@@ -1,4 +1,3 @@
-import { producerOf } from "../repos/task-results";
 
 import { productDecisionRefs } from "./feedback-decisions";
 import { completedOutcome, workOutcomeSql } from "../repos/work-outcomes";
@@ -76,7 +75,7 @@ export async function captureLookbackWithin(tx: Executor, product: Pick<WorkProd
   if (!fn || !lookbacksEnabledFor(fn)) return false;
   const priorQuery = tx.select().from(workProductLookbacks).where(and(eq(workProductLookbacks.workProductId, work.id), eq(workProductLookbacks.companyId, work.companyId)));
   const [prior] = apply ? await priorQuery.for("update") : await priorQuery;
-  const evidenceKey = JSON.stringify([terminalOutcome, closedAt.toISOString(), result.revisionId, row.observationId, result.confirmedAt]);
+  const evidenceKey = JSON.stringify([terminalOutcome, closedAt.toISOString(), work.firstDeliveredRevisionId ?? result.revisionId, row.observationId, result.confirmedAt]);
   if (prior) {
     if (prior.teamId !== fn.teamId || prior.businessFunctionId !== work.businessFunctionId || prior.retiredReason === "team_transferred") return false;
     const reviewed = await reviewedClosure(tx, prior);
@@ -84,13 +83,8 @@ export async function captureLookbackWithin(tx: Executor, product: Pick<WorkProd
     const previousOutcome = previous.terminalOutcome === "sent_out" ? "handed_over"
       : previous.terminalOutcome === "closed" ? "completed" : previous.terminalOutcome;
     const laterConfirmation = !!reviewed?.reviewedAt && !!result.confirmedAt && Date.parse(result.confirmedAt) > reviewed.reviewedAt.getTime();
-    // A reopened producer can correct an internal result without delivering
-    // it again. Keep the receipt pinned to the original closure. Publication,
-    // a new observation or a new closure still creates its own generation.
-    const internalCorrection = (await producerOf(tx, work.companyId, work.id))?.mode === "assignment" && terminalOutcome === "completed" &&
-      !work.finalPolicyId && !work.sentOutAt && !work.deliveryAuthorization && !result.confirmedAt && !row.observationId;
     if (previousOutcome === terminalOutcome && previous.closedAt.getTime() === closedAt.getTime() && !laterConfirmation
-      && (internalCorrection || prior.evidenceKey === null || prior.evidenceKey === evidenceKey)) {
+      && (prior.evidenceKey === null || prior.evidenceKey === evidenceKey)) {
       const changed = prior.retiredReason === "outcome_unverified" || prior.closedAt.getTime() !== closedAt.getTime() || prior.terminalOutcome !== terminalOutcome;
       if (apply && (prior.evidenceKey === null || changed)) {
         await tx.update(workProductLookbacks).set({ terminalOutcome, closedAt, evidenceKey,

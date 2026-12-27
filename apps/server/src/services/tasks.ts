@@ -134,6 +134,7 @@ export interface TaskServiceDeps {
  * work product back. A person's done asks an agent for the task of the next stage.
  */
 export interface TaskStageMoveSeam {
+  applyOutcomeWithin: StageMoves["applyOutcomeWithin"];
   afterTaskDoneWithin: StageMoves["afterTaskDoneWithin"];
   sendBackWithin: StageMoves["sendBackWithin"];
   askForNextTaskOfTaskWithin: StageMoves["askForNextTaskOfTaskWithin"];

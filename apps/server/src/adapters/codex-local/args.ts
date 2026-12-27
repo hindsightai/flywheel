@@ -58,6 +58,8 @@ export function shouldResumeCodex(session: AdapterExecutionContext["session"], c
 export function buildCodexArgs(input: { config: CodexConfig; mcp: AdapterExecutionContext["mcp"]; cwd: string; sharedDir?: string | null; session: AdapterExecutionContext["session"]; forceFreshSession: boolean }): string[] {
   const { config } = input;
   const args = ["exec", "--json", "--skip-git-repo-check", "--ignore-user-config", "-C", input.cwd, "-c", 'approval_policy="never"'];
+  if (input.mcp.env.FLYWHEEL_LOOKBACK_RUN === "1")
+    args.push("-c", "features.shell_tool=false", "-c", 'web_search="disabled"', "-c", "features.multi_agent=false");
   if (config.bypassApprovalsAndSandbox) args.push("--dangerously-bypass-approvals-and-sandbox");
   else {
     const sandbox = config.sandbox ?? "workspace-write";

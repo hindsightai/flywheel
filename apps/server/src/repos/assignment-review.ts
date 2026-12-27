@@ -1,7 +1,7 @@
 import { and, desc, eq, isNull, notInArray, sql } from "drizzle-orm";
 import { documents, documentRevisions, tasks } from "@hindsightai/db";
 import { mailRecipient } from "./mail-recipient";
-import { DeliverySpecV1 } from "@hindsightai/shared";
+import { DeliverySpecV1, EvidenceRefresh } from "@hindsightai/shared";
 import type { Executor } from "@hindsightai/db";
 import { ConflictError } from "../errors";
 import { findDocumentByOwnerKey, findRevisionById } from "./documents";
@@ -39,6 +39,7 @@ export const ReviewRecord = z.object({
   specRevisionId: z.string().min(1),
   inventory: z.array(z.object({
     reference: z.boolean().optional(),
+    evidenceRefresh: EvidenceRefresh.optional(),
     key: z.string().min(1),
     workProductId: z.string().min(1),
     revisionId: z.string().nullable(),

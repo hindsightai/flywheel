@@ -1,3 +1,4 @@
+import { lookbackDuty } from "../repos/lookback-duty";
 import { createHash } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, notExists, or, sql } from "drizzle-orm";
 import {
@@ -29,6 +30,13 @@ import { ensureTaskWake, type WakeService } from "./wakes";
 const digest = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
 
 export async function executionForTask(db: Executor, companyId: string, taskId: string, loaded?: TaskRow, runId?: string) {
+  const review = await lookbackDuty(db, companyId, taskId);
+  if (review) {
+    if (review.disposition) throw new ConflictError("Lookback is no longer active.");
+    const lookback = { workProductId: review.workProductId, generation: review.generation };
+    if (runId) await mergeMarks(db, runId, { lookback });
+    return { kind: "lookback", skillMode: "lookback", ...lookback } as const;
+  }
   const origin = await deliveryOrigin(db, companyId, taskId);
   if (origin === "ordinary" || origin === "legacy-direct") return classifyExecution(origin);
   const task = loaded ?? await findTask(db, companyId, taskId);
@@ -51,8 +59,9 @@ export function taskResults(tx: Executor, task: TaskRow) {
 
 // Validation, release and the receipt share the closing task transaction.
 export async function finishAssignment(tx: Executor, task: TaskRow, actor: RequestActor,
-  moves: Pick<StageMoves, "afterTaskDoneWithin">, openFile?: (id: string) => Promise<ReadableStream<Uint8Array>>) {
+  moves: Pick<StageMoves, "afterTaskDoneWithin" | "applyOutcomeWithin">, openFile?: (id: string) => Promise<ReadableStream<Uint8Array>>) {
   if (!task.businessFunctionId || task.conversationAgentId || task.workProductId) return;
+  const destination = await deliveryDestination(tx, task);
   const delivery = await prepareDelivery(tx, task, openFile);
   if (!delivery) return;
   const subject = await deliveryThread(tx, task);
@@ -63,8 +72,29 @@ export async function finishAssignment(tx: Executor, task: TaskRow, actor: Reque
   const released = delivery.results.flatMap(item => item.revisionId && item.visible ? [{
     title: item.title, workProductId: item.workProductId, revisionId: item.revisionId, mediaArtifactId: item.mediaArtifactId,
   }] : []);
+  if (destination === "team") return;
+  if (destination) {
+    await collectResults(tx, task, destination, own, released, delivery.reviewed);
+    return;
+  }
+  if (released.length) {
+    // loadInventory locked these products in ID order. Stage closure pinned the owned revisions.
+    const ids = released.map(r => r.workProductId);
+    const current = await tx.select().from(workProducts).where(and(eq(workProducts.companyId, task.companyId),
+      eq(workProducts.businessFunctionId, task.businessFunctionId), inArray(workProducts.id, ids),
+      isNull(workProducts.stopReason), isNotNull(workProducts.closedAt), isNull(workProducts.finalPolicyId)));
+    const pins = new Map(current.map(w => [w.id, w.approvedRevisionId]));
+    if (released.some(r => pins.get(r.workProductId) !== r.revisionId))
+      throw new ConflictError("Delivery changed before release.");
+    const first = await tx.update(workProducts).set({
+      firstDeliveredRevisionId: sql`${workProducts.approvedRevisionId}`,
+      firstDeliveredAt: sql`(select clock_timestamp())`,
+    }).where(and(eq(workProducts.companyId, task.companyId), inArray(workProducts.id, ids),
+      isNull(workProducts.firstDeliveredAt), isNull(workProducts.firstDeliveredRevisionId))).returning();
+    for (const product of first)
+      await moves.applyOutcomeWithin(tx, product, { kind: "stage", taskId: task.id });
+  }
   if (subject) await notifyDelivery(tx, task, subject.taskId, released, delivery.results.length ? undefined : delivery.spec);
-  if (own.length) await collectResults(tx, task, own, released, delivery.reviewed);
 
 }
 
@@ -224,8 +254,6 @@ async function inspectDelivery(tx: Executor, task: TaskRow, inventory: Awaited<R
     const found = items.filter((i) => i.key === output.key);
     if (found.length !== 1 || !found[0]?.readable || found[0].stopped || found[0].title !== output.title)
       throw new ConflictError("Missing, mismatched or unreadable result: " + output.key);
-    if (!found[0].reference && digest(output.sourceRevisionIds) !== digest(found[0].sourceRevisionIds))
-      throw new ConflictError("Save the result with the current sources for " + output.key);
     await validateSources(tx, task.companyId, task.id, output.sourceRevisionIds);
   }
   for (const item of items)
@@ -263,10 +291,17 @@ async function deliveryFacts(tx: Executor, task: TaskRow, [data, priorSpec]: Awa
   const turns = await assignmentTurns(tx,task);
   const {direction, pending, changes, attempt} = turns;
   const checkpoint = changes.at(-1)?.id;
+  const refresh = (item: typeof data.items[number]) => {
+    const declared = data.spec?.outputs.find(o => o.key === item.key);
+    if (!declared || item.reference || !item.revisionId || !data.revisionId ||
+        digest(declared.sourceRevisionIds) === digest(item.sourceRevisionIds)) return {};
+    return { evidenceRefresh: { key: item.key, revisionId: item.revisionId,
+      specRevisionId: data.revisionId, sourceRevisionIds: declared.sourceRevisionIds } };
+  };
   const current = {
     direction, ...(checkpoint && {checkpoint}), ...(attempt && {attempt}), snapshot: digest([direction, data]), specRevisionId: data.revisionId ?? "",
     inventory: data.items.filter(i => !i.stopped).map(i => ({
-      key: i.key, ...(i.reference && { reference: true }), workProductId: i.workProductId,
+      ...refresh(i), key: i.key, ...(i.reference && { reference: true }), workProductId: i.workProductId,
       revisionId: i.revisionId, sha256: i.file?.sha256 ?? null,
     })),
   };
@@ -298,7 +333,8 @@ export async function resultOrigin(tx: Executor, work: typeof workProducts.$infe
 export async function priorFindings(tx: Executor, companyId: string, functionId: string) {
   const cases = workProductLookbacks;
   return tx
-    .select({ workProductId: cases.workProductId, revisionId: cases.reportRevisionId, finding: documentRevisions.body })
+    .select({ workProductId: cases.workProductId, revisionId: cases.reportRevisionId, evidence: cases.findings,
+      finding: sql<string | null>`case when ${cases.completionDigest} is not null then ${documentRevisions.body} end` })
     .from(cases)
     .innerJoin(
       businessFunctions,
@@ -313,12 +349,11 @@ export async function priorFindings(tx: Executor, companyId: string, functionId:
     .where(and(eq(cases.companyId, companyId), eq(cases.businessFunctionId, functionId), isNull(cases.retiredReason), eq(cases.disposition, "finding")))
     .orderBy(desc(cases.closedAt))
     .limit(3)
-    .then((rows) => rows.map((row) => ({ ...row, finding: row.finding.slice(0, 1500) })));
+    .then((rows) => rows.map((row) => ({ ...row, finding: row.finding ?? "Earlier report available by revision. Verify applicability before using it." })));
 }
 
-async function collectResults(tx: Executor, task: TaskRow, own: Awaited<ReturnType<typeof deliveryInventory>>["items"],
-  released: Released[], reviewed: boolean) {
-  if (!task.businessFunctionId || !released.length) return;
+async function deliveryDestination(tx: Executor, task: TaskRow) {
+  if (!task.businessFunctionId) return;
   const [created] = await tx.select({ data: taskActivity.data }).from(tasks)
     .innerJoin(taskActivity, and(eq(taskActivity.companyId, task.companyId), eq(taskActivity.taskId, tasks.id),
       eq(taskActivity.kind, "created")))
@@ -328,15 +363,25 @@ async function collectResults(tx: Executor, task: TaskRow, own: Awaited<ReturnTy
   // A correction belongs to its original recipient even after transfer or detachment.
   const recipients = await tx.selectDistinct({ id: bindings.taskId }).from(bindings).where(and(
     eq(bindings.companyId, task.companyId), eq(bindings.bindingKind, "reference"),
-    inArray(bindings.workProductId, released.map(link => link.workProductId))));
+    inArray(bindings.workProductId, tx.select({ id: bindings.workProductId }).from(bindings)
+      .where(and(eq(bindings.companyId, task.companyId), eq(bindings.taskId, task.id), ne(bindings.bindingKind, "reference"))))));
   if (recipients.length > 1) throw new ConflictError("Results have conflicting delivery destinations.");
   const destination = recipients[0]?.id ?? (created.data.resultAudience === "recipient" ? task.parentTaskId : null);
-  if (!destination) return;
+  if (!destination) {
+    if (created.data.resultAudience === "recipient") throw new ConflictError("Missing receiving assignment.");
+    if (created.data.resultAudience === "team") return "team" as const;
+    return;
+  }
   const [parent] = await tx.select().from(tasks).where(and(eq(tasks.id, destination),
     eq(tasks.companyId, task.companyId), eq(tasks.businessFunctionId, task.businessFunctionId),
     isNull(tasks.conversationAgentId), isNull(mailRecipient), ne(tasks.status, "cancelled"))).for("update");
   if (!parent || !(await usesDelivery(tx, task.companyId, parent.id)))
     throw new ConflictError("The receiving assignment is no longer available.");
+  return parent;
+}
+
+async function collectResults(tx: Executor, task: TaskRow, parent: TaskRow,
+  own: Awaited<ReturnType<typeof deliveryInventory>>["items"], released: Released[], reviewed: boolean) {
   const changed: Released[] = [];
   for (const item of own) {
     const link = released.find(r => r.workProductId === item.workProductId);
@@ -429,7 +474,13 @@ export async function applyWithin(tx: Executor, task: TaskRow, p: { companyId:st
       const revision = item.revisionId && await findRevisionById(tx, p.companyId, item.revisionId);
       if (!revision) throw new ConflictError("No saved item with that key.");
       const copy = item.file ? await deps.copy(item.file.assetId, item.file.filename, item.file.sha256) : null;
-      return { ...item, body: revision.body, path: copy?.path ?? null };
+      const refresh = result.item.evidenceRefresh;
+      if (!refresh) return { ...item, body: revision.body, path: copy?.path ?? null };
+      await validateSources(tx, p.companyId, taskId, refresh.sourceRevisionIds);
+      const evidence = await Promise.all(refresh.sourceRevisionIds.map(async id => ({
+        id, body: (await findRevisionById(tx, p.companyId, id))!.body,
+      })));
+      return { ...item, body: revision.body, path: copy?.path ?? null, evidenceRefresh: refresh, evidence };
     }
     case "accept":
       await inspectDelivery(tx, task, inventory);

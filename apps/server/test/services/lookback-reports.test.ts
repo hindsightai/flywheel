@@ -41,6 +41,7 @@ it("records a clean review locally and closes the review task", async () => {
     t.ctx.services.tasks.patch(t.companyId, agent.taskId, { status: "done", resolution: "Reviewed" }, t.by()),
   ).rejects.toThrow("assigned lead");
   expect(await reports.complete(agent, { disposition: "no_finding" })).toEqual({ disposition: "no_finding", revisionId: null });
+  await expect(reports.complete(agent, { disposition: "finding", findings: [{ report: "Changed", sourceRefs: [], stageIds: [] }] })).rejects.toThrow("different");
   const [task] = await t.ctx.db.select().from(tasks).where(eq(tasks.id, agent.taskId));
   expect(task?.status).toBe("done");
   expect(await t.ctx.services.workMemoryDelivery.deliverPending()).toBe(1);

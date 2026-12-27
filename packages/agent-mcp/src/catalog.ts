@@ -15,6 +15,7 @@ export interface ToolDescriptor<Shape extends z.ZodRawShape = z.ZodRawShape> {
   input: Shape;
   claims: readonly Claim[];
   sideEffect: "read" | "write";
+  terminal?: boolean;
   /** Present on tools that only answer not_available_yet until the named sub-project. */
   stub?: "P3";
   call(args: z.infer<z.ZodObject<Shape>>, api: ApiCall, env: AgentMcpEnv): Promise<unknown>;
@@ -259,7 +260,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     call: (a, api) => api("POST", "/api/v1/agents/me/lookback/reflect", a),
   }),
   define({
-    name: "complete_lookback", title: "Complete the work product lookback",
+    name: "complete_lookback", terminal: true, title: "Complete the work product lookback",
     description: "Save the finished-work account with dated, cited facts and your assigned review. The no_finding disposition records a review with no change worth keeping. For finding, give each finding's report, source references from the brief and implicated stage IDs.",
     input: { account: TerminalWorkAccount.nullish(), disposition: z.enum(["finding", "no_finding"]), findings: z.array(LookbackFinding).min(1).max(50).nullish() },
     claims: [], sideEffect: "write",

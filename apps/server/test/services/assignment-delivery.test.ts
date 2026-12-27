@@ -362,11 +362,11 @@ it("starts with zero products and resumes from the saved delivery after reopenin
     expect(await executionForTask(lab.db, id, task!.id)).toMatchObject({ phase: "owner" });
     const dir = ensureAgentWorkDir({ instanceDir, companyId: id, taskId: task!.id });
     // Both items cite a refreshed source. Only the map changes for the recipient.
-    await call({ ...setup, operationId: newId(), baseRevisionId: original.revisionId,
+    const refreshSpec = await call({ ...setup, operationId: newId(), baseRevisionId: original.revisionId,
       spec: { ...spec, outputs: outputs.map(output => ({ ...output, sourceRevisionIds: [source.currentRevision.id] })) } }, writer.id);
     const refreshed = await call({ ...save, key: "checklist", title: "checklist", body: "Bring boots.",
       operationId: newId(), baseRevisionId: other.revisionId }, writer.id);
-    expect(refreshed.revisionId).not.toBe(other.revisionId);
+    expect(refreshed.revisionId).toBe(other.revisionId);
     const edit = { ...save, body: undefined, path: "correction.md", operationId: newId(), baseRevisionId: a.revisionId };
     await writeFile(join(dir, edit.path), "Enter south.");
     const corrected = await call(edit, writer.id);
@@ -385,7 +385,11 @@ it("starts with zero products and resumes from the saved delivery after reopenin
     await finishRun(lab, writer.id);
     const check = await startRun(lab, id, by.id, task!.id);
     for (const item of outputs) await call({ action: "read_delivery", key: item.key }, check.id);
-    await call(approve, check.id);
+    expect((await send(approve, check.id)).status).toBe(409);
+    const evidence = { key: "checklist", revisionId: other.revisionId, specRevisionId: refreshSpec.revisionId,
+      sourceRevisionIds: [source.currentRevision.id] };
+    expect((await send({ ...approve, evidenceRefresh: [{ ...evidence, revisionId: newId() }] }, check.id)).status).toBe(409);
+    await call({ ...approve, evidenceRefresh: [evidence] }, check.id);
     await finish();
     expect(await pin()).toBe(corrected.revisionId);
     const [checklist] = await lab.db.select().from(workProducts).where(eq(workProducts.id, other.workProductId));
@@ -412,7 +416,7 @@ it("starts with zero products and resumes from the saved delivery after reopenin
       .set({ disposition: "finding", reportRevisionId: finding.currentRevision.id })
       .where(eq(workProductLookbacks.workProductId, a.workProductId));
     const prior = () => priorFindings(lab.db, id, made.businessFunctionId);
-    expect(await prior()).toMatchObject([{ workProductId: a.workProductId, finding: expect.stringContaining("contradicts") }]);
+    expect(await prior()).toMatchObject([{ workProductId: a.workProductId, revisionId: finding.currentRevision.id, finding: expect.not.stringContaining("Recheck") }]);
     expect(await priorFindings(lab.db, id, newId())).toEqual([]);
     await lab.db.update(businessFunctions).set({ lookbacksEnabled: false }).where(eq(businessFunctions.id, made.businessFunctionId));
     expect(await prior()).toEqual([]);

@@ -1,5 +1,6 @@
 import type { AssignmentOrigin } from "../repos/assignment-origin";
 export type RunPolicy =
+  | { kind: "lookback"; skillMode: "lookback"; workProductId: string; generation: number }
   | { kind: "standard"; skillMode: "standard" | "legacy-direct" }
   | { kind: "delivery"; skillMode: "delivery"; phase: "owner" | "deliveryReview"; generation: number };
 
@@ -23,5 +24,5 @@ export function compatibleExecution(previous: unknown, policy: RunPolicy) {
   const record = previous as Record<string, unknown>;
   if (record.version !== POLICY_VERSION || record.kind !== policy.kind || record.skillMode !== policy.skillMode) return false;
   return policy.kind === "standard" ||
-    (policy.phase === "owner" && record.phase === policy.phase && record.generation === policy.generation);
+    (policy.kind === "delivery" && policy.phase === "owner" && record.phase === policy.phase && record.generation === policy.generation);
 }

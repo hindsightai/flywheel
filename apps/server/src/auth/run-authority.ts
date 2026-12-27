@@ -1,3 +1,4 @@
+import { lookbackDuty } from "../repos/lookback-duty";
 import { retryOnLockConflict } from "../db/errors";
 import { functionsOfItsTeam } from "../repos/function-of-task";
 import { findWorkProduct } from "../repos/work-products";
@@ -18,7 +19,7 @@ type Origin = { runId: string; companyId: string; agentId: string; leaseKey?: st
 // outlive admission must hold the run lock in their own mutation transaction.
 export async function requireActiveRun(db: Executor, origin: Origin, mode: "admit" | "lock") {
   const { runId, companyId, agentId, leaseKey } = origin;
-  const query = db.select({ taskId: runs.taskId, wakeId: runs.wakeId, invocationSource: runs.invocationSource }).from(runs).where(and(
+  const query = db.select({ marks: runs.marks, taskId: runs.taskId, wakeId: runs.wakeId, invocationSource: runs.invocationSource }).from(runs).where(and(
     eq(runs.id, runId), eq(runs.companyId, companyId), eq(runs.agentId, agentId),
     eq(runs.status, "running"), isNull(runs.cancelRequestedAt),
     leaseKey === undefined ? sql`not exists (select 1 from flywheel.run_worker_leases l where l.run_id = ${runs.id})` : sql`exists (select 1 from flywheel.run_worker_leases l
@@ -26,7 +27,16 @@ export async function requireActiveRun(db: Executor, origin: Origin, mode: "admi
   ));
   const [run] = await (mode === "lock" ? query.for("update") : query);
   if (!run) throw new ForbiddenError("This run is no longer active for this agent", { code: "run_not_active", runId });
-  return run;
+  if (run.taskId) {
+    const receipt = await lookbackDuty(db, companyId, run.taskId, agentId);
+    const duty = run.marks.lookback;
+    if (receipt || duty) {
+      if (!receipt || !duty || receipt.workProductId !== duty.workProductId || receipt.generation !== duty.generation)
+        throw new ForbiddenError("This lookback must be reissued.");
+      return { ...run, reviewClosed: !!receipt.disposition };
+    }
+  }
+  return { ...run, reviewClosed: false };
 }
 
 // Reopening the task never restores an earlier execution's authority.
@@ -138,7 +148,13 @@ export async function authorizeRetry(tx: Executor, principal: AgentPrincipal, ta
   return await lockCommand(tx, principal, target, "retry") === "receipt_only" ? "receipt_only" : "write";
 }
 
-async function lockCommand(tx: Executor, supplied: MutationOrigin, target: Target, mode: "write" | "retry") {
+type ReviewBinding = { workProductId: string; generation: number };
+
+export function authorizeLookback(tx: Executor, principal: AgentPrincipal, binding: ReviewBinding) {
+  return lockCommand(tx, principal, { companyId: principal.companyId, productIds: [binding.workProductId] }, "retry", binding);
+}
+
+async function lockCommand(tx: Executor, supplied: MutationOrigin, target: Target, mode: "write" | "retry", review?: ReviewBinding) {
   const { companyId } = target;
   if (!("rollback" in tx)) throw new Error("Mutation authority requires a transaction");
   const context = request.getStore();
@@ -202,6 +218,11 @@ async function lockCommand(tx: Executor, supplied: MutationOrigin, target: Targe
   const { rows, products, capacity, related } = await lockResources(tx, target, taskId);
   const run = runId ? await requireActiveRun(tx, { companyId, runId, agentId, ...(leaseKey && { leaseKey }) }, "lock") : null;
   if (run && run.taskId !== taskId) throw inactive();
+  const duty = run?.marks.lookback;
+  if (duty || review) {
+    if (!duty || !review || duty.workProductId !== review.workProductId || duty.generation !== review.generation)
+      throw new ForbiddenError("This run can only complete its assigned lookback.");
+  }
   let lateAnswer = false;
   const assigned = (row: typeof rows[number]) => row.assigneeKind === "agent" && row.assigneeId === agentId || row.conversationAgentId === agentId;
   if (taskId) {

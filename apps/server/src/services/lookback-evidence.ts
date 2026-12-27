@@ -52,7 +52,7 @@ export async function lookbackEvidence(
 ): Promise<{ facts: Fact[]; sourceRefs: string[]; sourceLinks: Record<string, string> }> {
   const { companyId, workProductId, businessFunctionId } = receipt;
   const [work] = await tx
-    .select({ origin: workProducts.createdByTaskId, title: workProducts.title, stopReason: workProducts.stopReason, policyId: workProducts.finalPolicyId, approved: workProducts.approvedRevisionId })
+    .select({ origin: workProducts.createdByTaskId, title: workProducts.title, stopReason: workProducts.stopReason, policyId: workProducts.finalPolicyId, first: workProducts.firstDeliveredRevisionId, approved: workProducts.approvedRevisionId })
     .from(workProducts)
     .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, workProductId)));
   if (!work) throw new Error("Lookback work product is missing");
@@ -413,7 +413,8 @@ export async function lookbackEvidence(
   if (observation) facts.push(["Terminal observation", observationText(observation)]);
   else if (legacyReceipt) facts.push(["Terminal observation", `person ${legacyReceipt.authorId} · observed ${outcome?.completedAt} · recorded ${outcome?.confirmedAt}`]);
   list("Earlier observations", observations.filter(item => item.id !== observation?.id).map(observationText));
-  const supporting = [revisionLink(work.approved), revisionLink(observation?.sourceDocumentRevisionId ?? legacyReceipt?.id ?? null)].filter(Boolean);
+  if (work.first && work.first !== work.approved) facts.push(["Later correction", revisionLink(work.approved) ?? ""]);
+  const supporting = [revisionLink(work.first ?? work.approved), revisionLink(observation?.sourceDocumentRevisionId ?? legacyReceipt?.id ?? null)].filter(Boolean);
   if (supporting.length) facts.push(["Delivered revision and supporting receipt", supporting.join(" · ")]);
   const baselines = await productBaselines(tx, companyId, workProductId);
   list("Accepted owner decisions", baselines.map(item =>
