@@ -74,13 +74,13 @@ Embedded Hindsight reads each run with gpt-6-luna from OpenAI.
 Generated the secrets key at /Users/you/.flywheel/default/secrets.key
 ```
 
-## 4. Decide on an access token
+## 4. Keep the access token link
 
-Onboarding asks: "Ask for an access token before anyone can open Flywheel? Choose yes when other people reach it over the internet."
+Onboarding makes an access token and prints "Made an access token. Open Flywheel with this link:" and the link. Open that link once in each browser. The browser then keeps a cookie, and the address no longer needs the token.
 
-Choose No for an install that only you use on this computer. No is the default.
+Flywheel asks for the token on an install that only you use too. Agents run commands and open web pages on this computer. Without a token, a web page with instructions for an agent can make it call Flywheel as you.
 
-If you choose Yes, onboarding prints a link with the token in it. Open that link once in each browser.
+To show the link again, run `flywheel access-token`. `flywheel start` also prints it.
 
 ## 5. Set up a coding agent
 
@@ -141,10 +141,10 @@ The first start takes several minutes while the memory service downloads. Later 
 When the web app answers, onboarding opens it in your browser and prints:
 
 ```
-Open http://localhost:3200 to name your organization.
+Open http://localhost:3200/?token=<token> to name your organization.
 ```
 
-If you chose an access token in step 4, the address has `?token=` and the token at the end.
+The address has `?token=` and the access token at the end.
 
 The web app is at `http://localhost:3200`. If port 3200 was busy, onboarding picked the next free port and printed that address instead.
 

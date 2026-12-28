@@ -49,18 +49,21 @@ With the CLI defaults, every process listens on loopback only. To serve Flywheel
 
 ## Access and tokens
 
-`flywheel access-token` writes `FLYWHEEL_ACCESS_TOKEN` to the instance `.env` and prints a link with `?token=<token>`. With no token set, the API and the web app let every request in.
+Onboarding writes `FLYWHEEL_ACCESS_TOKEN` to the instance `.env` and prints a link with `?token=<token>`. `flywheel access-token` prints the link again. With no token set, the API and the web app let every request in, including a request from an agent's shell or browser.
 
 With a token set, the web app checks each page request. The right `token` parameter gets a `flywheel_access` cookie. The cookie holds a SHA-256 hash of the token and lasts one year. A new token makes every old cookie fail. Other requests get a page that asks for the token.
 
 The API checks every request in [`apps/server/src/auth/access-gate.ts`](https://github.com/hindsightai/flywheel/blob/develop/apps/server/src/auth/access-gate.ts). It lets a request in when one of these holds:
 
 - The path needs no token: `/healthz`, `/setup`, `/setup.md`, `/.well-known/*`, `/mcp/gateways/*`, the public MCP client paths, chat event callbacks, public routine triggers and plugin webhooks.
-- The request came from a loopback address with no `X-Forwarded-For` header.
+- The server sent the request inside its own process.
+- The request is `GET /api/v1/health` from a loopback address with no `X-Forwarded-For` header. The CLI, the container health check and the Kubernetes probe send it.
 - The path is under `/api/v1/` and has a bearer token. The agent key check then accepts or refuses the token.
 - The request carries the `flywheel_access` cookie, or the token in the `x-flywheel-access-token` header.
 
-Other requests get 401 with the code `access_token_required`.
+Other requests get 401 with the code `access_token_required`. A request from a loopback address needs the token too. An agent's shell and the agent's browser run on the same computer as the API. The CLI reads the token from `.env` and sends the header.
+
+The API refuses a write that a page on another site sent. The browser marks such a request with `Sec-Fetch-Site: cross-site`, and the API answers 403 with the code `cross_site_request`. The API and the web app send `Content-Security-Policy: frame-ancestors 'self'`, so a page on another site cannot frame them.
 
 The API also issues these credentials. The server stores a SHA-256 hash of each and shows the value once.
 
