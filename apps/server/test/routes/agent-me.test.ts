@@ -548,6 +548,16 @@ describe("an agent changes its own charter with change_charter", () => {
       expect(await charterOf(editor.id)).toBe("Edit with care.");
     });
 
+    it("refuses the lead on the charter of a retired agent of its team, and the charter stays", async () => {
+      const { writer, editor, change, charterOf, lead } = await aTeam();
+      await lead(writer.id);
+      await ctx.db.update(agents).set({ status: "retired" }).where(eq(agents.id, editor.id));
+      const res = await change({ agentId: editor.id, reason: REASON, body: "Edit nothing." });
+      expect(res.status).toBe(409);
+      expect(await messageOf(res)).toContain("retired");
+      expect(await charterOf(editor.id)).toBe("Edit hard.");
+    });
+
     it("refuses an agent that does not lead the team, and the charter stays", async () => {
       const { writer, editor, change, charterOf, lead } = await aTeam();
       for (const leadId of [null, editor.id]) {
