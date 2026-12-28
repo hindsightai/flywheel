@@ -59,4 +59,12 @@ console.log(`▸ Migrating ${env.FLYWHEEL_DATABASE_URL}`);
 if (run("node", ["scripts/db.mjs", "migrate"]) !== 0) process.exit(1);
 
 console.log(`▸ Playwright: server :${serverPort}, web :${webPort}, Hindsight mode ${mode}`);
-process.exit(run("pnpm", ["--filter", "@hindsightai/web", "exec", "playwright", "test", ...process.argv.slice(2)]));
+const playwright = (...args) => run("pnpm", ["--filter", "@hindsightai/web", "exec", "playwright", "test", ...args]);
+// Focused runs use the caller's flags. A full run exercises both startup contracts
+// in separate server processes because the server reads the workflow mode at boot.
+if (process.argv.length > 2) process.exit(playwright(...process.argv.slice(2)));
+env.FLYWHEEL_SINGLE_OWNER = "1";
+const result = playwright("--grep-invert", "@staged-workflow");
+if (result !== 0) process.exit(result);
+env.FLYWHEEL_SINGLE_OWNER = "0";
+process.exit(playwright("--grep", "@staged-workflow"));

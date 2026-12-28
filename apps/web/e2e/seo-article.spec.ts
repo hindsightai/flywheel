@@ -51,7 +51,7 @@ interface Waiting {
   groups: { businessFunctionId: string | null; questions: { id: string; kind: string; title: string }[] }[];
 }
 
-test("an article of the SEO entry goes from the schedule to out, and the person approves it 1 time", async ({ page, request }) => {
+test("an article of the SEO entry goes from the schedule to out, and the person approves it 1 time", { tag: "@staged-workflow" }, async ({ page, request }) => {
   test.setTimeout(420_000);
   let companyId: string | null = null;
   const agentIds: string[] = [];
@@ -95,7 +95,7 @@ test("an article of the SEO entry goes from the schedule to out, and the person 
         definition: { ...manualPublicationEvidence, delivery: { operation: "manual_handoff", destination: "Company website", account: "Site owner" } },
       } }));
       const plan = "# Plan\n\n## Strategy\n\nThe team writes one page for each term the research supports.\n\n## How the team operates\n\nThe Editor hands the approved article to the site owner. The owner publishes it on the company website and records the date and link.\n";
-      await json(request.post(`${apiUrl}/api/v1/agents/me/plan`, { headers: await asEditor(), data: { businessFunctionId: fn, body: plan, reason: "Written from the research." } }));
+      await json(request.post(`${apiUrl}/api/v1/agents/me/plan`, { headers: await asEditor(), data: { businessFunctionId: fn, baseRevisionId: null, body: plan, reason: "Written from the research." } }));
       const asked = await json<{ id: string }>(request.post(`${apiUrl}/api/v1/agents/me/plan/approval`, { headers: await asEditor(), data: { businessFunctionId: fn } }));
       await json(request.post(at(`/interactions/${asked.id}/accept`), { data: {} }));
       for (const roleKey of ["researcher", "writer", "reviewer"]) await json(request.post(`${apiUrl}/api/v1/agents/me/hires`, { headers: await asEditor(), data: { roleKey, rationale: `The plan gives the ${roleKey} a stage of each article.` } }));
