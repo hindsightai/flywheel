@@ -177,7 +177,7 @@ export function wakeSection(input: PromptInput): string[] {
     if (typeof reply.body === "string") lines.push(fence(reply.body));
     lines.push("Answer a factual question with reply_to_request in this thread. Example: ‘The opening uses the lower voice; the ending uses the original recording.’",
       "When the completed stage still needs approval, answer and renew in one message. For a held completion use update_task with reviewOffer containing your answer, threadId, expectedAttemptId and current revisionId. For a new decision about this same work, send the typed request tool with draft.threadId and the original subject. Example: ‘I replaced the opening narration. Please approve the revised cut.’",
-      "Use request_access for sign-in. Name the account and the specific channel or workspace, why this work needs it, and the sign-in page. Example: ‘Please connect the Gopher channel in YouTube Studio so I can review retention on the latest video.’");
+      "Use request_access for sign-in. Name the account and the specific channel or workspace, why this work needs it, and the sign-in page.");
   }
   lines.push(...bookedWakeLines(payload));
   if (input.wakeReason === "supervision") {
