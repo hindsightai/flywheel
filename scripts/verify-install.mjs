@@ -28,6 +28,7 @@ import { verifyAccessProxy } from "./verify-access-proxy.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { parseEnv } from "node:util";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -227,11 +228,22 @@ function assertAgentToolsStart(bundle) {
   });
 }
 
+// The upgrade and offline catalog instances have independent credentials.
+const instanceTokens = new Map();
+function installedConfig(home) {
+  const dir = join(home, "default");
+  const config = JSON.parse(readFileSync(join(dir, "config.json"), "utf8"));
+  const token = parseEnv(readFileSync(join(dir, ".env"), "utf8")).FLYWHEEL_ACCESS_TOKEN;
+  if (!token) throw new Error("Onboarding did not generate an access token");
+  instanceTokens.set(config.server.port, token);
+  return config;
+}
+
 async function api(port, method, path, body) {
   const request = () =>
     fetch(`http://127.0.0.1:${port}${path}`, {
       method,
-      headers: body ? { "content-type": "application/json" } : {},
+      headers: { "x-flywheel-access-token": instanceTokens.get(port), ...(body ? { "content-type": "application/json" } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
   let res;
@@ -314,7 +326,7 @@ async function verifyPackedTeamInstalls(port, cli, env) {
 async function verifyCatalogOffline(workDir, cli, baseEnv) {
   const env = { ...baseEnv, FLYWHEEL_HOME: join(workDir, "catalog-instance"), FLYWHEEL_RUNTIME: "off", FLYWHEEL_HINDSIGHT_MODE: "fake" };
   run(process.execPath, [cli, "onboard", "--yes", "--no-service", "--no-browser", "--no-start"], { env });
-  const config = JSON.parse(readFileSync(join(env.FLYWHEEL_HOME, "default", "config.json"), "utf8"));
+  const config = installedConfig(env.FLYWHEEL_HOME);
   // Onboard records the next free ports when the primary instance already occupies the hints.
   // Clear the hints before start so childEnv uses those resolved config values.
   for (const key of ["FLYWHEEL_SERVER_PORT", "FLYWHEEL_WEB_PORT", "FLYWHEEL_PG_PORT", "FLYWHEEL_HINDSIGHT_PORT"]) delete env[key];
@@ -377,7 +389,7 @@ async function main() {
   say(`onboard --yes into ${args.home}`);
   run(process.execPath, [cli, "onboard", "--yes", "--no-service", "--no-browser", "--no-start"], { env });
   if (existsSync(join(args.home, "default", "media"))) throw new Error("Onboarding created a media installation before selecting a package");
-  const config = JSON.parse(readFileSync(join(args.home, "default", "config.json"), "utf8"));
+  const config = installedConfig(args.home);
   if (fake && config.hindsight.mode !== "fake") throw new Error(`onboard wrote hindsight.mode "${config.hindsight.mode}" with FLYWHEEL_HINDSIGHT_MODE=fake`);
   const port = config.server.port;
   const webUrl = `http://127.0.0.1:${config.web.port}`;
@@ -419,7 +431,12 @@ async function main() {
       await fetch(webUrl, { redirect: "manual" });
       return true;
     }, 5 * 60 * 1000, "the web app", gone);
-    const page = await fetch(webUrl, { redirect: "manual" });
+    const login = new URL(webUrl);
+    login.searchParams.set("token", instanceTokens.get(port));
+    const access = await fetch(login, { redirect: "manual" });
+    const cookie = access.headers.get("set-cookie")?.split(";")[0];
+    if (access.status !== 303 || !cookie) throw new Error("The installed web app did not issue an access cookie");
+    const page = await fetch(webUrl, { redirect: "manual", headers: { cookie } });
     if (page.status >= 400) throw new Error(`the web app answered ${page.status} at ${webUrl}`);
     say(`the web app answers at ${webUrl} (${page.status})`);
 
