@@ -1237,6 +1237,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         if (ownerId !== p.agentId) {
           const owner = await findAgent(tx, p.companyId, ownerId);
           if (!owner) throw new NotFoundError("Agent not found", { companyId: p.companyId, agentId: ownerId });
+          // A retired agent runs no more, and only the Boss brings one back. Its charter stays as the Boss left it.
+          if (owner.status === "retired") throw new ConflictError("This agent is retired. Only the boss changes the charter of a retired agent.", { agentId: ownerId, status: owner.status });
           const leadsItsTeam = owner.teamId !== null && (await teamsLedBy(tx, p.companyId, p.agentId)).includes(owner.teamId);
           const leads = leadsItsTeam || (await Promise.all((await functionsOfItsTeam(tx, p.companyId, ownerId)).map((id) => leadOfFunction(tx, p.companyId, id)))).includes(p.agentId);
           if (!leads) throw new ForbiddenError(CHARTER_NOT_YOURS, { code: "forbidden" });
