@@ -28,7 +28,7 @@ const SLEEP_MS = 240_000;
 const DAY_MS = 86_400_000;
 const dayIn = (days: number) => new Date(Date.now() + days * DAY_MS).toISOString().slice(0, 10);
 /** The day as the web app writes it. The browser of the e2e run reads UTC. */
-const shownDay = (iso: string) => new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(iso));
+const shownStart = (iso: string) => new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(new Date(iso));
 const calendarDay = (day: string) => new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" }).format(new Date(`${day}T00:00:00Z`));
 
 interface Hired {
@@ -70,7 +70,10 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule and de
     return task;
   };
   const closeWakes = async () => {
+    // A finished task revokes its claim before the fake process exits. Drain it before reusing the lead.
+    await endEveryRun(request_, apiUrl, companyId, [lead.id]);
     for (const id of wakeTaskIds.splice(0)) await json(request_.patch(`${apiUrl}/api/v1/companies/${companyId}/tasks/${id}`, { data: { status: "done" } }));
+    await json(request_.post(`${apiUrl}/api/v1/companies/${companyId}/agents/${lead.id}/resume`));
   };
   const asLead = async () => ({ Authorization: `Bearer ${lead.apiKey.token}`, "x-flywheel-run-id": await liveRunOf({ request: request_, apiUrl, companyId, agentId: lead.id, sleepMs: SLEEP_MS, wake: wakeLead }) });
   const propose = async (body: Record<string, unknown>) =>
@@ -158,11 +161,11 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule and de
     expect(first.status).toBe("proposed");
 
     const inbox = await openNeedsAction(page, company.slug);
-    await inbox.getByRole("button", { name: new RegExp(`Set a goal: ${fnName}`, "u") }).click();
+    await inbox.getByRole("button", { name: new RegExp(`Readers · 200 by ${first.endOn}`, "u") }).click();
     const card = page.getByRole("article", { name: "Inbox message" });
-    await expect(card.getByTestId("held-rule-words")).toHaveText(`A rule holds every new goal and every change to a goal by an agent. It says: "${GOAL_RULE}"`);
+    await expect(card.getByRole("link", { name: "See the rule" })).toHaveAttribute("href", /rules/);
     const accepted = page.waitForResponse((res) => res.url().endsWith("/act") && res.request().method() === "POST");
-    await card.getByRole("button", { name: "Approve", exact: true }).click();
+    await card.getByRole("button", { name: "Approve target", exact: true }).click();
     expect((await accepted).ok()).toBe(true);
 
     const list = await json<{ items: Goal[] }>(request_.get(`${apiUrl}/api/v1/agents/me/goals?businessFunctionId=${functionId}`, { headers: await asLead() }));
@@ -208,7 +211,7 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule and de
     // The line shows only while nothing is in progress, and the lead's wake tasks are in progress.
     await closeWakes();
     await page.goto(teamScreen());
-    await expect(page.getByTestId("next-work-starts")).toHaveText(`Next work starts ${shownDay(scheduled[0]!.startsAt)}.`);
+    await expect(page.getByTestId("next-work-starts")).toHaveText(`Next work starts ${shownStart(scheduled[0]!.startsAt)}.`);
   });
 
   test("an item whose start comes moves to To do", async ({ page }) => {
@@ -223,7 +226,7 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule and de
     await expect(page.locator('[data-board-column="scheduled"]').getByTestId("board-card").filter({ hasText: scheduled[1]!.title })).toBeVisible();
     await closeWakes();
     await page.goto(teamScreen());
-    await expect(page.getByTestId("next-work-starts")).toHaveText(`Next work starts ${shownDay(scheduled[1]!.startsAt)}.`);
+    await expect(page.getByTestId("next-work-starts")).toHaveText(`Next work starts ${shownStart(scheduled[1]!.startsAt)}.`);
     await expect(page.getByRole("link", { name: scheduled[1]!.title, exact: true }).first()).toBeVisible();
   });
 

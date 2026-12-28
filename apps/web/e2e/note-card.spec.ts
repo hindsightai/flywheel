@@ -114,7 +114,8 @@ test.describe.serial("what the team did with a note", () => {
     const run = (await runsOf()).find((item) => item.status === "running")!;
     await writeSkill(asAgent(editor, run.id), "The note asks for the link to the preview.", "Read the outline first.\n\n## Write the piece\n\nWrite the piece in short sentences.\n\n## Add the link\n\nPut the link to the preview at the top of the piece.");
     await json(request.patch(`${apiUrl}/api/v1/agents/me/stages`, { headers: asAgent(editor, run.id), data: { stageKey: "draft", description: "The piece, written against the outline, with the link to its preview at the top." } }));
-    await json(request.post(`${base()}/tasks`, { data: { title: "Add the link to the open pieces", assignee: { kind: "agent", id: writer.id }, businessFunctionId: fn.id, parentTaskId: leadTask.id } }));
+    const followup = await json<TaskRead>(request.post(`${base()}/tasks`, { data: { title: "Add the link to the open pieces", assignee: { kind: "agent", id: writer.id }, businessFunctionId: fn.id, parentTaskId: leadTask.id } }));
+    await json(request.patch(`${base()}/tasks/${followup.id}`, { data: { status: "done", resolution: "Added the link." } }));
     // The lead closes its task after its run. The fake agent closes no task, so the test closes it with the words of the lead.
     await expect.poll(async () => (await runsOf()).every((item) => item.status !== "running" && item.status !== "queued"), { timeout: 60_000 }).toBe(true);
     await json(request.patch(`${base()}/tasks/${leadTask.id}`, { data: { status: "done", resolution: CLOSING } }));
