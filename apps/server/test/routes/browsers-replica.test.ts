@@ -159,8 +159,8 @@ let task: { id: string };
 let key: Record<string, string>;
 
 beforeAll(async () => {
-  const hostOne = createLocalBrowserHost({ log: createLogger("debug", sink), launcher: relayLauncher, connect: first.connect });
-  const hostTwo = createLocalBrowserHost({ log: createLogger("debug", sink), connect: second.connect });
+  const hostOne = createLocalBrowserHost({ log: createLogger("debug", sink), launcher: relayLauncher, connect: first.connect, resolveHost: async () => ["93.184.216.34"] });
+  const hostTwo = createLocalBrowserHost({ log: createLogger("debug", sink), connect: second.connect, resolveHost: async () => ["93.184.216.34"] });
   // One database, named once: the second context finds it made and migrated, and seeds it again, which is why
   // every test resets through the first and nothing is created before both exist.
   one = await createTestContext({ publicUrl: "https://flywheel.test" }, { databaseSuffix: "browsersreplica", browserLocal: hostOne, browserRelayFetch: relayFetch });

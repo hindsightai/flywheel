@@ -15,7 +15,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { LOCAL_BROWSER_IDENTITY, type TaskBrowser, type ToolConnection } from "@hindsightai/shared";
 import { ProfileInUseError, type BrowserLauncher, type BrowserLaunchOptions } from "../../src/services/browser-launcher";
 import { PERSON_HOLDS_PROFILE, PROFILE_HELD, cookieJarKey, judge } from "../../src/services/browsers";
-import { assertPublicHttpUrl, createLocalBrowserHost, renderAxTree } from "../../src/services/browser-local";
+import { assertPublicHttpUrl, createLocalBrowserHost, isPublicDestination, renderAxTree, requestAllowed } from "../../src/services/browser-local";
 import type { CdpConnect, CdpEvent } from "../../src/services/cdp";
 import { aProfile, aWorkProduct, stagesForType, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, finishRun, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, createLegacyWorkflowContext, type TestContext } from "../support/harness";
@@ -181,7 +181,7 @@ let runId: string;
 let host: ReturnType<typeof createLocalBrowserHost>;
 let startupTime: number;
 beforeAll(async () => {
-  host = createLocalBrowserHost({ log: createLogger("error"), launcher: chromium.launcher, connect: chromium.connect });
+  host = createLocalBrowserHost({ log: createLogger("error"), launcher: chromium.launcher, connect: chromium.connect, resolveHost: async () => ["93.184.216.34"] });
   // Legacy fixture for the original channel’s per-install sign-in requests.
   ctx = await createLegacyWorkflowContext({ publicUrl: "https://flywheel.test" }, { databaseSuffix: "browserslocal", browserLocal: host });
   startupTime = Date.now();
@@ -246,9 +246,18 @@ describe("the page as the agent reads it", () => {
 
   it("only sends the agent to the public web", () => {
     expect(assertPublicHttpUrl("https://example.com/a").href).toBe("https://example.com/a");
-    for (const bad of ["file:///etc/passwd", "chrome://settings", "http://localhost:8888/", "http://127.0.0.1/", "http://10.1.2.3/", "http://169.254.169.254/latest/meta-data", "http://192.168.1.1/", "http://[::1]/", "http://hindsight.internal/", "not a url"]) {
+    for (const bad of ["file:///etc/passwd", "chrome://settings", "http://localhost:8888/", "http://127.0.0.1/", "http://10.1.2.3/", "http://169.254.169.254/latest/meta-data", "http://192.168.1.1/", "http://[::1]/", "http://hindsight.internal/", "not a url", "http://[::ffff:127.0.0.1]:4800/", "http://[::ffff:a9fe:a9fe]/", "http://0177.0.0.1/", "http://2130706433/", "http://[fd00::1]/", "http://100.64.0.1/", "http://0.0.0.0/"]) {
       expect(() => assertPublicHttpUrl(bad), bad).toThrow();
     }
+  });
+
+  it("refuses a name that resolves to this computer or a private network", async () => {
+    const dns = (answers: Record<string, string[]>) => async (host: string) => answers[host] ?? [];
+    const resolve = dns({ "web.check.test": ["93.184.216.34"], "rebind.check.test": ["127.0.0.1"], "split.check.test": ["93.184.216.34", "10.0.0.5"], "mapped.check.test": ["::ffff:169.254.169.254"] });
+    expect(await isPublicDestination(new URL("https://web.check.test/"), resolve)).toBe(true);
+    for (const host of ["rebind.check.test", "split.check.test", "mapped.check.test"]) expect(await isPublicDestination(new URL(`https://${host}/`), resolve), host).toBe(false);
+    expect(await requestAllowed("https://rebind.check.test/x", resolve)).toBe(false);
+    expect(await requestAllowed("data:text/plain,hi", resolve)).toBe(true);
   });
 });
 
@@ -553,6 +562,22 @@ describe("the agent drives it", () => {
     const profile = await call("browser_start", { identityId: "00000000-0000-4000-8000-000000000001" });
     expect(profile.status).toBe("failed");
     expect(profile.message).toContain("not one this connection allows");
+  });
+
+  it("checks every request the page makes, so a redirect or a script cannot reach this computer", async () => {
+    const opened = await call("browser_start", { url: "https://example.com/" });
+    expect(opened.status, opened.message).toBe("ok");
+    expect(sent("Fetch.enable").at(-1)!.params).toMatchObject({ handleAuthRequests: false, patterns: [{ urlPattern: "*" }] });
+    const answered = async (url: string) => {
+      const requestId = `r-${chromium.state.commands.length}`;
+      chromium.state.emit({ method: "Fetch.requestPaused", params: { requestId, request: { url } }, sessionId: "s1" });
+      await vi.waitFor(() => expect(chromium.state.commands.some((c) => c.params.requestId === requestId)).toBe(true));
+      return chromium.state.commands.find((c) => c.params.requestId === requestId)!.method;
+    };
+    expect(await answered("https://example.com/app.js")).toBe("Fetch.continueRequest");
+    for (const url of ["http://127.0.0.1:4800/api/v1/companies", "http://[::ffff:127.0.0.1]:4800/api/v1/companies", "http://169.254.169.254/latest/meta-data", "http://10.0.0.5/", "file:///etc/passwd"])
+      expect(await answered(url), url).toBe("Fetch.failRequest");
+    await call("browser_end", { sessionId: (opened.result as { sessionId: string }).sessionId });
   });
 });
 
