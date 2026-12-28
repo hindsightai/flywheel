@@ -47,6 +47,7 @@ it.each(["completed transfer task", "sealed copy"])("confirms a custom team's ha
   }
   const handed = await t.ctx.services.workProducts.get(t.companyId, workProduct.id);
   expect(handed.outcome).toMatchObject({ status: "handed_over", completedAt: null, canConfirmPublication: true });
+  expect((await t.ctx.services.workProducts.list(t.companyId, { library: true, limit: 500 })).items.map(row => row.id)).not.toContain(workProduct.id);
   const publicationRows = async () => {
     const mailbox = await (await t.ctx.request("GET", `/api/v1/companies/${t.companyId}/mailbox`)).json();
     return mailbox.rows.filter((row: { key: string }) => row.key === `publication:${workProduct.id}`);
