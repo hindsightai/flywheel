@@ -627,6 +627,16 @@ describe("the outcome loop on the database", () => {
       expect(await check()).toBe(0);
     });
 
+    it.each(["lower", "higher"] as const)("interprets a falling trend against the stored %s direction", async (better) => {
+      const northStarId = await withNorthStar();
+      const goalId = await aGoal();
+      await planAccepted(24);
+      await ctx.db.update(measures).set({ better }).where(and(eq(measures.businessFunctionId, functionId), eq(measures.key, "readers")));
+      await ctx.db.insert(northStarDays).values({ northStarId, day: dayAt(0), current: 100, trend: -1 });
+      await ctx.db.update(goals).set({ status: "met", updatedAt: new Date() }).where(eq(goals.id, goalId));
+      expect(await check()).toBe(better === "lower" ? 0 : 1);
+    });
+
     it("met goals with a north star that does not move open the review before its time, with the trend", async () => {
       const northStarId = await withNorthStar();
       const goalId = await aGoal();

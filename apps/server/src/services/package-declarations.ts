@@ -30,6 +30,7 @@ const typeFields = (t: DeliverableTypeCreate) => ({
   resultReadsAtHours: t.resultReadsAtHours ?? null,
 });
 const metricFields = (m: MeasureDefine) => ({
+  better: m.better ?? "higher",
   name: m.name,
   unit: m.unit,
   source: m.source,
@@ -154,11 +155,11 @@ export async function reconcilePackageDeclarations(
         sources.measures[candidate.key] = measureId;
       }
     } else if (local && sources.measures[candidate.key] === local.id) {
-      const { name, unit, source, fromName, origin, readAtClock, timezone, meaning, sourceBinding, settleDays } = local;
-      const current = { name, unit, source, fromName, origin, readAtClock, timezone, meaning, sourceBinding, settleDays };
+      const { name, better, unit, source, fromName, origin, readAtClock, timezone, meaning, sourceBinding, settleDays } = local;
+      const current = { name, better, unit, source, fromName, origin, readAtClock, timezone, meaning, sourceBinding, settleDays };
       const merged = compare(["measures", candidate.key], metricFields(prior.m), current, metricFields(candidate));
       if (
-        merged.unit !== unit ||
+        merged.better !== better || merged.unit !== unit ||
         !same(merged.meaning, meaning) ||
         !same(merged.sourceBinding, sourceBinding) ||
         merged.source !== source ||

@@ -20,6 +20,7 @@ export function toMeasure(row: MeasureRow): Measure {
     companyId: row.companyId,
     businessFunctionId: row.businessFunctionId,
     key: row.key,
+    better: row.better,
     name: row.name,
     unit: row.unit,
     source: row.source,

@@ -378,6 +378,7 @@ export const otherSolution = (key: string): Solution =>
   solution({ key, identity: { name: key, functionName: key, oneLine: "", forWho: "", category: "marketing", icon: "", variables: [] }, reports: [], rules: [], documents: [], startingWork: { asksWhatToDo: false, jobs: [], asks: [], connections: [] } });
 
 export const measure = (overrides: Partial<Measure> = {}): Measure => ({
+  better: "higher",
   id: measureIds.views,
   companyId: ids.company,
   businessFunctionId: functionIds.shorts,

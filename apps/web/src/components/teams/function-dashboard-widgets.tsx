@@ -132,7 +132,7 @@ function resolvedItems(fn: BusinessFunction, report: FunctionProgress, widget: M
   return refs.flatMap((ref) => {
     const measure = report.measures.find((measure) => matchesSeries(measure, ref));
     if (!measure) return [];
-    const [item] = measureItems([fn], [{ measures: [measure] }], null, () => "higher");
+    const [item] = measureItems([fn], [{ measures: [measure] }], null);
     if (!item) return [];
     const goal = report.goals.find(
       (goal) => goal.status === "active" && (measure.metric ? goal.metricKpiId === measure.metric.kpiId : goal.measureKey === measure.key),
@@ -180,7 +180,7 @@ function Metric({ fn, widget, aside, defaultLayout, teamWorking }: { teamWorking
     );
   if (widget.kind === "latest") {
     if (widget.omitUnreadPublishedCount && items[0].measure.countsAllPublished && !items[0].measure.metric && !items[0].latest) {
-      const shown = measureItems([fn], [result.data], null, () => "higher");
+      const shown = measureItems([fn], [result.data], null);
       if (!shown.some((item) => matchesSeries(item.measure, widget.series))) return null;
     }
     const reading = <Reading item={items[0]} title={widget.title} />;
@@ -194,7 +194,7 @@ function Metric({ fn, widget, aside, defaultLayout, teamWorking }: { teamWorking
   if (simple && !olderHistory && observed.length < 2 && days === widget.periodDays) {
     const reading = items[0];
     // Keep other observations visible when the first primary reading arrives.
-    const recent = measureItems([fn], [result.data], null, () => "higher")
+    const recent = measureItems([fn], [result.data], null)
       .filter(item => item.measure.key !== measure.key && item.latest &&
         item.measure.points.some(point => point.readings > 0 && point.value !== null))
       .sort((a, b) => b.latest!.day.localeCompare(a.latest!.day))

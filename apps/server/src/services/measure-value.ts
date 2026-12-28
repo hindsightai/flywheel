@@ -123,6 +123,7 @@ async function readingsOf(db: Executor, measure: repo.MeasureRow): Promise<Readi
 }
 
 export interface MeasureValues {
+  better: repo.MeasureRow["better"];
   readings: Reading[];
   combine: MeasureCombine & { measureWindowDays: number; settleDays: number };
   timezone: string;
@@ -162,6 +163,7 @@ export async function measureValues(db: Executor, companyId: string, functionId:
     if (below) denominator = { readings: await readingsOf(db, below), settleDays: below.settleDays };
   }
   return {
+    better: measure.better,
     readings: await readingsOf(db, measure),
     combine: {
       combine: kpiOfMeasure?.combine ?? "latest",
@@ -186,5 +188,14 @@ export async function namedMetric(db: Executor, companyId: string, functionId: s
 
 export async function namedSeries(db: Executor, companyId: string, functionId: string, key: string, at: Date, range: { from?: string; to?: string } = {}, pin?: string | null) {
   const def = await namedMetric(db, companyId, functionId, key, pin);
-  return def ? metricSeries(db, def.measure, def.kpi, { companyId, functionId, asOf: at, ...range }) : null;
+  if (!def) return null;
+  const series = await metricSeries(db, def.measure, def.kpi, { companyId, functionId, asOf: at, ...range });
+  return { ...series, better: def.measure.better };
+}
+
+/** A named KPI can have a different key from the measure behind its readings. */
+export async function improvesWhenHigher(db: Executor, companyId: string, functionId: string, key: string) {
+  const metric = await namedMetric(db, companyId, functionId, key);
+  const measure = metric?.measure ?? (await repo.measuresByKeys(db, functionId, [key]))[0];
+  return measure?.better !== "lower";
 }

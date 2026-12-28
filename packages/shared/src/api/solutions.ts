@@ -280,17 +280,6 @@ export function measureKeyOf(report: Pick<SolutionReport, "name" | "key">, index
   return Slug.safeParse(derived).success ? derived : `measure-${index + 1}`;
 }
 
-/**
- * Which way a measure of a function gets better, from the REPORTS line it came from.
- *
- * A measure is a row the install wrote from a REPORTS line, and its key is that line's `measureKeyOf`. A measure
- * that no line of the solution declares gets better as it goes up.
- */
-export function betterOf(solution: Pick<Solution, "reports"> | null | undefined, measureKey: string): MeasureBetter {
-  const index = solution?.reports.findIndex((report, position) => measureKeyOf(report, position) === measureKey) ?? -1;
-  return index < 0 ? "higher" : solution!.reports[index]!.better;
-}
-
 // ---- RULES ----
 
 /**

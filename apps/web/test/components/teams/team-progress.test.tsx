@@ -3,7 +3,7 @@ import type { DashboardLayout, FunctionProgress, OverviewMeasure, ProgressMeasur
 import { agent, api, company, ids, me } from "@test/fixtures";
 import { mockFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
-import { layoutFixture, businessFunction, deliverableType, teamRoutes, functionIds, kpiIds, measureIds, solution } from "@/components/teams/test-fixtures";
+import { layoutFixture, businessFunction, deliverableType, teamRoutes, functionIds, kpiIds, measureIds } from "@/components/teams/test-fixtures";
 import { TeamProgress } from "../../../src/components/teams/team-progress";
 import { workProductItem } from "@/components/work-products/test-fixtures";
 import { FunctionDashboardWidgets } from "@/components/teams/function-dashboard-widgets";
@@ -12,6 +12,7 @@ import { aGoal } from "@/components/teams/outcome-fixtures";
 const days = ["2026-10-17", "2026-10-18", "2026-10-19", "2026-10-20"];
 
 const series = (overrides: Partial<ProgressMeasure> & Pick<ProgressMeasure, "measureId" | "key" | "name">, values: Array<number | null>): ProgressMeasure => ({
+  better: "higher",
   unit: "count",
   from: "YouTube Studio",
   points: days.map((day, index) => ({ day, value: values[index] ?? null, readings: values[index] === null || values[index] === undefined ? 0 : 1 })),
@@ -332,10 +333,8 @@ describe("TeamProgress", () => {
 
   /** A position in search gets better as it falls. A fall over the period is Better, and the chart turns its axis over. */
   it("calls a fall Better on a measure where lower is better, and puts lower values at the top", async () => {
-    const reports = [{ name: "Video engagement", does: "", source: "count" as const, from: "video rows", origin: null, readAt: null, unit: "count" as const, better: "lower" as const }];
     mockFetch([
-      { path: api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/progress`), body: progress({ measures: [series({ measureId: measureIds.engaged, key: "video-engagement", name: "Video engagement" }, [41, null, 30, 12])] }) },
-      { path: api("/solutions/run-a-youtube-channel"), body: solution({ reports }) },
+      { path: api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/progress`), body: progress({ measures: [series({ measureId: measureIds.engaged, key: "video-engagement", name: "Video engagement", better: "lower" }, [41, null, 30, 12])] }) },
       { path: api("/me"), body: me() },
     ]);
     renderWithProviders(<TeamProgress functions={[businessFunction()]} />, { company: company() });

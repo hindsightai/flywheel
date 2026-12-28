@@ -1,9 +1,9 @@
 import { authorizeMutation } from "../auth/run-authority";
 import { PLAN_ROUTINE_KEY } from "./kept-routines";
-import { functionDefinition } from "../repos/function-definition";
+import { improvesWhenHigher } from "./measure-value";
 import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, max, notInArray, or } from "drizzle-orm";
 import { businessFunctions, deliverableTypes, facts, goals, measures, northStarDays, routineRuns, routines, runs, tasks, workProducts, type Database, type Executor } from "@hindsightai/db";
-import { betterOf, pacingOf, type Goal, type GoalStatus, type PacingSettings, type PlanNeeds, type TaskStatus } from "@hindsightai/shared";
+import { pacingOf, type Goal, type GoalStatus, type PacingSettings, type PlanNeeds, type TaskStatus } from "@hindsightai/shared";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction, findFunctionForUpdate, type BusinessFunctionRow } from "../repos/business-functions";
@@ -241,7 +241,7 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
       .where(and(eq(goals.companyId, companyId), eq(goals.businessFunctionId, fn.id), inArray(goals.status, ["met", "missed"]), gt(goals.updatedAt, since)))
       .orderBy(goals.updatedAt, goals.id);
     const [day] = await tx.select({ trend: northStarDays.trend }).from(northStarDays).where(eq(northStarDays.northStarId, northStar.id)).orderBy(desc(northStarDays.day)).limit(1);
-    const noMove = metDidNotMove(betterOf(await functionDefinition(tx, fn.id, fn.solutionKey), northStar.measureKey) === "higher", ended, day?.trend ?? null);
+    const noMove = metDidNotMove(await improvesWhenHigher(tx, companyId, fn.id, northStar.measureKey), ended, day?.trend ?? null);
     const settings = pacingOf(fn.pacing, (await findCompanyById(tx, companyId))?.pacing);
     if (!open && !noMove && !ended.some((goal) => goal.status === "missed") && !reviewIsDue(since, now, settings)) return false;
 
