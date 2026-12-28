@@ -1,4 +1,17 @@
 # 7. Can a blank team do what a catalog team can?
+## Fix and upgrade behavior
+
+Migration 0237 moves three decisions onto the records a team actually uses.
+
+- **Direction.** The declaration and MCP tool accept `better`. New measures default to higher and successors inherit unless explicitly changed. The package comparison rejects direction changes to observed series under the same key. Decisions use the direction on the series they read. Strategy review resolves a named KPI to its underlying measure. Progress includes direction for both series paths, so the dashboard no longer fetches catalog entries to infer it.
+- **Scheduling and hiring.** Installation and upgrades persist `routines.owner_role`. A role requirement with no assignee blocks a run. A hire fills only unassigned rows for that company, function and role. Routine names no longer participate. Existing plan, pilot and overlap guards still apply.
+- **Learning and identity.** Only the stored fields select learning dimensions and identity. An accepted edit removing the last choice stays empty. The sign-in prompt also drops its channel-specific example. Evidence verification and delivery rules are unchanged.
+
+**Upgrade review.** The active package revision takes precedence over frozen legacy defaults. PostgreSQL notices identify unmatched measure keys retaining higher and previously blocked routines paused for lack of a reliable binding. Review these before re-enabling any such schedule. The migration uses installation IDs for renamed routines. For pre-package records it accepts only unique original names. Only missing metadata on existing fields of version-one types is filled. Explicit false values and later versions survive.
+
+**Regression coverage.** See `apps/server/test/services/team-parity.test.ts` for catalog and blank teams, manual and scheduled runs, reassignment, KPI aliases, successor series, pinned migration data and an accepted type edit. The decisions and outcome-loop suites assert the actual effect and strategy review behavior. The reproduction below applies to the historical revision only.
+
+## Original findings
 
 Audit of 0811529d6 on refactor/authority-delegation-delivery. Paths starting with services, runtime or repos are under apps/server/src. No production changes in this audit.
 
