@@ -1,6 +1,7 @@
 import type { Command } from "commander";
 import { readConfig } from "../config";
 import { currentPaths } from "../home";
+import { accessHeaders } from "./access-token";
 
 interface CatalogOptions {
   organization?: string;
@@ -69,10 +70,11 @@ export function registerCatalogCommand(program: Command) {
       .option("--instructions <text>", "additional team instructions");
     command.action(async (release: string, options: CatalogOptions) => {
       const body = catalogRequest(mode, release, options);
-      const config = readConfig(currentPaths(program.opts<{instance?: string}>().instance));
+      const paths = currentPaths(program.opts<{instance?: string}>().instance);
+      const config = readConfig(paths);
       if (!config) throw new Error("Instance configuration missing.");
       const response = await fetch(`http://127.0.0.1:${config.server.port}/api/v1/solutions/${mode}`, {
-        method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body),
+        method: "POST", headers: {"Content-Type": "application/json", ...accessHeaders(paths)}, body: JSON.stringify(body),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result?.error?.message ?? `Catalog request failed (HTTP ${response.status})`);

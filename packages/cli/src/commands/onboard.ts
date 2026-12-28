@@ -62,8 +62,6 @@ export interface OnboardDeps {
   /** Asks whether agents make images, and sets up the backend. Answers whether the instance .env changed. */
   setUpImages?: (() => Promise<boolean>) | undefined;
   restartService?: (() => Promise<void>) | undefined;
-  /** Whether the web app asks for an access token. Asked of a person at the terminal. */
-  confirmAccessToken?: ((suggested: boolean) => Promise<boolean>) | undefined;
   /** Where memory is kept. Asked of a person at the terminal on a first onboard. */
   chooseMemory?: ((healthy: (url: string) => Promise<boolean>) => Promise<MemoryChoice | null>) | undefined;
   /** The browser step. It finds a browser, or downloads Chrome for Testing. It never throws. */
@@ -346,19 +344,14 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
   }
   const key = ensureSecretsKey(paths);
   say(key.created ? `Generated the secrets key at ${pc.dim(key.path)}` : pc.dim("Secrets key present"));
-  // An instance that other people reach over the internet asks for a token by default. One on this computer does not.
+  // Every instance asks for a token, including one on this computer alone. Agents run on this computer, and an
+  // agent's shell or browser reaches the API over loopback like the person does. `flywheel access-token --off`
+  // removes it.
   let accessToken = readAccessToken(paths);
   if (!accessToken) {
-    const suggested = Boolean(config.publicUrl);
-    const confirmAccess = deps.confirmAccessToken ?? (async (initialValue: boolean) => {
-      const answer = await p.confirm({ message: "Ask for an access token before anyone can open Flywheel? Choose yes when other people reach it over the internet.", initialValue });
-      return !p.isCancel(answer) && answer;
-    });
-    if (interactive ? await confirmAccess(suggested) : suggested) {
-      accessToken = generateAccessToken();
-      writeAccessToken(paths, accessToken);
-      say(`Made an access token. Share this link: ${pc.cyan(accessLink(config, accessToken))}`);
-    }
+    accessToken = generateAccessToken();
+    writeAccessToken(paths, accessToken);
+    say(`Made an access token. Open Flywheel with this link: ${pc.cyan(accessLink(config, accessToken))}`);
   }
   if (interactive) config = (await harnessStep(config)).config;
   else if (!(await (deps.harnessLogin ?? detectHarnessLogin)(exec))) say(`No harness is signed in, so agents cannot run yet. Run ${pc.cyan("flywheel onboard")} in a terminal, or sign in from the web app.`);
@@ -383,7 +376,7 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
     installService = !p.isCancel(answer) && answer;
   }
   const url = webUrl(config.web.port);
-  const shown = accessToken ? accessLink(config, accessToken) : shownUrl(config);
+  const shown = accessLink(config, accessToken);
   if (manager && installService) {
     clearPostgresFailure(paths);
     await (deps.installService ?? (async (m: ServiceManager) => void (await m.install({ startNow: true, startOnLogin: true }))))(manager);
