@@ -69,6 +69,7 @@ export const EvidenceDefinition = z
     /** The release time accepted by the destination for a scheduling observation. */
     scheduledForField: fieldName.optional(),
     publicLink: EvidencePublicLink.optional(),
+    publicationUrlField: fieldName.optional(),
     browserOrigin: z.url({ protocol: /^https$/ }).optional(),
     requireApproval: z.boolean(),
     /** Connector argument names for sending the selected document revision to this destination. */

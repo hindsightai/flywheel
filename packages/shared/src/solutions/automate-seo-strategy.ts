@@ -33,7 +33,8 @@ export const AUTOMATE_SEO_STRATEGY = Solution.parse({
           },
           {
             "name": "externalReference",
-            "kind": "text"
+            "kind": "text",
+            "required": true
           }
         ],
         "identityFields": [
@@ -42,12 +43,9 @@ export const AUTOMATE_SEO_STRATEGY = Solution.parse({
         "acceptedValues": {
           "status": "published"
         },
-        "reporter": "person",
-        "requireApproval": true,
-        "receipt": {
-          "kind": "publication",
-          "afterHandoff": true
-        }
+        "reporter": "stage_owner",
+        "publicationUrlField": "url",
+        "requireApproval": true
       }
     }
   ],
@@ -177,8 +175,8 @@ export const AUTOMATE_SEO_STRATEGY = Solution.parse({
     {
       "key": "published",
       "name": "Published",
-      "description": "Send the approved revision to the connected destination, or hand it to the owner to publish. Record when it goes live.",
-      "overviewRevision": 2,
+      "description": "Verify the authorized public release and record the approved revision and live URL.",
+      "overviewRevision": 3,
       "ownerRole": "editor",
       "next": [],
       "skill": "publishing-a-search-page"
