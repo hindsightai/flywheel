@@ -1660,6 +1660,13 @@
       "when": 1798404495224,
       "tag": "0236_artifact_inspection",
       "breakpoints": true
+    },
+    {
+      "idx": 237,
+      "version": "7",
+      "when": 1798434954598,
+      "tag": "0237_team_definition_parity",
+      "breakpoints": true
     }
   ]
 }
