@@ -413,6 +413,7 @@ export async function putResultCheckWithin(
   movedByTaskId: string | null,
   completedAt: Date,
   published: boolean,
+  scheduleAfter?: Date,
 ): Promise<Task[]> {
   const offsets = readOffsetsOf(type);
   if (offsets.length === 0) return [];
@@ -426,7 +427,9 @@ export async function putResultCheckWithin(
   }
   const existing = await tx.select({ offset: tasks.resultOffsetHours }).from(tasks).where(and(eq(tasks.companyId, workProduct.companyId), eq(tasks.resultOfWorkProductId, workProduct.id)));
   if (existing.some((row) => row.offset === null)) return [];
-  const missing = offsets.filter((offset) => !existing.some((row) => row.offset === offset));
+  // A correction can establish publication weeks later. Never manufacture missed readings.
+  const missing = offsets.filter(offset => !existing.some(row => row.offset === offset) &&
+    (!scheduleAfter || completedAt.getTime() + offset * HOUR_MS > scheduleAfter.getTime()));
   if (missing.length === 0) return [];
   const fn = await findFunction(tx, workProduct.companyId, workProduct.businessFunctionId);
   const reader = (await usableReader(tx, workProduct.companyId, workProduct.businessFunctionId, fn?.resultReaderAgentId ?? null)) ?? (await leadOfFunction(tx, workProduct.companyId, workProduct.businessFunctionId));

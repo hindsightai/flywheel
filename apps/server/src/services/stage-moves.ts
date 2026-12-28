@@ -182,7 +182,7 @@ export function createStageMoves(deps: StageMoveDeps) {
     | { kind: "publication"; observationId: string; publicationTimePrecision?: "day" | "instant" | "observed_by" }
     | { kind: "publication"; revisionId: string };
 
-  async function applyOutcomeWithin(tx: Executor, work: repo.WorkProductRow, cause: OutcomeCause) {
+  async function applyOutcomeWithin(tx: Executor, work: repo.WorkProductRow, cause: OutcomeCause, scheduleAfter?: Date) {
     if (cause.kind === "publication") await recountFunctionWithin(tx, log, work.companyId, work.businessFunctionId);
     await captureLookbackWithin(tx, work);
     await refreshWorkMemoryWithin(tx, work.id);
@@ -199,7 +199,7 @@ export function createStageMoves(deps: StageMoveDeps) {
       const { kind, ...source } = cause;
       await recordFirstPublicationWithin(tx, work, at, kind === "publication" ? source : (taskId ? { taskId } : {}));
     }
-    await putResultCheckWithin(tx, deps.tasks, log, work, type, taskId, at, published);
+    await putResultCheckWithin(tx, deps.tasks, log, work, type, taskId, at, published, scheduleAfter);
   }
 
   /** The work product is out. A PRODUCES type is sent out and reaches `first_published`. A TRACKS type is closed. */

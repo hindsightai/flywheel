@@ -1,7 +1,6 @@
-import { ForbiddenError } from "../errors";
 import { createRoute, OpenAPIHono, type z } from "@hono/zod-openapi";
 import { ConfirmPublication, WorkProductCreate, WorkProductDetail, WorkProductHistoryPage, WorkProductHistoryQuery, WorkProductList, WorkProductListQuery, WorkProductMove, WorkProductPatch, WorkProductStop } from "@hindsightai/shared";
-import type { CurrentActorResolver } from "../auth/current-actor";
+import { requireUser, type CurrentActorResolver } from "../auth/current-actor";
 import { actingMember, type CapabilityDeps } from "../auth/capabilities";
 import type { AppEnv } from "../env";
 import type { WorkProductService } from "../services/work-products";
@@ -113,9 +112,8 @@ export function workProductRoutes(deps: WorkProductRouteDeps) {
   });
   app.openapi(r.confirmPublication, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    const member = await actingMember(deps.capabilities, c, companyId);
-    if (member.role !== "owner") throw new ForbiddenError("The organization owner confirms publication.");
-    return c.json(await workProducts.confirmPublication(companyId, id, c.req.valid("json"), { kind: "user", id: member.user.id }), 200);
+    const user = await requireUser(deps.capabilities.principal, c);
+    return c.json(await workProducts.publication.confirmPublication(companyId, id, c.req.valid("json"), user), 200);
   });
   app.openapi(r.stop, async (c) => {
     const { companyId, id } = c.req.valid("param");
