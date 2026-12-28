@@ -1734,7 +1734,7 @@ describe("the team a pick goes into", () => {
     expect(lead!.charter).toContain("Editor for Growth team.");
     const writer = await ctx.services.solutions.roleHires.prepare(companyId, lead!.id, "writer");
     expect(writer.charter).toContain("Writer for Growth team.");
-    expect(writer.functionName).toBe("Search");
+    expect(writer.businessFunctionId).toBe(made.businessFunctionId);
   });
 
   it("makes a new team for each Build your own", async () => {
