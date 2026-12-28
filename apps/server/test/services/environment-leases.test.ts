@@ -34,7 +34,7 @@ const connect: CdpConnect = async () => ({
   },
   close() {},
 });
-const host = createLocalBrowserHost({ log: createLogger("error"), connect });
+const host = createLocalBrowserHost({ log: createLogger("error"), connect, resolveHost: async () => ["93.184.216.34"] });
 
 let ctx: TestContext;
 beforeAll(async () => {
