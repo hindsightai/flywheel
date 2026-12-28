@@ -19,7 +19,7 @@ export function agentWorkDefinitionRoutes(deps: { db: Database; workProducts: Wo
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(createRoute({
     method: "post", path: "/api/v1/agents/me/work-products/{id}/reconcile-publication",
-    tags: ["Agent (work products)"], summary: "Record publication from the owner's report to the function lead",
+    tags: ["Agent (work products)"], summary: "Reconcile a release using production evidence or an owner report",
     request: { params: IdParam, body: { required: true, content: { "application/json": { schema: ReconcilePublication } } } },
     responses: {
       200: { description: "Reconciled work product", content: { "application/json": { schema: WorkProductDetail } } },
@@ -27,9 +27,9 @@ export function agentWorkDefinitionRoutes(deps: { db: Database; workProducts: Wo
     },
   }), async c => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
-    if (!p.taskId) throw new ForbiddenError("Record the owner's report from their conversation.");
+    if (!p.taskId) throw new ForbiddenError("Reconcile publication from an active task.");
     await deps.trust.assertInsideBoundary(p, { taskId: p.taskId });
-    return c.json(await deps.workProducts.reconcilePublication(p.companyId, c.req.valid("param").id, c.req.valid("json"),
+    return c.json(await deps.workProducts.publication.reconcilePublication(p.companyId, c.req.valid("param").id, c.req.valid("json"),
       { agentId: p.agentId, runId: p.runId, taskId: p.taskId }), 200);
   });
   app.openapi(

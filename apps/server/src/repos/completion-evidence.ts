@@ -12,8 +12,8 @@ import { and, desc, eq } from "drizzle-orm";
 import { currentDeliverableRevisionId } from "./work-product-reads";
 import { terminalStagePredicate, type WorkProductRow } from "./work-products";
 
-export async function policyFor(tx: Executor, companyId: string, product: WorkProductRow) {
-  const archived = !!(product.sentOutAt || product.closedAt);
+export async function policyFor(tx: Executor, companyId: string, product: WorkProductRow, selection: "pinned" | "latest" = "pinned") {
+  const archived = selection === "pinned" && !!(product.sentOutAt || product.closedAt);
   if (archived ? !product.finalPolicyId : !product.stageId) return null;
   const [row] = await tx
     .select({ policyId: finalStagePolicies.id, definition: evidenceTypeVersions.definition, evidenceType: evidenceTypes.key })
@@ -32,7 +32,7 @@ export async function policyFor(tx: Executor, companyId: string, product: WorkPr
         product.stageId ? eq(finalStagePolicies.stageId, product.stageId) : undefined,
         archived ? undefined : terminalStagePredicate(),
         eq(evidenceTypes.businessFunctionId, product.businessFunctionId),
-        product.finalPolicyId ? eq(finalStagePolicies.id, product.finalPolicyId) : undefined,
+        selection === "pinned" && product.finalPolicyId ? eq(finalStagePolicies.id, product.finalPolicyId) : undefined,
       ),
     )
     .orderBy(desc(finalStagePolicies.version))

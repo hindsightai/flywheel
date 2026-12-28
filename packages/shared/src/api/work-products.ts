@@ -93,13 +93,19 @@ export const ConfirmPublication = z.strictObject({
 export type ConfirmPublication = z.infer<typeof ConfirmPublication>;
 
 /** The lead relays the owner's report and supplies the date and public location they checked. */
-export const ReconcilePublication = ConfirmPublication.extend({
+export const OwnerPublication = ConfirmPublication.extend({
   ownerTurnId: Id,
   workLinkTurnId: Id.optional(),
   publishedAt: z.union([z.iso.datetime({ offset: true }), z.iso.date()]).optional(),
   externalReference: z.url({ protocol: /^https?$/ }).max(2000),
   dateSource: z.string().trim().min(1).max(500),
 });
+export const ProductionPublication = z.strictObject({
+  source: z.literal("production"),
+  revisionId: Id,
+  releaseId: z.string().regex(/^[1-9][0-9]{0,18}$/).optional(),
+});
+export const ReconcilePublication = z.union([OwnerPublication, ProductionPublication]);
 export type ReconcilePublication = z.infer<typeof ReconcilePublication>;
 
 export const WorkProductListItem = z
