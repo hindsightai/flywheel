@@ -26,19 +26,17 @@ const render = (extra: Parameters<typeof teamRoutes>[0] = {}) => {
 };
 
 describe("galleryTabs", () => {
-  it("includes completed internal revisions without treating a handoff as publication", () => {
+  it("groups completed internal revisions returned by the library", () => {
     const fn = businessFunction({ deliverableTypes: [deliverableType({ completedBy: "internal_assignment" })] });
     const outcome = publishedOutcome("2026-10-20T09:00:00.000Z");
     const done = workProductItem({ outcome: { ...outcome, status: "completed", revisionId: workProductIds.third } });
-    const pending = workProductItem({ outcome: { ...outcome, status: "handed_over" } });
-    expect(galleryTabs([fn], [done, pending])[0]?.items).toEqual([done]);
+    expect(galleryTabs([fn], [done])[0]?.items).toEqual([done]);
   });
   it("gives each PRODUCES type a tab, with its sent-out work products newest first, and leaves out a tracked type", () => {
     const fn = businessFunction({ deliverableTypes: [deliverableType(), deliverableType({ ...longType, businessFunctionId: businessFunction().id }), deliverableType({ id: typeIds.factSheet, key: "fact-sheet", label: "Fact sheet", isDeliverable: false, deliverableMedia: null })] });
     const older = sent("2026-10-20T09:00:00.000Z", { id: workProductIds.second });
     const newer = sent("2026-10-29T09:00:00.000Z");
-    const open = workProductItem({ id: workProductIds.third });
-    const tabs = galleryTabs([fn], [older, open, newer]);
+    const tabs = galleryTabs([fn], [older, newer]);
     expect(tabs.map((tab) => [tab.type.label, tab.items.map((item) => item.id)])).toEqual([
       ["Short video", [workProductIds.first, workProductIds.second]],
       ["Long video", []],

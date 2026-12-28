@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import type { BusinessFunction, DeliverableType, Solution, SolutionConnection, Task, TaskListItem, Team, WaitingGroup, WaitingQueue, WorkProductListItem } from "@hindsightai/shared";
+import type { BusinessFunction, DeliverableType, Solution, SolutionConnection, Task, TaskListItem, Team, WaitingGroup, WaitingQueue } from "@hindsightai/shared";
 import { isSkippedResolution, kindToolName } from "@hindsightai/shared";
 import { useNow } from "next-intl";
 import { futureDeliveryCheck, type AskVerb } from "@/components/teams/board-lanes";
@@ -24,8 +24,6 @@ export function hasInternalResults(functions: readonly BusinessFunction[]) {
   return functions.some(fn => fn.deliverableTypes.some(type => type.completedBy === "internal_assignment"));
 }
 
-/** Publication requires a dated outcome verified by the server. */
-export const isPublishedWork = (item: Pick<WorkProductListItem, "outcome" | "type">): boolean => item.type.isDeliverable && item.outcome?.status === "published" && !!item.outcome.completedAt;
 
 /**
  * What one team is doing, counted from tasks.

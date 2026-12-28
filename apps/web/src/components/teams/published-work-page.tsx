@@ -13,7 +13,6 @@ import { cn } from "@hindsightai/ui";
 import { useWorkProducts } from "@/lib/api/work-products";
 import {
   hasInternalResults,
-  isPublishedWork,
   useReadsAPlatform,
   useTeamWork,
 } from "@/lib/team-work";
@@ -49,10 +48,7 @@ export function galleryTabs(
   functions: readonly BusinessFunction[],
   items: readonly WorkProductListItem[],
 ): GalleryTab[] {
-  const out = items
-    .filter(item => isPublishedWork(item) || (item.outcome?.status === "completed" && item.outcome.revisionId &&
-      item.outcome.completedAt && functions.some(fn => fn.deliverableTypes.some(type =>
-        type.id === item.type.id && type.completedBy === "internal_assignment"))))
+  const out = items.filter(item => item.outcome?.completedAt)
     .sort((a, b) => Date.parse(b.outcome!.completedAt!) - Date.parse(a.outcome!.completedAt!));
   return functions
     .filter(showsGallery)
