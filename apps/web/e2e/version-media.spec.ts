@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -72,7 +72,14 @@ test("the review page plays the file each version names, through drafts, a later
       const headers = await asEditor();
       const own = join(instanceDir, "workspaces", companyId!, await taskOf(headers));
       await mkdir(own, { recursive: true });
-      await writeFile(join(own, filename), `${filename} ${stamp}`);
+      // Keep each upload byte-distinct without changing the playable media.
+      // MP4 readers skip the payload of a free-space box.
+      const clip = await readFile(join(__dirname, "fixtures", "inbox-original.mp4"));
+      const marker = Buffer.from(filename);
+      const boxHeader = Buffer.alloc(8);
+      boxHeader.writeUInt32BE(8 + marker.length);
+      boxHeader.write("free", 4);
+      await writeFile(join(own, filename), Buffer.concat([clip, boxHeader, marker]));
       const data = { title: filename, path: filename, workProductId: workProduct.id, ...(options.deliverable ? { ...await preconditions(headers), deliverable: true, note: `Handed over ${filename}` } : {}), ...(options.text ? { text: options.text } : {}) };
       const made = await json<{ asset: { url: string } | null }>(request.post(`${apiUrl}/api/v1/agents/me/artifacts`, { headers, data }));
       return made.asset!.url;
