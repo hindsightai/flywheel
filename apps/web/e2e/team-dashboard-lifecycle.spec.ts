@@ -9,7 +9,7 @@ async function read<T>(response: Promise<APIResponse>): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-test("the lead's plan moves the team from kickoff to a configurable dashboard", async ({ page, request }) => {
+test("the lead's plan moves the team from kickoff to a configurable dashboard", { tag: "@staged-workflow" }, async ({ page, request }) => {
   const slug = "dashboard-" + crypto.randomUUID().slice(0, 8);
   const { id: companyId } = await read<{ id: string }>(request.post(apiUrl + "/api/v1/companies", { data: { name: slug, slug } }));
   const api = apiUrl + "/api/v1/companies/" + companyId;
@@ -25,7 +25,7 @@ test("the lead's plan moves the team from kickoff to a configurable dashboard", 
   const sleepMs = 240_000;
   try {
     await page.goto(home);
-    await expect(page.getByRole("heading", { name: /is preparing your .* plan/i })).toBeVisible();
+    await expect(page.getByRole("listitem").filter({ hasText: /Write the plan.*Upcoming/ })).toBeVisible();
     await read(request.patch(api + "/agents/" + agentId, { data: { harness: { kind: "fake", config: { sleepMs } } } }));
     await endEveryRun(request, apiUrl, companyId, [agentId]);
     await read(
@@ -50,18 +50,18 @@ test("the lead's plan moves the team from kickoff to a configurable dashboard", 
     await read(
       request.post(agentApi + "/plan", {
         headers,
-        data: { businessFunctionId: fn.id, body: "Publish a short guide and review audience results.", reason: "Start the agreed pilot." },
+        data: { businessFunctionId: fn.id, baseRevisionId: null, body: "Publish a short guide and review audience results.", reason: "Start the agreed pilot." },
       }),
     );
     await read(request.post(agentApi + "/plan/approval", { headers, data: { businessFunctionId: fn.id } }));
     await page.reload();
-    await expect(page.getByRole("heading", { name: /plan is ready for review/ })).toBeVisible();
+    await expect(page.getByText("Review the plan for Studio", { exact: true })).toBeVisible();
     await page.getByRole("link", { name: "Review", exact: true }).click();
     const approve = page.getByRole("button", { name: /^(accept the plan|approve plan|approve proposal|approve)$/i }).first();
     await approve.click();
     await expect.poll(async () => (await read<{ acceptedAt: string | null }>(request.get(fnPath + "/plan"))).acceptedAt).not.toBeNull();
     await page.goto(home);
-    await expect(page.getByRole("heading", { name: /Plan accepted. Waiting/ })).toBeVisible();
+    await expect(page.getByText("Plan approved.", { exact: true })).toBeVisible();
 
     const item = await read<{ id: string }>(
       request.post(api + "/work-products", {
@@ -107,7 +107,7 @@ test("the lead's plan moves the team from kickoff to a configurable dashboard", 
     );
     await page.goto(home + "?function=" + sibling.id);
     await expect(page.getByRole("tab", { name: sibling.name })).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByRole("heading", { name: /Plan accepted. Waiting/ })).toBeVisible();
+    await expect(page.getByRole("heading", { name: sibling.name })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Audience growth" })).toHaveCount(0);
     await page.getByRole("tab", { name: fn.name }).click();
     await expect(page).toHaveURL(home + "?function=" + fn.id);
