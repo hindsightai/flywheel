@@ -4,7 +4,7 @@ import { Id, Slug } from "../domain/slug";
 import { Actor } from "./actors";
 import { CalendarDay } from "./business-functions";
 import { CalendarDate } from "../domain/dates";
-import { MeasureUnit } from "./solutions";
+import { MeasureBetter, MeasureUnit } from "./solutions";
 import { GoalRead, Hypothesis, NorthStar, NorthStarValues } from "./outcome";
 
 /**
@@ -56,6 +56,7 @@ export type ProgressChoiceMedian = z.infer<typeof ProgressChoiceMedian>;
 export const ProgressMeasure = z
   .object({
     measureId: Id,
+    better: MeasureBetter,
     countsAllPublished: z.boolean().optional(),
     seriesChange: z.object({ version: z.number().int().positive(), previousName: z.string(), effectiveFrom: z.iso.datetime() }).optional(),
     metric: MetricResult.optional(),

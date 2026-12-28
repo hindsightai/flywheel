@@ -33,6 +33,7 @@ const functionUrl = `${base}/business-functions/${functionIds.shorts}`;
 const date = (day: number) => `2026-11-${String(day).padStart(2, "0")}`;
 const points = Array.from({ length: 30 }, (_, i) => ({ day: date(i + 1), value: i === 27 ? null : 130 + i * 7, readings: i === 27 ? 0 : 1 }));
 const daily: ProgressMeasure = {
+  better: "higher",
   measureId: measureIds.views,
   key: "channel-daily-views",
   name: "Daily channel views",

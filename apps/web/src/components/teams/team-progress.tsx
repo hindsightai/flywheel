@@ -3,11 +3,10 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { betterOf, type BusinessFunction, type MeasureBetter, type OverviewMeasure, type ProgressMeasure, type WorkProductListItem } from "@hindsightai/shared";
+import { type BusinessFunction, type MeasureBetter, type OverviewMeasure, type ProgressMeasure, type WorkProductListItem } from "@hindsightai/shared";
 import { SectionLabel, Skeleton, Tabs, TabsList, TabsTrigger, cn } from "@hindsightai/ui";
 import { progressQuery } from "@/lib/api/business-functions";
 import { useApiErrorMessage } from "@/lib/api/errors";
-import { useSolutionsByKey } from "@/lib/api/solutions";
 import { formatCalendarDay, formatCalendarMonthDay, formatDate, formatDay, formatMeasureChange, formatMeasureValue } from "@/lib/format";
 import { isBetter } from "@/lib/measure-better";
 import { useCompany } from "@/components/company-context";
@@ -97,7 +96,6 @@ export function measureItems(
   functions: readonly BusinessFunction[],
   progress: readonly ({ measures: ProgressMeasure[] } | undefined)[],
   main: OverviewMeasure | null,
-  betterOfMeasure: (fn: BusinessFunction, key: string) => MeasureBetter,
 ): MeasureItem[] {
   const items = functions.flatMap((fn, index) =>
     (progress[index]?.measures ?? []).map((measure): MeasureItem => {
@@ -105,7 +103,7 @@ export function measureItems(
       const last = valued.at(-1);
       const before = valued.at(-2);
       const start = valued.length >= 2 ? { value: valued[0]!.value!, day: valued[0]!.day } : null;
-      const better = betterOfMeasure(fn, measure.key);
+      const better = measure.better;
       if (measure.metric) {
         const headline = measure.metric.headline;
         return { fn, measure, latest: headline ? { ...headline, readOn: formatDate(headline.day) } : null, previous: before?.value ?? null, first: start, better };
@@ -156,9 +154,6 @@ export function TeamProgress({ functions, main = null, homeSummary = false, goal
   const progress = useQueries({
     queries: functions.map((fn) => progressQuery(company.id, fn.id)),
   });
-  const keys = [...new Set(functions.map((fn) => fn.solutionKey).filter((key) => key !== ""))];
-  const solutions = useSolutionsByKey(keys);
-  const solutionOf = new Map(keys.map((key, index) => [key, solutions[index]?.data]));
   const several = functions.length > 1;
   const shownIndex = shownFn ? functions.indexOf(shownFn) : -1;
 
@@ -173,7 +168,6 @@ export function TeamProgress({ functions, main = null, homeSummary = false, goal
       shownIndex >= 0 ? [functions[shownIndex]!] : functions,
       shownIndex >= 0 ? [progress[shownIndex]?.data] : progress.map((query) => query.data),
       main,
-      (fn, key) => betterOf(solutionOf.get(fn.solutionKey), key),
     );
     // The active goal of each measure, as a line across its chart, in place of the goal's own tile.
     if (goalLines || homeSummary) {
@@ -325,7 +319,7 @@ function MetricPanelBody({ item, workProducts }: { item: MeasureItem; workProduc
   const query = useQuery(progressQuery(company.id, scopedQuery ? item.fn.id : null, { workProductId: selected?.id, metricKey: item.measure.key, currency: chosenCurrency, campaign: chosenCampaign }));
   let detail = item;
   if (scopedQuery && query.data) {
-    const scoped = measureItems([item.fn], [query.data], null, () => item.better).find((row) => row.measure.key === item.measure.key);
+    const scoped = measureItems([item.fn], [query.data], null).find((row) => row.measure.key === item.measure.key);
     if (scoped) detail = scoped;
   }
   const result = detail.measure.metric;

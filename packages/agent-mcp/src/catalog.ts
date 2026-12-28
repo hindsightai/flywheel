@@ -1,7 +1,7 @@
 import { deliveryInputs, DelegationTransfer, ResultAudience, TaskReturnMode } from "@hindsightai/shared";
 import { documentParts, partsHelp, snapshotBody } from "./document-parts";
 import { RequiredResearchSource, DirectionAccounts, OwnerDecisionScope, OwnerAmendment, AccessNeed, NewAccessRequestTarget, AccessCheckReport, ReplaceDashboardLayout, ReviewOffer, StageReview, ChangeWorkDefinition, ConfigureEvidence, ReconcilePublication, RecordWorkEvidence } from "@hindsightai/shared";
-import { AssignmentResponse, PrivateReply, ConnectorMetricSource, MetricSourceDeclaration, FactDimensions, MeasureMeaning, MetricCalculation, MetricTimezone, ObservationFields, ResultCheckReport, FindSimilarWorkInput, SubmitWorkMemory, FeedbackCitationQuery, RecordFeedbackDecision, CompleteLookbackInput, TerminalWorkAccount, LookbackSourceRef, LookbackFinding, ReflectOnLookbacksInput, RequestThreadFollowUp, ReviewScope, RequestMessageDraft, FeedbackContext,ACT_KINDS, AGENT_ROLES, ASK_AT_MOST_TWO, ASK_PROMPT_MAX, ASK_SHORT_PROMPT, ASK_WITH_OPTIONS, CLAIMS, ClockTime, COMMITMENT_KINDS, CONNECTOR_KIND_KEYS, EVIDENCE_KINDS, FIELD_KINDS, GOAL_SHAPES, GOAL_STATUSES, HYPOTHESIS_SCOPES, HYPOTHESIS_STATUSES, MEASURE_UNITS, NORTH_STAR_BODY_MAX, NORTH_STAR_MEASURES_MAX, PacingChange, REQUEST_ATTACHMENTS_MAX, RULE_EFFECTS, RuleTool, DAYS_MAX, Days, RESULT_AFTER_HOURS_MAX, SCHEDULE_ITEMS_MAX, Slug, type Claim } from "@hindsightai/shared";
+import { AssignmentResponse, PrivateReply, ConnectorMetricSource, MetricSourceDeclaration, FactDimensions, MeasureMeaning, MetricCalculation, MetricTimezone, ObservationFields, ResultCheckReport, FindSimilarWorkInput, SubmitWorkMemory, FeedbackCitationQuery, RecordFeedbackDecision, CompleteLookbackInput, TerminalWorkAccount, LookbackSourceRef, LookbackFinding, ReflectOnLookbacksInput, RequestThreadFollowUp, ReviewScope, RequestMessageDraft, FeedbackContext,ACT_KINDS, AGENT_ROLES, ASK_AT_MOST_TWO, ASK_PROMPT_MAX, ASK_SHORT_PROMPT, ASK_WITH_OPTIONS, CLAIMS, ClockTime, COMMITMENT_KINDS, CONNECTOR_KIND_KEYS, EVIDENCE_KINDS, FIELD_KINDS, GOAL_SHAPES, GOAL_STATUSES, HYPOTHESIS_SCOPES, HYPOTHESIS_STATUSES, MeasureBetter, MEASURE_UNITS, NORTH_STAR_BODY_MAX, NORTH_STAR_MEASURES_MAX, PacingChange, REQUEST_ATTACHMENTS_MAX, RULE_EFFECTS, RuleTool, DAYS_MAX, Days, RESULT_AFTER_HOURS_MAX, SCHEDULE_ITEMS_MAX, Slug, type Claim } from "@hindsightai/shared";
 import { z } from "zod";
 import { ApiCallError, type ApiCall } from "./client";
 import type { AgentMcpEnv } from "./env";
@@ -938,6 +938,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
       windowDays: z.number().int().min(1).max(3650).optional(),
       key: Slug,
       name: z.string().min(1).max(120),
+      better: MeasureBetter.optional().describe("The direction of improvement. Lower means a decrease is better. New series default to higher."),
       unit: z.enum(MEASURE_UNITS).default("count"),
       source: z.enum(["agent", "browser", "connector", "count"]),
       sourceBinding: MetricSourceDeclaration.optional(),
@@ -951,6 +952,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     sideEffect: "write",
     call: (a, api, env) =>
       api("POST", company(env, `/business-functions/${a.businessFunctionId}/measures`), {
+        ...(a.better && { better: a.better }),
         ...(a.meaning && { meaning: a.meaning }),
         ...(a.calculation && { calculation: a.calculation }),
         ...(a.timezone && { timezone: a.timezone }),

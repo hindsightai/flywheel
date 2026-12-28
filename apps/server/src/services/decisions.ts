@@ -1,7 +1,6 @@
-import { functionDefinition } from "../repos/function-definition";
 import { and, eq, inArray, isNotNull, or } from "drizzle-orm";
 import { agents, documentRevisions, documents, experiments, goals, hypotheses, measures, routineRevisions, routines, skills, skillVersions, teamTests, type Database } from "@hindsightai/db";
-import { betterOf, DECISION_TITLE_MAX, pacingOf, PLAN_DOCUMENT, type DecisionList, type DecisionRow } from "@hindsightai/shared";
+import { DECISION_TITLE_MAX, pacingOf, PLAN_DOCUMENT, type DecisionList, type DecisionRow } from "@hindsightai/shared";
 import { NotFoundError } from "../errors";
 import { findFunction } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
@@ -113,11 +112,10 @@ export function createDecisionService(deps: DecisionServiceDeps) {
       const decided = (await decidedOf(companyId, fn, zone)).sort((a, b) => (a.decidedOn === b.decidedOn ? a.subjectId.localeCompare(b.subjectId) : b.decidedOn.localeCompare(a.decidedOn)));
 
       const northStar = await activeNorthStarOf(db, companyId, fn.id);
-      // The direction of the north star is the direction in which its first measure gets better.
-      const up = northStar !== null && betterOf(await functionDefinition(db, fn.id, fn.solutionKey), northStar.measureKey) === "higher";
       const first = decided.at(-1)?.decidedOn;
       const named = northStar && first ? await namedSeries(db, companyId, fn.id, northStar.measureKey, now, { from: addDays(first, -window) }) : null;
       const values = northStar && !named ? await measureValues(db, companyId, fn.id, northStar.measureKey) : null;
+      const up = (named ?? values)?.better === "higher";
       const settleDays = values?.combine.settleDays ?? 0;
       // Include the end of the first source day being compared.
       const from = first ? new Date(endOfDay(addDays(first, -window), zone) - 1) : null;

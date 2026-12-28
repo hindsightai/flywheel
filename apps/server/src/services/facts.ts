@@ -172,6 +172,7 @@ export function createFactService(deps: FactServiceDeps) {
         companyId,
         businessFunctionId: functionId,
         key: input.key,
+        better: input.better ?? prior?.better ?? "higher",
         name: input.name,
         unit: input.unit,
         source: input.source,

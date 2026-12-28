@@ -256,6 +256,7 @@ export function createProgressService(deps: ProgressServiceDeps) {
       function sourceDetails(measure: typeof measureRows[number]) {
         const previous = measure.predecessorMeasureId && measureRows.find(row => row.id === measure.predecessorMeasureId);
         return {
+          better: measure.better,
           countsAllPublished: measure.sourceBinding?.capability === "publications_confirmed" && !measure.sourceBinding.typeKey,
           ...(previous && { seriesChange: { version: measure.definitionVersion, previousName: previous.name, effectiveFrom: measure.createdAt.toISOString() } }),
         };

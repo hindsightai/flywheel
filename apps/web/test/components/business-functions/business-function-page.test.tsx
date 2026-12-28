@@ -143,6 +143,7 @@ describe("BusinessFunctionPage", () => {
   it("uses a non-media function's measure and team destination for its analytics", async () => {
     const fn = { ...sreFunction(), solutionKey: "site-reliability" };
     const measure: ProgressMeasure = {
+      better: "higher",
       measureId: ids.task1, key: "requests", name: "Requests served", unit: "count", from: "Telemetry",
       points: [{ day: "2026-10-27", value: 10_000, readings: 1 }, { day: "2026-10-28", value: 12_345, readings: 1 }], lastReadAt: "2026-10-28T09:00:00Z",
       choices: null, target: null, targetBy: null, baseline: null, baselineAt: null,
