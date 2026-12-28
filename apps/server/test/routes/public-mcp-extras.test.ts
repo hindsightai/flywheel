@@ -212,6 +212,12 @@ describe("event subscriptions", () => {
     const insecure = await call(accessToken, "subscribe_events", { url: "http://hooks.assistant.test/in" });
     expect(insecure.ok).toBe(false);
     expect(insecure.text).toContain("must be https");
+    // This computer and private networks are refused: a POST from loopback with no proxy once reached the API as the Boss.
+    for (const url of ["http://127.0.0.1:4800/api/v1/companies", "http://localhost:4800/in", "https://127.0.0.1/in", "https://[::ffff:127.0.0.1]/in", "https://169.254.169.254/latest", "https://10.0.0.5/in"]) {
+      const local = await call(accessToken, "subscribe_events", { url });
+      expect(local.ok, url).toBe(false);
+      expect(local.text).toContain("public internet");
+    }
     const foreign = await call(accessToken, "subscribe_events", { url: "https://hooks.assistant.test/in", taskId: theirs.id });
     expect(foreign.ok).toBe(false);
     expect(foreign.text).toContain("no task");
