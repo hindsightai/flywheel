@@ -10,6 +10,11 @@ function allowedAddress(address: string, internal: boolean) {
   return internal && ["private", "uniqueLocal", "loopback"].includes(range);
 }
 
+/** An address on the public internet: no loopback, private, link-local, carrier-grade NAT or IPv4-mapped form of one. */
+export function isPublicAddress(address: string): boolean {
+  return ipaddr.isValid(address) && allowedAddress(address, false);
+}
+
 // Validate the addresses used to open the socket, including on reconnect after a DNS change.
 function dispatcher(internal: boolean) {
   const checkedLookup: LookupFunction = (name, options, callback) => {

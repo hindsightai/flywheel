@@ -82,7 +82,7 @@ let measureId: string;
 let key: Record<string, string>;
 
 beforeAll(async () => {
-  const host = createLocalBrowserHost({ log: createLogger("error"), launcher: chromium.launcher, connect: chromium.connect });
+  const host = createLocalBrowserHost({ log: createLogger("error"), launcher: chromium.launcher, connect: chromium.connect, resolveHost: async () => ["93.184.216.34"] });
   ctx = await createTestContext({ publicUrl: "https://flywheel.test" }, { databaseSuffix: "factsbrowser", browserLocal: host });
 }, 120_000);
 afterAll(async () => {
