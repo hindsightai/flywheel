@@ -3,7 +3,7 @@ import { ReconcilePublication, findSolution } from "@hindsightai/shared";
 it("takes a production lookup, never a caller's proof", () => {
   const request = { source: "production", revisionId: crypto.randomUUID() };
   expect(ReconcilePublication.safeParse(request).success).toBe(true);
-  for (const key of ["ownerTurnId", "publishedAt", "externalReference", "status", "policyId"])
+  for (const key of ["ownerTurnId", "publishedAt", "externalReference", "status", "policyId", "mutableFrontMatter"])
     expect(ReconcilePublication.safeParse({ ...request, [key]: "forged" }).success).toBe(false);
 });
 
@@ -103,4 +103,38 @@ it("does not make anonymous requests without an installation credential", async 
     request.mockRestore();
     vi.unstubAllEnvs();
   }
+});
+
+describe("operator-approved publication metadata", () => {
+  const approved = "---\ntitle: Release\ndate: 2026-03-02\ntags: [one]\n---\nBody\n---\ndate: protected\n";
+  const changed = approved.replace("03-02", "03-01").replace("tags: [one]", "author: Staff\ntags: [two]");
+  const verify = (deployed: string, mutableFrontMatter?: string[]) =>
+    verifyGithubRelease({ ...binding, mutableFrontMatter }, binding.baseUrl + "v1", approved, undefined, async (path) => {
+      if (path === "commits/main") return { sha, parents: [] };
+      if (path.startsWith("contents/")) return { type: "file", encoding: "base64", content: Buffer.from(deployed).toString("base64") };
+      const event = { id: 1, environment: "Production", creator: { login: binding.issuer } };
+      if (path.startsWith("deployments?")) return [{ ...event, sha, transient_environment: false, production_environment: true }];
+      if (path.startsWith("deployments/1/statuses")) return [{ ...event, state: "success", created_at: at }];
+      throw new Error(path);
+    });
+
+  it("keeps exact matching by default and audits only permitted differences", async () => {
+    await expect(verify(changed)).rejects.toThrow();
+    await expect(verify(changed, ["date"])).rejects.toThrow();
+    const result = await verify(changed, ["author", "date", "tags", "image"]);
+    expect(result.changedFields).toEqual(["author", "date", "tags"]);
+    expect(result.digest).not.toEqual(result.approvedDigest);
+  });
+
+  it.each([
+    changed.replace("Release", "Another"),
+    changed.replace("Body", "Body "),
+    changed.replace("protected", "other"),
+    changed.replace("date:", "date: duplicate\ndate:"),
+    changed.replace("Staff", "&alias Staff").replace("Release", "*alias"),
+    changed.replace("tags: [two]", "tags: [two"),
+    changed.replace("title:", "extra: true\ntitle:"),
+  ])("rejects malformed metadata and edits outside the approved fields", async (deployed) => {
+    await expect(verify(deployed, ["author", "date", "tags"])).rejects.toThrow();
+  });
 });

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { publicationMatcher } from "./publication-content";
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { ConflictError } from "../errors";
@@ -26,6 +26,7 @@ const bindingSchema = z.strictObject({
   root: z.string().refine((v) => v.split("/").every((s) => segment.test(s))),
   suffix: z.string().regex(/^(?:\/[\w-]+)?\.[a-zA-Z0-9]+$/),
   urlField: z.string().min(1),
+  mutableFrontMatter: z.array(z.string().regex(/^[a-zA-Z][\w-]{0,79}$/)).min(1).max(32).optional(),
 });
 export type ProductionBinding = z.infer<typeof bindingSchema>;
 const unavailable = () => new ConflictError("Trusted production source unavailable.", { reason: "source_unavailable" });
@@ -86,10 +87,10 @@ export async function verifyGithubRelease(
   if (!reference.startsWith(binding.baseUrl) || !segment.test(slug) || !body.trim())
     throw new ConflictError("The approved artifact has no matching production path.");
   const path = binding.root + "/" + slug + binding.suffix;
-  const bytes = Buffer.from(body);
+  const match = publicationMatcher(body, binding.mutableFrontMatter);
   const matches = async (ref: string) => {
     const blob = await get("contents/" + path + "?ref=" + ref);
-    return blob !== null && Buffer.from(file.parse(blob).content, "base64").equals(bytes);
+    return blob === null ? null : match(Buffer.from(file.parse(blob).content, "base64"));
   };
   const trusted = (row: z.infer<typeof event>) => row.environment === binding.environment && row.creator.login === binding.issuer;
   try {
@@ -97,7 +98,7 @@ export async function verifyGithubRelease(
     let same = await matches(head.sha);
     for (let depth = 0; depth < 128; depth++) {
       const parent = head.parents[0]?.sha;
-      const previous = parent ? await matches(parent) : false;
+      const previous = parent ? await matches(parent) : null;
       if (same && !previous) {
         if (parent) {
           const history = z
@@ -134,7 +135,7 @@ export async function verifyGithubRelease(
           sha: head.sha,
           reference,
           repository: binding.repository,
-          digest: createHash("sha256").update(bytes).digest("hex"),
+          ...same,
         };
       }
       if (!parent) break;
