@@ -18,7 +18,7 @@ test("a reviewer edits and annotates the pinned task document in the inbox", asy
     const sleepMs = 180000;
     await json(request.patch(base + "/agents/" + agent.id, { data: { harness: { kind: "fake", config: { sleepMs } } } }));
     const run = await liveRunOf({ request, apiUrl, companyId: company.id, agentId: agent.id, sleepMs,
-      wake: () => json(request.post(base + "/tasks", { data: { title: "Review the estimates", assignee: { kind: "agent", id: agent.id } } })) });
+      wake: () => json(request.post(base + "/tasks", { data: { title: "Review the estimates", requireAcceptance: true, assignee: { kind: "agent", id: agent.id } } })) });
     const headers = { Authorization: `Bearer ${agent.apiKey.token}`, "x-flywheel-run-id": run };
     const { taskId } = await json<{ taskId: string }>(request.get(apiUrl + "/api/v1/agents/me", { headers }));
     const doc = await json<{ id: string; currentRevision: { id: string } }>(request.post(base + "/documents", { data: {
@@ -71,9 +71,9 @@ test("a reviewer edits and annotates the pinned task document in the inbox", asy
     await expect(reader.getByRole("button", { name: "Request revision" })).toHaveCount(0);
     const note = "Which inputs are provisional? Keep my edits and check the estimate.";
     await reader.getByRole("button", { name: /^Reply to / }).click();
-    await reader.getByRole("textbox", { name: /Feedback for the / }).fill(note);
+    await reader.getByRole("textbox", { name: /Additional note for Analyst/ }).fill(note);
     const submitted = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/reply"));
-    await reader.getByRole("button", { name: "Send", exact: true }).click();
+    await reader.getByRole("button", { name: "Send feedback", exact: true }).click();
     const response = await submitted;
     expect(response.status(), await response.text()).toBe(200);
     const after = await json<{ needsAction: boolean; currentAttemptId: string | null; waitingReason: string;

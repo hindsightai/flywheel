@@ -118,14 +118,17 @@ test("P3 flow: an approval, a question, and a budget hard stop, asked by an agen
      * unit test can only prove the renderer is reached. Here the real one runs.
      */
     await test.step("a hire's charter is rendered as the document it is", async () => {
+      const hireTask = await json<{ id: string; identifier: string }>(
+        request.post(`${apiUrl}/api/v1/companies/${companyId}/tasks`, { data: { title: "Staff the launch", assignee: { kind: "agent", id: agent.id } } }),
+      );
       const charter = "# Chief Marketing Officer\n\nYou are the CMO of this company.\n\n## What you own\n\n- Positioning and messaging\n- Channels and campaigns\n";
       const asked = await request.post(`${apiUrl}/api/v1/agents/me/approvals`, {
         headers: asAgent,
-        data: { title: "Hire a Chief Marketing Officer", subject: { kind: "hire", name: "Casey Lin", role: "marketing", title: "Chief Marketing Officer", charter }, taskIds: [task.id] },
+        data: { title: "Hire a Chief Marketing Officer", subject: { kind: "hire", name: "Casey Lin", role: "marketing", title: "Chief Marketing Officer", charter }, taskIds: [hireTask.id] },
       });
       expect(asked.status()).toBe(201);
 
-      await page.goto(`/c/${company.slug}/tasks/${task.identifier}`);
+      await page.goto(`/c/${company.slug}/tasks/${hireTask.identifier}`);
       const card = page.getByRole("article", { name: "Hire a Chief Marketing Officer" });
       await expect(card.getByRole("heading", { name: "What you own" })).toBeVisible();
       await expect(card.getByRole("listitem").filter({ hasText: "Positioning and messaging" }).first()).toBeVisible();
