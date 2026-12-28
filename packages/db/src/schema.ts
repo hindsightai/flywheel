@@ -215,6 +215,7 @@ export const commitmentSlotStatus = flywheel.enum("commitment_slot_status", ["fi
  */
 export const reportSource = flywheel.enum("report_source", ["connector", "count", "agent", "browser"]);
 /** What a number is measured in. The screen formats on this, so a percent never renders as a count. */
+export const measureBetter = flywheel.enum("measure_better", ["higher", "lower"]);
 export const measureUnit = flywheel.enum("measure_unit", ["count", "percent", "money_cents", "seconds", "yes_no"]);
 /** How the facts in a KPI's window become one number. */
 export const kpiCombine = flywheel.enum("kpi_combine", ["latest", "sum", "average", "ratio"]);
@@ -3972,6 +3973,7 @@ export const routines = flywheel.table(
     /** Substituted when a run materialises: `{date}`, `{time}`, `{name}`. */
     taskTitle: text("task_title").notNull(),
     /** Whose routine it is. Null is a routine nobody owns yet, which is a legitimate half-written state. */
+    ownerRole: text("owner_role"),
     agentId: uuid("agent_id").references(() => agents.id, { onDelete: "set null" }),
     /**
      * The function this routine runs for, when a solution made it.
@@ -5288,6 +5290,7 @@ export const measures = flywheel.table(
     sourceBinding: jsonb("source_binding").$type<MetricSourceDeclaration>(),
     predecessorMeasureId: uuid("predecessor_measure_id").references((): AnyPgColumn => measures.id),
     definitionVersion: integer("definition_version").notNull().default(1),
+    better: measureBetter("better").notNull().default("higher"),
     unit: measureUnit("unit").notNull().default("count"),
     source: reportSource("source").notNull(),
     fromName: text("from_name").notNull().default(""),
