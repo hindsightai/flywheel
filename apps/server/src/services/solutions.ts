@@ -393,8 +393,6 @@ export function teamSlugFor(functionSlug: string): string {
 export interface CatalogRoleHire {
   businessFunctionId: string;
   /** The function's name, which the install filled into the role's texts and the routines' names. */
-  functionName: string;
-  teamName: string;
   pipelineId: string | null;
   solutionKey: string;
   roleKey: string;
@@ -872,6 +870,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         },
         // B16: the catalog entry wrote the routine, so the product signs it. The progress route leaves it out.
         SYSTEM_ACTOR,
+        { ownerRole: routine.ownerRole },
       );
       routineIds.push(created.id);
     }
@@ -1057,8 +1056,6 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       const title = fillVariables(role.title, values);
       return {
         businessFunctionId: fn.id,
-        functionName: fn.name,
-        teamName: values.team_name,
         pipelineId: fn.pipelineId,
         solutionKey: solution.key,
         roleKey,
@@ -1089,20 +1086,16 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         .set({ ownerAgentId: agentId, updatedAt: new Date() })
         .where(and(eq(pipelineStages.companyId, companyId), eq(pipelineStages.pipelineId, prepared.pipelineId), inArray(pipelineStages.key, steps), isNull(pipelineStages.ownerAgentId)));
     }
-    // The routines the install wrote for this role, found by name, that nobody owns yet.
-    const values = { function_name: prepared.functionName, team_name: prepared.teamName };
-    const names = solution.routines.filter((routine) => routine.ownerRole === role.key).map((routine) => fillVariables(routine.name, values));
-    if (names.length > 0) {
-      await tx
-        .update(routineRows)
-        .set({ agentId, updatedAt: new Date() })
-        .where(and(eq(routineRows.companyId, companyId), eq(routineRows.businessFunctionId, prepared.businessFunctionId), inArray(routineRows.name, names), isNull(routineRows.agentId)));
-    }
+    const assigned = await tx.update(routineRows)
+      .set({ agentId, updatedAt: new Date() })
+      .where(and(eq(routineRows.companyId, companyId), eq(routineRows.businessFunctionId, prepared.businessFunctionId),
+        eq(routineRows.ownerRole, role.key), isNull(routineRows.agentId)))
+      .returning({ id: routineRows.id });
     if (role.toolsDenied.includes("Agent") || role.canHire) {
       const permissions = (await findAgent(tx, companyId, agentId))?.permissions ?? { ...DEFAULT_AGENT_PERMISSIONS };
       await setAgentPermissions(tx, companyId, agentId, { ...permissions, ...withDelegation(permissions, !role.toolsDenied.includes("Agent")) });
     }
-    log.info("a hire took its role from the entry", { companyId, agentId, businessFunctionId: prepared.businessFunctionId, roleKey: role.key, steps: steps.length, routines: names.length });
+    log.info("a hire took its role from the entry", { companyId, agentId, businessFunctionId: prepared.businessFunctionId, roleKey: role.key, steps: steps.length, routines: assigned.length });
   }
 
   async function installDefaultWithin(tx: Executor, companyId: string, key: string, solution: Solution, input: PickInput, actor: RequestActor, prepared: PreparedPick) {

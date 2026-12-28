@@ -435,7 +435,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
    * It answers the id rather than a `Routine`, because `assemble` reads through `db` too and the row is not
    * committed yet.
    */
-  async function createWithin(tx: Executor, companyId: string, input: RoutineCreate, actor: RequestActor | null, options: { unknownSkills?: UnknownSkill; keptKey?: string } = {}): Promise<{ id: string; secret: string | null }> {
+  async function createWithin(tx: Executor, companyId: string, input: RoutineCreate, actor: RequestActor | null, options: { unknownSkills?: UnknownSkill; keptKey?: string; ownerRole?: string } = {}): Promise<{ id: string; secret: string | null }> {
     const id = newId();
     const skillIds = await resolveSkills(tx, companyId, input.businessFunctionId, input.skills ?? [], options.unknownSkills ?? "refuse");
     const documentIds = [...new Set(input.documentIds)];
@@ -450,6 +450,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
         description: input.description,
         instructions: input.instructions,
         taskTitle: input.taskTitle.trim(),
+        ownerRole: options.ownerRole,
         agentId: input.agentId,
         businessFunctionId: input.businessFunctionId,
         documentIds,
@@ -549,9 +550,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
       if (await pilotPendingWithin(db, companyId, row.businessFunctionId, fn)) {
         return toRun(await record("skipped", ROUTINE_WAITS_FOR_PILOT(fn.name), null), row.name, null);
       }
-      // Task 9.4: the install writes a routine for each role. The lead hires its owner after the plan is accepted.
-      // A routine of a function made by hand may have no owner, as before.
-      if (fn.solutionKey !== "" && !row.agentId) {
+      if (row.ownerRole && !row.agentId) {
         return toRun(await record("skipped", ROUTINE_HAS_NO_OWNER, null), row.name, null);
       }
     }

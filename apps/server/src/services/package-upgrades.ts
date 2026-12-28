@@ -441,6 +441,7 @@ async function materializeOwned(
           },
         }),
         actor,
+        { ownerRole: r.ownerRole },
       );
       sources.routines[r.key] = result.id;
     }
@@ -454,8 +455,8 @@ async function materializeOwned(
     const prior = base.solution.routines.find((r) => r.key === key);
     const next = incoming.solution.routines.find((r) => r.key === key);
     if (!current || (!prior && !next)) continue;
-    const before = { name: current.name, instructions: current.instructions, enabled: current.enabled };
-    const fields = (r: Solution["routines"][number]) => ({ name: expand(r.name), instructions: expand(r.instruction), enabled: r.enabled });
+    const before = { name: current.name, instructions: current.instructions, ownerRole: current.ownerRole, enabled: current.enabled };
+    const fields = (r: Solution["routines"][number]) => ({ name: expand(r.name), instructions: expand(r.instruction), ownerRole: r.ownerRole, enabled: r.enabled });
     const old = prior ? fields(prior) : { ...before, enabled: false };
     const merged = compare(["routines", key], old, before, next ? fields(next) : { ...before, enabled: false });
     if (prior && next && (prior.cron !== next.cron || prior.timezone !== next.timezone)) {
