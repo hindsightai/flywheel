@@ -90,7 +90,7 @@ export function createExperimentService(deps: ExperimentServiceDeps) {
       if (!measure || measure.companyId !== companyId) throw new NotFoundError(`This function reports no number called ${input.measureKey}.`, { field: "measureKey", measureKey: input.measureKey });
       let isChoice = false;
       for (const type of await typesOfFunctions(db, [functionId])) {
-        if ((await choiceFieldsOf(db, companyId, type)).includes(input.choiceField)) isChoice = true;
+        if (choiceFieldsOf(type).includes(input.choiceField)) isChoice = true;
       }
       if (!isChoice) throw new ValidationError(NOT_A_CHOICE, { field: "choiceField", choiceField: input.choiceField });
       // PRD 4.9: a test may name the hypothesis it tests. The hypothesis must be of this function.

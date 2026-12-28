@@ -30,7 +30,8 @@ import { wipCapOfFunction, type DeliverableTypeRow } from "../repos/business-fun
 import { findDocumentByOwnerKey, findRevisionById, listRevisions } from "../repos/documents";
 import * as reads from "../repos/work-product-reads";
 import * as repo from "../repos/work-products";
-import { identityFieldOf, validateTaskFields } from "./deliverable-fields";
+import { identityFieldIn } from "../repos/function-of-task";
+import { validateTaskFields } from "./deliverable-fields";
 import { hoursAfterSentOut, isEarly, type ReadingWorkProduct } from "./measure-value";
 import { graphOf, typeOf } from "./stage-graph";
 import { pilotGateWithin, recordPilotWithin } from "./getting-started";
@@ -636,7 +637,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
      * starts the subject again.
      */
     async openWithIdentity(tx: Executor, companyId: string, type: DeliverableTypeRow, fields: Record<string, unknown>): Promise<string | null> {
-      const identity = await identityFieldOf(tx, companyId, type);
+      const identity = identityFieldIn(type.fields);
       const value = identity ? fields[identity] : undefined;
       if (!identity || value === undefined || value === null || value === "") return null;
       const [row] = await tx

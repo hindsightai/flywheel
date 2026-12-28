@@ -54,7 +54,7 @@ import type { InteractionService } from "./interactions";
 import { assertFixWritten, assertSendBackAnswered, writeCheckFailedHits, type ReviewService } from "./reviews";
 import { activeNorthStarOf } from "./north-stars";
 import { isPlanTask } from "./setup";
-import { identityFieldOf } from "./deliverable-fields";
+import { identityFieldIn } from "../repos/function-of-task";
 import { type TaskHoldSeam, STARTS_AT_ITS_TIME, type TaskService } from "./tasks";
 import type { TrustService } from "./trust";
 import type { WakeService } from "./wakes";
@@ -1142,7 +1142,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       let fields: Record<string, unknown> | undefined;
       if (input.fields) {
         const type = await findDeliverableType(db, p.companyId, workProduct.typeId);
-        const identity = type ? await identityFieldOf(db, p.companyId, type) : undefined;
+        const identity = type ? identityFieldIn(type.fields) : undefined;
         if (identity && identity in input.fields && input.fields[identity] !== workProduct.fields[identity]) throw new ValidationError("The identity field of a work product does not change.", { field: `fields.${identity}` });
         // The server computes the hash of the deliverable's file from its bytes (MYORGA-818).
         if ("sha256" in input.fields && input.fields.sha256 !== workProduct.fields.sha256) throw new ValidationError("The server sets sha256 from the file you hand over with hand_over and deliverable: true. Do not set it.", { field: "fields.sha256" });

@@ -12,7 +12,7 @@ import { workOutcomeSql } from "../repos/work-outcomes";
 import { waitingToGoOut } from "../repos/work-product-reads";
 import type { BlockerService } from "./blockers";
 import { dayIn } from "./business-functions";
-import { identityFieldOf } from "./deliverable-fields";
+import { identityFieldIn } from "../repos/function-of-task";
 import type { PlanHook } from "./outcome-loop";
 import type { TaskService } from "./tasks";
 import { instantOf } from "./routine-schedule";
@@ -190,7 +190,7 @@ async function typesOfItems(db: Executor, fn: Pick<BusinessFunctionRow, "id">, i
 
 /** The identity of the work product of an item: the field of its type and the value. Null when the type has no identity, or the item gives no value. */
 async function identityOf(db: Executor, companyId: string, type: DeliverableTypeRow, fields: Record<string, unknown>): Promise<{ field: string; value: string } | null> {
-  const field = await identityFieldOf(db, companyId, type);
+  const field = identityFieldIn(type.fields);
   const value = field ? fields[field] : undefined;
   return !field || value === undefined || value === null || value === "" ? null : { field, value: String(value) };
 }
