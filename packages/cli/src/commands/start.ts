@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Command } from "commander";
 import pc from "picocolors";
+import { accessLink, readAccessToken } from "./access-token";
 import { childEnv, databaseUrl, hindsightUrl, isManaged, readConfig, shownUrl, WEB_HOSTNAME, webUrl, writeConfig, type HindsightLlmProvider, type InstanceConfig, type ManagedConfig } from "../config";
 import { ensureHindsight } from "../hindsight";
 import { currentPaths, type InstancePaths } from "../home";
@@ -210,6 +211,9 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
     }
     writeFileSync(paths.stateFile, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), webUrl: shownUrl(config), apiUrl: `http://127.0.0.1:${config.server.port}`, hindsightUrl: hindsightUrl(config), children: sup.status() }, null, 2));
     say(`ready: ${pc.cyan(shownUrl(config))}`);
+    // The link goes to the terminal only. A service writes `say` to its log, and the log must not hold the token.
+    const token = readAccessToken(paths);
+    if (token && !options.foreground) console.log(`Open Flywheel with this link: ${pc.cyan(accessLink(config, token))}`);
     // The built package asks the registry for a new version once a day. The workspace has no release to compare.
     if (!fromWorkspace) {
       stopReleaseChecks = scheduleReleaseChecks(async () => checkForRelease(paths, readConfig(paths) ?? config, realExec), {

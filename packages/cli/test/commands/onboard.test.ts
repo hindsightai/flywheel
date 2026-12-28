@@ -166,7 +166,8 @@ test("runOnboard --yes starts the instance and opens the app when it is allowed 
   // The host, not just the port: `next dev` serves its own development resources only to the origin it was started
   // with, so an address that differs from WEB_HOSTNAME loads the page and none of its scripts. Tied to the constant
   // rather than spelled out, so the two cannot drift apart again.
-  assert.deepEqual(opened, [`http://${WEB_HOSTNAME}:${readConfig(paths)!.web.port}`]);
+  // The link carries the access token, so the person is signed in on the first visit.
+  assert.deepEqual(opened, [`http://${WEB_HOSTNAME}:${readConfig(paths)!.web.port}/?token=${readAccessToken(paths)}`]);
   assert.ok(!opened[0]!.includes("127.0.0.1"), "the spelling next dev refuses its own chunks to");
 });
 
@@ -234,7 +235,6 @@ test("a sign-in made during onboard does not change the model of the memory serv
         healthy: async () => false,
         harnessLogin: async () => (signedIn ? "claude-code" : null),
         chooseMemory: async () => ({ kind: "embedded", model: { provider: "anthropic", model: "claude-haiku-4-5-20251001", apiKey: "sk-ant-test" } }),
-        confirmAccessToken: async () => false,
         setUpImages: async () => false, setUpHarnesses: async () => {
           signedIn = true;
           return true;
@@ -331,7 +331,6 @@ async function onboardWith(choice: MemoryChoice, env: NodeJS.ProcessEnv = {}) {
         asked += 1;
         return choice;
       },
-      confirmAccessToken: async () => false,
       setUpImages: async () => false, setUpHarnesses: async () => false,
       ensureBrowser: skipBrowser, ensureMedia: skipMedia,
       say: (l) => said.push(l),
@@ -408,33 +407,18 @@ test("onboard with a public address makes an access token, and the link it print
   }
 });
 
-test("onboard on this computer alone makes no access token unless a person asks for one", async () => {
+test("onboard on this computer alone makes an access token too, and keeps the one it has", async () => {
   const { home: own, cleanup: done } = tempHome();
-  const { home: asked, cleanup: doneAsked } = tempHome();
   try {
-    const plain = { isPortFree: async () => true, healthy: async () => false, harnessLogin: async () => null, start: async () => {}, waitForUrl: async () => true, ensureBrowser: skipBrowser, ensureMedia: skipMedia, say: () => {} };
-    await runOnboard({ instanceId: "default", yes: true, service: false, browser: false, start: false, env: {} }, { ...plain, paths: instancePaths(own, "default") });
-    assert.equal(readAccessToken(instancePaths(own, "default")), null);
-    let suggested: boolean | undefined;
-    await runOnboard(
-      { instanceId: "default", yes: false, service: false, browser: false, start: false, env: {} },
-      {
-        ...plain,
-        paths: instancePaths(asked, "default"),
-        interactive: true,
-        chooseMemory: async () => ({ kind: "embedded" }),
-        setUpImages: async () => false, setUpHarnesses: async () => false,
-        confirmAccessToken: async (s) => {
-          suggested = s;
-          return true;
-        },
-      },
-    );
-    assert.equal(suggested, false, "with no public address the question suggests no");
-    assert.ok(readAccessToken(instancePaths(asked, "default")));
+    const paths = instancePaths(own, "default");
+    const plain = { paths, isPortFree: async () => true, healthy: async () => false, harnessLogin: async () => null, start: async () => {}, waitForUrl: async () => true, ensureBrowser: skipBrowser, ensureMedia: skipMedia, say: () => {} };
+    await runOnboard({ instanceId: "default", yes: true, service: false, browser: false, start: false, env: {} }, plain);
+    const token = readAccessToken(paths);
+    assert.ok(token, "an instance with no public address asks for a token");
+    await runOnboard({ instanceId: "default", yes: true, service: false, browser: false, start: false, env: {} }, plain);
+    assert.equal(readAccessToken(paths), token, "a second onboard keeps the link a person already opened");
   } finally {
     done();
-    doneAsked();
   }
 });
 
@@ -516,7 +500,7 @@ test("an interactive onboard asks about images before it starts, and --yes does 
     const base = { isPortFree: async () => true, healthy: async () => false, harnessLogin: async () => null, start: async () => void events.push("start"), waitForUrl: async () => true, ensureBrowser: skipBrowser, ensureMedia: async () => void events.push("media"), setUpImages: async () => (events.push("images"), false), say: () => {} };
     await runOnboard(
       { instanceId: "default", yes: false, service: false, browser: false, start: true, env: {} },
-      { ...base, paths: instancePaths(own, "default"), interactive: true, chooseMemory: async () => ({ kind: "embedded" }), setUpHarnesses: async () => false, confirmAccessToken: async () => false },
+      { ...base, paths: instancePaths(own, "default"), interactive: true, chooseMemory: async () => ({ kind: "embedded" }), setUpHarnesses: async () => false },
     );
     assert.deepEqual(events, ["images", "start"]);
     events.length = 0;

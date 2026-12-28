@@ -100,7 +100,7 @@ Sets up this computer. It writes `config.json`, generates the secrets key, sets 
 | `--no-media` | flag | | Leave software installation to installed catalog packages. |
 | `--no-start` | flag | start on | Configure only. Do not start. |
 | `--dev` | flag | `false` | Developer mode. Runs workspace sources with hot reload and installs no service. Uses instance `dev`. |
-| `--public-url <url>` | URL | none | The address people use when a proxy serves the instance. It must use `https://` unless the host is `localhost`, `127.0.0.1` or `[::1]`. With this flag, the access token question defaults to yes. |
+| `--public-url <url>` | URL | none | The address people use when a proxy serves the instance. It must use `https://` unless the host is `localhost`, `127.0.0.1` or `[::1]`. |
 
 ### configure
 
@@ -125,12 +125,12 @@ Changes the memory service of this instance. It writes `config.json` and the API
 flywheel access-token [options]
 ```
 
-Makes the web app ask for a token, and prints the link to share. The token goes in `.env` as `FLYWHEEL_ACCESS_TOKEN`. Restart the instance after a change.
+Prints the link with the access token. If the instance has no token, it makes one. Onboarding makes one for every new instance. The token goes in `.env` as `FLYWHEEL_ACCESS_TOKEN`. Restart the instance after a change.
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--new` | flag | `false` | Replace the token. Links with the old token stop working. |
-| `--off` | flag | `false` | Stop asking for a token. |
+| `--off` | flag | `false` | Stop asking for a token. Then any program on this computer can use Flywheel as you, including an agent's shell or browser. |
 
 ### test-drive
 

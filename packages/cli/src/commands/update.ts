@@ -9,6 +9,7 @@ import { ensureBrowser } from "../browser-install";
 import { ensureCodexSandbox } from "../codex-sandbox";
 import { ensureMedia } from "../media-install";
 import { readConfig, writeConfig, type InstanceConfig } from "../config";
+import { withAccessToken } from "./access-token";
 import { realExec, type Exec } from "../exec";
 import { currentPaths, type InstancePaths } from "../home";
 import { assertBackupSpace, pruneBackups, restoreBackup, takeBackup, type BackupDeps, type UpgradeBackup } from "../instance-backup";
@@ -231,7 +232,7 @@ export function upgradeContext(paths: InstancePaths, config: InstanceConfig, dep
     exec,
     say,
     userHome,
-    fetch: deps.fetch ?? ((url, init) => fetch(url, init)),
+    fetch: withAccessToken(paths, deps.fetch ?? ((url, init) => fetch(url, init))),
     clock: deps.clock ?? realClock,
     backup: { userHome, exec, freeBytes: deps.freeBytes, copy: deps.copy, warn: say },
     signals: deps.signals ?? process,

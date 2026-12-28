@@ -54,7 +54,7 @@ import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.
 import type { auth as mcpAuth } from "@modelcontextprotocol/sdk/client/auth.js";
 import { createAdapterRegistry, type AdapterRegistry } from "./adapters/registry";
 import { createProviderRegistry, type ProviderRegistry } from "./environments/registry";
-import { accessGate } from "./auth/access-gate";
+import { accessGate, crossSiteWriteGuard } from "./auth/access-gate";
 import { agentSurfaceGuard } from "./auth/agent-surface";
 import { taskIdentifierResolver } from "./auth/task-identifiers";
 import { agentActionAuditor } from "./auth/agent-audit";
@@ -1069,6 +1069,15 @@ export function createApp({ config, deps, services = createServices({ config, de
   });
   // Ahead of every route: with an access token, nothing below answers a browser that does not carry it.
   app.use("*", accessGate(config.accessToken));
+  app.use("*", crossSiteWriteGuard());
+  // Only a page of the same origin may frame a page of this server, so a page on another site cannot trick a person
+  // into a click here. A response that sets its own policy, such as a plugin's page, keeps it.
+  app.use("*", async (c, next) => {
+    await next();
+    if (c.res.headers.has("content-security-policy")) return;
+    c.res.headers.set("content-security-policy", "frame-ancestors 'self'");
+    c.res.headers.set("x-frame-options", "SAMEORIGIN");
+  });
 
   // Default deny for an agent key: everything under /api/v1 that the MCP catalog does not call is the operator's,
   // except a channel's inbound door, which is nobody's API and authenticates itself (`auth/agent-surface.ts`).

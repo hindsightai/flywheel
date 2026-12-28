@@ -19,6 +19,11 @@ const nextConfig: NextConfig = {
   // can type into whose button never enables, with nothing on screen saying why. Both spellings of loopback are the
   // same machine and the same person, so both are named here. Development only; `next start` ignores it.
   allowedDevOrigins: ["127.0.0.1", "localhost", "[::1]"],
+  // Only a page of the same origin may frame the web app, so a page on another site cannot trick a person into a
+  // click here, such as an approval.
+  async headers() {
+    return [{ source: "/:path*", headers: [{ key: "Content-Security-Policy", value: "frame-ancestors 'self'" }, { key: "X-Frame-Options", value: "SAMEORIGIN" }] }];
+  },
 };
 
 export default withNextIntl(nextConfig);
