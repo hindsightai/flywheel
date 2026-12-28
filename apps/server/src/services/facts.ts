@@ -279,7 +279,7 @@ export function createFactService(deps: FactServiceDeps) {
     const type = await findDeliverableType(db, companyId, workProduct.typeId);
     if (!type) return {};
     const dimensions: Record<string, string> = {};
-    for (const name of await choiceFieldsOf(db, companyId, type)) {
+    for (const name of choiceFieldsOf(type)) {
       const value = workProduct.fields[name];
       if (value === undefined || value === null || value === "") continue;
       dimensions[name] = String(value).slice(0, 120);
