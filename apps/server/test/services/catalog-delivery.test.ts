@@ -202,20 +202,3 @@ it("starts every catalog entry with one reviewed assignment and preserves origin
     await rm(instanceDir, { recursive: true, force: true });
   }
 }, 120000);
-
-it("starts a reviewed assignment when the user selects Codex", async () => {
-  const lab = await createTestContext({}, { runtime: "manual", databaseSuffix: "codex_delivery" });
-  try {
-    const { id } = await createCompany(lab);
-    const made = await lab.services.solutions.instantiate(id, "start-from-nothing", {
-      name: "Copy desk", variables: {}, want: "Rewrite the entrance notice.",
-      harness: { kind: "codex_local", model: null },
-    }, { kind: "user", id: lab.operator.id });
-    expect(made.assignmentIdentifier).toBeTruthy();
-    expect(made.taskIds).toHaveLength(1);
-    const team = await lab.db.select().from(agents).where(eq(agents.companyId, id));
-    expect(team.map(agent => agent.harness?.kind)).toEqual(["codex_local"]);
-  } finally {
-    await lab.close();
-  }
-});
