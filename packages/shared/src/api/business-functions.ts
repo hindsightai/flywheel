@@ -292,7 +292,12 @@ export const FunctionGettingStartedStep = z
   .meta({ id: "FunctionGettingStartedStep" });
 export type FunctionGettingStartedStep = z.infer<typeof FunctionGettingStartedStep>;
 
+export const ReviewedDecision = z.object({
+  summary: z.string(), documentId: z.uuid(), revisionId: z.uuid(), revisionNumber: z.number().int().positive(),
+});
+
 export const FunctionDashboardLifecycle = z.object({
+  reviewedDecision: ReviewedDecision.optional(),
   delivery:z.object({
     /** Exhausted reply: null for the task itself, otherwise the viewer’s private Inbox thread. */
     followUpThread: Id.nullish(),

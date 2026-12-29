@@ -1,5 +1,8 @@
 "use client";
 
+import { useState } from "react";
+import { useRevision } from "@/lib/api/documents";
+import { Markdown } from "@/components/markdown";
 import type { FunctionDashboardLifecycle } from "@hindsightai/shared";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
@@ -49,6 +52,30 @@ export function AssignmentDelivery({ delivery, slug }: { delivery: NonNullable<F
           ))}
         </ul>
       )}
+    </section>
+  );
+}
+
+export function ReviewedDecision({ companyId, decision }: {
+  companyId: string;
+  decision: NonNullable<FunctionDashboardLifecycle["reviewedDecision"]>;
+}) {
+  const t = useTranslations("assignmentDelivery");
+  const [open, setOpen] = useState(false);
+  const revision = useRevision(companyId, decision.documentId, open ? decision.revisionNumber : null);
+  return (
+    <section className="min-w-0 max-w-[70ch] space-y-2" aria-label={t("reviewedDecision")}>
+      <h2 className="text-base font-semibold">{t("reviewedDecision")}</h2>
+      <p className="whitespace-pre-wrap break-words text-[15px] leading-7">{decision.summary}</p>
+      <details onToggle={event => setOpen(event.currentTarget.open)}>
+        <summary className="cursor-pointer text-sm font-medium text-info-text hover:underline">
+          {t("readDecision", { number: decision.revisionNumber })}
+        </summary>
+        {open && (revision.isPending ? <p role="status">{t("loadingDecision")}</p>
+          : revision.data?.id === decision.revisionId
+            ? <Markdown className="mt-3 break-words">{revision.data.body}</Markdown>
+            : <p role="alert">{t("unavailableDecision")}</p>)}
+      </details>
     </section>
   );
 }

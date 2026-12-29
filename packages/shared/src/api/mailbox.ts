@@ -1,3 +1,4 @@
+import { ReviewedDecision } from "./business-functions";
 import { ApprovalSubject } from "./approval-subject";
 import { OwnerDecisionBaseline } from "./owner-decision";
 import { DocumentReviewSubmit } from "./document-review";
@@ -35,6 +36,7 @@ export const Mailbox = z.object({
 export type Mailbox = z.infer<typeof Mailbox>;
 
 export const MailThread = z.object({
+  reviewedDecision: ReviewedDecision.optional(),
   introductionFor: z.uuid().nullable(),
   discussionAction: z.enum(["pause", "resume"]).optional(),
   id: z.uuid(),

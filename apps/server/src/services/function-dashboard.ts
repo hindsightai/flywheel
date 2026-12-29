@@ -1,3 +1,4 @@
+import { reviewedDecisions } from "../repos/reviewed-decisions";
 import { originSql, deliveryCandidate } from "../repos/assignment-origin";
 import { outsideDeliveryRecords } from "../repos/assignment-review";
 import { assignmentResult } from "../repos/task-results";
@@ -326,7 +327,9 @@ export async function readDashboardLifecycle(db: Executor, companyId: string, id
       ],
     };
   }
+  const [reviewedDecision] = (await reviewedDecisions(db, companyId, { functionId: id })).values();
   return {
+    ...(reviewedDecision && { reviewedDecision }),
     ...(delivery && {delivery}),
     businessFunctionId: id,
     phase: startedWork ? "ongoing" : "kickoff",

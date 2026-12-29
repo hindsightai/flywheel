@@ -53,6 +53,18 @@ const ask = (n: number) =>
   waitingQuestion({ id: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a0${n}`, kind: "questions", title: `Question ${n}`, taskId: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b0${n}`, taskIdentifier: `ACME-1${n}`, taskTitle: `Task ${n}` });
 
 describe("TeamDashboard", () => {
+  it("keeps the reviewed decision on the team home after the assignment closes", async () => {
+    const summary = "Compare two routes on Friday and keep the faster one.";
+    mockFetch([
+      { path: api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/dashboard-lifecycle`), body: {
+        ...lifecycleFixture(), reviewedDecision: { summary, documentId: ids.task1, revisionId: ids.task2, revisionNumber: 3 },
+      } }, ...routes(),
+    ]);
+    renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
+    expect(await screen.findByText(summary)).toBeVisible();
+    expect(screen.getByText("Read reviewed version 3")).toBeVisible();
+  });
+
   it("shows the actual live assignment between plan approval and the first item", async () => {
     const fn = sreFunction();
     const live = liveRunItem();
