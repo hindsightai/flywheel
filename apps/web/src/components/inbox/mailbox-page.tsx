@@ -5,7 +5,7 @@ import { MailOpen, SquarePen, UsersRound } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useTeams } from "@/lib/api/teams";
 import { readLastTeam } from "@/lib/last-team";
-import { conversationIdForRow, inboxActionIds } from "@/lib/inbox-actions";
+import { inMailboxTeam, conversationIdForRow, inboxActionIds } from "@/lib/inbox-actions";
 import { useMe } from "@/lib/api/me";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -161,7 +161,7 @@ export function MailboxPage() {
     return `/c/${company.slug}/inbox?${search}`;
   };
   const go = (v: View, id?: string) => router.push(href(v, id), { scroll: false });
-  const teamRows = rows.filter((row) => !team || row.teamSlug === team);
+  const teamRows = rows.filter((row) => inMailboxTeam(row, team));
   const teamItems = items.filter((item) => !team || item.teamSlug === team);
   const accessByThread = new Map(teamRows.flatMap((row) => {
     const id = row.access?.requestThreadId ?? aliases[row.key];
@@ -238,7 +238,7 @@ export function MailboxPage() {
     list.push({
       id: row.key, subject: rowTitle(row),
       by: row.sender || (row.access ? t("browserSignIn") : t("teamRequest")),
-      preview: row.source.kind === "publication" ? t("manualPublication") : row.access?.purpose ?? (row.source.kind === "task" ? row.source.item.task.description ?? "" : ""),
+      preview: row.source.kind === "harness" ? t("waitingForHarness", { count: row.source.taskCount }) : row.source.kind === "publication" ? t("manualPublication") : row.access?.purpose ?? (row.source.kind === "task" ? row.source.item.task.description ?? "" : ""),
       time: row.since, unread: false, visible, detail: <MailDecision row={row} />,
     });
   }

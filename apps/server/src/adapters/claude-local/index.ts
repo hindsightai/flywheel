@@ -48,11 +48,12 @@ function loggedOutIn(stdout: string | undefined): boolean {
   }
 }
 
-async function claudeAuthStatus(path: string, timeoutMs: number): Promise<{ state: "ready" | "needs_login" | "unknown"; account: string | null; detail: string | null }> {
+async function claudeAuthStatus(path: string, timeoutMs: number, config: ClaudeConfig): Promise<{ state: "ready" | "needs_login" | "unknown"; account: string | null; detail: string | null }> {
   try {
-    const res = await run(path, ["auth", "status", "--json"], { timeout: timeoutMs, env: buildClaudeEnv(process.env, {}, {}) });
+    const res = await run(path, ["auth", "status", "--json"], { timeout: timeoutMs, env: buildClaudeEnv(process.env, {}, config) });
     const parsed = JSON.parse(res.stdout) as { loggedIn?: unknown; authMethod?: unknown };
-    if (parsed.loggedIn !== true) return { state: "needs_login", account: null, detail: null };
+    if (typeof parsed.loggedIn !== "boolean") return { state: "unknown", account: null, detail: null };
+    if (!parsed.loggedIn) return { state: "needs_login", account: null, detail: null };
     const method = typeof parsed.authMethod === "string" && parsed.authMethod ? parsed.authMethod : null;
     return { state: "ready", account: method, detail: null };
   } catch (err) {
@@ -63,15 +64,15 @@ async function claudeAuthStatus(path: string, timeoutMs: number): Promise<{ stat
     // Signed out, the CLI exits 1 and still prints its answer.
     if (loggedOutIn(e.stdout)) return { state: "needs_login", account: null, detail: null };
     const text = `${e.stderr ?? ""}`.trim();
-    return text && !text.trimStart().startsWith("{") ? { state: "needs_login", account: null, detail: text } : { state: "unknown", account: null, detail: null };
+    return /not (?:logged|signed) in|please run \/login|login reached its time limit/i.test(text) ? { state: "needs_login", account: null, detail: text } : { state: "unknown", account: null, detail: null };
   }
 }
 
-async function helloProbe(path: string, config: ClaudeConfig, timeoutMs: number) {
+async function helloProbe(path: string, config: ClaudeConfig, timeoutMs: number, env: Record<string, string>) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let out = "";
-  const r = await spawnWithStreams({ command: path, args: ["-p", "--output-format", "stream-json", "--verbose", "--max-turns", "1", "--no-session-persistence", "--tools", "", "--permission-mode", "dontAsk", "--strict-mcp-config"], stdin: "Respond with hello.", cwd: process.cwd(), env: buildClaudeEnv(process.env, {}, config), signal: controller.signal, onStdout: async (c) => { out += c; }, onStderr: async () => {}, onSpawn: async () => {} });
+  const r = await spawnWithStreams({ command: path, args: ["-p", "--output-format", "stream-json", "--verbose", "--max-turns", "1", "--no-session-persistence", "--tools", "", "--permission-mode", "dontAsk", "--strict-mcp-config"], stdin: "Respond with hello.", cwd: process.cwd(), env: buildClaudeEnv(process.env, env, config), signal: controller.signal, onStdout: async (c) => { out += c; }, onStderr: async () => {}, onSpawn: async () => {} });
   clearTimeout(timer);
   const parser = createClaudeStreamParser(() => {});
   parser.feed(out);
@@ -140,8 +141,8 @@ export function createClaudeLocalAdapter(options: ClaudeLocalOptions = {}): Adap
      * recommend it) nor `needs_login` (the page would say run `claude login`); ready otherwise. The path and version
      * are reported so the UI shows which install answered. The registry caches the answer for 60 s.
      */
-    async detect() {
-      const path = binary({});
+    async detect(config = {}) {
+      const path = binary(config);
       if (!path) return { status: "missing", path: null, version: null, account: null, detail: null };
       let version: string | null = null;
       try {
@@ -149,7 +150,7 @@ export function createClaudeLocalAdapter(options: ClaudeLocalOptions = {}): Adap
       } catch {
         version = null;
       }
-      const login = await claudeAuthStatus(path, probeTimeoutMs);
+      const login = await claudeAuthStatus(path, probeTimeoutMs, config);
       if (login.state === "unknown") return { status: "unknown", path, version, account: null, ...probeTimedOut(probeTimeoutMs) };
       if (login.state === "needs_login") return { status: "needs_login", path, version, account: null, detail: login.detail };
       return { status: "ready", path, version, account: login.account, detail: null };
@@ -209,16 +210,16 @@ export function createClaudeLocalAdapter(options: ClaudeLocalOptions = {}): Adap
         await mcpConfig.cleanup();
       }
     },
-    async testEnvironment({ config, timeoutMs }) {
+    async testEnvironment({ config, timeoutMs, env = {} }) {
       const checks = [];
       const path = binary(config as ClaudeConfig);
       if (!path) return summarizeChecks("claude_local", [{ code: "claude_command_unresolvable", level: "error", message: "The claude CLI is not installed or not on PATH.", hint: "Install Claude Code, then sign in with `claude login`." }]);
       checks.push({ code: "claude_command_resolvable", level: "info" as const, message: `Found ${path}` });
-      const s = await helloProbe(path, config as ClaudeConfig, timeoutMs);
+      const s = await helloProbe(path, config as ClaudeConfig, timeoutMs, env);
       if (s.timedOut) checks.push({ code: "claude_hello_probe_timed_out", level: "error" as const, message: `No answer within ${Math.round(timeoutMs / 1000)}s.` });
       else if (s.failureCode === "auth_required") checks.push({ code: "claude_login_required", level: "error" as const, message: "Claude Code is not signed in.", hint: "Run `claude login` in a terminal, then test again." });
       else if (s.failureCode === "provider_quota") checks.push({ code: "claude_usage_limited", level: "warn" as const, message: s.failureMessage ?? "Usage limit reached." });
-      else if (s.isError) checks.push({ code: "claude_hello_probe_failed", level: "error" as const, message: s.failureMessage ?? "The probe failed." });
+      else if (s.isError || !s.terminal) checks.push({ code: "claude_hello_probe_failed", level: "error" as const, message: s.failureMessage ?? "The probe failed." });
       else checks.push({ code: "claude_hello_probe_passed", level: "info" as const, message: `Signed in (${describeAuth(s.apiKeySource)}); model ${s.model ?? "default"}.` });
       return summarizeChecks("claude_local", checks);
     },

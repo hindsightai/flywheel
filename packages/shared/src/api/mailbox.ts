@@ -19,6 +19,7 @@ export const MailboxRow = z.object({
   view: z.enum(["required", "updates"]),
   since: z.string(),
   source: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("harness"), provider: z.enum(["claude_local", "codex_local"]), action: z.enum(["login", "key"]), taskCount: z.number().int(), teams: z.array(z.string()) }),
     z.object({ kind: z.literal("publication"), workProductId: z.uuid(), revisionId: z.uuid().optional(), title: z.string() }),
     z.object({ kind: z.literal("decision"), decision: InboxDecision }),
     z.object({ kind: z.literal("login"), identityId: z.string(), connectionId: z.string(), name: z.string(), taskId: z.uuid().optional() }),

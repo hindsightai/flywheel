@@ -120,7 +120,7 @@ export async function updateWake(db: Executor, id: string, changes: Partial<Pick
 
 /** Keep the original wake and its payload while the task waits. It becomes claimable when capacity returns. */
 function dueWake(now: Date) {
-  return and(eq(agentWakeupRequests.status, "pending"), or(isNull(agentWakeupRequests.notBefore), lte(agentWakeupRequests.notBefore, now)),
+  return and(eq(agentWakeupRequests.status, "pending"), isNull(agentWakeupRequests.credentialHold), or(isNull(agentWakeupRequests.notBefore), lte(agentWakeupRequests.notBefore, now)),
     sql`not exists (select 1 from ${tasks} where ${tasks.id} = ${agentWakeupRequests.taskId} and (not ${outsideAgentCapacityWait} or ${tasks.blockedReasonCode} = 'shell_unavailable'))`);
 }
 
@@ -246,4 +246,14 @@ export async function reviewAlreadyReturned(db: Executor, wake: Pick<WakeRow, "c
     sql`${taskInteractions.payload}->'returnedFromReviewHandoff' = ${JSON.stringify(receipt)}::jsonb`,
   ));
   return !!returned;
+}
+
+/** A periodic reminder already waiting for sign-in covers subsequent ticks. */
+export async function heldReminder(db: Executor, agentId: string, reason: "supervision" | "timer") {
+  const [wake] = await db.select().from(agentWakeupRequests).where(and(
+    eq(agentWakeupRequests.agentId, agentId), eq(agentWakeupRequests.reason, reason),
+    eq(agentWakeupRequests.status, "pending"), isNotNull(agentWakeupRequests.credentialHold),
+    isNull(agentWakeupRequests.taskId),
+  )).limit(1);
+  return wake;
 }

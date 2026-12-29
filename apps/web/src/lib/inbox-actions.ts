@@ -1,5 +1,9 @@
 import type { AccessRequest, ConversationList, MailboxRow } from "@hindsightai/shared";
 
+export function inMailboxTeam(row: MailboxRow, team?: string | null) {
+  return !team || (row.source.kind === "harness" ? !row.source.teams.length || row.source.teams.includes(team) : row.teamSlug === team);
+}
+
 export function conversationIdForRow(row: MailboxRow, aliases: Record<string, string>) {
   return aliases[row.key] ?? (row.access && (aliases[`access_request:${row.access.id}`] ?? row.access.requestThreadId));
 }
@@ -23,7 +27,7 @@ export function inboxActionIds(
   }).map(item => item.id));
   for (const row of rows) {
     const id = conversationIdForRow(row, aliases);
-    if ((!id || !mapped.has(id)) && (!team || row.teamSlug === team) && row.view === "required" && !row.access?.verifying && !row.access?.replyReceived) {
+    if ((!id || !mapped.has(id)) && inMailboxTeam(row, team) && row.view === "required" && !row.access?.verifying && !row.access?.replyReceived) {
       required.add(row.key);
     }
   }

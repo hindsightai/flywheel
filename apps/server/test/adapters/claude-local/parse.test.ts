@@ -108,7 +108,9 @@ describe("claude stream-json parser", () => {
     // The subtype carries the reason when the text does not; api_error_status decides first when present.
     expect(err("", ',"num_turns":1', "error_max_turns").failureCode).toBe("max_turns");
     expect(err("something else", ',"api_error_status":401').failureCode).toBe("auth_required");
-    expect(err("something else", ',"api_error_status":403').failureCode).toBe("auth_required");
+    expect(err("Model access denied", ',"api_error_status":403').failureCode).toBe("setup_invalid");
+    expect(err("Failed to authenticate: this login reached its time limit and cannot be renewed. Run claude auth login").failureCode).toBe("auth_required");
+    expect(err("API key has expired").failureCode).toBe("auth_required");
     expect(err("something else", ',"api_error_status":429').failureCode).toBe("provider_quota");
     expect(err("something else", ',"api_error_status":529').failureCode).toBe("transient_upstream");
     expect(err("something else", ',"api_error_status":503').failureCode).toBe("transient_upstream");

@@ -1,3 +1,4 @@
+import { credentialFor, holdFailedRun, type CredentialHold } from "../services/harness-access";
 import { methodChanges } from "../services/feedback-decisions";
 import { join } from "node:path";
 import { asCurrentOwner, bindRunCredential, launchAsCurrentOwner } from "./run-leases";
@@ -110,7 +111,7 @@ export interface ExecutorDeps {
 }
 
 /** What the finalizer settles: an adapter's result, or one the runtime wrote itself (`deadline`, `orphaned`, `watchdog_killed`). */
-type FinalizeResult = Omit<AdapterExecutionResult, "failureCode"> & { failureCode: FailureCode | null };
+type FinalizeResult = Omit<AdapterExecutionResult, "failureCode"> & { failureCode: FailureCode | null; credential?: CredentialHold | null };
 
 /**
  * The credentials a harness may be run with. Whatever the company stored under one of these keys is decrypted into the
@@ -358,6 +359,8 @@ export function createExecutor(deps: ExecutorDeps) {
         : null;
       limitTimer?.unref();
       const backend = placement.backend;
+      // A distributed worker has a private harness home. The scheduler host cannot attest its login.
+      const credential = (deps.config.processRole ?? "all") === "all" ? credentialFor(harness, env) : null;
       const executed = await launchAsCurrentOwner(db, runId, () => adapter.execute({
         runId,
         companyId: run.companyId,
@@ -426,6 +429,7 @@ export function createExecutor(deps: ExecutorDeps) {
       const result: FinalizeResult = limitHit ? { ...finished, failureCode: "deadline", failureMessage: `The run passed the limit of its role: ${role.timeoutSec} seconds.`, retryNotBefore: null, result: { ...finished.result, limitHit: true } } : finished;
       // The deadline is now + 60 s once the provider has settled; finalize must commit before it.
       await asCurrentOwner(db, runId, () => deps.runs.setDeadline(runId, new Date(Date.now() + FINALIZE_DEADLINE_MS)));
+      if (result.failureCode === "auth_required") result.credential = credential;
       await finalize(runId, result, producedOutput, limitHit ? false : controller.signal.aborted, environmentName, built.policy);
     } catch (err) {
       log.error("run execution threw", { runId, error: err instanceof Error ? err.message : String(err) });
@@ -891,6 +895,16 @@ export function createExecutor(deps: ExecutorDeps) {
       await deps.runs.finish(runId, { ...base, status: "cancelled", outcome: null, failureCode: "cancelled" });
       // A cancelled run leaves no stale watchdog sentence behind.
       if (task && task.blockedReasonCode === "inactivity") await deps.blockers.clear(null, { companyId: run.companyId, taskId: task.id, resolvedBy: "operator", runId, expectedCause: "inactivity" });
+    } else if (failureCode === "auth_required" && result.credential) {
+      const credential = result.credential;
+      await db.transaction(async tx => {
+        await deps.runs.finish(runId, { ...base, status: "failed", outcome: "failed", failureCode }, tx);
+        // Preserve durable progress and independent decisions even if the final provider turn failed.
+        if (task?.status !== "cancelled" && base.effects && decideOutcome(base.effects, task?.status ?? null, false) === "no_progress") {
+          await holdFailedRun(tx, deps.wakes, run, credential);
+        }
+      });
+      await deps.runs.afterCommittedFinish(runId);
     } else if (failureCode === "auth_required") {
       await deps.runs.finish(runId, { ...base, status: "failed", outcome: "failed", failureCode });
       // `lastError` is read back into the `agent_error` sentence, so only a readable line may be kept.

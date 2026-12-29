@@ -110,6 +110,10 @@ describe("codex JSONL parser", () => {
       p.feed(`${line}\n`);
       return p.result();
     };
+    expect(err('{"type":"turn.failed","error":{"message":"Denied","status":401}}').failureCode).toBe("auth_required");
+    expect(err('{"type":"error","status":429,"message":"Not logged in"}').failureCode).toBe("provider_quota");
+    expect(err('{"type":"error","message":"Browser login failed for website"}').failureCode).not.toBe("auth_required");
+    expect(err('{"type":"error","message":"Your refresh token has been revoked"}').failureCode).toBe("auth_required");
     const login = err('{"type":"error","message":"Not logged in. Run `codex login` first."}');
     expect(login).toMatchObject({ terminal: true, failureCode: "auth_required", failureMessage: "Not logged in. Run `codex login` first." });
     const quota = err('{"type":"turn.failed","error":{"message":"You have hit your usage limit. Try again at 7pm (UTC)."}}');
