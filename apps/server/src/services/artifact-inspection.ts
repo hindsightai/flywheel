@@ -191,6 +191,7 @@ export async function inspectDeliverable(input: {
     await checkText(path, input.signal);
     return ArtifactInspection.parse({ version: 1, contentType, facts: { kind: "text", syntax: format } });
   }
-  const facts = await withInspection(path, input.signal, (probe) => inspect(probe, contentType));
+  const budget = contentType.startsWith("video/") || contentType.startsWith("audio/") ? "full-decode" : "standard";
+  const facts = await withInspection(path, input.signal, (probe) => inspect(probe, contentType), budget);
   return ArtifactInspection.parse({ version: 1, contentType, facts });
 }
