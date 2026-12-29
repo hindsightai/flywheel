@@ -13,7 +13,7 @@ export function planSection(input: PromptInput): string[] {
   if (p.optionalPlanning) {
     if (!body && !p.byLead) return [];
     const guidance = p.byLead
-      ? [`For ongoing work, maintain shared strategy with write_plan (businessFunctionId ${p.businessFunctionId}) when it helps future decisions. Revisit it when results or feedback change the approach. For a single task, use a task document with key "plan" only if useful. Keep working without waiting for plan approval.`]
+      ? [`For ongoing work, maintain shared strategy with write_plan (businessFunctionId ${p.businessFunctionId}) when it helps future decisions. Revisit it when results or feedback change the approach. For a single task, use a task document with key "plan" only if useful.`]
       : [];
     return ["", "## Operating context", ...guidance, ...(body ? ["Current strategy", "", body] : []), ""];
   }
