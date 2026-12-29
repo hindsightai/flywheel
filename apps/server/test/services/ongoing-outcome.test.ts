@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { eq } from "drizzle-orm";
-import { documents, newId, routines, routineTriggers } from "@hindsightai/db";
+import { agents, routineRuns, documents, newId, routines, routineTriggers } from "@hindsightai/db";
 import { createTestContext } from "../support/harness";
 import { boundAgent, createCompany, finishRun, startRun } from "../support/fixtures";
 import { readDashboardLifecycle } from "../../src/services/function-dashboard";
@@ -51,7 +51,20 @@ it.each(["schedule","public"] as const)("pins the decision and checks the %s tri
     await toggle(false);
     await expect(finish()).rejects.toThrow(/trigger|review/i);
     await toggle(true);
+    await lab.db.update(agents).set({pausedAt:new Date()}).where(eq(agents.id,agentId));
+    await expect(finish()).rejects.toThrow();
+    await lab.db.update(agents).set({pausedAt:null}).where(eq(agents.id,agentId));
+    await lab.db.update(documents).set({currentRevisionId:null}).where(eq(documents.id,doc!.id));
+    await expect(finish()).rejects.toThrow(/decision|review/i);
+    await lab.db.update(documents).set({currentRevisionId:revisionId}).where(eq(documents.id,doc!.id));
     await finish();
+    if (kind==="schedule") {
+      const checkpoint = new Date(Date.now()+1_010_000);
+      await lab.services.routines.sweep(checkpoint);
+      await lab.services.routines.sweep(checkpoint);
+      const fired = await lab.db.select().from(routineRuns).where(eq(routineRuns.routineId,routineId));
+      expect(fired.map(row=>row.outcome)).toEqual(["materialised"]);
+    }
     expect((await readDashboardLifecycle(lab.db,id,made.businessFunctionId)).reviewedDecision?.revisionId).toBe(revisionId);
     expect((await reviewedDecisions(lab.db,id,{assignmentIds:[taskId]})).get(taskId)?.revisionId).toBe(revisionId);
   } finally {await lab.close();}
