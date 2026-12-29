@@ -21,6 +21,7 @@ const EnvSchema = z.object({
   FLYWHEEL_PROCESS_ROLE: z.enum(["all", "api", "worker", "scheduler", "migrate"]).default("all"),
   FLYWHEEL_WORKER_LEASE_MS: z.coerce.number().int().min(5000).default(30_000),
   FLYWHEEL_SINGLE_OWNER: z.enum(["0", "1"]).default("1"),
+  FLYWHEEL_OUTCOME_ISSUANCE: z.enum(["on", "off"]).default("on"),
   FLYWHEEL_RUNTIME: z.enum(["on", "off"]).default("on"),
   /** Scheduler interval; default 30 s, floor 10 s (an enqueue kicks a tick at once regardless). */
   FLYWHEEL_RUNTIME_TICK_MS: z.coerce.number().int().min(10_000).default(30_000),
@@ -95,6 +96,7 @@ export interface Config {
   runLogMaxBytes: number;
   processRole?: "all" | "api" | "worker" | "scheduler" | "migrate";
   workerLeaseMs?: number;
+  outcomeIssuance?: boolean;
   runtime: "on" | "off";
   runtimeTickMs: number;
   singleOwner?: boolean;
@@ -156,6 +158,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     runLogMaxBytes: e.FLYWHEEL_RUN_LOG_MAX_BYTES,
     processRole: e.FLYWHEEL_PROCESS_ROLE,
     workerLeaseMs: e.FLYWHEEL_WORKER_LEASE_MS,
+    outcomeIssuance: e.FLYWHEEL_OUTCOME_ISSUANCE === "on",
     runtime: e.FLYWHEEL_RUNTIME,
     runtimeTickMs: e.FLYWHEEL_RUNTIME_TICK_MS,
     singleOwner: e.FLYWHEEL_SINGLE_OWNER === "1",

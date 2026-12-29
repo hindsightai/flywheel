@@ -50,3 +50,36 @@ export async function completeDelegation(tx: Executor, wakes: Pick<WakeService, 
     detail: finish, requestedBy: actor, payload: { childTaskId: closed.id } });
   return { kind: "resume", taskId: parent.id };
 }
+
+type Relation = { parentTaskId: string | null; returnMode: "parent" | "record" };
+type Intent = { parentTaskId?: string | null | undefined; returnMode?: Relation["returnMode"] | undefined; independenceReason?: string | undefined };
+type DelegationContext = {
+  callerId?: string | null;
+  pendingChoice?: boolean;
+  plan?: boolean;
+  lateAnswer?: boolean;
+  stageStep?: boolean;
+  nextStage?: boolean;
+  current?: Relation;
+};
+
+/** The only automatic destination is the authenticated caller, already locked by mutation authority. */
+export function resolveDelegation(context: DelegationContext, requested: Intent): Relation | { conflict: string } {
+  const { callerId, current, stageStep, nextStage } = context;
+  if (nextStage) return requested.returnMode === "parent"
+    ? { conflict: "A required return cannot wait for the next stage." }
+    : { parentTaskId: null, returnMode: "record" };
+  if (context.pendingChoice && callerId && !stageStep) {
+    if (requested.returnMode === "record" && requested.independenceReason?.trim() && !requested.parentTaskId)
+      return { parentTaskId: null, returnMode: "record" };
+    if (requested.returnMode === "record" || (requested.parentTaskId !== undefined && requested.parentTaskId !== callerId))
+      return { conflict: "Return required evidence to this assignment. For independent background work, omit the parent and give returnMode record and an independenceReason explaining why it cannot change the decision." };
+    return { parentTaskId: callerId, returnMode: "parent" };
+  }
+  const defaultParent = current ? current.parentTaskId : context.plan && requested.returnMode !== "parent" ? null : callerId ?? null;
+  const parentTaskId = requested.parentTaskId === undefined ? defaultParent : requested.parentTaskId;
+  const followUp = context.lateAnswer && parentTaskId === callerId;
+  const returnMode = requested.returnMode ?? (!parentTaskId || stageStep || followUp ? "record"
+    : current?.parentTaskId ? current.returnMode : "parent");
+  return { parentTaskId, returnMode };
+}

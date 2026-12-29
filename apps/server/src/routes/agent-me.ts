@@ -91,6 +91,7 @@ const CreateTaskBody = z.object({
   parentTaskId: Id.nullable().optional(),
   resultAudience: unset(ResultAudience),
   returnMode: unset(TaskReturnMode),
+  independenceReason: unset(z.string().trim().min(1).max(2000)),
   priority: unsetOr(TaskPriority, 0),
   blockedByTaskIds: unsetOr(z.array(Id).max(200), []),
   businessFunctionId: unset(Id),

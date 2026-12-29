@@ -1057,6 +1057,17 @@ describe("work products and their tasks", () => {
   });
 
   /** Part 4: work nobody asked for names the number it moves. */
+  it("forwards the reason for independent work without inventing a parent", async () => {
+    const { calls, api } = record();
+    const create = tool("create_task");
+    const schema = z.object(create.input);
+    const intent = { title: "Archive", returnMode: "record", independenceReason: "Unrelated to pricing" };
+    await create.call(schema.parse(intent), api, env);
+    expect(calls[0]?.body).toMatchObject(intent);
+    expect(calls[0]?.body).not.toHaveProperty("parentTaskId");
+    expect(schema.safeParse({ ...intent, independenceReason: " " }).success).toBe(false);
+  });
+
   it("create_task sends moves, and says top-level work nobody asked for needs it", async () => {
     const { calls, api } = record();
     const create = tool("create_task");
