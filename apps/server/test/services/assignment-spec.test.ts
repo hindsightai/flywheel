@@ -23,7 +23,7 @@ it("preserves review snapshot bytes and reads each specification revision once",
       return res.json();
     };
     const owner = await startRun(lab, companyId, agentId, taskId);
-    const spec = { version: 1 as const, outcome: "Arrival", recipient: "Visitors", intendedUse: "Visit",
+    const spec = { version: 1 as const, outcome: "Arrival", recipient: "Visitors", intendedUse: "Visit", responsibility: {kind:"bounded" as const},
       outputs: [{ key: "route", title: "Map", purpose: "Find gate", completionCriteria: ["Entrance"], sourceRevisionIds: [] }] };
     const initial = { action: "set_delivery_spec" as const, spec, operationId: newId(), reason: "Plan", baseRevisionId: null };
     const plan = await command(owner.id, initial);

@@ -2252,7 +2252,7 @@ it("a specialist saves independent results on a delegated task and completion pi
     const missing = await createTask(lab, company.id, {title:"Supply manifest", parentTaskId:parentId,
       resultAudience:"recipient", returnMode:"record", businessFunctionId:made.businessFunctionId});
     const owner = await session();
-    const spec = { version: 1, outcome: "Equip technicians", recipient: "Technicians", intendedUse: "Field safety",
+    const spec = { version: 1, responsibility: {kind:"bounded" as const}, outcome: "Equip technicians", recipient: "Technicians", intendedUse: "Field safety",
       agentIds: [author.id], outputs: [] };
     await owner.send({ action:"set_delivery_spec", spec, operationId:newId(),baseRevisionId:null,reason:"Field kit" });
     await expect(lab.services.tasks.patch(company.id, parentId, { assignee: { kind: "agent", id: author.id } }, actor))
@@ -2263,7 +2263,7 @@ it("a specialist saves independent results on a delegated task and completion pi
     await owner.send(request);
     await owner.end();
     const reviewer = await session();
-    const accept = { action:"record_delivery_review", decision:"accept", requirements:["outputs","team"], assessment:"Read both kit items." };
+    const accept = { action:"record_delivery_review", reviewedKind:"bounded", decision:"accept", requirements:["outputs","team"], assessment:"Read both kit items." };
     const home = await (await import("../../src/services/function-dashboard")).readDashboardLifecycle(lab.db,company.id,made.businessFunctionId);
     expect(home.delivery?.outputs.map(o=>o.workProductId).sort()).toEqual(saved.map(w=>w.id).sort());
     const {items} = await reviewer.send({action:"read_delivery"});

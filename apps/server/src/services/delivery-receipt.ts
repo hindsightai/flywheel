@@ -15,9 +15,14 @@ export async function deliveryThread(tx: Executor, task: TaskRow) {
 // The caller holds the assignment lock. A coordinator can have zero outputs
 // of its own even when its specialists delivered or corrected several items.
 export async function notifyDelivery(tx: Executor, task: TaskRow, taskId: string, released: Released[],
-  setup?: Pick<DeliverySpecV1, "agentIds" | "routineIds"> | null) {
+  setup?: Pick<DeliverySpecV1, "agentIds" | "routineIds" | "responsibility"> | null) {
   if (!task.assigneeId) return;
   const author = { companyId: task.companyId, taskId, authorKind: "agent" as const, authorId: task.assigneeId };
+  const ongoing = setup?.responsibility?.kind === "ongoing";
+  if (ongoing && !released.length) {
+    await insertComment(tx, { id: newId(), ...author, body: "I’ve started the work. Reply here to change direction." });
+    return;
+  }
   if (!released.length) {
     if (!setup) return;
     const members = setup.agentIds?.length ?? 0;
