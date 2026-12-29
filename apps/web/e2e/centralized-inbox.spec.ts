@@ -27,6 +27,10 @@ for (const width of [1280, 390]) {
     await expect(page.getByRole("article", { name: "Inbox message", exact: true })).toContainText("Focus the pilot on founders.");
     await page.getByRole("button", { name: "New message", exact: true }).click();
     await expect(page.getByLabel("Subject", { exact: true })).toBeVisible();
+    const recipient = page.getByRole("combobox", { name: "To", exact: true });
+    await expect(recipient).toContainText("Studio");
+    await recipient.click();
+    await expect(page.getByRole("option", { name: /Lead$/, selected: true })).toBeVisible();
   });
 }
 
