@@ -477,7 +477,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Each place where the person writes a note hands it to the router. The router is built later, so the seam is filled in late.
   const noteRouterRef: NoteRouter = { route: async () => {} };
   const researchPermissions: { current?: ResearchPermissions } = {};
-  const tasks = createTaskService({ openDeliveryFile:async id=>(await attachments.openContent(id)).stream, researchPermissions, db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, moves: stageMovesRef, plan, notes: noteRouterRef });
+  const tasks = createTaskService({ issueResponsibilities: config.outcomeIssuance !== false, openDeliveryFile:async id=>(await attachments.openContent(id)).stream, researchPermissions, db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, moves: stageMovesRef, plan, notes: noteRouterRef });
   // The decisions of a function, each with the move of the north star's measure after it.
   const decisions = createDecisionService({ db: deps.db });
   // Spec §5: the decisions. They read their thresholds once, here. Below a threshold, the caller asks the person.

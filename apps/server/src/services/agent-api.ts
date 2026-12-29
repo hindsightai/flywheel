@@ -53,7 +53,6 @@ import { assertDeliverableBase, isPlan, type DocumentChange, type DocumentServic
 import type { InteractionService } from "./interactions";
 import { assertFixWritten, assertSendBackAnswered, writeCheckFailedHits, type ReviewService } from "./reviews";
 import { activeNorthStarOf } from "./north-stars";
-import { isPlanTask } from "./setup";
 import { identityFieldIn } from "../repos/function-of-task";
 import { type TaskHoldSeam, STARTS_AT_ITS_TIME, type TaskService } from "./tasks";
 import type { TrustService } from "./trust";
@@ -158,6 +157,7 @@ export interface CreateTaskInput {
   parentTaskId?: string | null | undefined;
   resultAudience?: ResultAudience | undefined;
   returnMode?: TaskReturnMode | undefined;
+  independenceReason?: string | undefined;
   priority: number;
   blockedByTaskIds: string[];
   businessFunctionId?: string | undefined;
@@ -245,31 +245,13 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
    *
    * The body's function, then the type's, then the parent's, then the agent's one function.
    */
-  async function functionOfNewTask(p: BoundAgent, input: CreateTaskInput, parentTaskId: string | null): Promise<string | null> {
+  async function functionOfNewTask(tx: Executor, p: BoundAgent, input: CreateTaskInput, parentTaskId: string | null): Promise<string | null> {
     if (input.businessFunctionId) return input.businessFunctionId;
-    if (input.workProductId) return (await findWorkProduct(db, p.companyId, input.workProductId))?.businessFunctionId ?? null;
+    if (input.workProductId) return (await findWorkProduct(tx, p.companyId, input.workProductId))?.businessFunctionId ?? null;
     // A routine's child names no function of its own. `functionOfTask` also follows the routine and the team.
-    if (parentTaskId) return (await functionOfTask(db, p.companyId, parentTaskId))?.functionId ?? null;
-    const scope = await scopeOfCall(db, p.companyId, { agentId: p.agentId, taskId: null });
+    if (parentTaskId) return (await functionOfTask(tx, p.companyId, parentTaskId))?.functionId ?? null;
+    const scope = await scopeOfCall(tx, p.companyId, { agentId: p.agentId, taskId: null });
     return scope.businessFunctionId ?? (scope.functionIds.length === 1 ? (scope.functionIds[0] ?? null) : null);
-  }
-
-  /**
-   * UX fixes, Task 2: the parent of a task that names no parent field at all.
-   *
-   * It is the task the run works, unless that task is the lead's plan task. Plan From A Brief 2: the lead filed the
-   * work in its plan run, and PLANFR-4 to PLANFR-12 all hung under "Write the plan".
-   */
-  async function defaultParentOf(p: BoundAgent): Promise<string | null> {
-    if (!p.taskId) return null;
-    const runTask = await findTask(db, p.companyId, p.taskId);
-    return runTask && isPlanTask(runTask) ? null : p.taskId;
-  }
-
-  /** The parent a create gives the new task: the one the agent names, or the default for its kind. */
-  async function parentOfNewTask(p: BoundAgent, input: CreateTaskInput): Promise<string | null> {
-    if (input.returnMode === "parent" && input.parentTaskId === undefined) return p.taskId;
-    return input.parentTaskId === undefined ? defaultParentOf(p) : input.parentTaskId;
   }
 
   /**
@@ -281,14 +263,14 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
    * work product and a child need none. A function that reports no number cannot be named, so a task of it needs none.
    * A function with no north star has no number that the boss confirmed, so a task of it needs none.
    */
-  async function movesOf(p: BoundAgent, input: CreateTaskInput, parentTaskId: string | null): Promise<{ measureId: string; businessFunctionId: string } | null> {
+  async function movesOf(tx: Executor, p: BoundAgent, input: CreateTaskInput, parentTaskId: string | null): Promise<{ measureId: string; businessFunctionId: string } | null> {
     const startedOnItsOwn = input.parentTaskId === null || (p.taskId !== null && parentTaskId === null);
     const initiative = startedOnItsOwn && !input.workProductId;
     if (!input.moves && !initiative) return null;
-    const functionId = await functionOfNewTask(p, input, parentTaskId);
-    const measures = functionId ? await listMeasures(db, p.companyId, functionId) : [];
+    const functionId = await functionOfNewTask(tx, p, input, parentTaskId);
+    const measures = functionId ? await listMeasures(tx, p.companyId, functionId) : [];
     if (!input.moves) {
-      if (measures.length === 0 || !functionId || !(await activeNorthStarOf(db, p.companyId, functionId))) return null;
+      if (measures.length === 0 || !functionId || !(await activeNorthStarOf(tx, p.companyId, functionId))) return null;
       throw new ValidationError(`Name the number this moves. ${movesTakes(measures)}`, { field: "moves", measureKeys: measures.map((measure) => measure.key) });
     }
     if (!functionId) throw new ValidationError("This task has no business function, so it moves no number.", { field: "moves" });
@@ -823,10 +805,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
 
     async createTask(p: BoundAgent, input: CreateTaskInput): Promise<Task> {
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
-      const parentTaskId = await parentOfNewTask(p, input);
-      if (input.returnMode === "parent" && (!parentTaskId || input.stageKey !== undefined))
-        throw new ValidationError("A required return needs a coordinating task and cannot wait for the next stage.", { field: "returnMode" });
-      const moves = await movesOf(p, input, parentTaskId);
+      const resolveMoves = (tx: Executor, parentTaskId: string | null, functionId: string | null) =>
+        movesOf(tx, p, functionId ? { ...input, businessFunctionId: functionId } : input, parentTaskId);
       const assigneeAgentId = input.assigneeAgentId;
       if (input.stageKey !== undefined) {
         const { workProductId, stageKey } = input;
@@ -837,7 +817,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
          * The stage's skill goes onto the task when the work product enters the stage.
          */
         return mutationTransaction(db, async (tx) => {
-          await authorizeMutation(tx, p, { companyId: p.companyId, taskIds: [parentTaskId, ...input.blockedByTaskIds], productIds: [workProductId], createTask: { workProductId, assigneeId: assigneeAgentId } });
+          await authorizeMutation(tx, p, { companyId: p.companyId, taskIds: [input.parentTaskId, ...input.blockedByTaskIds], productIds: [workProductId], createTask: { workProductId, assigneeId: assigneeAgentId } });
           const next = await nextStageFor(tx, p.companyId, workProductId, stageKey);
           return deps.tasks.createWithin(
             tx,
@@ -848,7 +828,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
               status: "backlog",
               priority: input.priority,
               assignee: { kind: "agent", id: assigneeAgentId ?? next.ownerAgentId },
-              parentTaskId: null,
+              parentTaskId: input.parentTaskId ?? null,
+              ...(input.returnMode && { returnMode: input.returnMode }),
               dueDate: null,
               businessFunctionId: next.workProduct.businessFunctionId,
               documentIds: input.documentIds,
@@ -856,7 +837,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
               ...(input.requiredSource && { requiredSource: input.requiredSource }),
             },
             actor,
-            { workProduct: { id: next.workProduct.id, stageId: next.stage.id }, silentAssign: true, waitsForStage: true, blockedByTaskIds: input.blockedByTaskIds, ...(moves ? { movesMeasureId: moves.measureId } : {}) },
+            { workProduct: { id: next.workProduct.id, stageId: next.stage.id }, silentAssign: true, waitsForStage: true, blockedByTaskIds: input.blockedByTaskIds, resolveMoves },
           );
         });
       }
@@ -866,16 +847,17 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         status: "todo",
         priority: input.priority,
         assignee: assigneeAgentId ? { kind: "agent", id: assigneeAgentId } : null,
-        parentTaskId,
+        ...(input.parentTaskId !== undefined && { parentTaskId: input.parentTaskId }),
+        ...(input.independenceReason && { independenceReason: input.independenceReason }),
         ...(input.resultAudience && { resultAudience: input.resultAudience }),
         ...(input.returnMode && { returnMode: input.returnMode }),
         dueDate: null,
-        businessFunctionId: input.businessFunctionId ?? moves?.businessFunctionId ?? null,
+        businessFunctionId: input.businessFunctionId ?? null,
         workProductId: input.workProductId ?? null,
         documentIds: input.documentIds,
         ...(input.delegateResearch && { delegateResearch: true }),
         ...(input.requiredSource && { requiredSource: input.requiredSource }),
-      }, actor, { blockedByTaskIds: input.blockedByTaskIds, ...(moves && { movesMeasureId: moves.measureId }) });
+      }, actor, { blockedByTaskIds: input.blockedByTaskIds, resolveMoves });
     },
     /**
      * The company hands something over: this is the only way an artifact is born from an agent.

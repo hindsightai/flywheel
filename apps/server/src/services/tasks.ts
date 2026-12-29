@@ -1,9 +1,10 @@
 import { decideDiscussion } from "./assignment-lifecycle";
 import { assignmentForThread, guardTurnSource, requiresAddressedReply } from "../repos/assignment-replies";
-import { type DELIVERY_MODE, usesDelivery } from "../repos/assignment-origin";
+import { isPlanTask } from "./setup";
+import { DELIVERY_MODE, hasResponsibilityContract, usesDelivery } from "../repos/assignment-origin";
 import { taskResults as resultBindings } from "@hindsightai/db";
 import { authorizeMutation, revokeTaskRuns } from "../auth/run-authority";
-import { assertNoOutstandingReturns, checkCoordinator, completeDelegation } from "./delegation";
+import { assertNoOutstandingReturns, checkCoordinator, completeDelegation, resolveDelegation } from "./delegation";
 import { researchSourceInstructions, requireResearchRead, validateResearchSource, type ResearchPermissions } from "./task-research-source";
 import { finishAssignment, taskResults, applyTurnWithin, continueAssignment } from "./assignment-delivery";
 import { createHash } from "node:crypto";
@@ -101,6 +102,7 @@ const SAY_WHY_YOU_CANCEL = "Say in resolution why the task is not needed.";
 const AGENT_PATCH_FIELDS: ReadonlySet<string> = new Set(["title", "description", "status", "priority", "resolution", "assignee", "fields", "documentIds", "reviewOffer"]);
 
 export interface TaskServiceDeps {
+  issueResponsibilities?: boolean;
   openDeliveryFile?:(id:string)=>Promise<ReadableStream<Uint8Array>>;
   researchPermissions?: { current?: ResearchPermissions };
   db: Database;
@@ -1068,7 +1070,10 @@ export function createTaskService(deps: TaskServiceDeps) {
    *
    * `extra.waitsForStage` marks a task that an agent wrote for the next stage of its work product.
    */
-  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { blockedByTaskIds?: string[]; conversation?: Pick<repo.TaskRow, "conversationAgentId" | "conversationUserId" | "conversationState">; teamBrowserSignIn?: boolean; routineRunId?: string; plannedRoutineId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null };   startsAt?: Date; goalId?: string | null; resultOfWorkProductId?: string; resultOffsetHours?: number; openedWith?: WakeReason; directAssignment?: boolean; assignmentMode?: typeof DELIVERY_MODE; fromPerson?: boolean; noteSourceId?: string; ruleId?: string; waitsForStage?: boolean } = {}): Promise<Task & { reused?: true }> {
+  type Creation = Omit<TaskCreateArgs, "parentTaskId"> & { parentTaskId?: string | null; independenceReason?: string };
+  type ResolveMoves = (tx: Executor, parentId: string | null, functionId: string | null) => Promise<{ measureId: string; businessFunctionId: string } | null>;
+
+  async function createWithin(tx: Executor, companyId: string, input: Creation, actor: RequestActor | null, extra: { resolveMoves?: ResolveMoves; caller?: repo.TaskRow | null; lateAnswer?: boolean; blockedByTaskIds?: string[]; conversation?: Pick<repo.TaskRow, "conversationAgentId" | "conversationUserId" | "conversationState">; teamBrowserSignIn?: boolean; routineRunId?: string; plannedRoutineId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null };   startsAt?: Date; goalId?: string | null; resultOfWorkProductId?: string; resultOffsetHours?: number; openedWith?: WakeReason; directAssignment?: boolean; assignmentMode?: typeof DELIVERY_MODE; fromPerson?: boolean; noteSourceId?: string; ruleId?: string; waitsForStage?: boolean } = {}): Promise<Task & { reused?: true }> {
     // Spec 2026-11-03: a task has no type. The work product carries the type, the fields and the stage.
     if (input.deliverableTypeId) {
       throw new ValidationError("A task has no deliverable type. Create the deliverable with create_work_product.", { field: "deliverableTypeId" });
@@ -1079,11 +1084,25 @@ export function createTaskService(deps: TaskServiceDeps) {
     // The product stage already waits for its own steps. A companion carries
     // a distinct return only when the caller asks for one.
     const stageStep = !!(input.workProductId || extra.workProduct) && !input.delegateResearch;
-    if (input.resultAudience === "recipient" && (!input.parentTaskId || stageStep || input.delegateResearch))
+    const caller = extra.caller;
+    const pendingChoice = !!caller && !extra.lateAnswer && await hasResponsibilityContract(tx, caller);
+    const relation = resolveDelegation({
+      callerId: caller?.id ?? null, plan: !!caller && isPlanTask(caller), pendingChoice,
+      lateAnswer: !!extra.lateAnswer, stageStep, nextStage: !!extra.waitsForStage,
+    }, input);
+    if ("conflict" in relation) {
+      if (extra.waitsForStage) throw new ValidationError(relation.conflict, { field: "returnMode" });
+      throw new ConflictError(relation.conflict, { field: "returnMode" });
+    }
+    const { parentTaskId, returnMode } = relation;
+    if (input.resultAudience === "recipient" && (!parentTaskId || stageStep || input.delegateResearch))
       throw new ValidationError("A recipient result needs a coordinating assignment and its own production task.");
-    const returnMode = input.returnMode ?? (input.parentTaskId && !stageStep ? "parent" : "record");
-    if (input.parentTaskId) await lockCompany(tx, companyId);
-    const parent = input.parentTaskId ? await validateParent(tx, companyId, [], input.parentTaskId, returnMode === "parent") : null;
+    if (parentTaskId) await lockCompany(tx, companyId);
+    const parent = parentTaskId ? await validateParent(tx, companyId, [], parentTaskId, returnMode === "parent") : null;
+    const detached = pendingChoice && !stageStep && !extra.waitsForStage && returnMode === "record" ? caller : null;
+    if (detached) input = { ...input, businessFunctionId: input.businessFunctionId ?? detached.businessFunctionId };
+    const moves = await extra.resolveMoves?.(tx, parentTaskId, input.businessFunctionId ?? null);
+    if (moves && !input.businessFunctionId) input = { ...input, businessFunctionId: moves.businessFunctionId };
     const joined = !extra.workProduct && input.workProductId ? await workProductOf(tx, companyId, input.workProductId, input.businessFunctionId ?? null) : null;
     const linked = extra.workProduct ?? joined;
     const linkedFunctionId = joined?.businessFunctionId ?? null;
@@ -1098,10 +1117,13 @@ export function createTaskService(deps: TaskServiceDeps) {
     const assigneeFunctionId = !declaredFunctionId && !linked && !parent && !input.teamId && !extra.conversation && assigneeAgentId
       ? await functionOfAssignee(tx, companyId, assigneeAgentId) : null;
     const work = await workOf(tx, companyId, { businessFunctionId: declaredFunctionId ?? assigneeFunctionId, fields: input.fields ?? {} });
-    const parentTaskId = input.parentTaskId ?? null;
     const assigneeActor: Actor | null = input.assignee;
-    const explicitTeamId = input.teamId ?? parent?.teamId ?? null;
+    const explicitTeamId = input.teamId ?? parent?.teamId ?? detached?.teamId ?? null;
     if (returnMode === "parent") checkCoordinator(parent, { teamId: explicitTeamId ?? work.teamId, businessFunctionId: work.businessFunctionId });
+    if (pendingChoice && !stageStep && assigneeAgentId && caller?.teamId &&
+        (await findAgent(tx, companyId, assigneeAgentId))?.teamId !== caller.teamId)
+      throw new ConflictError("The specialist must belong to the commissioned team.");
+    if (detached) checkCoordinator(detached, { teamId: explicitTeamId ?? work.teamId, businessFunctionId: work.businessFunctionId });
     let ownerTeam = work.teamId ?? parent?.teamId ?? null;
     if (!ownerTeam && parent?.issuingNamespaceId) {
       const [origin] = await tx.select({ teamId: taskNamespaces.teamId }).from(taskNamespaces)
@@ -1144,7 +1166,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       routineRunId: extra.routineRunId ?? null,
       businessFunctionId: work.businessFunctionId,
       fields: work.fields,
-      movesMeasureId: extra.movesMeasureId ?? null,
+      movesMeasureId: moves?.measureId ?? extra.movesMeasureId ?? null,
       setupSlotKey: extra.setupSlotKey ?? null,
       setupSlot: extra.setupSlot ?? null,
       setupOptional: extra.setupOptional ?? false,
@@ -1168,7 +1190,9 @@ export function createTaskService(deps: TaskServiceDeps) {
     await record(tx, companyId, id, actor, {
       kind: "created",
       data: { identifier, status: input.status, priority: input.priority, assignee: assigneeActor, parentTaskId, returnMode,
-        ...(input.resultAudience && { resultAudience: input.resultAudience }),
+        ...((input.resultAudience || pendingChoice) && { resultAudience: input.resultAudience ?? "team" }),
+        ...(detached && { originatingRootId: detached.id, independenceReason: input.independenceReason?.trim() }),
+        ...(deps.issueResponsibilities !== false && extra.directAssignment && extra.assignmentMode === DELIVERY_MODE && { responsibilityVersion: 1 }),
         ...(actor?.kind === "user" && input.requireAcceptance && { requireAcceptance: true }),
         ...(extra.assignmentMode && { assignmentMode: extra.assignmentMode }),
         ...(extra.directAssignment && { directAssignment: true }),
@@ -1245,14 +1269,16 @@ export function createTaskService(deps: TaskServiceDeps) {
      * `fromPerson` is true only when the person wrote the task. A task that the server writes for the person, such as
      * a chat, a sign-in or an import, leaves it unset.
      */
-    async create(companyId: string, input: TaskCreateArgs, actor: RequestActor, options: { blockedByTaskIds?: string[]; movesMeasureId?: string; fromPerson?: boolean } = {}): Promise<Task & { reused?: true }> {
+    async create(companyId: string, input: Creation, actor: RequestActor, options: { resolveMoves?: ResolveMoves; blockedByTaskIds?: string[]; movesMeasureId?: string; fromPerson?: boolean } = {}): Promise<Task & { reused?: true }> {
       await requireCompany(companyId);
       const { fromPerson, ...rest } = options;
       const write = async (tx: Tx) => {
         const origin = await authorizeMutation(tx, actor, { companyId, taskIds: [input.parentTaskId, ...options.blockedByTaskIds ?? []], functionIds: [input.businessFunctionId], productIds: [input.workProductId], lockCompany: true,
           createTask: { workProductId: input.workProductId, assigneeId: input.assignee?.id } });
-        const followUp = origin?.kind === "run" && origin.lateAnswer && input.parentTaskId === origin.taskId && !input.returnMode;
-        return createWithin(tx, companyId, followUp ? { ...input, returnMode: "record" } : input, actor, { ...rest, ...(fromPerson && actor.kind === "user" ? { fromPerson: true } : {}) });
+        // Authority locks the requested IDs and the run task, the only possible implicit parent.
+        const caller = origin?.taskId ? await repo.lockTask(tx, companyId, origin.taskId) : null;
+        return createWithin(tx, companyId, input, actor, { ...rest, caller,
+          lateAnswer: origin?.kind === "run" && origin.lateAnswer, ...(fromPerson && actor.kind === "user" ? { fromPerson: true } : {}) });
       };
       const task = options.blockedByTaskIds?.length
         ? await retryOnLockConflict(() => db.transaction(write, { isolationLevel: "serializable" }))
@@ -1437,8 +1463,12 @@ export function createTaskService(deps: TaskServiceDeps) {
         }
         if (patch.resolution !== undefined && patch.resolution !== asked.resolution) changes.resolution = patch.resolution;
         if (patch.parentTaskId !== undefined || patch.returnMode !== undefined) {
-          const after = patch.parentTaskId === undefined ? current.parentTaskId : patch.parentTaskId;
-          const returnMode = patch.returnMode ?? (!after ? "record" : current.parentTaskId ? current.returnMode : "parent");
+          const relation = resolveDelegation({ current }, {
+            ...(patch.parentTaskId !== undefined && { parentTaskId: patch.parentTaskId }),
+            ...(patch.returnMode && { returnMode: patch.returnMode }),
+          });
+          if ("conflict" in relation) throw new ConflictError(relation.conflict);
+          const { parentTaskId: after, returnMode } = relation;
           const parent = after ? await validateParent(tx, companyId, [id], after, returnMode === "parent") : null;
           if (returnMode === "parent" && (!parent || !isClosed(statusAfter))) checkCoordinator(parent, { ...current, ...changes });
           if (after !== current.parentTaskId || returnMode !== current.returnMode || reopening) {

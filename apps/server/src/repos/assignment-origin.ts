@@ -86,3 +86,16 @@ export function assignmentOwners(db: Executor, task?: Pick<typeof tasks.$inferSe
         on dt.company_id=s.company_id and dt.pipeline_id=s.pipeline_id where dt.company_id=t.company_id
         and dt.business_function_id=f.id and dt.completed_by='internal_assignment' order by s.position limit 1) first on true`);
 }
+
+/** Only new commissions opt in. Never infer the contract from today's installation settings. */
+export const responsibilityCreation = and(eq(taskActivity.kind, "created"),
+  sql`${taskActivity.data} @> ${JSON.stringify({
+    directAssignment: true, assignmentMode: DELIVERY_MODE, responsibilityVersion: 1,
+  })}::jsonb`);
+
+export async function hasResponsibilityContract(tx: Executor, task: Pick<typeof tasks.$inferSelect, "companyId" | "id">) {
+  const [created] = await tx.select({ id: taskActivity.id }).from(taskActivity)
+    .where(and(eq(taskActivity.companyId, task.companyId), eq(taskActivity.taskId, task.id), responsibilityCreation))
+    .limit(1);
+  return !!created;
+}
