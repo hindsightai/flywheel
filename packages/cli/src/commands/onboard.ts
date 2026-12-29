@@ -109,7 +109,7 @@ export async function askMemory(
     message: "Where should Flywheel keep memory?",
     initialValue: saved?.kind ?? "cloud",
     options: [
-      { value: "cloud", label: `Hindsight Cloud ($5 free credits for new users)${now("cloud")}`, hint: "needs an API key from ui.hindsight.vectorize.io" },
+      { value: "cloud", label: `Hindsight Cloud ($5 free credits for new users)${now("cloud")}`, hint: "needs an API key from ui.hindsight.ai" },
       { value: "embedded", label: `Embedded Hindsight${now("embedded")}`, hint: "runs on this computer" },
       { value: "external", label: `External self-hosted Hindsight${now("external")}`, hint: "a Hindsight you run on another server" },
     ],
