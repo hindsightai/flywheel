@@ -777,6 +777,8 @@ export const agentWakeupRequests = flywheel.table(
     notBefore: tz("not_before"),
     claimedAt: tz("claimed_at"),
     resolvedAt: tz("resolved_at"),
+    /** A pending wake waiting for this credential generation to be replaced. Never serialized to clients. */
+    credentialHold: jsonb("credential_hold").$type<{ kind: string; source: string; revision: string; signedOut: boolean }>(),
     /** Bounded lock retries (Decisions: admission_lock). */
     claimAttempts: integer("claim_attempts").notNull().default(0),
     createdAt: createdAt(),

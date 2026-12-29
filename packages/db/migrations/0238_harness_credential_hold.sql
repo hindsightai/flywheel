@@ -1,0 +1,1 @@
+ALTER TABLE "flywheel"."agent_wakeup_requests" ADD COLUMN "credential_hold" jsonb;

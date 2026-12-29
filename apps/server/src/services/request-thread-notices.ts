@@ -54,7 +54,7 @@ export function planDecisionText(hires: string[], scopes: readonly DeliveryScope
 /** Converts the authority's typed facts to copy and capabilities for a system-originated notice. */
 export function requestNotice(row: MailboxRow): Notice {
   const source = row.source;
-  if (source.kind === "publication") throw new Error("Publication status is read directly from work outcomes");
+  if (source.kind === "publication" || source.kind === "harness") throw new Error("Derived mailbox rows have no authored notice");
   if (source.kind === "task") {
     const { task, reason } = source.item;
     return {

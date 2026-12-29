@@ -29,6 +29,7 @@ import { isTimerDue, parseHeartbeatPolicy } from "./policy";
 import type { RunService } from "./runs";
 
 export interface SchedulerDeps {
+  harnessAccess?: { reconcile(now: Date): Promise<ReadonlySet<string>> };
   reconcilePackages?: (() => void) | undefined;
   db: Database;
   log: Logger;
@@ -323,7 +324,7 @@ export function createScheduler(deps: SchedulerDeps) {
    * One claim transaction. `only` is null on the first pass, which claims every due wake. On the second pass it names
    * the wakes the USAGE slot has answered. Returns the wakes that still need an answer.
    */
-  async function claimPass(now: Date, usage: ReadonlyMap<string, UsageVerdict>, result: TickResult, launches: { runId: string }[], only: readonly string[] | null): Promise<WakeRow[]> {
+  async function claimPass(now: Date, usage: ReadonlyMap<string, UsageVerdict>, result: TickResult, launches: { runId: string }[], only: readonly string[] | null, checked?: ReadonlySet<string>): Promise<WakeRow[]> {
     const ask: WakeRow[] = [];
     await db.transaction(async (tx) => {
       // A held row lock errors instead of waiting, so one stuck row never stalls the tick (Decisions: admission_lock).
@@ -331,6 +332,7 @@ export function createScheduler(deps: SchedulerDeps) {
       const wakes = only === null ? await claimDueWakes(tx, deps.claimLimit ?? 50, now) : await claimDueWakesById(tx, only, now);
       if (only === null) result.claimed = wakes.length;
       for (const wake of wakes) {
+        if (checked && !checked.has(wake.id)) continue;
         try {
           // One savepoint per wake: a lock error rolls back this wake's writes only, never the whole claim.
           await tx.transaction(async (sp) => {
@@ -380,10 +382,11 @@ export function createScheduler(deps: SchedulerDeps) {
         result.timers = await fireTimers(now);
         await checkLeader?.();
         result.retriesPromoted = await promoteRetries(now);
+        const checked = await deps.harnessAccess?.reconcile(now);
         const launches: { runId: string }[] = [];
         const usage = new Map<string, UsageVerdict>();
         await checkLeader?.();
-        const ask = await claimPass(now, usage, result, launches, null);
+        const ask = await claimPass(now, usage, result, launches, null, checked);
         if (ask.length > 0 && deps.usage) {
           // The slot may be slow: it is a network call in the cloud. It runs here, with no transaction open and no row
           // locked. The second pass claims each wake again with FOR UPDATE SKIP LOCKED and runs every gate again, so a

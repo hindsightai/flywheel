@@ -89,21 +89,8 @@ export function decideAdmission(s: AdmissionSnapshot): AdmissionDecision {
     return { kind: "refuse", code: "no_harness", params: agentParams, keep: false, agentLevel: true };
   }
   if (s.task) {
-    if (s.task.status === "cancelled" || (s.task.status === "done" && !s.wake.answeredAfterDone)) return { kind: "drop", why: "task_closed" };
-    // PRD 4.4: a scheduled task is open and not started. The server moves it to todo at its start, and wakes its agent then.
-    if (s.task.status === "scheduled") return { kind: "drop", why: "task_not_started" };
-    // Part E: a task written for the next stage starts when the work product enters that stage. Entry wakes its agent then.
-    if (s.task.waitsForStage) return { kind: "drop", why: "task_waits_for_stage" };
-    /*
-     * The answer on a person's task reaches the agent that asked for it.
-     *
-     * A wake on a task somebody else now owns is stale, and dropping it is right. A task a person owns is a
-     * different thing: an agent writes it, assigns it to the Boss, and blocks its own work behind it. When the
-     * Boss answers, the wake names the agent that wrote the task, and this dropped it because the Boss is the
-     * assignee. On a live company the Boss answered and four tasks stayed blocked for hours with nothing running.
-     */
-    const answeredOnAPersonsTask = s.task.assigneeAgentId === null && s.task.authorAgentId === s.agent.id && s.wake.reason === "commented";
-    if (s.task.assigneeAgentId !== s.agent.id && !answeredOnAPersonsTask) return { kind: "drop", why: "task_reassigned" };
+    const obsolete = obsoleteTaskWake(s.task, s.wake, s.agent.id);
+    if (obsolete) return obsolete;
     // A timed wake (schedule_wake) is not deferred at enqueue; when it comes due while a run is still on the task it waits for
     // that run to end (the finalizer's kick claims it), without a sentence and without starting a second run on the same task.
     if (s.packageGap) return { kind: "refuse", code: "environment_unavailable", params: { ...agentParams, environment: s.packageGap, detail: s.packageGap }, keep: true, notBefore: new Date(s.now.getTime() + 30_000) };
@@ -155,4 +142,28 @@ export function decideAdmission(s: AdmissionSnapshot): AdmissionDecision {
 export function usageRefusal(verdict: UsageVerdict, agentName: string): AdmissionDecision | null {
   if (verdict.allow) return null;
   return { kind: "refuse", code: "usage_refused", params: { agent: agentName, status: verdict.status, message: verdict.message }, keep: false, agentLevel: true };
+}
+
+/** Credential waits must not retain obsolete work or discard a reply the scheduler would deliver. */
+export function obsoleteTaskWake(
+  task: Pick<NonNullable<AdmissionSnapshot["task"]>, "status" | "assigneeAgentId" | "authorAgentId"> & { waitsForStage?: boolean },
+  wake: Pick<AdmissionSnapshot["wake"], "reason" | "answeredAfterDone">,
+  agentId: string,
+): Extract<AdmissionDecision, { kind: "drop" }> | null {
+  if (task.status === "cancelled" || (task.status === "done" && !wake.answeredAfterDone)) return { kind: "drop", why: "task_closed" };
+  // PRD 4.4: a scheduled task is open and not started. The server moves it to todo at its start, and wakes its agent then.
+  if (task.status === "scheduled") return { kind: "drop", why: "task_not_started" };
+  // Part E: a task written for the next stage starts when the work product enters that stage. Entry wakes its agent then.
+  if (task.waitsForStage) return { kind: "drop", why: "task_waits_for_stage" };
+  /*
+   * The answer on a person's task reaches the agent that asked for it.
+   *
+   * A wake on a task somebody else now owns is stale, and dropping it is right. A task a person owns is a
+   * different thing: an agent writes it, assigns it to the Boss, and blocks its own work behind it. When the
+   * Boss answers, the wake names the agent that wrote the task, and this dropped it because the Boss is the
+   * assignee. On a live company the Boss answered and four tasks stayed blocked for hours with nothing running.
+   */
+  const answeredOnAPersonsTask = task.assigneeAgentId === null && task.authorAgentId === agentId && wake.reason === "commented";
+  if (task.assigneeAgentId !== agentId && !answeredOnAPersonsTask) return { kind: "drop", why: "task_reassigned" };
+  return null;
 }

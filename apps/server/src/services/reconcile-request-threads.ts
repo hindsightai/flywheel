@@ -54,7 +54,7 @@ async function liveSystemSource(tx: Tx, actor: RequestThreadActor, row: MailboxR
     const [rule] = await tx.select().from(rules).where(and(eq(rules.companyId, companyId), eq(rules.id, source.rule.id))).for("update");
     return !!rule && await isRuleNoticeLive(tx, rule);
   }
-  if (source.kind === "publication") return false; // Derived from work outcomes, never a request to author.
+  if (source.kind === "publication" || source.kind === "harness") return false; // Derived directly from current state.
   const decision = source.decision;
   switch (decision.kind) {
     case "access_request":

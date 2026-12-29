@@ -1,3 +1,4 @@
+import { credentialRequests } from "./harness-access";
 import { deliverableTitleSql } from "../repos/work-product-reads";
 import type { ConversationList } from "@hindsightai/shared";
 import type { createRequestThreadReads, RequestThreadActor } from "../repos/request-threads";
@@ -228,8 +229,9 @@ export function createMailboxCounts(
     const actor = { companyId, userId, role };
     // A manual delivery remains an owner action after the approval thread closes.
     // Project it here, outside request reconciliation, so no agent is woken or approval reopened.
-    const [legacy, threads, sources, publications] = await Promise.all([
+    const [legacy, threads, sources, credentials, publications] = await Promise.all([
       mailbox(companyId, userId, role), requests.list(actor), requests.sources(actor),
+      role === "owner" ? credentialRequests(db, companyId) : [],
       role === "owner" ? db.select({
         id: workProducts.id, title: deliverableTitleSql(), revisionId: workProducts.approvedRevisionId, businessFunctionId: workProducts.businessFunctionId,
         teamSlug: teams.slug, sender: teams.name, since: workProducts.sentOutAt, updated: workProducts.updatedAt,
@@ -240,7 +242,7 @@ export function createMailboxCounts(
           sql`${workProducts.stopReason} is null`, sql`(${workOutcomeSql()}->>'canConfirmPublication')::boolean`))
         : [],
     ]);
-    const rows: MailboxRow[] = [...legacy.rows, ...publications.map(item => ({
+    const rows: MailboxRow[] = [...credentials, ...legacy.rows, ...publications.map(item => ({
       key: "publication:" + item.id, teamSlug: item.teamSlug, sender: item.sender, businessFunctionId: item.businessFunctionId,
       since: (item.since ?? item.updated).toISOString(), view: "required" as const, access: null,
       source: { kind: "publication" as const, workProductId: item.id, title: item.title, revisionId: item.revisionId! },
@@ -261,6 +263,9 @@ export function createMailboxCounts(
     }
     const teamNeedsActionCounts: Record<string, number> = {};
     for (const team of actions.values()) if (team) teamNeedsActionCounts[team] = (teamNeedsActionCounts[team] ?? 0) + 1;
+    for (const row of credentials) if (row.source.kind === "harness") {
+      for (const slug of row.source.teams) teamNeedsActionCounts[slug] = (teamNeedsActionCounts[slug] ?? 0) + 1;
+    }
     return { ...legacy, rows, needsActionCount: actions.size, teamNeedsActionCounts };
   };
 }

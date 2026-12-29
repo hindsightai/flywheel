@@ -90,6 +90,11 @@
     "carry": "This comment stays open for the next review."
   },
   "mailbox": {
+    "waitingForHarness": "{count, plural, =0 {Scheduled work is waiting.} one {One task is waiting.} other {# tasks are waiting.}}",
+    "harnessRecovery": "Work will resume automatically once Flywheel verifies access.",
+    "checkingHarness": "This request will close when Flywheel verifies access.",
+    "retryHarness": "Try again",
+    "codexReconnect": "On the machine running Flywheel, run",
     "pauseForDiscussion": "Pause work while we talk",
     "resumeWithReply": "Resume work with this reply",
     "assignmentPaused": "Work is paused. Reply when you’re ready to continue.",

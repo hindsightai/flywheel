@@ -61,7 +61,8 @@ async function codexLoginStatus(path: string, timeoutMs: number, options: { env?
     // version of this did, and only a run against the real CLI showed it. The newline matters for the opposite
     // reason: without it the two streams run together and the account picks up whatever followed.
     const text = [String(res.stdout), String(res.stderr)].filter((part) => part.trim()).join("\n");
-    if (!/logged in/i.test(text)) return { state: "needs_login", account: null, detail: text.trim() || null };
+    if (/not (?:logged|signed) in/i.test(text)) return { state: "needs_login", account: null, detail: text.trim() };
+    if (!/logged in/i.test(text)) return { state: "unknown", account: null, detail: null };
     // "Logged in using ChatGPT" / "Logged in using an API key". The method is worth showing; nothing else here is.
     const line = text.split(/\r?\n/).find((l) => /logged in/i.test(l)) ?? "";
     return { state: "ready", account: line.match(/logged in using ([^\n.]+)/i)?.[1]?.trim() ?? null, detail: null };
@@ -71,7 +72,7 @@ async function codexLoginStatus(path: string, timeoutMs: number, options: { env?
     // operator to fix something that may not be broken. Unknown is the honest answer, and it is never `ready`.
     if (e.killed || e.signal) return { state: "unknown", account: null, detail: null };
     const text = `${e.stdout ?? ""}${e.stderr ?? ""}`.trim();
-    return text ? { state: "needs_login", account: null, detail: text } : { state: "unknown", account: null, detail: null };
+    return /not (?:logged|signed) in|run .?codex login/i.test(text) ? { state: "needs_login", account: null, detail: text } : { state: "unknown", account: null, detail: null };
   }
 }
 
@@ -158,8 +159,8 @@ export function createCodexLocalAdapter(options: { probeTimeoutMs?: number | und
     install: "npm install -g @openai/codex",
     apiKeyEnv: "OPENAI_API_KEY",
     /** As claude_local's: a probe that did not answer is `unknown`, never `ready`. */
-    async detect() {
-      const path = resolveOnPath("codex");
+    async detect(config = {}) {
+      const path = binary(config);
       if (!path) return { status: "missing", path: null, version: null, account: null, detail: null };
       let version: string | null = null;
       try {
@@ -169,7 +170,7 @@ export function createCodexLocalAdapter(options: { probeTimeoutMs?: number | und
       }
       const env = buildCodexEnv(process.env, {});
       if (env.CODEX_API_KEY) return { status: "ready", path, version, account: "API key", detail: null };
-      const login = await codexLoginStatus(path, probeTimeoutMs);
+      const login = await codexLoginStatus(path, probeTimeoutMs, { env });
       if (login.state === "unknown") return { status: "unknown", path, version, account: null, ...probeTimedOut(probeTimeoutMs) };
       if (login.state === "needs_login") return { status: "needs_login", path, version, account: null, detail: login.detail };
       return { status: "ready", path, version, account: login.account, detail: null };
@@ -232,7 +233,7 @@ export function createCodexLocalAdapter(options: { probeTimeoutMs?: number | und
       if (s.timedOut) checks.push({ code: "codex_hello_probe_timed_out", level: "error", message: `No answer within ${Math.round(timeoutMs / 1000)}s.` });
       else if (s.failureCode === "auth_required") checks.push({ code: "codex_login_required", level: "error", message: "Codex is not signed in.", hint: "Run `codex login` in a terminal, then test again." });
       else if (s.failureCode === "provider_quota") checks.push({ code: "codex_usage_limited", level: "warn", message: s.failureMessage ?? "Usage limit reached." });
-      else if (s.failureCode) checks.push({ code: "codex_hello_probe_failed", level: "error", message: s.failureMessage ?? "The probe failed." });
+      else if (s.failureCode || !s.terminal) checks.push({ code: "codex_hello_probe_failed", level: "error", message: s.failureMessage ?? "The probe failed." });
       else checks.push({ code: "codex_hello_probe_passed", level: "info", message: "Signed in and answering." });
       return summarizeChecks("codex_local", checks);
     },

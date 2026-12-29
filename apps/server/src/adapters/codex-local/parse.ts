@@ -1,3 +1,4 @@
+import { credentialRejected } from "../credential-error";
 import type { RunBilling, RunUsage } from "@hindsightai/shared";
 import { parseResetTime, SETUP_REJECTED } from "../claude-local/parse";
 import type { AdapterFailureCode } from "../contract";
@@ -42,13 +43,13 @@ export function unwrapCodexError(message: string): { message: string; status: nu
 
 /** Sorts a failure into the families P2 acts on. `status` from the provider envelope decides first when there is one. */
 export function classifyCodexFailure(text: string, status: number | null = null): { code: AdapterFailureCode; retryNotBefore: Date | null } {
-  if (status === 401 || status === 403) return { code: "auth_required", retryNotBefore: null };
+  if (credentialRejected(text, status)) return { code: "auth_required", retryNotBefore: null };
+  if (status === 403) return { code: "setup_invalid", retryNotBefore: null };
   if (status === 429) return { code: "provider_quota", retryNotBefore: parseResetTime(text.replace(/try again at/i, "reset at")) };
   if (status !== null && status >= 500) return { code: "transient_upstream", retryNotBefore: null };
   // A request the provider will refuse every time: the wrong model for the account, a model that does not exist.
   if (status === 400 || status === 404 || status === 422) return { code: "setup_invalid", retryNotBefore: null };
   const t = text.toLowerCase();
-  if (/not logged in|login|unauthorized|401|invalid api key|refresh token/.test(t)) return { code: "auth_required", retryNotBefore: null };
   if (/rate limit|429|usage limit|quota|try again (at|in)/.test(t)) return { code: "provider_quota", retryNotBefore: /try again at/.test(t) ? parseResetTime(text.replace(/try again at/i, "reset at")) : new Date(Date.now() + 60 * 60_000) };
   if (/overloaded|high demand|temporar|502|503|504|econnreset|etimedout|remote compaction/.test(t)) return { code: "transient_upstream", retryNotBefore: null };
   if (SETUP_REJECTED.test(t)) return { code: "setup_invalid", retryNotBefore: null };
@@ -175,12 +176,14 @@ export function createCodexStreamParser(emit: Emit, model: string | null = null,
     return { inputTokens: input - cached, outputTokens: output, cachedInputTokens: cached, cacheWriteTokens: 0, model, provider: "openai", billing }; // codex counts cache hits inside input_tokens
   }
 
-  function fail(raw: string): void {
+  function fail(raw: string, record: Record<string, unknown>): void {
     state.terminal = true;
     // The envelope stays in the run log (every record is logged verbatim); the run and the operator get the message inside it.
     const { message, status } = unwrapCodexError(raw);
     state.failureMessage = message;
-    const c = classifyCodexFailure(message, status);
+    const detail = record.error as { status?: unknown; code?: unknown } | undefined;
+    const http = record.status ?? detail?.status;
+    const c = classifyCodexFailure(String(detail?.code ?? record.code ?? "") + " " + message, typeof http === "number" ? http : status);
     state.failureCode = c.code;
     state.retryNotBefore = c.retryNotBefore;
   }
@@ -239,10 +242,10 @@ export function createCodexStreamParser(emit: Emit, model: string | null = null,
       const error = record.error as { message?: string } | undefined;
       const usage = usageFrom(record.usage);
       if (usage) state.usage = usage;
-      fail(error?.message ?? "codex turn failed");
+      fail(error?.message ?? "codex turn failed", record);
       return;
     }
-    if (type === "error") fail(typeof record.message === "string" ? record.message : "codex error");
+    if (type === "error") fail(typeof record.message === "string" ? record.message : "codex error", record);
   }
 
   return {

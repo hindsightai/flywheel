@@ -6,7 +6,7 @@ import { findAgent, type AgentRow } from "../repos/agents";
 import { insertActivity } from "../repos/task-activity";
 import { findRunningRunForTask } from "../repos/runs";
 import { findTask, isAgentCapacityWait, lockTask, type TaskRow } from "../repos/tasks";
-import { bumpCoalesced, findPendingWakeForTask, insertWake, listWakesForAgent, listDeferredForTask, lockBookedWakesForTask, refusedKey, toWakeupRequest, updateWake, type WakeRow } from "../repos/wakes";
+import { heldReminder, bumpCoalesced, findPendingWakeForTask, insertWake, listWakesForAgent, listDeferredForTask, lockBookedWakesForTask, refusedKey, toWakeupRequest, updateWake, type WakeRow } from "../repos/wakes";
 import type { BlockerService } from "./blockers";
 import { OPERATOR_OWED_CODES } from "./governance-blockers";
 
@@ -98,6 +98,10 @@ export function createWakeService(deps: WakeServiceDeps) {
       const shellWait = task?.blockedReasonCode === "shell_unavailable";
       const refusal = capacityWait || shellWait ? null : refusalFor(agent, input.reason);
       if (refusal) return refuse(tx, input, agent, refusal.code, refusal.params);
+      if (!input.taskId && (input.reason === "timer" || input.reason === "supervision")) {
+        const waiting = await heldReminder(tx, agent.id, input.reason);
+        if (waiting) return { kind: "coalesced", into: toWakeupRequest(waiting) };
+      }
       // A done task carries no sentence. Nothing on it waits, so a sentence there tells the person nothing true.
       const taskIsOpen = input.taskId ? !isClosed(task) : false;
       // "Deferred" and "folded into the next run" are the runtime's own bookkeeping. Neither may replace a sentence the
