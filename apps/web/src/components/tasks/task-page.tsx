@@ -157,7 +157,7 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
     setOpenDocumentId(readFirst.documentId);
     setPanel("documents");
   }, [readFirst, readFirstKey, requestedTab]);
-  const [railOpen, setRailOpen] = useState(true);
+  const [railOpen, setRailOpen] = useState(!task.fromSolution?.brief);
   // The rail sticks under the 56 px header, or with its foot at the window's foot when it is taller.
   const sideRef = useRef<HTMLDivElement>(null);
   const sideTop = useStickyTop(sideRef, 56, 16);
@@ -283,7 +283,7 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
           <PriorityBadge priority={task.priority} />
         </div>
         {/* The work product this task is a step of: its stage, its tasks, and what done does. Spec 2026-11-03, section 4. */}
-        {task.workProduct ? <PartOfCard task={task} companyId={companyId} slug={slug} /> : null}
+        {task.workProduct || task.results?.length ? <PartOfCard task={task} companyId={companyId} slug={slug} /> : null}
         {/* Part 8: the goal this task hangs under, for a task with no work product. */}
         {task.parent && !task.workProduct ? (
           <p data-testid="task-tree-line" className="flex min-w-0 items-center gap-1.5 text-[12px] text-muted-foreground">

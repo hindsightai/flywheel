@@ -1,3 +1,4 @@
+import { authorizeMutation } from "../auth/run-authority";
 import { refreshWorkMemoryWithin } from "./work-product-memory";
 import { ingestSourceReportWithin, type MetricSourceFor } from "./catalog-source-reader";
 import { and, eq } from "drizzle-orm";
@@ -171,6 +172,7 @@ export function createFactService(deps: FactServiceDeps) {
         companyId,
         businessFunctionId: functionId,
         key: input.key,
+        better: input.better ?? prior?.better ?? "higher",
         name: input.name,
         unit: input.unit,
         source: input.source,
@@ -232,7 +234,7 @@ export function createFactService(deps: FactServiceDeps) {
     const through = proof.source;
     try {
       await (tx as Database).transaction((savepoint) =>
-        deps.connectTasks!.readThroughWithin(savepoint, companyId, measure.businessFunctionId, { origin: through === "browser" ? measure.origin : null, identities: proof.identities }, through, { kind: "agent", id: actor.id }),
+        deps.connectTasks!.readThroughWithin(savepoint, companyId, measure.businessFunctionId, { origin: through === "browser" ? measure.origin : null, identities: proof.identities }, through, actor),
       );
     } catch (err) {
       log.warn("a reading could not close its setup task", { companyId, measureId: measure.id, error: err instanceof Error ? err.message : String(err) });
@@ -277,7 +279,7 @@ export function createFactService(deps: FactServiceDeps) {
     const type = await findDeliverableType(db, companyId, workProduct.typeId);
     if (!type) return {};
     const dimensions: Record<string, string> = {};
-    for (const name of await choiceFieldsOf(db, companyId, type)) {
+    for (const name of choiceFieldsOf(type)) {
       const value = workProduct.fields[name];
       if (value === undefined || value === null || value === "") continue;
       dimensions[name] = String(value).slice(0, 120);
@@ -358,6 +360,10 @@ export function createFactService(deps: FactServiceDeps) {
     const revision = input.revision ?? 1;
     if (revision > 1 && !input.observationKey) throw new ValidationError("A correction names the original source observation.", { field: "observationKey" });
     if (input.observationKey) {
+      const wholePeriod = source === "agent" && measure.meaning?.subject === "function"
+        && measure.meaning.reading === "period_total" && !input.sourceSubjectId && !Object.keys(input.dimensions).length;
+      // Serialize across keys, including corrections that move a reading to another date.
+      if (wholePeriod) await repo.lockObservation(tx, companyId, measure.id, "");
       await repo.lockObservation(tx, companyId, measure.id, input.observationKey);
       const existing = await repo.observationRevision(tx, companyId, measure.id, input.observationKey, revision);
       if (existing) {
@@ -369,6 +375,15 @@ export function createFactService(deps: FactServiceDeps) {
           throw new ConflictError("That revision already contains a different reading. Send a new revision for a correction.", { field: "revision" });
         }
         return repo.toFact(existing);
+      }
+      if (wholePeriod && input.effectiveDate) {
+        const total = await repo.currentAgentTotal(tx, companyId, measure.id, input.effectiveDate, input.currency ?? null);
+        if (total && total.key !== input.observationKey) {
+          throw new ConflictError(
+            `A total already exists for ${input.effectiveDate}. To correct it use observationKey ${JSON.stringify(total.key)} and revision ${total.revision + 1}. For a separate source, specify its sourceSubjectId.`,
+            { field: "observationKey" },
+          );
+        }
       }
       if (revision > 1) {
         const prior = await repo.observationRevision(tx, companyId, measure.id, input.observationKey, revision - 1);
@@ -436,11 +451,17 @@ export function createFactService(deps: FactServiceDeps) {
       if (!binding?.accountId.trim() || (source.accountId && source.accountId !== binding.accountId)
         || (source.capability === "qualified_opportunity" && !(source.qualificationCriterion ?? binding.qualificationCriterion)?.trim())
         || (source.capability === "reconciled_balance" && !Object.keys(source.balanceLedgerForCurrency ?? binding.balanceLedgerForCurrency ?? {}).length)) {
-        if (!meaning.sourceStatus) await db.update(measures).set({ meaning: { ...meaning, sourceStatus: "unconfigured" } }).where(scope);
+        if (!meaning.sourceStatus) await db.transaction(async tx => {
+          await authorizeMutation(tx, { kind: "agent", id: agentId }, { companyId, standing: true });
+          const [current] = await tx.select().from(measures).where(scope).for("update");
+          if (current && isDeepStrictEqual(current.sourceBinding, source) && !current.meaning?.sourceStatus)
+            await tx.update(measures).set({ meaning: { ...meaning, sourceStatus: "unconfigured" } }).where(scope);
+        });
         throw new ValidationError(meaning.missingReason ?? "No authoritative reader is configured for this source and account.");
       }
       const reports = await binding.read();
       return db.transaction(async tx => {
+        await authorizeMutation(tx, { kind: "agent", id: agentId }, { companyId, standing: true });
         const [locked] = await tx.select().from(measures).where(scope).for("update");
         const effective: ConnectorMetricDeclaration = {
           ...source, accountId: binding.accountId,
@@ -459,6 +480,7 @@ export function createFactService(deps: FactServiceDeps) {
 
     async reportCheck(companyId: string, agentId: string, report: ResultCheckReport): Promise<ResultCheckReport> {
       return db.transaction(async (tx) => {
+        await authorizeMutation(tx, { kind: "agent", id: agentId }, { companyId, standing: true });
         const task = await findTask(tx, companyId, report.taskId);
         if (!task?.businessFunctionId || !task.resultOfWorkProductId) throw new NotFoundError("Result check not found.");
         if (task.assigneeKind !== "agent" || task.assigneeId !== agentId || !(await scopeOfCall(tx, companyId, { agentId, taskId: null })).functionIds.includes(task.businessFunctionId)) {
@@ -518,6 +540,7 @@ export function createFactService(deps: FactServiceDeps) {
       }
       const proof = await proofForAgent(companyId, actor, measure, input.value);
       return db.transaction(async (tx) => {
+        await authorizeMutation(tx, actor, { companyId, standing: true });
         const written = await recordWithin(tx, companyId, input, actor, proof.source);
         await settleSetupWithin(tx, companyId, measure, proof, actor);
         return written;
@@ -551,6 +574,7 @@ export function createFactService(deps: FactServiceDeps) {
       const proof = await proofForAgent(companyId, actor, measure, input.value);
       const record: FactRecord = { ...input, measureId: measure.id, taskId: input.taskId, workProductId, value: input.value, dimensions, sampleSize: input.sampleSize, readAt: input.readAt };
       const fact = await db.transaction(async (tx) => {
+        await authorizeMutation(tx, actor, { companyId, standing: true });
         const written = await recordWithin(tx, companyId, record, actor, proof.source);
         await settleSetupWithin(tx, companyId, measure, proof, actor);
         return written;
@@ -624,6 +648,7 @@ export function createFactService(deps: FactServiceDeps) {
       if (!(await findFunction(db, companyId, functionId))) throw new NotFoundError("Business function not found", { companyId, businessFunctionId: functionId });
       await requireLeadWhenAgent(db, companyId, functionId, actor, input.reason);
       const measure = await db.transaction(async (tx) => {
+        await authorizeMutation(tx, actor, { companyId, standing: true });
         const made = await defineWithin(tx, companyId, functionId, input, actor);
         const position = (await repo.listKpis(tx, companyId, functionId)).length;
         await defineKpiWithin(tx, companyId, functionId, { ...kpiOf(made, position), calculation: input.calculation ?? (made.meaning ? { kind: "latest", timezone: made.timezone, unit: made.unit } : null), ...(input.windowDays && { windowDays: input.windowDays }) });
@@ -635,6 +660,7 @@ export function createFactService(deps: FactServiceDeps) {
     async configureSource(companyId: string, functionId: string, input: { measureId: string; sourceBinding: ConnectorMetricDeclaration; reason: string }, actor: RequestActor) {
       await requireLeadWhenAgent(db, companyId, functionId, actor, input.reason);
       return db.transaction(async tx => {
+        await authorizeMutation(tx, actor, { companyId, standing: true });
         const scope = and(eq(measures.companyId, companyId), eq(measures.businessFunctionId, functionId), eq(measures.id, input.measureId));
         const [row] = await tx.select().from(measures).where(scope).for("update");
         if (!row) throw new NotFoundError("Measure not found in this function.");
@@ -652,6 +678,7 @@ export function createFactService(deps: FactServiceDeps) {
     async rename(companyId: string, functionId: string, input: { measureId: string; name: string; reason: string }, actor: RequestActor) {
       await requireLeadWhenAgent(db, companyId, functionId, actor, input.reason);
       return db.transaction(async tx => {
+        await authorizeMutation(tx, actor, { companyId, standing: true });
         const [row] = await tx.update(measures).set({ name: input.name, updatedAt: now(), reason: input.reason })
           .where(and(eq(measures.companyId, companyId), eq(measures.businessFunctionId, functionId), eq(measures.id, input.measureId))).returning();
         if (!row) throw new NotFoundError("Measure not found in this function.");

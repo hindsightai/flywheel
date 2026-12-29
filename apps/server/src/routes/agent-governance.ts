@@ -1,3 +1,4 @@
+import { authorizeMutation } from "../auth/run-authority";
 import { settleAgentReviewHandoff } from "../services/settle-agent-review-handoff";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { and, desc, eq, gt, sql } from "drizzle-orm";
@@ -13,6 +14,7 @@ import {
   CompanySecretProposalCreate,
   CompanySecretProposalList,
   InteractionAsk,
+  NoDecisionRequest,
   TaskInteraction,
   requestOfAsk,
 } from "@hindsightai/shared";
@@ -56,9 +58,10 @@ const askRoute = createRoute({
   method: "post",
   path: "/api/v1/agents/me/approvals",
   tags,
-  summary: "Ask the boss to approve something; the request waits on your task in Waiting on you",
+  summary: "Resolve an approval request or return the next step for internal work",
   request: { body: { required: true, content: { "application/json": { schema: ApproveRequestCreate } } } },
   responses: {
+    200: { description: "No human request", content: { "application/json": { schema: NoDecisionRequest } } },
     201: { description: "Requested", content: { "application/json": { schema: TaskInteraction } } },
     400: errorResponse("No task to put the request on"),
     401: errorResponse("No agent key"),
@@ -212,6 +215,7 @@ export function agentGovernanceRoutes(deps: AgentGovernanceRouteDeps) {
     if (draft.disposition || draft.replacementThreadId) return c.json(await settleAgentReviewHandoff(deps.db, author, draft), 201);
     if (draft.beginRework) return c.json(await deps.interactions.startFeedbackRework(author, draft), 201);
     const result = await deps.db.transaction(async (tx) => {
+      await authorizeMutation(tx, p, { companyId: p.companyId, taskIds: [target.taskId], standing: true });
       if (draft.authorAttemptId) return authorPendingNotice(tx, author, draft, draft.threadId, draft.authorAttemptId);
       const prior = await priorAuthoredRequest(tx, author, draft, null);
       if (prior) return prior;
@@ -261,7 +265,7 @@ export function agentGovernanceRoutes(deps: AgentGovernanceRouteDeps) {
       },
       { ...checkpointHooks(p.companyId, p.agentId, taskId, body.checkpoint), draft: body.draft, replacesAttemptId: body.replacesAttemptId },
     );
-    return c.json(request, 201);
+    return "id" in request ? c.json(request, 201) : c.json(request, 200);
   });
   // Asking needs no claim. It is always on.
   app.openapi(askQuestionRoute, async (c) => {

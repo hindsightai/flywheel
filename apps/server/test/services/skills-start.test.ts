@@ -515,7 +515,7 @@ describe("an agent never runs with no method", () => {
   });
 
   it("the start throws a sentence for the log when the shipped skills cannot be read", () => {
-    const unreadable = createSkillService({ db: ctx.db, log: silentLog, git: {} as never, secrets: { readValue: async () => null }, tenancy: defaultTenancy, tasks: { doneWithin: ctx.services.tasks.doneWithin, createWithin: ctx.services.tasks.createWithin }, solutionCatalog: () => [], catalog: () => {
+    const unreadable = createSkillService({ db: ctx.db, log: silentLog, git: {} as never, secrets: { readValue: async () => null }, tenancy: defaultTenancy, tasks: { cancelWithin: ctx.services.tasks.cancelWithin, doneWithin: ctx.services.tasks.doneWithin, createWithin: ctx.services.tasks.createWithin }, solutionCatalog: () => [], catalog: () => {
       throw new Error("ENOENT: no such file or directory, scandir 'skills'");
     } });
     expect(() => unreadable.readCatalogAtStart()).toThrow("The server cannot read the shipped skills, so no agent would have a method: ENOENT: no such file or directory, scandir 'skills'");

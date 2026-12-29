@@ -247,7 +247,23 @@ export const RuntimeFault = z.object({ kind: RuntimeFaultKind, path: z.string().
 export type RuntimeFault = z.infer<typeof RuntimeFault>;
 
 /** Written during the run by the agent action routes, the watchdog, and the log writer; its own `runs.marks` column so finish() can never overwrite it. */
-export const RunMarks = z.object({ browserCapacityWaitId: Id.optional(), blocked: z.boolean().optional(), reviewRequested: z.boolean().optional(), wakeScheduled: z.boolean().optional(), watchdogKill: z.boolean().optional(), logTruncated: z.boolean().optional(), runtimeFault: RuntimeFault.optional() });
+export const lookbackOperations: Record<string, string> = {
+  find_similar_work: "POST /api/v1/agents/me/similar-work",
+  read_similar_work: "GET /api/v1/agents/me/similar-work/:id",
+  get_feedback_context: "GET /api/v1/agents/me/feedback-decisions",
+  read_feedback_decision: "GET /api/v1/agents/me/feedback-decisions/:id/:revision",
+  reflect_on_feedback_decisions: "POST /api/v1/agents/me/feedback-decisions/reflect",
+  read_lookback_source: "GET /api/v1/agents/me/lookback/source",
+  reflect_on_lookbacks: "POST /api/v1/agents/me/lookback/reflect",
+  complete_lookback: "POST /api/v1/agents/me/lookback/complete",
+};
+
+export const RunMarks = z.object({
+  lookback: z.object({ workProductId: Id, generation: z.number().int().positive() }).optional(),
+  assignment: z.object({ phase: z.enum(["owner", "deliveryReview"]), generation: z.number().int(), direction: z.string() }).optional(),
+  waitingForTurn: z.boolean().optional(),
+  deliveryHandedOff: z.boolean().optional(),
+  browserCapacityWaitId: Id.optional(), blocked: z.boolean().optional(), reviewRequested: z.boolean().optional(), wakeScheduled: z.boolean().optional(), watchdogKill: z.boolean().optional(), logTruncated: z.boolean().optional(), runtimeFault: RuntimeFault.optional() });
 export type RunMarks = z.infer<typeof RunMarks>;
 
 export const Run = z

@@ -173,6 +173,8 @@ export const StageDefinition = z
     isLast: z.boolean(),
     /** The keys of the work product types that use the stage. */
     typeKeys: z.array(z.string()),
+    /** Output types the owner delivers personally under the accepted plan. */
+    ownerHandoffFor: z.array(z.string()).optional(),
     owner: z.object({ id: Id, name: z.string() }).nullable(),
     description: z.string(),
     skill: StageSkill.nullable(),

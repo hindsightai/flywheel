@@ -1,4 +1,5 @@
-import { newId } from "@hindsightai/db";
+import { newId, tasks, deliverableTypes } from "@hindsightai/db";
+import { deliveryAuthorization } from "../../src/services/rule-holds";
 import { claimDeliveryCall } from "../../src/services/delivery-calls";
 import { setUpArticleStages } from "../support/article-stages";
 
@@ -16,7 +17,7 @@ import { artifacts, assets, connectionGrants, browserSessions, browserIdentities
   toolCatalogEntries, toolConnections, toolInvocations, workProducts } from "@hindsightai/db";
 import { aConnection, aProfile, startRun, createTask } from "../support/fixtures";
 import { installEvidencePolicy } from "../../src/services/work-evidence";
-import { deliveryScopeForProduct, resolvePlanDelivery, assertDeliveryMaterial } from "../../src/services/delivery-scope";
+import { requiresScopedDeliveryReceipt, deliveryScopeForProduct, resolvePlanDelivery, assertDeliveryMaterial } from "../../src/services/delivery-scope";
 import { resolveDeliveryExecutionTask, verifyDeliveryResult } from "../../src/services/delivery-calls";
 import { browserDelivery } from "../../src/services/browser-delivery";
 
@@ -71,6 +72,18 @@ async function setup(minimumEmbeddedAssets?: number, browserOnly = false) {
   return { db, fn: fn!, work: product!, body, taskId, name, revisionId, scopes, target, identityId, connection, form, definition, policyId };
 }
 
+it("resolves a planless destination but requires independent authorization", async () => {
+  const f = await setup();
+  await f.db.update(businessFunctions).set({
+    optionalPlanning: true, planAcceptedAt: null, planAcceptedRevisionId: null, planDeliveryScopes: [],
+  }).where(eq(businessFunctions.id, f.fn.id));
+  const scope = await deliveryScopeForProduct(f.db, f.work);
+  expect(scope).toMatchObject({ planRevisionId: null, policyId: f.policyId });
+  expect(await requiresScopedDeliveryReceipt(f.db, f.work, scope!)).toBe(true);
+  await expect(f.db.transaction(tx => deliveryAuthorization(tx, f.work)))
+    .rejects.toThrow("Approve this revision, operation and destination before delivery.");
+});
+
 it("claims one remote write across concurrent starts and two recoveries after a lost acknowledgement", async () => {
   const f = await setup();
   expect(await resolveDeliveryExecutionTask(f.db, t.companyId, t.writer.id, f.work.id)).toBe(f.taskId);
@@ -81,6 +94,8 @@ it("claims one remote write across concurrent starts and two recoveries after a 
   };
   let writes = 0;
   const claims = await Promise.all([call(), call()]);
+  await f.db.update(deliverableTypes).set({ resultAfterHours: 24 }).where(eq(deliverableTypes.id, t.articleTypeId));
+  await f.db.update(businessFunctions).set({ leadAgentId: t.editor.id }).where(eq(businessFunctions.id, t.functionId));
   const first = claims.find(c => c?.dispatch);
   expect(claims.filter(c => c?.dispatch)).toHaveLength(1);
   if (!first?.dispatch || !first.proof) throw new Error("No scoped claim");
@@ -94,14 +109,17 @@ it("claims one remote write across concurrent starts and two recoveries after a 
     if (!retry || retry.dispatch || !retry.proof) throw new Error("A second dispatch escaped");
     expect(retry.reconciled).toBe(n === 1);
     const proof = retry.proof;
-    expect(await f.db.transaction(tx => verifyDeliveryResult(tx, proof, { ...remote, account: "another" }, true))).toBe(false);
-    expect(await f.db.transaction(tx => verifyDeliveryResult(tx, proof, { ...remote, operationKey: undefined }, true))).toBe(false);
-    expect(await f.db.transaction(tx => verifyDeliveryResult(tx, proof, remote, true))).toBe(true);
+    expect(await f.db.transaction(tx => verifyDeliveryResult(tx, t.ctx.services.stageMoves.applyOutcomeWithin, proof, { ...remote, account: "another" }, true))).toBe(false);
+    expect(await f.db.transaction(tx => verifyDeliveryResult(tx, t.ctx.services.stageMoves.applyOutcomeWithin, proof, { ...remote, operationKey: undefined }, true))).toBe(false);
+    expect(await f.db.transaction(tx => verifyDeliveryResult(tx, t.ctx.services.stageMoves.applyOutcomeWithin, proof, remote, true))).toBe(true);
   }
   expect(writes).toBe(1);
   const records = await f.db.select().from(toolInvocations).where(and(eq(toolInvocations.deliveryWorkProductId, f.work.id), isNotNull(toolInvocations.deliveryVerification)));
   expect(records).toHaveLength(1);
   expect((await t.ctx.services.workProducts.get(t.companyId, f.work.id)).outcome?.status).toBe("draft_uploaded");
+  const outcome = (await t.ctx.services.workProducts.get(t.companyId, f.work.id)).outcome!;
+  expect(outcome.completedAt).toBeTruthy();
+  expect(await f.db.select().from(tasks).where(eq(tasks.resultOfWorkProductId, f.work.id))).toHaveLength(1);
   const outside = await f.target();
   await expect(f.db.transaction(tx => claimDeliveryCall(tx, { ...outside, name: "portal__publish" }, {}, undefined, true))).rejects.toThrow(/outside/);
 });
@@ -251,7 +269,7 @@ it("reopens the original browser record after a lost reply without a provider ke
     expect(retry.reconciled).toBe(alreadyVerified);
     const result = await browserDelivery(browser, retry.browserDelivery, true);
     const proof = retry.proof;
-    expect(await f.db.transaction(tx => verifyDeliveryResult(tx, proof, result, true))).toBe(true);
+    expect(await f.db.transaction(tx => verifyDeliveryResult(tx, t.ctx.services.stageMoves.applyOutcomeWithin, proof, result, true))).toBe(true);
   }
   expect(writes).toBe(1);
   expect((await t.ctx.services.workProducts.get(t.companyId, f.work.id)).outcome).toMatchObject({ status: "draft_uploaded", externalReference: remoteUrl });

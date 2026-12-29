@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { businessFunctions, commitments, experiments, facts, goals, hypotheses, measures, newId, northStars, skills, skillVersions, teamTests } from "@hindsightai/db";
-import { findSolution, measureKeyOf, MeasureDefine, type DecisionList } from "@hindsightai/shared";
+import { MeasureDefine, type DecisionList } from "@hindsightai/shared";
 import { createBusinessFunction, createCompany, createTeam, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { medianOver } from "../../src/services/decisions";
@@ -84,12 +84,7 @@ describe("GET .../business-functions/{id}/decisions", () => {
   });
 
   it("says hurt when a measure that gets better as it goes down went up", async () => {
-    // The entry reports "Average position in search" with better: lower. The readings went from 100 to 200.
-    const seo = findSolution("automate-seo-strategy")!;
-    const key = measureKeyOf(seo.reports[seo.reports.findIndex((report) => report.better === "lower")]!, seo.reports.findIndex((report) => report.better === "lower"));
-    await ctx.db.update(businessFunctions).set({ solutionKey: seo.key }).where(eq(businessFunctions.id, functionId));
-    await ctx.db.update(measures).set({ key }).where(eq(measures.id, measureId));
-    await ctx.db.update(northStars).set({ measureKey: key }).where(eq(northStars.id, northStarId));
+    await ctx.db.update(measures).set({ better: "lower" }).where(eq(measures.id, measureId));
     const goalId = await anEndedGoal();
     expect((await read()).items[0]).toMatchObject({ subjectId: goalId, before: 100, after: 200, settled: true, effect: "hurt" });
   });

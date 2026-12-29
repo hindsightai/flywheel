@@ -3,7 +3,7 @@ import { agents, businessFunctions, deliverableTypes, newId, pipelineStages, rul
 import { TaskCreate } from "@hindsightai/shared";
 import { deliverableBase, aWorkProduct, aWrittenTask, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { pilotApproved } from "../support/open-the-plan";
-import { createTestContext, type TestContext } from "../support/harness";
+import { createLegacyWorkflowContext, type TestContext } from "../support/harness";
 import { deliverableTypesOfTeam, functionOfTask, scopeOfCall, skillOfTask, workProductOfTask } from "../../src/repos/function-of-task";
 import { listActiveRules } from "../../src/repos/rules";
 
@@ -11,7 +11,8 @@ let ctx: TestContext;
 let companyId: string;
 beforeAll(async () => {
   // Its own database: a pick holds the company row lock across one long transaction.
-  ctx = await createTestContext({}, { databaseSuffix: "function_of_task" });
+  // Legacy fixture for channel metrics, roles and scheduled tasks from the original package.
+  ctx = await createLegacyWorkflowContext({}, { databaseSuffix: "function_of_task" });
 }, 120_000);
 beforeEach(async () => {
   await ctx.reset();
@@ -305,6 +306,10 @@ describe("the work product a task is a step of", () => {
     const [anyAgent] = await ctx.db.select().from(agents).where(eq(agents.companyId, companyId)).limit(1);
     await ctx.db.update(pipelineStages).set({ ownerAgentId: anyAgent!.id }).where(eq(pipelineStages.id, (await stageOf("Published")).id));
     expect((await workProductOfTask(ctx.db, companyId, card.id))!.done).toMatchObject({ kind: "moves", to: "Published", owner: anyAgent!.name });
+    const last = (await stageOf("Published")).id;
+    await ctx.db.update(workProducts).set({ stageId: last }).where(eq(workProducts.id, workProduct.id));
+    await ctx.db.update(tasks).set({ workProductStageId: last }).where(eq(tasks.id, card.id));
+    expect((await workProductOfTask(ctx.db, companyId, card.id))!.done).toEqual({ kind: "sends_out" });
   });
 });
 

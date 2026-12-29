@@ -1,5 +1,7 @@
+import { authorizeMutation } from "../auth/run-authority";
+import { ownerHandoffsByStage } from "./delivery-scope";
 import { and, desc, eq, gte, inArray, isNotNull, isNull, notInArray, or, sql } from "drizzle-orm";
-import { businessFunctions, decisions, deliverableTypes, newId, pipelineStages, pipelineTransitions, pipelines, skills, tasks, workProducts, type Database } from "@hindsightai/db";
+import { businessFunctions, decisions, deliverableTypes, newId, pipelineStages, pipelines, skills, tasks, workProducts, type Database } from "@hindsightai/db";
 import { PERSON_NOTES_PAGE, type AgentStageAdd, type AgentStageRemove, type AgentStageUpdate, type PersonNote, type PersonNoteList, type PersonNotesQuery, type PipelineStagePatch, type StageDefinition, type StageDefinitionList, type TeamRuleList } from "@hindsightai/shared";
 import type { AgentPrincipal } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
@@ -105,8 +107,12 @@ export function createTeamSetupService(deps: TeamSetupDeps) {
      */
     async listStages(p: AgentPrincipal, given: string | undefined): Promise<StageDefinitionList> {
       const businessFunctionId = await functionOfCall(p, given);
-      const stages = await stagesOf(p.companyId, await requireFunction(p.companyId, businessFunctionId));
-      return { businessFunctionId, stages: stages.map((stage) => stage.definition) };
+      const fn = await requireFunction(p.companyId, businessFunctionId);
+      const [stages, handoffs] = await Promise.all([stagesOf(p.companyId, fn), ownerHandoffsByStage(db, fn)]);
+      return { businessFunctionId, stages: stages.map(({ stageId, definition }) => {
+        const ownerHandoffFor = handoffs.get(stageId);
+        return ownerHandoffFor ? { ...definition, ownerHandoffFor } : definition;
+      }) };
     },
 
     /**
@@ -125,7 +131,7 @@ export function createTeamSetupService(deps: TeamSetupDeps) {
         ...(input.ownerAgentId !== undefined ? { ownerAgentId: input.ownerAgentId } : {}),
         ...(input.skillSlug !== undefined ? { skillId: input.skillSlug === null ? null : await skillOfSlug(p.companyId, fn.teamId, input.skillSlug) } : {}),
       };
-      await deps.pipelines.patchStage(p.companyId, stage.pipelineId, stage.stageId, patch, { expectedDescription: input.expectedDescription, actor: { kind: "agent", id: p.agentId }, taskId: p.taskId });
+      await deps.pipelines.patchStage(p.companyId, stage.pipelineId, stage.stageId, patch, { expectedDescription: input.expectedDescription, actor: { kind: "agent", id: p.agentId, runId: p.runId }, taskId: p.taskId });
       return (await stagesOf(p.companyId, fn)).find((after) => after.stageId === stage.stageId)!.definition;
     },
 
@@ -142,6 +148,8 @@ export function createTeamSetupService(deps: TeamSetupDeps) {
       const stageId = newId();
       try {
         await db.transaction(async (tx) => {
+          await authorizeMutation(tx, p, { companyId: p.companyId, functionIds: [fn.id] });
+        if (await leadOfFunction(tx, p.companyId, fn.id) !== p.agentId) throw new ForbiddenError(ONLY_THE_LEAD_CHANGES_THE_FLOW);
           // The lock keeps 2 changes of one flow apart.
           await tx.select({ id: pipelines.id }).from(pipelines).where(eq(pipelines.id, before.pipelineId)).for("update");
           const graph = (await graphOfPipeline(tx, before.pipelineId))!;
@@ -171,6 +179,8 @@ export function createTeamSetupService(deps: TeamSetupDeps) {
       const fn = await functionOfLead(p, input.businessFunctionId);
       const stage = stageWithKey(await stagesOf(p.companyId, fn), input.stageKey, input.typeKey);
       await db.transaction(async (tx) => {
+        await authorizeMutation(tx, p, { companyId: p.companyId, functionIds: [fn.id] });
+        if (await leadOfFunction(tx, p.companyId, fn.id) !== p.agentId) throw new ForbiddenError(ONLY_THE_LEAD_CHANGES_THE_FLOW);
         await tx.select({ id: pipelines.id }).from(pipelines).where(eq(pipelines.id, stage.pipelineId)).for("update");
         const graph = (await graphOfPipeline(tx, stage.pipelineId))!;
         const row = graph.stages.find((candidate) => candidate.id === stage.stageId)!;

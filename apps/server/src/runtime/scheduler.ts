@@ -11,7 +11,7 @@ import { countActiveForAgent, countRunsStartedInWindow, findRunningRunForTask, l
 import { hasBlockingPath, listOpenBlockersForTask, referencedOpenTasks } from "../repos/task-relations";
 import { countActionableTasksForAgent, countOpenChildren, isAgentCapacityWait, lockTask } from "../repos/tasks";
 import { finalStageWaits } from "../repos/final-stage-waits";
-import { claimDueWakes, claimDueWakesById, findWake, refuseWake, updateWake, type WakeRow } from "../repos/wakes";
+import { claimDueWakes, claimDueWakesById, findWake, refuseWake, reviewAlreadyReturned, updateWake, type WakeRow } from "../repos/wakes";
 import type { BlockerService } from "../services/blockers";
 import type { BudgetService } from "../services/budgets";
 import type { CostService } from "../services/costs";
@@ -202,6 +202,10 @@ export function createScheduler(deps: SchedulerDeps) {
     const agent = await findAgent(tx, wake.companyId, wake.agentId);
     if (!agent) {
       await refuseWake(tx, wake.id, "agent_gone", now);
+      return { counter: "dropped", runId: null };
+    }
+    if (wake.payload.sentBack && await reviewAlreadyReturned(tx, wake)) {
+      await refuseWake(tx, wake.id, "review_already_returned", now);
       return { counter: "dropped", runId: null };
     }
     const snap = await snapshot(tx, wake, agent, now);

@@ -5,7 +5,7 @@ import { hashKey, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { usePathname } from "next/navigation";
 import { toast } from "sonner";
-import { type ConversationList, OrganizationEvent, ORGANIZATION_EVENT_TYPES, ORGANIZATION_EVENT_VERSION } from "@hindsightai/shared";
+import { type WorkProductDetail, type TeamList, type ConversationList, OrganizationEvent, ORGANIZATION_EVENT_TYPES, ORGANIZATION_EVENT_VERSION } from "@hindsightai/shared";
 import { useRouter } from "@/i18n/navigation";
 import { queryKeys } from "@/lib/api/keys";
 import { heldTitle } from "@/lib/held-request";
@@ -13,7 +13,7 @@ import { queryKeysForEvent } from "@/lib/live/event-keys";
 import { emitOrganizationEvent, onOrganizationEvent, setStreamOpen } from "@/lib/live/stream-state";
 import { whilePageVisible } from "@/lib/live/while-visible";
 import { planToast, RECONNECT_QUIET_MS, ToastGate, type ToastPlan } from "@/lib/live/toast-rules";
-import { companyHref } from "@/components/nav-items";
+import { companyHref, teamHref } from "@/components/nav-items";
 import { requestLine, waitingActionKey, withoutTaskKey } from "@/components/teams/waiting-card";
 
 /** The first wait before a reconnect, and the longest. Each failure doubles the wait. */
@@ -101,7 +101,7 @@ export function OrganizationEvents({ companyId, slug }: { companyId: string; slu
         }
         case "approval": {
           const params = new URLSearchParams({ view: "required", team: plan.teamSlug ?? "", item: plan.threadId });
-          toast.info(plan.subject, open(companyHref(slug, `inbox?${params}`), t("openWaiting")));
+          toast.info(plan.subject, open(companyHref(slug, `inbox?${params}`), here.current === companyHref(slug, "inbox") ? t("review") : t("openWaiting")));
           return;
         }
         case "waiting": {
@@ -135,7 +135,32 @@ export function OrganizationEvents({ companyId, slug }: { companyId: string; slu
       for (const thread of list.items.flatMap(item => item.kind === "request" ? [item] : item.decisions ?? [])) {
         if (thread.kind !== "request" || !thread.needsAction || !thread.approvalAttemptId) continue;
         if (!gate.firstTime(`approval:${thread.approvalAttemptId}`) || !initialized) continue;
-        notify({ kind: "approval", threadId: thread.privateHomeId ?? thread.id, teamSlug: thread.teamSlug, subject: thread.subject }, Date.now());
+        // The request is already in view on this team or its matching inbox list.
+        // Keep alerts for other teams, filtered lists and other function tabs.
+        const params = new URLSearchParams(window.location.search);
+        if (thread.teamSlug && here.current === teamHref(slug, thread.teamSlug) && !params.has("function")) continue;
+        if (here.current === companyHref(slug, "inbox") &&
+            ["all", "required"].includes(params.get("view") ?? "all") &&
+            (!params.get("team") || params.get("team") === thread.teamSlug) &&
+            (!params.has("item") || window.innerWidth >= 768)) continue;
+        const alert = () => notify({ kind: "approval", threadId: thread.privateHomeId ?? thread.id, teamSlug: thread.teamSlug, subject: thread.subject }, Date.now());
+        const path = here.current;
+        const prefix = companyHref(slug, "work/");
+        const workId = path.startsWith(prefix) ? path.slice(prefix.length) : "";
+        if (workId && !workId.includes("/") && !params.has("revision")) {
+          // The Inbox can refresh before the open document. Check that exact
+          // work item once, and keep the alert if its review is unavailable.
+          const key = queryKeys.workProduct(companyId, workId);
+          void queryClient.invalidateQueries({ queryKey: key, exact: true }).then(() => {
+            if (stopped) return;
+            const work = queryClient.getQueryState<WorkProductDetail>(key);
+            if (here.current === path && !new URLSearchParams(window.location.search).has("revision") &&
+                work?.status === "success" && work.data?.pendingDocumentReview?.threadId === thread.id) return;
+            alert();
+          });
+          continue;
+        }
+        alert();
       }
       initialized = true;
     };
@@ -164,6 +189,16 @@ export function OrganizationEvents({ companyId, slug }: { companyId: string; slu
       const plan = planToast(event, { pathname: here.current, openedAt, quietUntil, now });
       if (event.type === "request.waiting") requestToastAt.set(event.task.id, now);
       if (!plan) return;
+      // A resumed run can reuse the task title of the decision just completed.
+      if (plan.kind === "started") {
+        if (here.current === companyHref(slug, "inbox")) return;
+        // The team's Home and active board already show work starting. Keep other teams' alerts.
+        const teams = queryClient.getQueryData<TeamList>(queryKeys.teams(companyId));
+        const params = new URLSearchParams(window.location.search);
+        if (!params.has("function") && !params.has("type") && !params.has("view") &&
+            teams?.items.some(team => team.agentIds.includes(plan.agent.id) &&
+              (here.current === teamHref(slug, team.slug) || here.current === teamHref(slug, team.slug, "work")))) return;
+      }
       // The request's own toast already said it. A finish that left nothing else says nothing more.
       if (plan.kind === "finished" && plan.produced.documents === 0 && plan.produced.workProducts === 0 && now - (requestToastAt.get(plan.task.id) ?? -Infinity) < FINISH_AFTER_REQUEST_MS) return;
       notify(plan, now);

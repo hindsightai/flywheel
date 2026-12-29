@@ -292,7 +292,23 @@ export const FunctionGettingStartedStep = z
   .meta({ id: "FunctionGettingStartedStep" });
 export type FunctionGettingStartedStep = z.infer<typeof FunctionGettingStartedStep>;
 
+export const ReviewedDecision = z.object({
+  summary: z.string(), documentId: z.uuid(), revisionId: z.uuid(), revisionNumber: z.number().int().positive(),
+});
+
 export const FunctionDashboardLifecycle = z.object({
+  reviewedDecision: ReviewedDecision.optional(),
+  delivery:z.object({
+    /** Exhausted reply: null for the task itself, otherwise the viewer’s private Inbox thread. */
+    followUpThread: Id.nullish(),
+    identifier:z.string(), title:z.string(), phase:z.enum(["working","responding","missingDisposition","reviewing","changes","unresolved","accepted","blocked","queued"]),
+    outputs:z.array(z.object({key:z.string(),title:z.string(),workProductId:Id.nullable()}))
+  }).optional(),
+  /** The plan task can keep running during setup after the decision has closed. */
+  assignment: z.object({ brief: z.string().nullable().optional(), identifier: z.string(), title: z.string(), status: z.string() }).optional(),
+  setupTaskId: Id.optional(),
+  introductionTaskId: Id.optional(),
+  leadQueued: z.literal(true).optional(),
   businessFunctionId: Id,
   phase: z.enum(["kickoff", "ongoing"]),
   lead: z.object({ id: Id, name: z.string() }).nullable(),
@@ -301,7 +317,8 @@ export const FunctionDashboardLifecycle = z.object({
   steps: z.array(FunctionGettingStartedStep),
   findings: z.array(z.object({ documentId: Id, title: z.string(), taskIdentifier: z.string() })),
   plan: z.object({
-    documentId: Id.nullable(), taskIdentifier: z.string().nullable(), status: z.enum(["preparing", "draft", "awaiting_approval", "accepted"]), acceptedAt: z.iso.datetime().nullable(),
+    excerpt: z.string().optional(),
+    documentId: Id.nullable(), taskIdentifier: z.string().nullable(), status: z.enum(["preparing", "draft", "awaiting_approval", "accepted", "optional"]), acceptedAt: z.iso.datetime().nullable(),
   }),
   requests: z.array(z.object({ id: Id, title: z.string(), verb: z.enum(["answer", "approve"]), taskIdentifier: z.string(), inboxItem: z.string() })),
   startedWork: z.object({ kind: z.enum(["task", "work_product"]), id: Id, at: z.iso.datetime() }).nullable(),

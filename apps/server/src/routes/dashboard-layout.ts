@@ -1,3 +1,4 @@
+import { authorizeMutation } from "../auth/run-authority";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Database } from "@hindsightai/db";
 import { DashboardLayout, ReplaceDashboardLayout } from "@hindsightai/shared";
@@ -37,6 +38,7 @@ export function dashboardLayoutRoutes(db: Database, principal: PrincipalResolver
       const actor = await actorOf(c);
       return c.json(
         await db.transaction(async (tx) => {
+          await authorizeMutation(tx, actor, { companyId, functionIds: [id], standing: true });
           if (actor.kind === "agent")
             await requireOnTeam(tx, companyId, id, actor.id, () => new ForbiddenError("This function belongs to another team."));
           return readDashboardLayout(tx, companyId, id);

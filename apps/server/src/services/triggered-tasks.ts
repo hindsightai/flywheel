@@ -50,6 +50,19 @@ export function factOf(description: string, label: string): string | null {
   return quoted.length > 0 ? quoted.join("\n") : null;
 }
 
+// Read only the quoted setup record on a system task. Keep the complete task text for
+// execution and editing. Never use the catalog description as the operator's instruction.
+export function setupBrief(description: string): string | undefined {
+  const answers = factOf(description, "What the boss told the team");
+  if (!answers) return;
+  const sections = answers.split(/^## /m).slice(1);
+  for (const heading of ["What the boss wants", "Additional instructions from the boss"]) {
+    const value = sections.find(section => section.startsWith(heading + "\n"))?.slice(heading.length).trim();
+    if (value) return value;
+  }
+}
+
+
 /** Creates a task that the server starts, for 1 agent. The server signs it. */
 export async function openTriggeredTask(tx: Executor, deps: { tasks: Pick<TaskService, "createWithin">; wakes: Pick<WakeService, "enqueue"> }, input: TriggeredTask): Promise<Task> {
   const reason = "wake" in input.start ? input.start.wake : null;

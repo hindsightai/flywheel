@@ -4,7 +4,7 @@ import { businessFunctions, deliverableTypes, facts, goals, kpis, measures, newI
 import type { FunctionProgress } from "@hindsightai/shared";
 import { asAgent, createCompany, createTask, hireAgent, startRun } from "../support/fixtures";
 import { updateKpiTarget } from "../../src/repos/facts";
-import { createTestContext, type TestContext } from "../support/harness";
+import { createLegacyWorkflowContext, type TestContext } from "../support/harness";
 import { seedPlan } from "../support/open-the-plan";
 
 /**
@@ -21,7 +21,8 @@ let pipelineId: string;
 let agentIds: string[];
 
 beforeAll(async () => {
-  ctx = await createTestContext();
+  // Legacy fixture for plan-first catalog contracts and provisioning.
+  ctx = await createLegacyWorkflowContext();
 });
 beforeEach(async () => {
   await ctx.reset();

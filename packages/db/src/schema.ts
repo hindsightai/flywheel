@@ -1,4 +1,5 @@
-import type { RequiredResearchSource } from "@hindsightai/shared";
+import type { ArtifactInspection } from "@hindsightai/shared";
+import type { MailReply, RequiredResearchSource } from "@hindsightai/shared";
 import type { DirectionAccount, AccessRequestTarget, AccessResourceCheck, ApprovePayload, RequestReplyIntent, DeliveryScope, TaskInteraction, ReviewedDocumentRevision, SharedMessageDocument, EvidenceDefinition, MetricSourceDeclaration, MeasureMeaning, MetricCalculation, WorkMemoryPolicy, SubmitWorkMemory, FeedbackDecisionReport, StageReview, RequestReviewEvidence } from "@hindsightai/shared";
 import type { PackageRelease, PackageSelection, EffectiveDefinition, DashboardDefinition, SolutionGettingStartedStep, SolutionInstantiated } from "@hindsightai/shared";
 import type { VaultResourceRead } from "@hindsightai/shared";
@@ -47,6 +48,7 @@ export const taskActivityKind = flywheel.enum("task_activity_kind", [
   "relation_removed",
   "parent_changed",
   "project_changed",
+  "assignment_direction",
   "commented",
   "run_started",
   "run_finished",
@@ -213,6 +215,7 @@ export const commitmentSlotStatus = flywheel.enum("commitment_slot_status", ["fi
  */
 export const reportSource = flywheel.enum("report_source", ["connector", "count", "agent", "browser"]);
 /** What a number is measured in. The screen formats on this, so a percent never renders as a count. */
+export const measureBetter = flywheel.enum("measure_better", ["higher", "lower"]);
 export const measureUnit = flywheel.enum("measure_unit", ["count", "percent", "money_cents", "seconds", "yes_no"]);
 /** How the facts in a KPI's window become one number. */
 export const kpiCombine = flywheel.enum("kpi_combine", ["latest", "sum", "average", "ratio"]);
@@ -489,6 +492,7 @@ export const tasks = flywheel.table(
     priority: integer("priority").notNull().default(0),
     assigneeKind: actorKind("assignee_kind"),
     assigneeId: uuid("assignee_id"),
+    returnMode: text("return_mode").$type<"parent" | "record">().notNull().default("record"),
     parentTaskId: uuid("parent_task_id").references((): AnyPgColumn => tasks.id, { onDelete: "set null" }),
     dueDate: date("due_date"),
     createdByKind: actorKind("created_by_kind"),
@@ -608,6 +612,7 @@ export const tasks = flywheel.table(
     /** A party and a time, or neither. A party with no time cannot be sorted by how long it waited. */
     check("tasks_waiting_shape", sql`(${t.waitingOn} is null) = (${t.waitingSince} is null)`),
     index("tasks_company_status_idx").on(t.companyId, t.status),
+    check("tasks_return_mode_check", sql`${t.returnMode} = 'record' or (${t.returnMode} = 'parent' and ${t.parentTaskId} is not null)`),
     index("tasks_parent_idx").on(t.parentTaskId),
     index("tasks_company_blocked_idx").on(t.companyId, t.blockedReasonCode),
     /** The start phase reads the scheduled tasks that are due. */
@@ -657,9 +662,11 @@ export const taskComments = flywheel.table(
       .references(() => tasks.id, { onDelete: "cascade" }),
     authorKind: actorKind("author_kind"),
     authorId: uuid("author_id"),
+    assignmentAction: text("assignment_action").$type<NonNullable<ReturnType<typeof MailReply.parse>["assignmentAction"]>>(),
     mailKind: text("mail_kind").$type<"question" | "reviewed_question" | "progress" | "final" | "internal">(),
     replyTo: uuid("reply_to"),
     sharedDocument: jsonb("shared_document").$type<SharedMessageDocument>(),
+    deliveredWork: jsonb("delivered_work").$type<Array<{ title: string; workProductId: string; revisionId: string; mediaArtifactId: string | null }>>(),
     body: text("body").notNull(),
     sourceTrust: jsonb("source_trust").$type<SourceTrust>(),
     createdAt: createdAt(),
@@ -689,6 +696,8 @@ export const taskActivity = flywheel.table(
     createdAt: createdAt(),
   },
   (t) => [
+    uniqueIndex("assignment_turn_once").on(t.companyId, t.taskId, sql`(${t.data}->>'turnId')`)
+      .where(sql`${t.data} ? 'assignmentEffect'`),
     index("task_activity_task_idx").on(t.taskId, t.createdAt),
     index("task_activity_company_recent_idx").on(t.companyId, t.createdAt),
     actorPair("task_activity_actor_pair", t.actorKind, t.actorId),
@@ -2945,6 +2954,7 @@ export const assets = flywheel.table(
     contentType: text("content_type").notNull(),
     byteSize: bigint("byte_size", { mode: "number" }).notNull(),
     sha256: text("sha256").notNull(),
+    inspection: jsonb("inspection").$type<ArtifactInspection>(),
     /** What the uploader called it. Rendered as a label, never used to build a path. */
     originalFilename: text("original_filename"),
     /** Standalone assets added to request mail use its recipient-scoped content URL. */
@@ -3963,6 +3973,7 @@ export const routines = flywheel.table(
     /** Substituted when a run materialises: `{date}`, `{time}`, `{name}`. */
     taskTitle: text("task_title").notNull(),
     /** Whose routine it is. Null is a routine nobody owns yet, which is a legitimate half-written state. */
+    ownerRole: text("owner_role"),
     agentId: uuid("agent_id").references(() => agents.id, { onDelete: "set null" }),
     /**
      * The function this routine runs for, when a solution made it.
@@ -4826,10 +4837,9 @@ export const businessFunctions = flywheel.table(
     hasArms: boolean("has_arms").notNull().default(false),
     /** Are there hundreds, all alike? Draws a list instead of a gallery. */
     manyInstances: boolean("many_instances").notNull().default(false),
-    /**
-     * Part 9, Task 9.3: when the person accepted the function's plan. Null until then, and an agent of the function
-     * hires nobody while it is null. A function made by hand starts accepted, because nobody writes it a plan task.
-     */
+    /** Operating plans are editable strategy documents. They never commission work. */
+    optionalPlanning: boolean("optional_planning").notNull().default(false),
+    /** Commissioning timestamp for workflows with an explicit planning gate. */
     planAcceptedAt: tz("plan_accepted_at"),
     /** The revision of the plan the person accepted. No foreign key: a revision is never deleted alone. */
     planDeliveryScopes: jsonb("plan_delivery_scopes").$type<DeliveryScope[]>(),
@@ -5023,6 +5033,8 @@ export const workProducts = flywheel.table(
     /** The revision selected for delivery. Legacy selections can predate an attributable authorization. */
     deliveryAuthorization: jsonb("delivery_authorization").$type<{ revisionId: string | null; kind: "review" | "policy"; scope?: DeliveryScope; blocker?: string; interactionId: string | null; ruleId: string | null }>(),
     approvedRevisionId: uuid("approved_revision_id").references((): AnyPgColumn => documentRevisions.id, { onDelete: "set null" }),
+    firstDeliveredRevisionId: uuid("first_delivered_revision_id").references((): AnyPgColumn => documentRevisions.id),
+    firstDeliveredAt: tz("first_delivered_at"),
     source: text("source").notNull(),
     externalRef: text("external_ref"),
     createdByKind: actorKind("created_by_kind"),
@@ -5129,6 +5141,7 @@ const lookbackColumns = (archived = false) => ({
   retainedRevisionId: uuid("retained_revision_id").references(() => documentRevisions.id, { onDelete: archived ? "set null" : "no action" }),
   nextDeliveryAt: tz("next_delivery_at").notNull().defaultNow(),
   lastDeliveryError: text("last_delivery_error"),
+  completionDigest: text("completion_digest"),
 });
 
 export const workProductLookbacks = flywheel.table(
@@ -5277,6 +5290,7 @@ export const measures = flywheel.table(
     sourceBinding: jsonb("source_binding").$type<MetricSourceDeclaration>(),
     predecessorMeasureId: uuid("predecessor_measure_id").references((): AnyPgColumn => measures.id),
     definitionVersion: integer("definition_version").notNull().default(1),
+    better: measureBetter("better").notNull().default("higher"),
     unit: measureUnit("unit").notNull().default("count"),
     source: reportSource("source").notNull(),
     fromName: text("from_name").notNull().default(""),
@@ -5906,8 +5920,12 @@ export const inboxSubjects = flywheel.table(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     origin: uuid("origin").notNull(),
+    assignmentId: uuid("assignment_id"),
   },
-  (t) => [unique("inbox_subject_origin_uq").on(t.companyId, t.userId, t.origin)],
+  (t) => [
+    unique("inbox_subject_origin_uq").on(t.companyId, t.userId, t.origin),
+    foreignKey({ columns: [t.assignmentId], foreignColumns: [tasks.id], name: "inbox_subjects_assignment_id_fkey" }).onDelete("set null"),
+  ],
 );
 
 export const requestThreads = flywheel.table(
@@ -6342,3 +6360,47 @@ export const customMcpDrafts = flywheel.table("custom_mcp_drafts", {
   stateHash: text("state_hash").unique(),
   expiresAt: tz("expires_at").notNull(),
 }, (t) => [index("custom_mcp_drafts_expiry_idx").on(t.expiresAt)]);
+
+// One immutable receipt per internally released revision. Never grants an external delivery scope.
+export const workProductInternalReleases = flywheel.table("work_product_internal_releases", {
+  companyId: companyId(),
+  workProductId: uuid("work_product_id").notNull().references(() => workProducts.id, {onDelete:"cascade"}),
+  itemKey: text("item_key").notNull(),
+  revisionId: uuid("revision_id").primaryKey().references(() => documentRevisions.id, {onDelete:"cascade"}),
+  sourceRevisionId: uuid("source_revision_id").notNull().references(() => documentRevisions.id, {onDelete:"cascade"}),
+  manifestRevisionId: uuid("manifest_revision_id").notNull().references(() => documentRevisions.id, {onDelete:"cascade"}),
+  reviewRevisionId: uuid("review_revision_id").notNull().references(() => documentRevisions.id, {onDelete:"cascade"}),
+  approvalId: uuid("approval_id").notNull().references(() => taskInteractions.id, {onDelete:"cascade"}),
+  releasedBy: uuid("released_by").notNull(),
+  createdAt: createdAt(),
+}, t => [uniqueIndex("internal_release_approval_item").on(t.approvalId,t.itemKey),
+  index("internal_release_item").on(t.companyId,t.itemKey)]);
+
+// A producer owns changes. A reference includes a specific approved revision
+// in a different task's review without conferring any rights on that task.
+export const taskResults = flywheel.table("task_results", {
+  companyId: companyId(),
+  taskId: uuid("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
+  resultKey: text("result_key").notNull(),
+  workProductId: uuid("work_product_id").notNull().references(() => workProducts.id, { onDelete: "cascade" }),
+  bindingKind: text("binding_kind").$type<"producer" | "reference">().notNull(),
+  referencedRevisionId: uuid("referenced_revision_id").references(() => documentRevisions.id),
+}, t => [
+  primaryKey({ columns: [t.companyId, t.taskId, t.resultKey] }),
+  unique("task_results_member").on(t.taskId, t.workProductId),
+  uniqueIndex("task_results_producer").on(t.workProductId).where(sql`${t.bindingKind} = 'producer'`),
+  index("task_results_product").on(t.workProductId),
+  check("task_results_kind", sql`(${t.bindingKind} = 'producer' and ${t.referencedRevisionId} is null) or
+    (${t.bindingKind} = 'reference' and ${t.referencedRevisionId} is not null)`),
+]);
+
+export const workProductRevisionSources = flywheel.table("work_product_revision_sources", {
+  companyId: companyId(),
+  outputRevisionId: uuid("output_revision_id").notNull().references(() => documentRevisions.id, { onDelete: "cascade" }),
+  ordinal: integer("ordinal").notNull(),
+  sourceRevisionId: uuid("source_revision_id").notNull().references(() => documentRevisions.id),
+}, t => [
+  primaryKey({ columns: [t.outputRevisionId, t.ordinal] }),
+  unique("revision_source_once").on(t.outputRevisionId, t.sourceRevisionId),
+  check("revision_source_valid", sql`${t.ordinal} >= 0 and ${t.outputRevisionId} <> ${t.sourceRevisionId}`),
+]);

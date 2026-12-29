@@ -791,6 +791,7 @@ describe("TaskPage", () => {
     const list = await screen.findByRole("list", { name: "Thread" });
     expect(await within(list).findByRole("article", { name: "Wren Ito is working" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Comment" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Interrupt and send" })).toBeNull();
     await user.type(screen.getByRole("textbox", { name: "Comment" }), "Shorter, please.");
     await user.click(screen.getByRole("button", { name: "Queue for the next run" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Comment queued for the next run"));
@@ -1097,6 +1098,17 @@ describe("TaskPage", () => {
       const entry = await screen.findByRole("article", { name: "Flywheel" });
       expect(within(entry).getByTestId("system-mark")).toBeInTheDocument();
       expect(within(entry).queryByText("Someone")).not.toBeInTheDocument();
+    });
+
+    it("leads with the assignment while retaining the original operating instructions", async () => {
+      const createdBy = { kind: "system" as const, id: "00000000-0000-0000-0000-000000000000" };
+      const description = "Internal workflow detail. ".repeat(50);
+      mockFetch([...shared(), ...liveTask(taskDetail({ description, createdBy, fromSolution: { key: "ops", name: "Risk", brief: "Review supplier risk." } }))]);
+      open();
+      expect(await screen.findByText("Review supplier risk.")).toBeVisible();
+      expect(screen.queryByText(/Internal workflow detail/)).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Agent instructions" }));
+      expect(screen.getByText(/Internal workflow detail/)).toBeVisible();
     });
 
     /** B16: the person never wrote a BEGINS task. The catalog entry did, and the opener says so. */

@@ -1,5 +1,7 @@
 "use client";
 
+import { documentReviewHref } from "@/lib/document-review-href";
+import { useId } from "react";
 import { FileText } from "lucide-react";
 import { useWorkProduct } from "@/lib/api/work-products";
 import { summaryOf } from "./deliverable-card";
@@ -11,7 +13,7 @@ import { formatCalendarDay, formatDay } from "@/lib/format";
 import { DeliveryStatus } from "@/components/work-products/delivery-status";
 import { SentOutCard, usePreviewMedia } from "@/components/work-products/sent-out-card";
 import { DeliverableMedia } from "@/components/teams/deliverable-media";
-import { workProductPath } from "@/components/work-products/part-of-chip";
+import { resultPath } from "@/components/work-products/part-of-chip";
 
 type CardLink = Extract<DashboardWidget, { kind: "inventory" }>["cardLink"];
 
@@ -44,12 +46,13 @@ function publishedHref(item: WorkProductListItem, cardLink: CardLink) {
  */
 export function TeamDeliverables({ slug, companyId, items, allHref, title, fields, emptyText, cardLink }: { slug: string; companyId: string; items: readonly WorkProductListItem[]; allHref: string; cardLink?: CardLink; title?: string; fields?: ((item: WorkProductListItem) => React.ReactNode) | undefined; emptyText?: string | undefined }) {
   const t = useTranslations("teams.deliverables");
+  const headingId = useId();
   if (items.length === 0) return emptyText ? <p className="text-sm text-muted-foreground">{emptyText}</p> : null;
   return (
-    <section data-testid="team-deliverables" aria-labelledby="team-deliverables-title" className="flex min-w-0 flex-col gap-3">
+    <section data-testid="team-deliverables" aria-labelledby={headingId} className="flex min-w-0 flex-col gap-3">
       <div className="flex items-baseline justify-between gap-3">
-        <SectionLabel id="team-deliverables-title">{title ?? t("title")}</SectionLabel>
-        <Link href={allHref} className="text-[12px] font-medium text-muted-foreground hover:text-foreground hover:underline">
+        <SectionLabel id={headingId}>{title ?? t("title")}</SectionLabel>
+        <Link href={allHref} aria-describedby={headingId} className="text-[12px] font-medium text-muted-foreground hover:text-foreground hover:underline">
           {t("all")}
         </Link>
       </div>
@@ -73,11 +76,11 @@ function DeliverableCard({ index, slug, companyId, item, children, cardLink }: {
   const detail = useWorkProduct(companyId, !artifact && item.flags.waitingOnYou ? item.id : "");
   const review = detail.data?.pendingDocumentReview;
   const decision = useTranslations("workProduct.decision");
-  const workHref = workProductPath(slug, item.id);
+  const workHref = resultPath(slug, item);
   const heading = preview?.text.trimStart().match(/^#{1,6}[ \t]+([^\n]+)/)?.[1]?.trim();
   if (usesDocumentCard(item, cardLink) && !artifact?.asset?.contentType?.startsWith("video/")) {
     const datedPublication = outcome?.status === "published" && outcome.completedAt;
-    const reviewHref = review ? `/c/${slug}/inbox?view=all&item=${review.threadId}` : null;
+    const reviewHref = review ? documentReviewHref(slug, review) : null;
     return (
       <li data-testid="deliverable-card" className="grid min-w-0">
         <SentOutCard slug={slug} item={item} fn={null} index={index} href={publicHref ?? reviewHref ?? workHref} coverTitle={item.title}>
@@ -98,7 +101,7 @@ function DeliverableCard({ index, slug, companyId, item, children, cardLink }: {
       ) : artifact ? (
         <DeliverableMedia artifact={artifact} className="aspect-[9/16] bg-black" />
       ) : documentTile ? (
-        <Link href={publicHref ?? (review ? `/c/${slug}/inbox?view=all&item=${review.threadId}` : workHref)}
+        <Link href={publicHref ?? (review ? documentReviewHref(slug, review) : workHref)}
           className="relative block aspect-[9/16] w-full overflow-hidden rounded-lg border border-border bg-muted/40 hover:border-primary">
           <span className="absolute inset-0 flex min-w-0 flex-col items-start justify-center gap-2 overflow-hidden p-3 sm:p-4">
             <FileText aria-hidden className="size-5 shrink-0 text-muted-foreground" />

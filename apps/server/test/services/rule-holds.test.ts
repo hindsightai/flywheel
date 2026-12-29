@@ -1,3 +1,4 @@
+import { videoFixture } from "../support/media-fixture";
 import { and, eq } from "drizzle-orm";
 import { newId } from "@hindsightai/db";
 import { agents, requestThreads, requestThreadAttempts, workProducts, workProductActivity, agentWakeupRequests, artifacts, businessFunctions, companies, deliverableTypes, rules, taskActivity, taskComments, taskInteractions, toolPermissions } from "@hindsightai/db";
@@ -104,7 +105,7 @@ const pickTheChannel = () =>
   ctx.services.solutions.instantiate(
     companyId,
     "run-a-youtube-channel",
-    { name: "Example channel", variables: { team_name: "Media Network", handle: "@examplechannel", subject: "how things work", format: "one format", goal: "a steady audience" } },
+    { name: "Example channel", want: "Produce a video each week.", variables: { team_name: "Media Network", handle: "@examplechannel", subject: "how things work", format: "one format", goal: "a steady audience" } },
     person(),
   );
 
@@ -550,7 +551,7 @@ describe("an agent marking a deliverable task done", () => {
   const submitChanges = async (video: Task, requestId: string) => {
     const [attempt] = await ctx.db.select().from(requestThreadAttempts).where(eq(requestThreadAttempts.sourceId, requestId));
     const work = await ctx.services.workProducts.get(companyId, video.workProductId!);
-    const revised = await ctx.services.documents.revise(companyId, work.deliverable!.documentId, { baseRevisionId: work.deliverable!.revisions[0]!.id, body: "Updated final copy." }, { kind: "agent", id: maker.id });
+    const revised = await ctx.services.documents.revise(companyId, work.deliverable!.documentId, { baseRevisionId: work.deliverable!.revisions[0]!.id, body: "Updated final copy." }, { kind: "agent", id: maker.id, runId: (await startRun(ctx, companyId, maker.id, video.id)).id });
     const [thread] = await ctx.db.select({ handoff: requestThreads.handoff }).from(requestThreads).where(eq(requestThreads.id, attempt!.threadId));
     return done(video.id, asAgent(maker.apiKey.token), { reviewOffer: {
       threadId: attempt!.threadId, expectedOwnerMessageId: thread?.handoff?.ownerMessageId, expectedAttemptId: attempt!.id, revisionId: revised.currentRevision.id,
@@ -766,6 +767,8 @@ describe("an agent marking a deliverable task done", () => {
     expect((await decide(requestId, "reject", { reason: "Wrong subject." })).status).toBe(200);
     expect(await requestOf(requestId)).toMatchObject({ status: "rejected", result: { note: "Wrong subject.", effectState: "failed", effectError: "The boss refused it, so the act did not happen." } });
     expect((await taskOf(video.id)).status).toBe("in_review");
+    const [held] = await ctx.db.select().from(workProducts).where(eq(workProducts.id, video.workProductId!));
+    expect(held).toMatchObject({ sentOutAt: null, closedAt: null });
     expect(await currentRule(functionId)).toMatchObject({ cleanInARow: 0, changesAsked: 1 });
   });
 
@@ -885,10 +888,8 @@ describe("an agent marking a deliverable task done", () => {
         db: ctx.db,
         log: silentLog,
         requests: {
-          requestApprovalWithin: real.requestApprovalWithin,
-          reopenWithin: real.reopenWithin,
+          governWithin: real.governWithin,
           publishExistingReviewWithin: real.publishExistingReviewWithin,
-          refreshApprovalWithin: real.refreshApprovalWithin,
           approveIfStillPending: async (...args) => {
             await real.requestChange(companyId, requestId, { note: "Cut the first ten seconds." }, person());
             return real.approveIfStillPending(...args);
@@ -1528,7 +1529,7 @@ describe("a video with an Upload stage", () => {
   /** The file of the work, and a version of its deliverable that names it, as a hand-over with `deliverable: true` writes. */
   async function aNamedFile(workProductId: string, createdAt = new Date()) {
     const id = newId();
-    const asset = await ctx.services.attachments.upload(companyId, { filename: "short-1.mp4", contentType: "video/mp4", bytes: Buffer.from(`short-1 ${id}`), by: null, as: "deliverable" });
+    const asset = await ctx.services.attachments.upload(companyId, { filename: "short-1.mp4", contentType: "video/mp4", bytes: videoFixture(), by: null, as: "deliverable" });
     await ctx.db.insert(artifacts).values({ id, companyId, kind: "video", title: "Short 1", assetId: asset.id, workProductId, createdAt });
     await ctx.services.documents.create(companyId, { ownerKind: "work_product", ownerId: workProductId, key: "deliverable", title: "Short 1", body: "Short 1" }, { kind: "user", id: ctx.operator.id }, { mediaArtifactId: id });
   }

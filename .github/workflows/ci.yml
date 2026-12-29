@@ -101,6 +101,7 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: sudo apt-get update && sudo apt-get install -y bubblewrap util-linux ffmpeg poppler-utils python3
       - run: pnpm --filter @hindsightai/server exec vitest run --shard=${{ matrix.shard }}/4
 
   install:
@@ -170,12 +171,13 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg poppler-utils
       - run: pnpm --filter @hindsightai/web exec playwright install --with-deps chromium
       # Chromium rasterization is platform-specific. Capture Linux references from the
-      # immutable pre-migration revision using the same browser as the candidate.
-      - name: Capture original channel dashboard on Linux
+      # pinned develop revision using the same browser as the candidate.
+      - name: Capture reference channel dashboard on Linux
         run: |
-          reference=3319212d9d7e0cfb99a0f868e1e79137d533f106
+          reference=a6d1e405352e6c1cfe20ce4ff8bf9f3a494b6ee2
           git fetch --depth=1 origin "$reference"
           git worktree add --detach "$RUNNER_TEMP/dashboard-reference" "$reference"
           pnpm -C "$RUNNER_TEMP/dashboard-reference" install --frozen-lockfile

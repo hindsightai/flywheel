@@ -1,9 +1,5 @@
-import { functionDefinition } from "../repos/function-definition";
-import type { Executor } from "@hindsightai/db";
-import { declaredTypesOf, type DeliverableField } from "@hindsightai/shared";
+import type { DeliverableField } from "@hindsightai/shared";
 import { ValidationError } from "../errors";
-import { findFunction, type DeliverableTypeRow } from "../repos/business-functions";
-import { identityFieldIn } from "../repos/function-of-task";
 
 /**
  * The field values of one piece of work, checked against its type's field list.
@@ -40,37 +36,6 @@ export function validateTaskFields(declared: DeliverableField[], values: Record<
   validateDeliverableValues(declared, values);
 }
 
-/**
- * The name of the type's identity field, or undefined when it has none.
- *
- * A type stored before the identity flag existed has no flag on its fields. Then the catalog entry of the function
- * decides, because the entry is a typed constant.
- */
-export async function identityFieldOf(db: Executor, companyId: string, type: DeliverableTypeRow): Promise<string | undefined> {
-  const fields = type.fields as DeliverableField[] | null;
-  const flagged = identityFieldIn(fields, type.key, null);
-  if (flagged) return flagged;
-  const fn = await findFunction(db, companyId, type.businessFunctionId);
-  return identityFieldIn(fields, type.key, fn ? await functionDefinition(db, fn.id, fn.solutionKey) : null);
-}
-
-/**
- * Part 4: the names of the type's choice fields, such as a video's hook.
- *
- * A type stored before the choice flag existed has no flag on its fields. Then the catalog entry of the function
- * decides, as it does for the identity.
- */
-export async function choiceFieldsOf(db: Executor, companyId: string, type: DeliverableTypeRow): Promise<string[]> {
-  const declared = (type.fields as DeliverableField[] | null) ?? [];
-  const flagged = declared.filter((field) => field.choice).map((field) => field.name);
-  if (flagged.length > 0) return flagged;
-  const fn = await findFunction(db, companyId, type.businessFunctionId);
-  const solution = fn ? await functionDefinition(db, fn.id, fn.solutionKey) : null;
-  if (!solution) return [];
-  for (const declaredType of declaredTypesOf(solution)) {
-    if (declaredType.key !== type.key) continue;
-    const names = declaredType.fields.filter((field) => field.choice).map((field) => field.name);
-    if (names.length > 0) return names;
-  }
-  return [];
+export function choiceFieldsOf(type: { fields: readonly DeliverableField[] }): string[] {
+  return type.fields.filter((field) => field.choice).map((field) => field.name);
 }

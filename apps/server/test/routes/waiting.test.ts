@@ -2,7 +2,7 @@ import type { Task, WaitingQueue } from "@hindsightai/shared";
 import { writeTestDeliverable, aWorkProduct, asAgent, stagesForType, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../support/fixtures";
 import { eq } from "drizzle-orm";
 import { agents } from "@hindsightai/db";
-import { createTestContext, type TestContext } from "../support/harness";
+import { createLegacyWorkflowContext, type TestContext } from "../support/harness";
 import { HOLDING_JOB, holdTheStart, withEntry } from "../support/held-start";
 import { answerSetupRequest, setupRequestsOf } from "../support/setup-requests";
 
@@ -16,7 +16,8 @@ let ctx: TestContext;
 let companyId: string;
 let teamId: string;
 beforeAll(async () => {
-  ctx = await createTestContext({}, { runtime: "manual" });
+  // Legacy fixture for kickoff steps and setup requests created on install.
+  ctx = await createLegacyWorkflowContext({}, { runtime: "manual" });
 });
 beforeEach(async () => {
   await ctx.reset();
@@ -41,9 +42,9 @@ const makeFunction = (name: string, slug: string) =>
   });
 
 /** An agent on a task of the function, inside a run, so the agent doors take its key. */
-async function anAgentOnATask(functionId: string | null, title = "Write the first card") {
+async function anAgentOnATask(functionId: string | null, title = "Write the first card", requireAcceptance = false) {
   const agent = (await hireAgent(ctx, companyId, { role: "general", name: "Writer" })) as { id: string; name: string; apiKey: { token: string } };
-  const task = (await createTask(ctx, companyId, { title, assignee: { kind: "agent", id: agent.id }, ...(functionId ? { businessFunctionId: functionId } : {}) })) as Task;
+  const task = (await createTask(ctx, companyId, { title, requireAcceptance, assignee: { kind: "agent", id: agent.id }, ...(functionId ? { businessFunctionId: functionId } : {}) })) as Task;
   const run = await startRun(ctx, companyId, agent.id, task.id);
   return { agent, task, key: boundAgent(agent.apiKey.token, run.id) };
 }
@@ -125,7 +126,7 @@ describe("waiting on you", () => {
     const fn = await makeFunction("Watch competitors", "watch-competitors");
     const { task, key } = await anAgentOnATask(fn.id);
     expect((await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Post the Zep card to the sales channel" }, key)).status).toBe(201);
-    const other = await anAgentOnATask(fn.id, "Write the second card");
+    const other = await anAgentOnATask(fn.id, "Write the second card", true);
     expect((await ctx.request("POST", `/api/v1/agents/me/tasks/${other.task.id}/request-review`, { summary: "The card is ready." }, other.key)).status).toBe(200);
 
     const questions = (await queue()).groups.find((g) => g.businessFunctionId === fn.id)?.questions ?? [];

@@ -22,6 +22,7 @@ export async function codexSignedIn(exec: Exec): Promise<boolean> {
 }
 
 interface Harness {
+  kind: "claude_local" | "codex_local";
   label: string;
   binary: string;
   install: readonly string[];
@@ -29,8 +30,8 @@ interface Harness {
   instanceKey?: string;
 }
 
-const CLAUDE: Harness = { label: "Claude Code", binary: "claude", instanceKey: "FLYWHEEL_CLAUDE_API_KEY", install: ["install", "-g", "@anthropic-ai/claude-code"] };
-const CODEX: Harness = { label: "Codex", binary: "codex", instanceKey: "CODEX_API_KEY", install: ["install", "-g", "@openai/codex"] };
+const CLAUDE: Harness = { kind: "claude_local", label: "Claude Code", binary: "claude", instanceKey: "FLYWHEEL_CLAUDE_API_KEY", install: ["install", "-g", "@anthropic-ai/claude-code"] };
+const CODEX: Harness = { kind: "codex_local", label: "Codex", binary: "codex", instanceKey: "CODEX_API_KEY", install: ["install", "-g", "@openai/codex"] };
 
 /** A way to pay for one harness. A subscription runs the vendor's own sign-in. A key is asked for and kept in the instance .env. */
 export type HarnessChoice = { id: string; label: string; harness: Harness } & ({ auth: "subscription"; signIn: readonly string[]; signedIn: (exec: Exec) => Promise<boolean> } | { auth: "api_key"; env: string });
@@ -45,6 +46,7 @@ export const HARNESS_CHOICES: readonly HarnessChoice[] = [
 
 export interface HarnessSetupDeps {
   exec: Exec;
+  configured?: (kind: Harness["kind"]) => void;
   /** Runs a command in this terminal, because a sign-in talks to the person. Answers the exit code. */
   runInTerminal: (file: string, args: readonly string[]) => Promise<number>;
   choose: (choices: readonly HarnessChoice[]) => Promise<readonly string[]>;
@@ -111,6 +113,7 @@ export async function setUpHarnesses(envFile: string, deps: HarnessSetupDeps): P
       }
       writeEnvValue(envFile, storedAs, key);
       deps.say(`Saved ${storedAs} in ${envFile}.`);
+      deps.configured?.(harness.kind);
       changed = true;
       continue;
     }
@@ -119,6 +122,7 @@ export async function setUpHarnesses(envFile: string, deps: HarnessSetupDeps): P
     if (alreadySignedIn || await choice.signedIn(deps.exec)) {
       if (harness.instanceKey) removeEnvValue(envFile, harness.instanceKey);
       deps.say(alreadySignedIn ? `${harness.label} is already signed in.` : `${harness.label} is signed in.`);
+      deps.configured?.(harness.kind);
       changed = true;
     } else {
       deps.say(`${harness.label} is not signed in. You can sign in from the web app.`);
@@ -151,4 +155,20 @@ export function terminalHarnessDeps(exec: Exec, say: (line: string) => void): Ha
       return p.isCancel(answer) ? null : answer;
     },
   };
+}
+
+/** Check the running server, which can have a different PATH and credentials from this shell. */
+export async function verifyHarnesses(port: number, expected: Iterable<string>, request: typeof fetch): Promise<void> {
+  const response = await request(`http://127.0.0.1:${port}/api/v1/instance/harnesses`, { redirect: "error", signal: AbortSignal.timeout(30000) });
+  if (!response.ok) throw new Error(`Could not check the running service's harnesses (HTTP ${response.status}).`);
+  const { items } = await response.json() as { items: { kind: string; status: string; adapter: boolean }[] };
+  const failures = [];
+  for (const kind of expected) {
+    const item = items.find((entry) => entry.kind === kind);
+    if (!item?.adapter || item.status !== "ready") {
+      const label = HARNESS_CHOICES.find((choice) => choice.harness.kind === kind)?.harness.label;
+      failures.push(`${label ?? kind} (${item?.status ?? "missing"})`);
+    }
+  }
+  if (failures.length) throw new Error(`Flywheel started, but its background service cannot use ${failures.join(", ")}. Check the service PATH and sign-in, then rerun flywheel onboard.`);
 }

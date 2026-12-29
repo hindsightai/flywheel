@@ -20,6 +20,7 @@ export function toMeasure(row: MeasureRow): Measure {
     companyId: row.companyId,
     businessFunctionId: row.businessFunctionId,
     key: row.key,
+    better: row.better,
     name: row.name,
     unit: row.unit,
     source: row.source,
@@ -305,5 +306,19 @@ export async function updateKpiTarget(
 ): Promise<KpiRow> {
   const [row] = await db.update(kpis).set({ ...set, updatedAt: new Date() }).where(eq(kpis.id, id)).returning();
   if (!row) throw new Error("update of kpis returned no row");
+  return row;
+}
+
+/** A new key alone cannot distinguish a correction from a second whole-period total. */
+export async function currentAgentTotal(db: Executor, companyId: string, measureId: string, date: string, currency: string | null) {
+  const [row] = await db.select({ key: facts.observationKey, revision: facts.revision }).from(facts).where(and(
+    eq(facts.companyId, companyId), eq(facts.measureId, measureId), eq(facts.source, "agent"),
+    eq(facts.effectiveDate, date), currency ? eq(facts.currency, currency) : isNull(facts.currency),
+    isNull(facts.workProductId), isNull(facts.sourceSubjectId), isNotNull(facts.observationKey),
+    sql`${facts.dimensions} = '{}'::jsonb`,
+    sql`not exists (select 1 from ${facts} newer
+      where newer.company_id = ${facts.companyId} and newer.measure_id = ${facts.measureId}
+        and newer.observation_key = ${facts.observationKey} and newer.revision > ${facts.revision})`,
+  )).orderBy(desc(facts.createdAt)).limit(1);
   return row;
 }

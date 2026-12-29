@@ -104,6 +104,8 @@ it("replays an observation's original response across replacement and final deli
   expect(results[0]).toEqual(results[1]);
   expect(results[0]).toMatchObject({ completed: true });
   expect(await (await post(first)).json()).toEqual(initial);
+  expect((await post({ ...stable, idempotencyKey: "new-after-close" })).status).toBe(403);
+  expect((await post({ ...stable, note: "different payload" })).status).toBe(409);
   const [wp] = await ctx.db.select().from(workProducts).where(eq(workProducts.id, id));
   expect(wp).toMatchObject({ closedAt: expect.any(Date), finalPolicyId: policy.policyId });
   expect(await ctx.db.select().from(workProductEvidence).where(eq(workProductEvidence.workProductId, id))).toHaveLength(3);

@@ -537,7 +537,15 @@ describe("what each entry gives its lead in place of a plan", () => {
 
   it("gives the lead of a team from nothing no such skill", () => {
     expect(START_FROM_NOTHING.knowledge).toBeNull();
+    expect(leadCharter(START_FROM_NOTHING.key)).toContain("only when its input exists");
     expect(leadCharter(START_FROM_NOTHING.key)).not.toContain("What is normal in this work.");
+  });
+
+  it("keeps the evidence and revision boundary in the shared lead charter", () => {
+    const charter = leadCharter(START_FROM_NOTHING.key);
+    expect(charter).toContain("A before-and-after comparison alone");
+    expect(charter).toContain("keep the approved version intact");
+    expect(charter).toContain("Record verified readings before writing the recap");
   });
 
   it("refuses an entry whose knowledge is a skill the lead does not hold", () => {
@@ -609,8 +617,14 @@ describe("the watch-competitors entry agrees with itself", () => {
     expect(charterOf("writer")).not.toMatch(/each version/i);
   });
 
-  it("tells the Analyst to send back a card that does not say where we lose", () => {
-    expect(charterOf("analyst")).toContain("Send back any card that does not say where we lose.");
+  it("leaves the delivery commitment to the approved plan", () => {
+    expect(charterOf("analyst")).toContain("from the pace of the plan");
+    expect(charterOf("analyst")).not.toContain("reach a seller the same week");
+  });
+  it("requires candid comparison without forcing a particular finding", () => {
+    expect(charterOf("analyst")).toContain("Write where we lose as plainly as where we win.");
+    expect(charterOf("analyst")).toContain("Send back any claim about a competitor that we cannot source");
+    expect(charterOf("analyst")).not.toContain("Send back any card that does not say where we lose.");
   });
 
   it("asks the weekly review for nothing it cannot read", () => {

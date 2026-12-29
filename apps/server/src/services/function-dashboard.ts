@@ -1,15 +1,22 @@
+import { originSql, deliveryCandidate } from "../repos/assignment-origin";
+import { outsideDeliveryRecords } from "../repos/assignment-review";
+import { assignmentResult } from "../repos/task-results";
+import { reviewedDecisions, readState } from "./assignment-delivery";
+import { findPendingWakeForTask } from "../repos/wakes";
 import { openWorkSql } from "../repos/work-outcomes";
-import { and, asc, eq, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import {
   agents,
   deliverableTypes,
   documents,
   documentRevisions,
   functionPathSteps,
+  inboxSubjects,
   requestThreadSources,
   routineRuns,
   routines,
   taskActivity,
+  taskReadStates,
   tasks,
   workProductActivity,
   workProducts,
@@ -32,7 +39,27 @@ import { readingOfRequest } from "./waiting";
  * A product's creation can reserve its place on the schedule. Its first processing event counts instead.
  */
 async function firstExecution(db: Executor, fn: BusinessFunctionRow): Promise<FunctionDashboardLifecycle["startedWork"]> {
-  if (!fn.planAcceptedAt) return null;
+  if (!fn.planAcceptedAt) {
+    // A direct assignment can deliver approved work without commissioning a plan.
+    const [first] = await db.execute<{ id: string; at: string }>(sql`
+      select w.id, w.created_at as at from flywheel.work_products w
+      join flywheel.deliverable_types t on t.id = w.type_id
+      where w.company_id = ${fn.companyId} and w.business_function_id = ${fn.id}
+        and (t.completed_by = 'internal_assignment' or exists (
+          select 1 from flywheel.work_product_internal_releases ir where ir.work_product_id = w.id))
+      order by w.created_at, w.id limit 1
+    `);
+    if (first) return { kind: "work_product", id: first.id, at: new Date(first.at).toISOString() };
+    // A reviewed setup can start a service without creating a library item.
+    if (!fn.optionalPlanning) return null;
+    const [setup] = await db.select({ id: tasks.id, at: tasks.completedAt }).from(tasks)
+      .innerJoin(taskActivity, and(eq(taskActivity.taskId, tasks.id), eq(taskActivity.companyId, fn.companyId),
+        eq(taskActivity.kind, "created"), eq(originSql, "commissioned")))
+      .where(and(eq(tasks.companyId, fn.companyId), eq(tasks.businessFunctionId, fn.id),
+        eq(tasks.status, "done"), isNotNull(tasks.completedAt)))
+      .orderBy(asc(tasks.completedAt), asc(tasks.id)).limit(1);
+    return setup?.at ? { kind: "task", id: setup.id, at: setup.at.toISOString() } : null;
+  }
   const accepted = fn.planAcceptedAt.toISOString();
   const rows = await db.execute<{ kind: "task" | "work_product"; id: string; at: string }>(sql`
     with products as (
@@ -155,8 +182,10 @@ export async function readDashboardLifecycle(db: Executor, companyId: string, id
       .orderBy(functionPathSteps.openedAt, functionPathSteps.id),
   ]);
   const steps = stepsOf.get(id) ?? [];
-  const currentTaskId =
+  const candidateTaskId =
     steps.find((step) => step.status === "open" && step.taskId)?.taskId ?? recorded.find((row) => row.status === "open")?.id ?? planTaskId;
+  // The lead can still be finishing setup on the planning task after approval.
+  const currentTaskId = fn.planAcceptedAt && candidateTaskId === planTaskId ? null : candidateTaskId;
   const [lead] = leadId
     ? await db
         .select({ id: agents.id, name: agents.name })
@@ -171,8 +200,14 @@ export async function readDashboardLifecycle(db: Executor, companyId: string, id
     : [];
   const [doc] = fn.pipelineId
     ? await db
-        .select({ id: documents.id })
+        .select({ id: documents.id, opening: sql<string | null>`left(${documentRevisions.body}, 1500)` })
         .from(documents)
+        .leftJoin(documentRevisions, and(
+          eq(documentRevisions.companyId, companyId),
+          eq(documentRevisions.documentId, documents.id),
+          eq(documentRevisions.id, documents.currentRevisionId),
+          fn.planAcceptedRevisionId ? eq(documentRevisions.id, fn.planAcceptedRevisionId) : sql`false`,
+        ))
         .where(
           and(
             eq(documents.companyId, companyId),
@@ -183,7 +218,20 @@ export async function readDashboardLifecycle(db: Executor, companyId: string, id
           ),
         )
     : [];
-  const evidenceTasks = [...new Set([...recorded.map((row) => row.id), ...(planTaskId ? [planTaskId] : [])])];
+  // A person can give the lead work directly before a plan exists. Keep the
+  // result reachable after completion. Never replace an existing setup path.
+  const [assignment] = lead && !startedWork && !doc && !fn.planAcceptedAt && !candidateTaskId && !steps.length && !recorded.length
+    ? await db.select({ id: tasks.id, identifier: tasks.identifier, title: tasks.title, status: tasks.status, brief: sql<string | null>`left(${tasks.description}, 500)` }).from(tasks)
+        .where(and(scopedTask, eq(tasks.fromPerson, true), eq(tasks.createdByKind, "user"),
+          eq(tasks.assigneeId, lead.id), isNull(tasks.conversationAgentId), isNull(tasks.parentTaskId),
+          isNull(tasks.workProductId), isNull(tasks.setupSlotKey)))
+        .orderBy(asc(tasks.createdAt), asc(tasks.id)).limit(1)
+    : [];
+  // Show the approved opening only during handoff. Never present a newer draft as approved.
+  const excerpt = !startedWork && !currentTask && !pending.requests.length && fn.planAcceptedAt
+    ? doc?.opening?.replace(/^#+[ \t]+.*$/gm, "").trim().split(/\n\s*\n/)[0]?.trim()
+    : undefined;
+  const evidenceTasks = [...new Set([...(assignment ? [assignment.id] : []), ...recorded.map((row) => row.id), ...(planTaskId ? [planTaskId] : [])])];
   const findings = evidenceTasks.length
     ? await db
         .select({ documentId: documents.id, title: documents.title, taskIdentifier: tasks.identifier })
@@ -203,8 +251,10 @@ export async function readDashboardLifecycle(db: Executor, companyId: string, id
             eq(documents.companyId, companyId),
             scopedTask,
             inArray(tasks.id, evidenceTasks),
+            outsideDeliveryRecords,
             ne(documents.key, PLAN_DOCUMENT.key),
             ne(documents.key, ANSWERS_DOCUMENT.key),
+            assignment ? ne(documents.key, "output-manifest") : undefined,
           ),
         )
         .orderBy(documents.createdAt, documents.id)
@@ -229,9 +279,63 @@ export async function readDashboardLifecycle(db: Executor, companyId: string, id
         .where(and(eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.businessFunctionId, id), eq(deliverableTypes.isDeliverable, true)))
         .limit(2);
   const approval = pending.approvalTask;
+  const pendingLead = !startedWork && lead && currentTask
+    ? await findPendingWakeForTask(db, companyId, lead.id, currentTask.id, { dueBy: new Date() })
+    : null;
+  // Only the recipient can open this private conversation. A decision takes priority.
+  const [welcome] = viewer && lead && !startedWork && !doc && !fn.planAcceptedAt && !pending.requests.length
+    ? await db.select({ id: inboxSubjects.taskId }).from(inboxSubjects)
+        .innerJoin(tasks, and(eq(tasks.id, inboxSubjects.taskId), eq(tasks.companyId, companyId), eq(tasks.conversationAgentId, lead.id)))
+        .leftJoin(taskReadStates, and(eq(taskReadStates.taskId, tasks.id), eq(taskReadStates.userId, viewer.userId)))
+        .where(and(eq(inboxSubjects.companyId, companyId), eq(inboxSubjects.userId, viewer.userId),
+          eq(inboxSubjects.origin, id), isNull(taskReadStates.lastReadAt)))
+        .limit(1)
+    : [];
+  const [active] = await db.select({ task: tasks, origin: originSql }).from(tasks).innerJoin(taskActivity, and(
+    eq(taskActivity.companyId, companyId), eq(taskActivity.taskId, tasks.id), eq(taskActivity.kind, "created"),
+    deliveryCandidate))
+    .where(and(scopedTask, ne(tasks.status, "done"), ne(tasks.status, "cancelled")))
+    .orderBy(asc(tasks.createdAt), asc(tasks.id)).limit(1);
+  let delivery: FunctionDashboardLifecycle["delivery"];
+  if (active?.origin === "invalid") {
+    delivery = { identifier: active.task.identifier, title: active.task.title, phase: "blocked", outputs: [] };
+  } else if (active) {
+    const { task } = active;
+    const { inventory: { items, spec }, phase, followUp } = await readState(db, task);
+    // Setup may have no products of its own. Show the visible children's work,
+    // without changing the parent's dependency or concealing a human gate.
+    const children = await db.select({ status: tasks.status, id: workProducts.id, title: workProducts.title })
+      .from(tasks).leftJoin(workProducts, and(eq(workProducts.companyId, companyId),
+        eq(workProducts.businessFunctionId, id), eq(workProducts.createdByTaskId, tasks.id),
+        isNull(workProducts.stopReason), assignmentResult))
+      .where(and(scopedTask, eq(tasks.parentTaskId, task.id), isNull(tasks.conversationAgentId), ne(tasks.status, "cancelled")))
+      .orderBy(asc(workProducts.createdAt), asc(workProducts.id));
+    const progressing = task.blockedReasonCode === "dependency" && children.some(c => c.status === "in_progress");
+    delivery = {
+      identifier: task.identifier, title: task.title,
+      ...(followUp && followUp.userId===viewer?.userId && {followUpThread:followUp.thread===task.id ? null : followUp.thread}),
+      phase: phase === "missingDisposition" ? phase : task.status === "blocked" ? (progressing ? "working" : "blocked") :
+        phase ?? (task.status === "todo" ? "queued" : "working"),
+      outputs: [
+        ...(spec?.outputs ?? []).map(({ key, title }) => ({
+          key, title, workProductId: items.find(i => i.key === key && !i.stopped)?.workProductId ?? null,
+        })),
+        ...items.filter(i => !i.stopped && !spec?.outputs.some(o => o.key === i.key))
+          .map(({key,title,workProductId}) => ({key,title,workProductId})),
+        ...children.flatMap(c => c.id && c.title && !items.some(i => !i.stopped && i.workProductId === c.id) ? [{ key: c.id, title: c.title, workProductId: c.id }] : []),
+      ],
+    };
+  }
+  const [reviewedDecision] = (await reviewedDecisions(db, companyId, { functionId: id })).values();
   return {
+    ...(reviewedDecision && { reviewedDecision }),
+    ...(delivery && {delivery}),
     businessFunctionId: id,
     phase: startedWork ? "ongoing" : "kickoff",
+    ...(!startedWork && fn.planAcceptedAt && planTaskId ? { setupTaskId: planTaskId } : {}),
+    ...(assignment && !welcome && { assignment }),
+    ...(welcome && { introductionTaskId: welcome.id }),
+    ...(pendingLead && { leadQueued: true as const }),
     startedWork,
     lead: lead ?? null,
     currentTask: currentTask ?? null,
@@ -239,10 +343,11 @@ export async function readDashboardLifecycle(db: Executor, companyId: string, id
     findings,
     firstDelivery: nextItem?.title ?? (declared.length === 1 ? declared[0]!.label : null),
     plan: {
+      ...(excerpt && { excerpt }),
       documentId: doc?.id ?? null,
       taskIdentifier: approval,
       acceptedAt: fn.planAcceptedAt?.toISOString() ?? null,
-      status: fn.planAcceptedAt ? "accepted" : approval ? "awaiting_approval" : doc ? "draft" : "preparing",
+      status: fn.optionalPlanning ? "optional" : fn.planAcceptedAt ? "accepted" : approval ? "awaiting_approval" : doc ? "draft" : "preparing",
     },
     requests: pending.requests,
   };

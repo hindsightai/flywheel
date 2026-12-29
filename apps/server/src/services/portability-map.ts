@@ -267,7 +267,10 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   /** A source-instance review receipt stays with its local task and bank delivery queue. */
   work_product_commissions: "runtime",
   work_product_lookback_history: "runtime",
+  work_product_internal_releases: "runtime",
   work_product_lookbacks: "runtime",
+  task_results: "runtime",
+  work_product_revision_sources: "runtime",
   work_product_memory_banks: "runtime",
   work_product_memory_cases: "runtime",
   /** What a work product went through. It travels with the work product. */

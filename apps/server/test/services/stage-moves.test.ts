@@ -1,5 +1,5 @@
 import { and, desc, eq } from "drizzle-orm";
-import { agentWakeupRequests, agents as agentsTable, businessFunctions, deliverableTypes, facts, functionMilestones, goals, hypotheses, measures, newId, pipelineStages, resultCheckMeasures, runs, skills as skillsTable, tasks as tasksTable, workProducts } from "@hindsightai/db";
+import { workProductLookbacks, agentWakeupRequests, agents as agentsTable, businessFunctions, deliverableTypes, facts, functionMilestones, goals, hypotheses, measures, newId, pipelineStages, resultCheckMeasures, runs, skills as skillsTable, tasks as tasksTable, workProducts } from "@hindsightai/db";
 import { MeasureDefine, TaskPatch } from "@hindsightai/shared";
 import { FIRST_TASK, hireAgent } from "../support/fixtures";
 import { expectFactLines } from "../support/fact-lines";
@@ -19,6 +19,20 @@ beforeEach(() => ({ ctx, companyId, writer, editor, functionId, articleTypeId, t
 const { by, stagesFor, articleStages, anArticle, moveTo, moveOn, tasksOf, activityOf, doneWithNoNextTask, done, aWrittenTask, wakesOf, taskActivityOf, commentsOf } = t;
 
 describe("entering a stage starts its task", () => {
+  it("hands a filed assignment to the next stage owner without also waking the filer", async () => {
+    const stages = await articleStages();
+    const lead = await hireAgent(ctx, companyId, { name: "Producer", title: "Producer" });
+    const { workProduct, openedTask } = await anArticle();
+    await ctx.db.update(tasksTable).set({ createdByKind: "agent", createdById: lead.id }).where(eq(tasksTable.id, openedTask!.id));
+    const next = await aWrittenTask(workProduct.id, stages.get("review")!, editor.id);
+    const res = await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${openedTask!.id}`, { status: "done" });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect((await wakesOf(next.id)).map(w => w.agentId)).toEqual([editor.id]);
+    const extra = await ctx.db.select().from(agentWakeupRequests).where(and(
+      eq(agentWakeupRequests.agentId, lead.id), eq(agentWakeupRequests.reason, "children_completed")));
+    expect(extra).toHaveLength(0);
+  });
+
   it("puts a new work product in the first stage and opens the stage owner's task", async () => {
     const stages = await articleStages();
     const { workProduct, openedTask } = await anArticle();
@@ -637,7 +651,9 @@ describe("the result check", () => {
   /** The article goes through Draft and Review to Published. */
   async function sendOut(workProductId: string, firstTaskId: string) {
     const review = (await done(firstTaskId))!.openedTask!;
-    return (await done(review.id))!.workProduct;
+    const published = (await done(review.id))!.workProduct;
+    expect(published.id).toBe(workProductId);
+    return published;
   }
 
   it("schedules publication reads from the confirmed publication and dates the first milestone by observation", async () => {
@@ -672,6 +688,7 @@ describe("the result check", () => {
       }
       expect((await resultChecksOf(workProduct.id)).map(check => check.startsAt?.getTime())).toEqual([publishedAt.getTime() + 72 * HOUR_MS]);
       const [first] = await ctx.db.select().from(functionMilestones).where(and(eq(functionMilestones.businessFunctionId, functionId), eq(functionMilestones.key, "first_published")));
+      expect(await ctx.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.workProductId, workProduct.id))).toHaveLength(1);
       expect(first?.reachedAt).toEqual(publishedAt);
       expect(first?.detail.workProductId).toBe(workProduct.id);
     }
@@ -685,6 +702,7 @@ describe("the result check", () => {
     const { workProduct, openedTask } = await anArticle("Long page");
     await ctx.db.update(workProducts).set({ createdByTaskId: taskId }).where(eq(workProducts.id, workProduct.id));
     const out = await sendOut(workProduct.id, openedTask!.id);
+    expect(await ctx.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.workProductId, workProduct.id))).toHaveLength(1);
     const checks = await resultChecksOf(workProduct.id);
     expect(checks).toHaveLength(1);
     const [check] = checks;
@@ -972,4 +990,18 @@ describe("the task of the next stage after a send-back and a move", () => {
     const moved = await agentMove(workProduct.id, "review");
     expect(moved.openedTask?.id).toBe(written.id);
   });
+});
+
+it.each([false, true])("resumes the next stage coordinator once and records every cause (dependency %s)", async (dependency) => {
+  const stages = await articleStages();
+  const { workProduct, openedTask } = await anArticle();
+  const next = await aWrittenTask(workProduct.id, stages.get("review")!, editor.id);
+  await ctx.services.tasks.patch(companyId, openedTask!.id, { parentTaskId: next.id }, by());
+  if (dependency) await ctx.services.tasks.addRelation(companyId, openedTask!.id, { kind: "blocks", relatedTaskId: next.id }, by());
+  const res = await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${openedTask!.id}`, { status: "done" });
+  expect(res.status, await res.clone().text()).toBe(200);
+  expect(await wakesOf(next.id)).toHaveLength(1);
+  expect((await taskActivityOf(next.id)).map(a => a.data)).toContainEqual(expect.objectContaining({
+    childTaskId: openedTask!.id, reasons: dependency ? ["stage", "dependency", "children_completed"] : ["stage", "children_completed"],
+  }));
 });

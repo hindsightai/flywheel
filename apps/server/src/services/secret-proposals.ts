@@ -1,3 +1,4 @@
+import { authorizeMutation } from "../auth/run-authority";
 import { and, eq } from "drizzle-orm";
 import { newId, toolConnections, type Database, type Executor } from "@hindsightai/db";
 import type { Actor, CompanySecretProposal, CompanySecretProposalApprove, CompanySecretProposalCreate, SecretProposalStatus } from "@hindsightai/shared";
@@ -110,6 +111,7 @@ export function createSecretProposalService(deps: SecretProposalDeps) {
       if (await repo.findPendingByKey(db, companyId, p.agentId, input.key)) throw new ConflictError("You have already asked for that key and the boss has not answered yet", { key: input.key });
       const connection = input.kind === "binding" && input.targetConnectionId ? await requireConnection(db, companyId, input.targetConnectionId) : null;
       return db.transaction(async (tx) => {
+        await authorizeMutation(tx, p, { companyId, taskIds: [input.taskId], standing: true });
         const row = await repo.insertProposal(tx, {
           id: newId(),
           companyId,

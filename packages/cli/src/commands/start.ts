@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Command } from "commander";
 import pc from "picocolors";
+import { accessLink, readAccessToken } from "./access-token";
 import { childEnv, databaseUrl, hindsightUrl, isManaged, readConfig, shownUrl, WEB_HOSTNAME, webUrl, writeConfig, type HindsightLlmProvider, type InstanceConfig, type ManagedConfig } from "../config";
 import { ensureHindsight } from "../hindsight";
 import { currentPaths, type InstancePaths } from "../home";
@@ -12,6 +13,7 @@ import { migrateAndSeed } from "../migrate";
 import { readPid } from "../pid";
 import { realExec } from "../exec";
 import { checkForRelease, scheduleReleaseChecks } from "../release-check";
+import { postgresFailure } from "../postgres-start";
 import { Pg0Cluster } from "../pg0";
 import { EmbeddedCluster, takeShutdownSignals } from "../postgres";
 import { Supervisor, type ChildSpec } from "../supervisor";
@@ -130,8 +132,19 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
 
   try {
     if (config.database.mode === "embedded") {
-      cluster = config.database.engine === "pg0" ? new Pg0Cluster(paths, config.database.port) : new EmbeddedCluster({ dataDir: paths.postgres, port: config.database.port, log: (l) => logs.write("postgres", l) });
-      const { initialised } = await cluster.start();
+      // embedded-postgres sends stderr to its callback, then rejects without a reason on early exit.
+      let startupOutput: string | null = "";
+      const log = (line: string) => {
+        if (startupOutput !== null) startupOutput = (startupOutput + line + "\n").slice(-4096);
+        logs.write("postgres", line);
+      };
+      cluster = config.database.engine === "pg0"
+        ? new Pg0Cluster(paths, config.database.port)
+        : new EmbeddedCluster({ dataDir: paths.postgres, port: config.database.port, log });
+      const { initialised } = await cluster.start().catch((cause: unknown) => {
+        throw postgresFailure(paths, cause, startupOutput ?? "");
+      });
+      startupOutput = null;
       say(initialised ? `postgres initialised at ${paths.postgres}` : `postgres started on :${config.database.port}`);
     }
     const migrated = await migrateAndSeed(databaseUrl(config));
@@ -198,6 +211,9 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
     }
     writeFileSync(paths.stateFile, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), webUrl: shownUrl(config), apiUrl: `http://127.0.0.1:${config.server.port}`, hindsightUrl: hindsightUrl(config), children: sup.status() }, null, 2));
     say(`ready: ${pc.cyan(shownUrl(config))}`);
+    // The link goes to the terminal only. A service writes `say` to its log, and the log must not hold the token.
+    const token = readAccessToken(paths);
+    if (token && !options.foreground) console.log(`Open Flywheel with this link: ${pc.cyan(accessLink(config, token))}`);
     // The built package asks the registry for a new version once a day. The workspace has no release to compare.
     if (!fromWorkspace) {
       stopReleaseChecks = scheduleReleaseChecks(async () => checkForRelease(paths, readConfig(paths) ?? config, realExec), {

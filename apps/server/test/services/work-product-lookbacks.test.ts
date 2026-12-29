@@ -318,7 +318,7 @@ it("recovers the delegated review, its failed write, the workaround and the assi
   await enable();
   const stages = await t.articleStages();
   const { openedTask, workProduct } = await t.anArticle("Honey");
-  const task = { companyId: t.companyId, businessFunctionId: t.functionId };
+  const task = { assigneeKind: "agent" as const, assigneeId: t.editor.id, companyId: t.companyId, businessFunctionId: t.functionId };
   const [review, unrelated, privateTask] = await t.ctx.db.insert(tasks).values([
     { ...task, id: newId(), identifier: "REV-1", title: "Independent review", parentTaskId: openedTask!.id,
       description: "Check the script independently and return the verdict to the editor." },
@@ -364,7 +364,7 @@ it("recovers the delegated review, its failed write, the workaround and the assi
   const [type] = await t.ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.id, t.articleTypeId));
   const saved = await t.ctx.db.transaction(tx => t.ctx.services.documents.upsertWithin(tx, t.companyId, {
     ownerKind: "pipeline", ownerId: type!.pipelineId!, key: "review-notes", title: "Review notes", body: "Draft 4 needs a source for line 7.",
-  }, { kind: "agent", id: t.editor.id }, { taskId: review!.id }));
+  }, { kind: "agent", id: t.editor.id, runId: reviewRun.id }, { taskId: review!.id }));
   const later = await t.aWrittenTask(workProduct.id, stages.get("review")!, t.writer.id);
   await t.ctx.db.update(tasks).set({ description: "Copy the prior review: append the next verdict to Review notes." }).where(eq(tasks.id, later.id));
   await stop(workProduct.id);

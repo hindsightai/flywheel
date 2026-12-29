@@ -44,7 +44,10 @@ export async function leadOfInstall(ctx: TestContext, companyId: string, made: S
   await ctx.db.insert(agentApiKeys).values({ id: newId(), companyId, agentId: lead, name: "run", purpose: "run", keyPrefix: generated.prefix, keyHash: generated.hash, claims: ["*"] });
   const run = await startRun(ctx, companyId, lead, planTask!.id);
   const auth = boundAgent(generated.token, run.id);
-  const writePlan = (body: string, reason = "Fitted to the person's answers.") => ctx.request("POST", "/api/v1/agents/me/plan", { businessFunctionId: made.businessFunctionId, body, reason }, auth);
+  const writePlan = async (body: string, reason = "Fitted to the person's answers.") => {
+    const plan = (await ctx.services.documents.list(companyId, "pipeline", made.pipelineId!)).find(d => d.key === "plan");
+    return ctx.request("POST", "/api/v1/agents/me/plan", { businessFunctionId: made.businessFunctionId, body, reason, baseRevisionId: plan?.currentRevisionId ?? null }, auth);
+  };
   const requestApproval = () => ctx.request("POST", "/api/v1/agents/me/plan/approval", { businessFunctionId: made.businessFunctionId }, auth);
   const hire = (body: Record<string, unknown>) => ctx.request("POST", "/api/v1/agents/me/hires", body, auth);
   // The install writes no plan. This is the plan the lead writes in these tests.

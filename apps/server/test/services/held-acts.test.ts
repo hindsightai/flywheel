@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { actSamples, agents, businessFunctions, newId, routines, rules, taskInteractions, tasks, teams } from "@hindsightai/db";
+import { actSamples, agents, businessFunctions, newId, routines, rules, taskActivity, taskInteractions, tasks, teams } from "@hindsightai/db";
 import { defaultTeamName, ORGANIZATION_GUARDRAILS, PACING_DEFAULTS, pacingOf, STANDARD_GUARDRAILS, WATCH_COMPETITORS, type ActKind } from "@hindsightai/shared";
 import { rowLocked } from "../support/locks";
 import { ONLY_THE_TEAM_LEAD_ADDS } from "../../src/services/held-acts";
@@ -69,6 +69,14 @@ describe("cancel_task", () => {
     expect(await taskRow(taskId)).toMatchObject({ status: "cancelled", resolution: "The page was merged into another one." });
   });
 
+  it("holds concurrent submissions of the same cancel only once", async () => {
+    await guardrail("cancel_task");
+    const taskId = await aTaskBy(person());
+    const responses = await Promise.all([cancel(lead, taskId), cancel(lead, taskId)]);
+    for (const response of responses) expect(response.status, await response.clone().text()).toBe(202);
+    expect(await requestsFor("cancel_task")).toHaveLength(1);
+  });
+
   it("under the guardrail the lead's cancel waits for the boss, quotes the rule, and a yes cancels the task", async () => {
     const rule = await guardrail("cancel_task");
     const taskId = await aTaskBy(person());
@@ -84,7 +92,7 @@ describe("cancel_task", () => {
 
     // A second ask finds the request that waits.
     expect((await cancel(lead, taskId)).status).toBe(202);
-    expect(await requestsFor("cancel_task")).toHaveLength(1);
+    expect(await requestsFor("cancel_task")).toEqual([request]);
 
     expect((await ctx.request("POST", `${base()}/interactions/${request!.id}/accept`, {})).status).toBe(200);
     expect(await taskRow(taskId)).toMatchObject({ status: "cancelled", resolution: "The page was merged into another one." });
@@ -378,6 +386,16 @@ describe("retire_agent", () => {
     expect(res.status).toBe(403);
     expect((await res.json()).error.message).toBe("This agent leads a team or a function. Name another lead first, then retire it.");
     expect(await agentRow(writer.id)).toMatchObject({ status: "active" });
+  });
+
+  it("asks the lead to finish or cancel protected work before retirement", async () => {
+    await ofFunction(writer.id);
+    const id = await aTaskBy(person(), writer.id);
+    await ctx.db.update(taskActivity).set({ data: { directAssignment: true, assignmentMode: "delivery-v1" } })
+      .where(eq(taskActivity.taskId, id));
+    const response = await retire(lead, writer.id);
+    expect(response.status).toBe(409);
+    expect((await response.json()).error.message).toMatch(/finish or cancel.*Write the old page/i);
   });
 
   it("refuses at the ask while the agent holds open tasks or routines, and names them", async () => {

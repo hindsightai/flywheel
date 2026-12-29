@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { realExec, type Exec } from "./exec";
 import { isPortFree as isPortFreeOnHost } from "./ports";
 
@@ -105,6 +105,17 @@ function writeIfChanged(file: string, content: string): boolean {
   return true;
 }
 
+/** npm can create its bin directory after the login shell built PATH. Keep it through installation. */
+export async function harnessPath(exec: Exec, env: NodeJS.ProcessEnv = process.env): Promise<string> {
+  if (process.platform === "win32") return env.PATH ?? "";
+  const result = await exec("npm", ["prefix", "-g"], { timeoutMs: 5000 });
+  const prefix = result.stdout.trim();
+  const dirs = new Set((env.PATH ?? "").split(":").filter(Boolean));
+  if (result.code === 0 && isAbsolute(prefix) && !/[:\r\n]/.test(prefix)) dirs.add(join(prefix, "bin"));
+  if (env.HOME) dirs.add(join(env.HOME, ".local", "bin"));
+  return [...dirs].join(":");
+}
+
 /**
  * PATH for the service: the user's current PATH (so `claude`, `codex`, `uv` resolve as in their shell) plus the
  * standard directories. Entries are resolved to their real path and deduplicated, which replaces transient per-shell
@@ -142,12 +153,12 @@ export class LaunchdManager {
     this.domain = `gui/${input.uid ?? process.getuid?.() ?? 501}`;
     this.exec = input.exec ?? realExec;
   }
-  render(): string {
-    return renderLaunchdPlist({ instanceId: this.input.instanceId, cli: this.input.cli, home: this.input.flywheelHome, path: servicePath(), logDir: this.input.logDir });
+  render(path = servicePath()): string {
+    return renderLaunchdPlist({ instanceId: this.input.instanceId, cli: this.input.cli, home: this.input.flywheelHome, path, logDir: this.input.logDir });
   }
   async install(o: { startNow: boolean; startOnLogin: boolean }): Promise<{ changed: boolean }> {
     mkdirSync(this.input.logDir, { recursive: true, mode: 0o700 });
-    const changed = writeIfChanged(this.definitionPath, this.render());
+    const changed = writeIfChanged(this.definitionPath, this.render(servicePath({ PATH: await harnessPath(this.exec) })));
     if (changed) await this.exec("launchctl", ["bootout", `${this.domain}/${this.name}`]);
     await this.exec("launchctl", [o.startOnLogin ? "enable" : "disable", `${this.domain}/${this.name}`]);
     if (o.startNow) {
@@ -200,12 +211,12 @@ export class SystemdManager {
     this.definitionPath = join(input.userHome, ".config", "systemd", "user", this.name);
     this.exec = input.exec ?? realExec;
   }
-  render(): string {
-    return renderSystemdUnit({ instanceId: this.input.instanceId, cli: this.input.cli, home: this.input.flywheelHome, path: servicePath(), logDir: this.input.logDir });
+  render(path = servicePath()): string {
+    return renderSystemdUnit({ instanceId: this.input.instanceId, cli: this.input.cli, home: this.input.flywheelHome, path, logDir: this.input.logDir });
   }
   async install(o: { startNow: boolean; startOnLogin: boolean }): Promise<{ changed: boolean }> {
     mkdirSync(this.input.logDir, { recursive: true, mode: 0o700 });
-    const changed = writeIfChanged(this.definitionPath, this.render());
+    const changed = writeIfChanged(this.definitionPath, this.render(servicePath({ PATH: await harnessPath(this.exec) })));
     if (changed) await this.exec("systemctl", ["--user", "daemon-reload"]);
     await this.exec("systemctl", ["--user", o.startOnLogin ? "enable" : "disable", this.name]);
     if (o.startNow) await this.exec("systemctl", ["--user", changed ? "restart" : "start", this.name]);

@@ -3,12 +3,13 @@ import { agents, agentApiKeys, agentWakeupRequests, taskInteractions, functionPa
 import { type ConversationList, MeasureDefine, WATCH_COMPETITORS } from "@hindsightai/shared";
 import { generateAgentKey } from "../../src/auth/agent-keys";
 import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, finishRun, hireAgent, startRun } from "../support/fixtures";
-import { createTestContext, type TestContext } from "../support/harness";
+import { createLegacyWorkflowContext, type TestContext } from "../support/harness";
 import { settleSetup } from "../support/setup-requests";
 
 let ctx: TestContext;
 let companyId: string;
-beforeAll(async () => { ctx = await createTestContext(); });
+// Legacy fixture for plan documents, roles and acceptance.
+beforeAll(async () => { ctx = await createLegacyWorkflowContext(); });
 beforeEach(async () => { await ctx.reset(); companyId = (await createCompany(ctx)).id; });
 afterAll(() => ctx.close());
 const boss = () => ({ kind: "user" as const, id: ctx.operator.id });
@@ -38,7 +39,7 @@ async function prepare(catalog: boolean, revise = false) {
   const planRun = await startRun(ctx, companyId, leadId, taskId);
   await finishRun(ctx, planRun.id, { outcome: "advanced" });
   await ctx.db.update(tasks).set({ status: "in_progress" }).where(eq(tasks.id, taskId));
-  const feedback = await createTask(ctx, companyId, { title: "Revise the goal", businessFunctionId: functionId });
+  const feedback = await createTask(ctx, companyId, { title: "Revise the goal", businessFunctionId: functionId, assignee: { kind: "agent", id: leadId } });
   const feedbackRun = await startRun(ctx, companyId, leadId, feedback.id);
   const key = generateAgentKey();
   await ctx.db.insert(agentApiKeys).values({ id: newId(), companyId, agentId: leadId, name: "run", purpose: "run", keyPrefix: key.prefix, keyHash: key.hash, claims: ["*"] });

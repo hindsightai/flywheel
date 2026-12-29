@@ -10,8 +10,8 @@ import { graphOf, typeOf } from "../../src/services/stage-graph";
 import { PLAN_TASK_TITLE } from "../../src/services/setup";
 import { ROUTINE_WAITS_FOR_PILOT } from "../../src/services/routines";
 import { factOf } from "../../src/services/triggered-tasks";
-import { writeTestDeliverable, shownRevision, asAgent, boundAgent, createCompany, hireAgent, startRun } from "../support/fixtures";
-import { createTestContext, type TestContext } from "../support/harness";
+import { writeTestDeliverable, shownRevision, asAgent, boundAgent, createCompany, hireAgent, startRun, createTask, startPrincipal } from "../support/fixtures";
+import { createLegacyWorkflowContext, type TestContext } from "../support/harness";
 import { withEntry } from "../support/held-start";
 
 /**
@@ -24,7 +24,8 @@ let ctx: TestContext;
 let companyId: string;
 
 beforeAll(async () => {
-  ctx = await createTestContext({}, { databaseSuffix: "getting_started" });
+  // Legacy fixture for kickoff steps and setup requests created on install.
+  ctx = await createLegacyWorkflowContext({}, { databaseSuffix: "getting_started" });
 }, 120_000);
 beforeEach(async () => {
   await ctx.reset();
@@ -268,7 +269,7 @@ describe("the getting-started steps of a function", () => {
       await finish((await stepRows(made)).plan!.taskId!);
       const first = (await stepRows(made))["first-card"]!.taskId!;
       const lead = await leadOf(made);
-      const result = await ctx.services.heldActs.cancelTask({ companyId, agentId: lead, runId: null } as never, first, { reason: "The boss wants one pilot." });
+      const result = await ctx.services.heldActs.cancelTask(await startPrincipal(ctx, companyId, lead, first), first, { reason: "The boss wants one pilot." });
       expect(result).toMatchObject({ held: false, request: null });
       expect((await taskOf(first)).status).toBe("cancelled");
       expect((await stepRows(made))["first-card"]!.status).toBe("done");
@@ -500,7 +501,9 @@ describe("the getting-started steps of a function", () => {
         expect(early.status).toBe(400);
         expect(await early.text()).toContain("The function has no open getting-started step called first-card.");
         await atTheFirstCard(made);
-        const asked = await questionsFor(await leadOn(made, discovery), discovery, "first-card");
+        const other = await createTask(ctx, companyId, {title:"Check prerequisites", businessFunctionId:made.businessFunctionId,
+          assignee:{kind:"agent", id:await leadOf(made)}});
+        const asked = await questionsFor(await leadOn(made, other.id), other.id, "first-card");
         expect(asked.status).toBe(400);
         expect(await asked.text()).toContain("Ask for the checkpoint of first-card on the open task of that step.");
         expect((await stepRows(made))["first-card"]!.checkpointInteractionId).toBeNull();

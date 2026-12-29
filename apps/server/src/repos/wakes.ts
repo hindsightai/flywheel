@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, not, or, sql } from "drizzle-orm";
-import { agentWakeupRequests, tasks, type Executor } from "@hindsightai/db";
+import { agentWakeupRequests, taskInteractions, tasks, type Executor } from "@hindsightai/db";
 import type { WakeupRequest } from "@hindsightai/shared";
 import { toActor } from "../db/actors";
 import { outsideAgentCapacityWait } from "./tasks";
@@ -75,7 +75,7 @@ const bookedAfter = (now: Date) => and(eq(agentWakeupRequests.reason, "scheduled
  *
  * `dueBy` leaves out a wake the agent booked for a time after it. A wake folded into that one would wait for its time.
  */
-export async function findPendingWakeForTask(db: Executor, companyId: string, agentId: string, taskId: string, options: { lock?: boolean; dueBy?: Date } = {}): Promise<WakeRow | null> {
+export async function findPendingWakeForTask(db: Executor, companyId: string, agentId: string, taskId: string, options: { lock?: boolean; dueBy?: Date; coverage?: { reason: WakeRow["reason"]; fresh: boolean } } = {}): Promise<WakeRow | null> {
   const query = db
     .select()
     .from(agentWakeupRequests)
@@ -84,7 +84,10 @@ export async function findPendingWakeForTask(db: Executor, companyId: string, ag
         eq(agentWakeupRequests.companyId, companyId),
         eq(agentWakeupRequests.agentId, agentId),
         eq(agentWakeupRequests.taskId, taskId),
-        eq(agentWakeupRequests.status, "pending"),
+        options.coverage ? inArray(agentWakeupRequests.status, ["pending","deferred"]) : eq(agentWakeupRequests.status, "pending"),
+        options.coverage ? isNull(agentWakeupRequests.notBefore) : undefined,
+        options.coverage ? eq(agentWakeupRequests.reason, options.coverage.reason) : undefined,
+        options.coverage?.fresh ? sql`${agentWakeupRequests.payload} @> '{"forceFreshSession":true}'::jsonb` : undefined,
         options.dueBy ? not(bookedAfter(options.dueBy)!) : undefined,
       ),
     )
@@ -224,4 +227,23 @@ export async function hasBudgetParkedWakes(db: Executor, companyId: string): Pro
     )
     .limit(1);
   return rows.length > 0;
+}
+
+/** A feedback run may itself deliver the requested revision before its fallback wake runs.
+ * Only retire that exact handoff. Coalesced wakes may carry other work. */
+export async function reviewAlreadyReturned(db: Executor, wake: Pick<WakeRow, "companyId" | "agentId" | "taskId" | "reason" | "coalescedCount" | "payload">): Promise<boolean> {
+  const { sentBack, requestThreadReplies } = wake.payload;
+  if (wake.reason !== "commented" || wake.coalescedCount || !wake.taskId ||
+    !sentBack || typeof sentBack !== "object" || !("interactionId" in sentBack) || typeof sentBack.interactionId !== "string" ||
+    !Array.isArray(requestThreadReplies) || requestThreadReplies.length !== 1) return false;
+  const [reply] = requestThreadReplies;
+  if (reply?.intent !== "request_changes" || reply.ownerAgentId !== wake.agentId ||
+    !reply.threadId || !reply.attemptId || !reply.messageId) return false;
+  const receipt = { threadId: reply.threadId, attemptId: reply.attemptId, ownerMessageId: reply.messageId };
+  const [returned] = await db.select({ id: taskInteractions.id }).from(taskInteractions).where(and(
+    eq(taskInteractions.companyId, wake.companyId), eq(taskInteractions.taskId, wake.taskId),
+    eq(taskInteractions.requestedByAgentId, wake.agentId), eq(taskInteractions.id, sentBack.interactionId),
+    sql`${taskInteractions.payload}->'returnedFromReviewHandoff' = ${JSON.stringify(receipt)}::jsonb`,
+  ));
+  return !!returned;
 }

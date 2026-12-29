@@ -2,13 +2,14 @@ import { and, eq, isNull } from "drizzle-orm";
 import { businessFunctions, functionPathSteps, newId, routineRuns, routineTriggers, tasks } from "@hindsightai/db";
 import { RoutineCreate, type RoutineRun } from "@hindsightai/shared";
 import { createCompany } from "../support/fixtures";
-import { createTestContext, type TestContext } from "../support/harness";
+import { createLegacyWorkflowContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
 let companyId: string;
 beforeAll(async () => {
   // Its own database: a pick holds the company row lock across one long transaction.
-  ctx = await createTestContext({}, { databaseSuffix: "routine_policy" });
+  // Legacy fixture for channel metrics, roles and scheduled tasks from the original package.
+  ctx = await createLegacyWorkflowContext({}, { databaseSuffix: "routine_policy" });
 }, 120_000);
 beforeEach(async () => {
   await ctx.reset();

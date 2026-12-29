@@ -1,21 +1,27 @@
+import { authorizeMutation } from "../auth/run-authority";
+import { planNotice, replaceSystemAttempt } from "./request-thread-notices";
 import { amendedBaseline, assertAmendmentSource } from "../repos/owner-decision-baselines";
 import { nextStageOf } from "./stage-graph";
-import { findRevisionById } from "../repos/documents";
-import { bodyDigest, ownerReviewView, assertShownFields, selectedSections } from "./owner-review-view";
-import { mailRecipient } from "../repos/mail-recipient";
-import { requireIndependentReviewTask } from "./product-review-scope";
+import { findFunctionForUpdate } from "../repos/business-functions";
+import { findRevisionById, lockDocument } from "../repos/documents";
+import { bodyDigest, assertShownFields, selectedSections } from "./owner-review-view";
+import { alias } from "drizzle-orm/pg-core";
+import { taskComments } from "@hindsightai/db";
+import { mergeMarks } from "../repos/runs";
+import { lte, notExists } from "drizzle-orm";
+import { resolveDecision, resolveGovernedDecision, currentReviewPresentation, type GovernedDecision, type DecisionRequest } from "./decision-policy";
 import { assertDeliveryMaterial, deliveryScopeForProduct } from "./delivery-scope";
 import { findWorkProduct } from "../repos/work-products";
 import { unverifiedLegacyHandoff } from "../repos/unverified-handoffs";
-import { assertFeedbackRevision, approvalDocument, discoverDocumentReview, pinApprovalSubject, submitDocumentReview, type SubmittedDocumentReview } from "./document-review";
+import { assertFeedbackRevision, approvalDocument, discoverDocumentReview, submitDocumentReview, type SubmittedDocumentReview } from "./document-review";
 import type { DocumentReviewSubmit } from "@hindsightai/shared";
 import type { RequestThreadActor } from "../repos/request-threads";
-import { requireAttachable, taskReviewDocuments } from "./attached-documents";
 import { refreshApprovalWorkMemoryWithin } from "./work-product-memory";
 import { isDeepStrictEqual } from "node:util";
-import { documents, artifacts, newId, tasks, teams, taskInteractions, requestDecisionDeliveries, requestThreadSources, requestThreads, requestThreadCommands, requestThreadAttempts, requestThreadMessages, pipelineStages, workProducts, type Database, type Executor, type Tx } from "@hindsightai/db";
+import { documents, artifacts, newId, taskInteractions, requestDecisionDeliveries, requestThreadSources, requestThreads, requestThreadCommands, requestThreadAttempts, requestThreadMessages, workProducts, type Database, type Executor, type Tx } from "@hindsightai/db";
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import type {
+  DecisionResult,
   ApprovedMaterial,
   AnswerOutcome,
   Actor,
@@ -32,7 +38,7 @@ import type {
   TaskInteractionList,
   RequestMessageDraft,
 } from "@hindsightai/shared";
-import { reviewDecisionLabel, WORK_PRODUCT_DELIVERABLE_KEY, InteractionRespond as RespondInput, QuestionsPayload, SYSTEM_ACTOR, TAKES_A_CHANGE, interactionHoldsTask } from "@hindsightai/shared";
+import { detailBeforeRule, reviewDecisionLabel, reviewDestination, InteractionRespond as RespondInput, QuestionsPayload, SYSTEM_ACTOR, TAKES_A_CHANGE, interactionHoldsTask } from "@hindsightai/shared";
 import { retryOnLockConflict } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -45,7 +51,7 @@ import * as repo from "../repos/interactions";
 import { countActivityOfKind, insertActivity } from "../repos/task-activity";
 import { listOpenBlockersForTask } from "../repos/task-relations";
 import { findTask, lockTask } from "../repos/tasks";
-import { reviewGate, existingReviewThread, moveReviewToReworker, recordReadyReview, recordReviewHandoff, reviewForThread, reviewForInteraction, settleReview, withdrawObsoleteDeliveryReviews } from "../repos/request-reviews";
+import { acceptanceTurn, reviewGate, existingReviewThread, moveReviewToReworker, recordReadyReview, recordReviewHandoff, reviewForInteraction, settleReview, withdrawObsoleteDeliveryReviews } from "../repos/request-reviews";
 import { deliverableReviewEvidence, currentDeliverableRevisionOfTask } from "../repos/work-product-reads";
 import type { AccessRequestRow } from "../repos/access-requests";
 import type { ApprovalDecision, RequestEffectsSeam } from "./approval-effects";
@@ -54,6 +60,7 @@ import type { GovernanceBlockers } from "./governance-blockers";
 import { declineUndecidedGoalsWithin } from "./goals";
 import type { PlanHook } from "./outcome-loop";
 import { countDecisionWithin } from "./rule-holds";
+import { checkOptionalAsk } from "./north-stars";
 import { sentences } from "./sentences";
 import type { TaskService } from "./tasks";
 import type { WakeService } from "./wakes";
@@ -61,7 +68,7 @@ import { answerOutcomeOf } from "./answer-outcome";
 import type { RecordAnswer } from "./answers-document";
 import type { NoteRouter } from "./feedback-router";
 import { assertChangedFile, assertSignOffMediaWithin, assertVersionMediaWithin } from "./version-media";
-import { amendmentConversation, fingerprint, authorPendingNotice, resolveRequestOwner, interactionRequestActions, priorAuthoredRequest, publishAuthoredRequest } from "./request-thread-authorship";
+import { fingerprint, authorPendingNotice, resolveRequestOwner, interactionRequestActions, priorAuthoredRequest, publishAuthoredRequest } from "./request-thread-authorship";
 import { assertRequestFilesWithin, fileIdsOfRequest } from "./request-files";
 
 export interface InteractionServiceDeps {
@@ -74,7 +81,7 @@ export interface InteractionServiceDeps {
    * `createWithin` and not `create`: the suggested tasks the operator ticked must commit with the accept. A held
    * tool call or hire gets a task of its own, and its decision closes that task with `doneWithin` or `cancelWithin`.
    */
-  tasks: Pick<TaskService, "createWithin" | "doneWithin" | "cancelWithin" | "unblockStatus" | "reworkWithin" | "reworkerOf" | "sendBackWithin">;
+  tasks: Pick<TaskService, "patch" | "addCommentInTx" | "createWithin" | "doneWithin" | "cancelWithin" | "unblockStatus" | "reworkWithin" | "reworkerOf" | "sendBackWithin">;
   governance: GovernanceBlockers;
   /**
    * Part 3: an answer to a setup request closes its task and may start the function. The setup service is built
@@ -103,15 +110,11 @@ export interface HeldCallSeam {
 }
 
 /** What the server writes to open an `approve` request. */
-export type ApproveRequestInput = ApprovePayload;
+export type ApproveRequestInput = Pick<ApprovePayload, "title" | "decisionScope" | "amendment" | "independentPurpose" |
+  "decisionKey" | "detail" | "subject" | "attachments">;
 
 /** Part 3: work on the transaction of an agent's request, before it is written and after. A throw in either undoes the request. */
-export interface RequestHooks {
-  draft?: RequestMessageDraft | undefined;
-  checkpoint?: string | undefined;
-  replacesAttemptId?: string | undefined;
-  command?: { kind: "review"; summary: string };
-  validateScope?: (tx: Executor) => Promise<void>;
+export interface RequestHooks extends DecisionRequest {
   before?: (tx: Executor) => Promise<void>;
   after?: (tx: Tx, made: TaskInteraction) => Promise<void>;
 }
@@ -387,9 +390,15 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     } else if (row.kind === "approve" && (approval || status === "rejected")) {
       const revision = review ? ` (revision ${review.reviewerRevisionNumber})` : attempt.review ? ` (revision ${attempt.review.revisionNumber})` : "";
       const subject = attempt.review?.title || row.title;
-      const effect = attempt.review?.authorizationLabel;
-      body = `${approval ? "Approved" : "Declined"} ${subject}${revision}.`;
-      if (effect && approval && !/^Approve revision \d+$/.test(effect)) body += `\n${effect}`;
+      const terms = (row.payload as ApprovePayload).subject;
+      const decision = approval ? "approved" : "declined";
+      body = terms?.kind === "plan" ? `Plan ${decision} (revision ${terms.revisionNumber}).`
+        : terms?.kind === "north_star" ? `North Star ${decision}.`
+        : `${approval ? "Approved" : "Declined"} ${subject}${revision}.`;
+      const action = (row.payload as ApprovePayload).effect;
+      if (action?.kind === "send_out" && action.scope?.operation === "manual_handoff") {
+        body = `${approval ? "Approved" : "Declined"} ${subject}${revision} for manual delivery.`;
+      }
     } else if (row.kind === "approve" && status === "change_requested") {
       body = review ? `Requested revision of ${row.title} (revision ${review.reviewerRevisionNumber}).` : note;
     } else if (row.kind === "confirmation" || row.kind === "checkbox_confirmation") {
@@ -534,35 +543,13 @@ export function createInteractionService(deps: InteractionServiceDeps) {
   }
 
   /**
-   * A request that finishes or sends out a work product names the version of the deliverable it shows: the newest one.
-   * A yes then approves that version and no other (MYORGA-818).
-   */
-  async function withShownRevision(tx: Executor, companyId: string, payload: ApproveRequestInput): Promise<ApproveRequestInput> {
-    const effect = payload.effect;
-    if (effect?.kind !== "complete_task" && effect?.kind !== "send_out") return payload;
-    const current = await currentDeliverableRevisionOfTask(tx, companyId, effect.taskId, { lock: true });
-    if (!current) return payload;
-    if (effect.kind === "send_out") {
-      const work = await findWorkProduct(tx, companyId, current.workProductId);
-      const scope = work && await deliveryScopeForProduct(tx, work);
-      if (scope && work) {
-        if (scope.blocker) throw new ConflictError(scope.blocker, { actor: scope.actor });
-        await assertDeliveryMaterial(tx, work, current.revisionId, scope);
-        return { ...payload, revisionId: current.revisionId, effect: { ...effect, scope } };
-      }
-    }
-    return { ...payload, revisionId: current.revisionId };
-  }
-
-  /**
    * Part 3, Task 3.14: open an `approve` request on a task, on the caller's transaction.
    *
    * The server makes every one: a rule hold, an agent's own request, a held tool call, a held hire. The payload
    * carries what a yes does. The request is pending from now, and the overdue sweep counts from `pendingSince`.
    */
-  async function requestApprovalWithin(tx: Executor, companyId: string, taskId: string, input: ApproveRequestInput, requestedBy: Actor | null, runId: string | null = null): Promise<TaskInteraction> {
+  async function requestApprovalWithin(tx: Executor, companyId: string, taskId: string, input: ApprovePayload, requestedBy: Actor | null, runId: string | null = null): Promise<TaskInteraction> {
     if (!(await findTask(tx, companyId, taskId))) throw new NotFoundError("Task not found", { taskId });
-    input = await withShownRevision(tx, companyId, input);
     const row = await repo.insertInteraction(tx, {
       id: newId(),
       companyId,
@@ -588,14 +575,12 @@ export function createInteractionService(deps: InteractionServiceDeps) {
    * The next try is the change made. The request is pending again, and the wait counts again from now. A
    * request that is not sent back is left as it is.
    */
-  async function reopenWithin(tx: Executor, companyId: string, id: string, changes: { title?: string; payload?: ApprovePayload } = {}): Promise<TaskInteraction> {
+  async function reopenWithin(tx: Executor, companyId: string, id: string, changes: { title: string; payload: ApprovePayload }): Promise<TaskInteraction> {
     const row = await repo.lockInteraction(tx, companyId, id);
     if (!row) throw new NotFoundError("Interaction not found", { interactionId: id });
     if (row.status !== "change_requested") return repo.toTaskInteraction(row);
     // The person sent back one version. Asking again needs a new file, or a version that says sameFile (MYORGA-801).
     await assertChangedFile(tx, companyId, row.taskId);
-    const shown = await withShownRevision(tx, companyId, (changes.payload ?? row.payload) as unknown as ApprovePayload);
-    changes = { ...changes, payload: shown as ApprovePayload };
     const updated = (await repo.updateInteraction(tx, id, {
       status: "pending",
       pendingSince: new Date(),
@@ -603,8 +588,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       resolvedByKind: null,
       resolvedById: null,
       resolvedAt: null,
-      ...(changes.title !== undefined ? { title: changes.title } : {}),
-      ...(changes.payload !== undefined ? { payload: changes.payload as unknown as Record<string, unknown> } : {}),
+      ...changes,
     }))!;
     await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: null, actorId: null, kind: "approval_requested", data: { interactionId: id, title: updated.title, again: true } });
     await deps.governance.recompute(tx, companyId, row.taskId);
@@ -624,21 +608,43 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     else if (outcome !== "failed") await deps.tasks.doneWithin(tx, row.companyId, row.taskId, by.kind === "system" && note ? note : "The boss approved it.", by);
   }
 
-  /**
-   * Task 3.16: a request with no task of its own (a held tool call, a held hire) gets one, on the caller's
-   * transaction. The task names the act. The decision closes it. `runId` is the run that asked: the decision wakes
-   * the agent on the task of that run.
-   */
-  /** Writes the words of a request that still waits, on the caller's transaction. Its wait does not start again. */
-  async function refreshApprovalWithin(tx: Executor, companyId: string, id: string, payload: ApprovePayload): Promise<void> {
-    const row = await repo.lockInteraction(tx, companyId, id);
-    if (row?.status === "pending") await repo.updateInteraction(tx, id, { title: payload.title, payload: (await withShownRevision(tx, companyId, payload)) as unknown as Record<string, unknown> }, "pending");
+  async function refreshApprovalWithin(tx: Executor, id: string, payload: ApprovePayload) {
+    const updated = await repo.updateInteraction(tx, id, { title: payload.title, payload }, "pending");
+    if (!updated) throw new ConflictError("This decision is no longer open.");
+    return repo.toTaskInteraction(updated);
   }
 
-  async function requestOnNewTaskWithin(tx: Executor, companyId: string, task: { title: string; description: string; businessFunctionId: string | null }, input: ApproveRequestInput, requestedBy: Actor, runId: string | null): Promise<TaskInteraction> {
-    const args: TaskCreateArgs = { title: task.title, description: task.description, status: "todo", priority: 0, assignee: null, parentTaskId: null, dueDate: null, businessFunctionId: task.businessFunctionId };
-    const made = await deps.tasks.createWithin(tx, companyId, args, requestedBy);
-    return requestApprovalWithin(tx, companyId, made.id, { ...input, closesTask: true }, requestedBy, runId);
+  async function governWithin(tx: Executor, companyId: string, request: GovernedDecision) {
+    const decision = await resolveGovernedDecision(tx, companyId, request);
+    if (decision.kind === "reuse") return { kind: decision.kind, interaction: repo.toTaskInteraction(decision.row) };
+    const { payload } = decision;
+    if (decision.kind !== "request") {
+      const interaction = decision.kind === "reopen"
+        ? await reopenWithin(tx, companyId, decision.row.id, { title: payload.title, payload })
+        : await refreshApprovalWithin(tx, decision.row.id, payload);
+      // A release is presented with the revision and destination by the review publisher.
+      if (request.kind !== "release" && decision.kind !== "refresh") {
+        const source = { kind: "interaction", id: interaction.id };
+        const thread = await findRequestThreadBySource(tx, companyId, source);
+        if (thread) {
+          const revision = payload.effect?.kind === "accept_plan" && await findRevisionById(tx, companyId, payload.effect.revisionId);
+          const star = payload.subject?.kind === "north_star" && payload.subject.proposed;
+          const body = star ? [star.statement, star.body, star.measures.map(measure => measure.name).join(", ")].filter(Boolean).join("\n\n")
+            : (revision ? planNotice(payload, revision.summary) : detailBeforeRule(payload.detail)) ?? payload.detail ?? payload.title;
+          await replaceSystemAttempt(tx as Tx, thread, { source, subject: interaction.title, body, actions: interactionRequestActions(interaction) });
+        }
+      }
+      return { kind: decision.kind, interaction };
+    }
+    let taskId = "taskId" in request ? request.taskId : request.priorTaskId;
+    if (!taskId) {
+      if (!("businessFunctionId" in request) || !request.actor) throw new ConflictError("The held operation has no assignment.");
+      const args: TaskCreateArgs = { title: payload.title, description: payload.detail ?? "", status: "todo",
+        priority: 0, assignee: null, parentTaskId: null, dueDate: null, businessFunctionId: request.businessFunctionId };
+      taskId = (await deps.tasks.createWithin(tx, companyId, args, request.actor)).id;
+    }
+    const interaction = await requestApprovalWithin(tx, companyId, taskId, payload, request.actor, request.runId);
+    return { kind: decision.kind, interaction };
   }
 
   /**
@@ -726,11 +732,15 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     // write the request again before the lock below. Then the read is dropped, and the act reads what it needs itself.
     const prepared = scope
       ? (JSON.stringify(held) === JSON.stringify(scope.preparation?.effect) ? scope.preparation?.prepared ?? null : null)
-      : next === "approved" && held && deps.effects.prepareBeforeDecision ? await deps.effects.prepareBeforeDecision(companyId, held) : null;
+      : next === "approved" && held && deps.effects.prepareBeforeDecision ? await deps.effects.prepareBeforeDecision(held) : null;
     let after: { row: repo.InteractionRow; round: number } | null = null;
     // Part C5b: work the act left for after the commit. A new team gets its bank, and so does the team of an install.
     let afterAct: (() => Promise<void>) | null = null;
     const decideWithin = async (tx: Tx) => {
+      // Older installs can have one approval per originating task. Lock all of them in
+      // the same order before taking the function lock, even when two owners click at once.
+      const planRequests = held?.kind === "accept_plan" && next === "approved"
+        ? await repo.lockOpenPlanRequests(tx, companyId, held.businessFunctionId) : [];
       const row = await repo.lockInteraction(tx, companyId, id);
       if (!row) throw new NotFoundError("Interaction not found", { interactionId: id });
       if (options.onlyIfPending && row.status !== "pending") return null;
@@ -738,6 +748,15 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       if (row.status === "change_requested" && row.result?.documentReview) throw new ConflictError("This review was already submitted. Wait for the next review request.");
       const payload = row.payload as unknown as ApprovePayload;
       const attempt = scope?.feedbackHandoff ? undefined : await assertRequestAttemptOpenForSource(tx, companyId, { kind: "interaction", id }, by.kind === "user" ? options.shownAttemptId ?? null : undefined);
+      if (payload.effect?.kind === "accept_plan" && next === "approved") {
+        const effect = payload.effect;
+        const fn = await findFunctionForUpdate(tx, companyId, effect.businessFunctionId);
+        const doc = await lockDocument(tx, companyId, effect.documentId);
+        if (!fn || fn.planAcceptedAt || row.status !== "pending" || doc?.currentRevisionId !== effect.revisionId ||
+            (options.shownRevision && options.shownRevision !== effect.revisionId)) {
+          throw new ConflictError("The plan changed or was already accepted. Review the current plan.", { code: "plan_changed" });
+        }
+      }
       /*
        * MYORGA-818: a person approves the version of the deliverable they saw. A newer version can arrive while the
        * card is open. The document row stays locked to the commit, so no version lands between this check and the yes.
@@ -792,6 +811,15 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         resolvedByKind: by.kind, resolvedById: by.id, resolvedAt: new Date(), result: { effectState: "done" },
       } : {}) });
       const settled = await deps.effects.settleRequestWithin(tx, companyId, { id, effect: payload.effect ?? null, ruleId: payload.ruleId ?? null, action: actionOf(payload), note: note || null, prepared: JSON.stringify(payload.effect) === JSON.stringify(held) ? prepared : null }, next, by);
+      if (settled.effectState === "done") {
+        for (const sibling of planRequests) {
+          if (sibling.id === id) continue;
+          await repo.updateInteraction(tx, sibling.id, { status: "withdrawn", resolvedAt: new Date(), resolvedByKind: null,
+            resolvedById: null, delivery: "not_applicable", result: { withdrawalMessage: "This plan was already accepted." } });
+          await closeRequestAttemptForSource(tx, companyId, { kind: "interaction", id: sibling.id }, "superseded", "replaced");
+          await deps.governance.recompute(tx, companyId, sibling.taskId);
+        }
+      }
       if (scope?.documentReview && next === "approved" && settled.effectState === "failed") throw new ConflictError(settled.effectError ?? "The approval could not be applied.");
       if (review) {
         await settleReview(tx, companyId, id, next === "revision_requested" ? "revising"
@@ -918,16 +946,6 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     return { ...repo.toTaskInteraction(row), requestThreadId: prior.threadId };
   }
 
-  async function currentReviewPresentation(tx: Executor, companyId: string, workProductId: string, revisionId: string, assetId: string | null) {
-    await findWorkProduct(tx, companyId, workProductId, { lock: true });
-    const [stage] = await tx.select({ title: workProducts.title, fields: workProducts.fields, review: pipelineStages.review }).from(workProducts)
-      .leftJoin(pipelineStages, eq(pipelineStages.id, workProducts.stageId))
-      .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, workProductId)));
-    const revision = stage?.review?.ownerView?.primary === "selection" && stage.review.ownerView.headings.length
-      ? await findRevisionById(tx, companyId, revisionId) : null;
-    return { stage, ownerView: ownerReviewView(stage?.review, assetId, stage?.fields ?? {}, revision?.body ?? "") };
-  }
-
   async function publishInteraction(tx: Executor, companyId: string, agentId: string, made: TaskInteraction, draft: RequestMessageDraft | undefined, input: unknown, systemNotice = false) {
     if (!draft || made.status !== "pending") return made;
     const effect = made.kind === "approve" ? (made.payload as ApprovePayload).effect : null;
@@ -958,7 +976,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     const nextStage = evidence && effectKind === "send_out" && !scope && !stage?.review?.authorizationLabel
       ? await nextStageOf(tx, { companyId, id: made.taskId, workProductId: evidence.workProductId }) : null;
     const review = evidence && ownerView && (effectKind === "complete_task" || effectKind === "send_out")
-      ? { ...evidence, ownerView, effectKind, ...(stage?.review?.decisionScope && { decisionScope: stage.review.decisionScope }), ...(stage?.title ? { title: stage.title } : {}), ...(stage?.review ? { material: stage.review.material } : {}), authorizationLabel: operationLabel ?? stage?.review?.authorizationLabel ?? (nextStage ? `Approve for ${nextStage.name}` : "Approve this version"), previewUrl: draft.previewUrl ?? null } : undefined;
+      ? { ...evidence, ownerView, effectKind, ...(stage?.review?.decisionScope && { decisionScope: stage.review.decisionScope }), ...(stage?.title ? { title: stage.title } : {}), ...(stage?.review ? { material: stage.review.material } : {}), authorizationLabel: operationLabel ?? stage?.review?.authorizationLabel ?? (nextStage ? `Approve and move to ${nextStage.name}` : "Approve this version"), previewUrl: draft.previewUrl ?? null } : undefined;
     const ids = fileIdsOfRequest(made.payload);
     const attachments = ids.length ? await tx.select({ id: artifacts.assetId }).from(artifacts)
       .where(and(eq(artifacts.companyId, companyId), inArray(artifacts.id, ids))) : [];
@@ -967,7 +985,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     const decision = approvalPayload.checkpoint ?? approvalPayload.decisionKey;
     const existingThreadId = review ? await existingReviewThread(tx, companyId, review.workProductId, made.taskId, review.effectKind, decision) : undefined;
     const label = reviewDecisionLabel(approvalPayload);
-    const subject = systemNotice && scope && label ? `${label} · ${stage?.title} · ${scope.destination} (${scope.account})`
+    const subject = systemNotice && scope && label ? [label, review?.title ?? stage?.title ?? draft.subject, reviewDestination(scope)].filter(Boolean).join(" · ")
       : null;
     if (approvalPayload.amendment) {
       if (!draft.threadId) throw new ConflictError("Propose the amendment in the accepted decision's thread.");
@@ -1017,192 +1035,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     return { ...result, ...receipt };
   }
 
-  async function unpublishedTaskApproval(tx: Tx, companyId: string, taskId: string, agentId: string, input: ApprovePayload) {
-    if (input.independentPurpose || input.reviewScope || input.amendment) return null;
-    const [latest, another] = await repo.unpublishedTaskApprovals(tx, companyId, taskId, agentId, input.checkpoint ?? null, input.subject);
-    if (another) throw new ConflictError("Several older approvals share this task. Supply an independent purpose.");
-    return latest?.row ?? null;
-  }
-
-  async function authoredApproval(tx: Tx, companyId: string, agentId: string, taskId: string, runId: string | null,
-    input: ApprovePayload, draft: RequestMessageDraft, hooks: RequestHooks, command: unknown) {
-    if (hooks.checkpoint) input = { ...input, checkpoint: hooks.checkpoint };
-    await lockCompany(tx, companyId);
-    const [task] = await tx.select({ recipient: mailRecipient, privateAgent: tasks.conversationAgentId }).from(tasks)
-      .where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId)));
-    const owner = await findAgent(tx, companyId, agentId);
-    if (!task || !owner || owner.status !== "active" || (task.privateAgent && task.privateAgent !== agentId)) throw new NotFoundError("Source task not found");
-    const slotOf = (payload: ApprovePayload) => [taskId, owner.teamId, task.recipient, payload.checkpoint,
-      payload.reviewScope?.kind === "task_artifact" ? payload.reviewScope.artifactId : null,
-      payload.independentPurpose].join(":");
-    const slot = slotOf(input);
-    const amendment = input.amendment;
-    if (amendment && !draft.threadId) throw new ConflictError("Propose the amendment in the accepted decision's conversation.");
-    const amendmentThread = amendment && draft.threadId ? await amendmentConversation(tx,
-      { companyId, agentId, taskId }, draft.threadId, amendment.baselineId) : null;
-    const binding = { kind: "task_decision", id: slot };
-    const bound = await findRequestThreadBySource(tx, companyId, binding);
-    const rows = await repo.authoredApprovals(tx, companyId, taskId, agentId);
-    const sender = input.initiatingAgentId ?? agentId;
-    const submissionHash = fingerprint({ draft, command });
-    const [delivered] = await tx.select().from(requestDecisionDeliveries).where(and(
-      eq(requestDecisionDeliveries.companyId, companyId), eq(requestDecisionDeliveries.deliveryKey, draft.deliveryKey)));
-    if (delivered) {
-      const prior = amendmentThread?.id === delivered.threadId
-        ? await repo.findInteraction(tx, companyId, delivered.interactionId)
-        : rows.find(({ row, threadId }) => threadId === delivered.threadId && row.id === delivered.interactionId)?.row;
-      if (!prior || sender !== delivered.agentId) throw new NotFoundError("Conversation not found");
-      if (delivered.fingerprint !== submissionHash) throw new ConflictError("Message delivery key already used");
-      return withReceipt(tx, companyId, { ...repo.toTaskInteraction(prior), requestThreadId: delivered.threadId,
-        ...(delivered.attemptId ? { requestAttemptId: delivered.attemptId } : {}),
-        disposition: prior.status === "pending" ? "already_pending" : "already_closed" });
-    }
-    const replay = await priorInteraction(tx, companyId, agentId, taskId, draft, command, input.initiatingAgentId);
-    if (replay) return replay;
-    async function record(result: TaskInteraction, coverEdit?: typeof requestDecisionDeliveries.$inferInsert.coverEdit) {
-      result = await withReceipt(tx, companyId, result);
-      if (result.requestThreadId) await tx.insert(requestDecisionDeliveries).values({
-        companyId, deliveryKey: draft.deliveryKey, agentId: sender, threadId: result.requestThreadId,
-        interactionId: result.id, attemptId: result.requestAttemptId ?? null, fingerprint: submissionHash, coverEdit: coverEdit ?? null,
-      });
-      return result;
-    }
-    if (amendment && amendmentThread) {
-      const previousMaterial = amendmentThread.baseline.material;
-      let replacement: ApprovedMaterial | undefined;
-      if (previousMaterial?.kind === "document") {
-        if (!draft.document) throw new ValidationError("Include the complete proposed document in draft.document for an exact-material amendment.");
-        replacement = { kind: "document", bodyDigest: bodyDigest(draft.document.body) };
-      } else if (previousMaterial?.kind === "asset") {
-        const files = fileIdsOfRequest(input);
-        if (files.length !== 1) throw new ValidationError("Attach the one proposed replacement file to this amendment.");
-        const [artifact] = await tx.select({ id: artifacts.id, assetId: artifacts.assetId }).from(artifacts)
-          .where(and(eq(artifacts.companyId, companyId), eq(artifacts.id, files[0]!)));
-        if (!artifact?.assetId) throw new ConflictError("The proposed replacement must be an available file.");
-        replacement = { kind: "asset", artifactId: artifact.id, assetId: artifact.assetId };
-      }
-      if (replacement) input = { ...input, amendmentMaterial: replacement };
-      const history = await tx.select({ row: taskInteractions, attempt: requestThreadAttempts }).from(requestThreadAttempts)
-        .innerJoin(taskInteractions, and(eq(taskInteractions.companyId, companyId), eq(requestThreadAttempts.sourceKind, "interaction"),
-          sql`${requestThreadAttempts.sourceId} = ${taskInteractions.id}::text`))
-        .innerJoin(requestThreadMessages, eq(requestThreadMessages.id, requestThreadAttempts.messageId))
-        .where(and(eq(requestThreadAttempts.threadId, amendmentThread.id),
-          sql`${taskInteractions.payload} #>> '{amendment,baselineId}' = ${amendment.baselineId}`))
-        .orderBy(desc(requestThreadMessages.sequence));
-      const previous = history.find(({ row }) => isDeepStrictEqual(row.payload.amendment, amendment) && isDeepStrictEqual(row.payload.amendmentMaterial, replacement));
-      if (previous && !draft.expectedOwnerMessageId) {
-        return record({ ...repo.toTaskInteraction(previous.row), requestThreadId: amendmentThread.id, requestAttemptId: previous.attempt.id,
-          disposition: previous.row.status === "pending" ? "already_pending" : "already_closed" });
-      }
-      const baseline = await assertAmendmentSource(tx, companyId, amendmentThread.id, amendment.baselineId);
-      amendedBaseline(baseline, amendment);
-      if (baseline.workProductId) {
-        const work = await findWorkProduct(tx, companyId, baseline.workProductId, { lock: true });
-        if (!work || work.closedAt || work.sentOutAt) throw new ConflictError("The work has already finished. Its historical decision cannot be amended.");
-      }
-      const open = await getOpenRequestAttempt(tx, amendmentThread.id);
-      if (open || hooks.replacesAttemptId) {
-        if (open?.id !== hooks.replacesAttemptId || !open?.sourceId || !history.some(item => item.attempt.id === open.id)) {
-          throw new ConflictError("Read the open amendment before replacing it.");
-        }
-        await closeRequestAttemptForSource(tx, companyId, { kind: "interaction", id: open.sourceId }, "superseded", "replaced");
-        await repo.updateInteraction(tx, open.sourceId, { status: "withdrawn", resolvedAt: new Date() }, "pending");
-      }
-      const made = await requestApprovalWithin(tx, companyId, taskId, input, { kind: "agent", id: agentId }, runId);
-      await hooks.after?.(tx, made);
-      const published = await publishInteraction(tx, companyId, agentId, made, draft, command);
-      const attempt = await getOpenRequestAttempt(tx, amendmentThread.id);
-      return record({ ...published, ...(attempt && { requestAttemptId: attempt.id }) });
-    }
-    const addressed = draft.threadId ? rows.find(({ threadId }) => threadId === draft.threadId) : undefined;
-    if (draft.threadId && !addressed) throw new NotFoundError("Conversation not found");
-    if (bound && draft.threadId && draft.threadId !== bound.id) throw new ConflictError("This decision belongs to another conversation");
-    const legacy = !bound && !addressed ? rows.filter(({ row }) => slotOf(row.payload as ApprovePayload) === slot) : [];
-    if (new Set(legacy.map(row => row.threadId)).size > 1) {
-      throw new ConflictError("Several existing decisions share this task. Name the conversation or supply an independent purpose.");
-    }
-    const existing = addressed ?? (bound ? rows.find(({ threadId }) => threadId === bound.id) : legacy[0]);
-    if (bound && !existing) throw new NotFoundError("Conversation not found");
-    if (existing && draft.expectedOwnerMessageId && draft.expectedAttemptId) {
-      const original = existing.row.payload as ApprovePayload;
-      if (!input.decisionScope) input = { ...input, decisionScope: original.decisionScope ?? (original.reviewedDocument ? "exact_material" : "direction") };
-      if (!original.subject || original.subject.kind === "unrenderable") {
-        const [attempt] = await tx.select({ messageId: requestThreadAttempts.messageId }).from(requestThreadAttempts)
-          .where(and(eq(requestThreadAttempts.threadId, existing.threadId), eq(requestThreadAttempts.id, draft.expectedAttemptId)));
-        if (attempt) input = { ...input, decisionTermsMessageId: original.decisionTermsMessageId ?? attempt.messageId };
-      }
-    }
-    if (existing && existing.row.payload.decisionKey && typeof existing.row.payload.decisionKey === "string") {
-      if (draft.expectedOwnerMessageId && input.decisionKey && input.decisionKey !== existing.row.payload.decisionKey) {
-        throw new ConflictError("Return the original decision key. A different decision needs its own request.", { code: "inapplicable_review_return", reason: "decision_key", threadId: draft.threadId, attemptId: draft.expectedAttemptId });
-      }
-      input = { ...input, decisionKey: existing.row.payload.decisionKey };
-    }
-    if (existing) {
-      const locked = await repo.lockInteraction(tx, companyId, existing.row.id);
-      if (!locked) throw new ConflictError("The approval no longer exists");
-      existing.row = locked;
-    }
-    const open = existing && await getOpenRequestAttempt(tx, existing.threadId);
-    if (hooks.replacesAttemptId && (!draft.threadId || open?.id !== hooks.replacesAttemptId || open.sourceId !== existing?.row.id || existing?.row.status !== "pending")) {
-      throw new ConflictError("The approval you are replacing is no longer open");
-    }
-    if (hooks.replacesAttemptId && existing && open) {
-      const previous = existing.row.payload as ApprovePayload;
-      const [message] = await tx.select().from(requestThreadMessages).where(eq(requestThreadMessages.id, open.messageId));
-      const structured = !!(input.subject || input.reviewedDocument || draft.document || input.attachments?.length);
-      const material = (v: ApprovePayload) => [v.subject, v.reviewedDocument, v.artifactRevisionId, v.attachments, v.reviewScope, v.decisionScope, v.amendment, v.detail];
-      if (bound && message && isDeepStrictEqual(material(previous), material(input)) &&
-          isDeepStrictEqual(message.sharedDocument, draft.document ?? null) && (structured || message.body === draft.body)) {
-        const coverEdit = { previousSubject: bound.subject, previousBody: message.body, subject: draft.subject, body: draft.body };
-        await tx.update(requestThreads).set({ subject: draft.subject }).where(eq(requestThreads.id, existing.threadId));
-        await tx.update(requestThreadMessages).set({ body: draft.body }).where(eq(requestThreadMessages.id, open.messageId));
-        return record({ ...repo.toTaskInteraction(existing.row), requestThreadId: existing.threadId, requestAttemptId: open.id,
-          disposition: "already_pending" }, coverEdit);
-      }
-    }
-    if (existing && !hooks.replacesAttemptId) {
-      if (existing.row.status === "pending" && open?.sourceId === existing.row.id) {
-        let interaction = repo.toTaskInteraction(existing.row);
-        if (!existing.row.payload.decisionKey && input.decisionKey) interaction = await repo.claimApprovalDecision(tx, interaction, slot, input.decisionKey);
-        return record({ ...interaction, requestThreadId: existing.threadId, requestAttemptId: open.id, disposition: "already_pending" });
-      }
-      const run = runId && existing.row.resolvedAt ? await findRun(tx, companyId, runId) : null;
-      const beforeAnswer = run && existing.row.resolvedAt && (run.startedAt ?? run.createdAt) < existing.row.resolvedAt;
-      if (existing.row.result?.handoffDisposition || existing.row.status === "accepted" || (beforeAnswer && !draft.expectedOwnerMessageId) || (!draft.threadId && existing.row.status !== "pending")) {
-        return record({ ...repo.toTaskInteraction(existing.row), requestThreadId: existing.threadId, disposition: "already_closed" });
-      }
-    }
-    if (hooks.replacesAttemptId && existing) {
-      // Preserve the original material in history. A stale approval click must see a closed source as well as a closed attempt.
-      await closeRequestAttemptForSource(tx, companyId, { kind: "interaction", id: existing.row.id }, "superseded", "replaced");
-      await repo.updateInteraction(tx, existing.row.id, { status: "withdrawn", resolvedAt: new Date() }, "pending");
-    }
-    const unpublished = !existing && await unpublishedTaskApproval(tx, companyId, taskId, agentId, input);
-    if (unpublished && unpublished.status !== "pending") {
-      return { ...repo.toTaskInteraction(unpublished), disposition: "already_closed" as const };
-    }
-    let made: TaskInteraction;
-    if (unpublished) {
-      await refreshApprovalWithin(tx, companyId, unpublished.id, input);
-      made = repo.toTaskInteraction((await repo.findInteraction(tx, companyId, unpublished.id))!);
-    } else if (existing?.row.status === "change_requested" && draft.threadId) {
-      made = await reopenWithin(tx, companyId, existing.row.id, { title: input.title, payload: input });
-    } else {
-      made = await requestApprovalWithin(tx, companyId, taskId, input, { kind: "agent", id: agentId }, runId);
-    }
-    const claimed = await repo.claimApprovalDecision(tx, made, slot, input.decisionKey);
-    await hooks.after?.(tx, claimed);
-    const published = await publishInteraction(tx, companyId, agentId, claimed, draft, command);
-    if (published.requestThreadId && !bound) {
-      await tx.insert(requestThreadSources).values({ companyId, threadId: published.requestThreadId, sourceKind: binding.kind, sourceId: binding.id });
-    }
-    const attempt = published.requestThreadId && await getOpenRequestAttempt(tx, published.requestThreadId);
-    return record(attempt ? { ...published, requestAttemptId: attempt.id } : published);
-  }
-
   return {
-    requestApprovalWithin,
+    governWithin,
     publishExistingReviewWithin: publishInteraction,
     documentReviewTarget: (actor: RequestThreadActor, id: string) => db.transaction(tx => discoverDocumentReview(tx, actor, id)),
     async startFeedbackRework(author: { companyId: string; agentId: string; taskId: string | null },
@@ -1211,6 +1045,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       if (!draft.expectedOwnerMessageId || !draft.expectedAttemptId) throw new ValidationError("Identify the feedback message and its attempt.");
       const afterCommit: InteractionTransaction["afterCommit"] = [];
       const result = await retryOnLockConflict(() => db.transaction(async tx => {
+        await authorizeMutation(tx, { kind: "agent", id: author.agentId }, { companyId: author.companyId, taskIds: [author.taskId], standing: true });
         afterCommit.length = 0;
         const prior = await priorAuthoredRequest(tx, author, draft, null);
         const [attempt] = await tx.select().from(requestThreadAttempts).where(and(eq(requestThreadAttempts.id, draft.expectedAttemptId!),
@@ -1268,203 +1103,167 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       for (const callback of afterCommit) await callback();
       return result;
     }),
-    reopenWithin,
-    refreshApprovalWithin,
-    requestOnNewTaskWithin,
+
     settleHeldCallWithin,
     settleHireWithin,
 
-    /**
-     * Task 3.15: an agent asks the person to approve, with `request_approval` or `request_review`.
-     *
-     * One open request per task and kind of act. A request the person sent back goes back to them with the new
-     * words: the second ask is the change made. A run that started before the person sent it back has not read the
-     * note, so its ask leaves the request with the agent (2026-11-21, MYORGA-646). Repeated authored asks
-     * reuse the pending decision. A replacement names the attempt whose material the boss previously saw.
-     */
-    async requestFromAgent(companyId: string, submittingAgentId: string, taskId: string, runId: string | null, submitted: ApproveRequestInput, hooks: RequestHooks = {}): Promise<TaskInteraction> {
-      // A request that finishes or sends out the work shows its file. The file must be the one it names (MYORGA-801).
-      const kind = submitted.effect?.kind;
-      const command = hooks.command ?? { input: submitted, checkpoint: hooks.checkpoint, replacesAttemptId: hooks.replacesAttemptId };
-      return retryOnLockConflict(() => db.transaction(async (tx) => {
-        let input = submitted;
-        let agentId = submittingAgentId;
-        if (input.amendment && (!hooks.draft?.threadId || input.effect)) throw new ConflictError("Propose an amendment in the accepted decision's conversation.");
-        if (!input.effect) {
-          // Legacy submissions without a message share the assignment lock with authored sends.
-          await lockCompany(tx, companyId);
-          const task = await lockTask(tx, companyId, taskId);
-          if (task?.assigneeKind === "agent" && task.assigneeId && task.assigneeId !== agentId && !task.conversationAgentId) {
-            const assignee = await findAgent(tx, companyId, task.assigneeId);
-            const author = await findAgent(tx, companyId, agentId);
-            const [lead] = author?.teamId && author.teamId === assignee?.teamId ? await tx.select({ id: teams.leadAgentId }).from(teams)
-              .where(and(eq(teams.companyId, companyId), eq(teams.id, author.teamId))) : [];
-            if (assignee?.status === "active" && author?.status === "active" && assignee.teamId === author.teamId &&
-                (lead?.id === author.id || assignee.reportsToAgentId === author.id || (task.createdByKind === "agent" && task.createdById === author.id))) {
-              input = { ...input, initiatingAgentId: author.id };
-              agentId = assignee.id;
-            } else if (hooks.draft && !hooks.checkpoint) {
-              throw new ForbiddenError("Only the assignee or its supervisor can submit this task's decision.");
-            }
-          }
-        }
-        await hooks.validateScope?.(tx);
-        if (!input.effect && input.subject?.kind === "document") {
-          await requireIndependentReviewTask(tx, companyId, await findTask(tx, companyId, taskId));
-        }
-        if (!input.effect && input.subject?.kind === "document" && input.subject.documentId) {
-          const [canonical] = await tx.select({ id: documents.id }).from(documents).where(and(
-            eq(documents.companyId, companyId), eq(documents.id, input.subject.documentId),
-            eq(documents.ownerKind, "work_product"), eq(documents.key, WORK_PRODUCT_DELIVERABLE_KEY)));
-          if (canonical) throw new ConflictError("Use request_review with a product_checkpoint scope and the current revision for this deliverable.");
-        }
-        const isReview = kind === "complete_task" || kind === "send_out";
-        const threadId = hooks.draft?.threadId;
-        let revision = isReview && threadId ? await currentDeliverableRevisionOfTask(tx, companyId, taskId) : null;
-        const findOwn = () => threadId && revision && kind
-          ? repo.findApprovalForReviewThread(tx, companyId, taskId, agentId, kind, threadId, revision.revisionId, input.checkpoint ?? input.decisionKey ?? null)
-          : repo.findOpenOwnApprove(tx, companyId, taskId, agentId, kind ?? null, isReview ? input.checkpoint ?? input.decisionKey ?? null : undefined);
-        if (isReview) input = await withShownRevision(tx, companyId, input);
-        const findPending = async () => {
-          const effect = input.effect;
-          if (isReview && input.revisionId && (effect?.kind === "send_out" || effect?.kind === "complete_task")) {
-            const productId = (await findTask(tx, companyId, taskId))?.workProductId;
-            const thread = productId && await existingReviewThread(tx, companyId, productId, taskId, effect.kind, input.checkpoint ?? input.decisionKey);
-            const gate = thread && await reviewForThread(tx, companyId, thread);
-            if (gate && gate.taskId === taskId && (!threadId || threadId === gate.threadId)) {
-              const row = await repo.findInteraction(tx, companyId, gate.interactionId);
-              if (row && (row.status === "pending" || row.status === "change_requested") && (!threadId || row.payload.revisionId === input.revisionId)) return row;
-            }
-          }
-          const candidate = await findOwn();
-          const previous = candidate?.payload.effect as ApprovePayload["effect"];
-          if (effect?.kind === "send_out" && previous?.kind === "send_out" && !isDeepStrictEqual(effect.scope, previous.scope)) return null;
-          return candidate;
-        };
-        if (isReview) {
-          const pending = await findPending();
-          if (pending) await repo.lockInteraction(tx, companyId, pending.id);
-          revision = await currentDeliverableRevisionOfTask(tx, companyId, taskId, { lock: true });
-        }
-        if (input.reviewScope?.kind === "product_checkpoint" && (!revision || hooks.draft?.revisionId !== revision.revisionId)) {
-          throw new ConflictError("Read the current deliverable and supply its revisionId in the review draft.", { revisionId: revision?.revisionId });
-        }
-        if (isReview && (!hooks.draft || !revision)) {
-          const [stage] = await tx.select({ review: pipelineStages.review }).from(tasks)
-            .innerJoin(workProducts, eq(workProducts.id, tasks.workProductId))
-            .innerJoin(pipelineStages, eq(pipelineStages.id, workProducts.stageId))
-            .where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId)));
-          if (stage?.review?.material === "preview") throw new ConflictError("Prepare the preview for the current revision and send an authored review with its URL.", { code: "review_material_required" });
-        }
-        const prior = input.effect && await priorInteraction(tx, companyId, agentId, taskId, hooks.draft, command, input.initiatingAgentId);
-        if (prior) return prior;
-        const targetThreadId = threadId ?? (isReview && revision && kind
-          ? await existingReviewThread(tx, companyId, revision.workProductId, taskId, kind, input.checkpoint ?? input.decisionKey) : undefined);
-        const [target] = targetThreadId ? await tx.select({ handoff: requestThreads.handoff }).from(requestThreads)
-          .where(and(eq(requestThreads.companyId, companyId), eq(requestThreads.id, targetThreadId))).for("update") : [];
-        if ((target?.handoff && (threadId !== targetThreadId || hooks.draft?.expectedAttemptId !== target.handoff.attemptId ||
-          hooks.draft.expectedOwnerMessageId !== target.handoff.ownerMessageId)) ||
-          (hooks.draft?.expectedOwnerMessageId && !target?.handoff)) {
-          throw new ConflictError("Read the latest owner message before returning this decision.", { code: "stale_review_return", threadId: targetThreadId, attemptId: hooks.draft?.expectedAttemptId });
-        }
-        if (isReview && hooks.command?.kind === "review" && !revision) {
-          const attached = await taskReviewDocuments(tx, companyId, taskId);
-          const selectedId = hooks.draft?.revisionId;
-          if (!selectedId && attached.length > 1) throw new ValidationError("Choose the attached document to review. Give its current revision ID in draft.revisionId.");
-          const selected = selectedId ? attached.find(doc => doc.revisionId === selectedId) : attached[0];
-          if (selectedId && !selected) throw new ConflictError("This revision is not current on a document attached to the task.");
-          if (selected) {
-            await requireAttachable(tx, companyId, [selected.documentId], { kind: "agent", id: agentId });
-            input = { ...input, reviewedDocument: selected };
-          }
-        }
-        if (kind === "complete_task") await assertVersionMediaWithin(tx, companyId, taskId);
-        if (kind === "send_out") await assertSignOffMediaWithin(tx, companyId, taskId);
-        await assertRequestFilesWithin(tx, companyId, taskId, submittingAgentId, input);
+    async requestFromAgent(companyId: string, submittingAgentId: string, sourceId: string, runId: string | null,
+      submitted: ApproveRequestInput, hooks: RequestHooks = {}): Promise<DecisionResult> {
+      return retryOnLockConflict(() => db.transaction(async tx => {
+        await authorizeMutation(tx, { kind: "agent", id: submittingAgentId, runId: runId ?? undefined },
+          { companyId, taskIds: [sourceId], standing: true });
+        const decision = await resolveDecision(tx, companyId, sourceId, submittingAgentId, runId, submitted, hooks);
+        if (decision.kind === "no_request") return { taskId: decision.taskId, disposition: decision.disposition };
+        if (decision.kind === "reuse" || decision.kind === "already_satisfied") return withReceipt(tx, companyId, decision.receipt);
+        const { agentId, taskId, command, runStart, asked } = decision;
+        let input = decision.input;
+        const kind = input.effect?.kind;
+        const draft = decision.draft ?? (input.reviewedDocument && kind === "complete_task"
+          ? { subject: input.title, body: input.detail ?? input.title, deliveryKey: newId() } : undefined);
+        const systemNotice = !!draft && !decision.draft;
         await hooks.before?.(tx);
-        if (!input.effect && hooks.draft) {
-          const source = await pinApprovalSubject(tx, companyId, taskId, input);
-          if (source) {
-            if (!source.attached) throw new ConflictError("Use request_review with a product_checkpoint scope for this deliverable.");
-            await requireAttachable(tx, companyId, [source.pin.documentId], { kind: "agent", id: submittingAgentId });
-            input = { ...input, reviewedDocument: source.pin };
+        const onRequest = async (made: TaskInteraction) => {
+          if (made.status !== "pending") return;
+          await hooks.after?.(tx, made);
+          if (runId && (hooks.command || kind === "complete_task")) await mergeMarks(tx, runId, { reviewRequested: true });
+          if (kind !== "complete_task" && kind !== "send_out") return;
+          const actor = { kind: "agent" as const, id: submittingAgentId, ...(runId && { runId }) };
+          const summary = input.detail ?? input.title;
+          await deps.tasks.patch(companyId, taskId, { status: "in_review" }, actor, { reviewRequest: true, transaction: tx });
+          await deps.tasks.addCommentInTx(tx, companyId, taskId, { body: summary }, actor, { silent: true });
+          if (draft && asked?.conversationAgentId === submittingAgentId && taskId === hooks.originTaskId && runStart) {
+            // The task lock from addCommentInTx serializes this delivery with a private reply.
+            // An explicit user gate identifies its original turn. Otherwise ambiguous turns still need addressed replies.
+            const original = await acceptanceTurn(tx, companyId, taskId);
+            const reply = alias(taskComments, "reply");
+            const questions = await tx.select({ id: taskComments.id }).from(taskComments)
+              .where(and(eq(taskComments.taskId, taskId), eq(taskComments.mailKind, "question"), lte(taskComments.createdAt, runStart),
+                original ? eq(taskComments.id, original) : undefined,
+                notExists(tx.select({ id: reply.id }).from(reply).where(and(eq(reply.replyTo, taskComments.id),
+                  eq(reply.mailKind, "final"), sql`coalesce(${reply.sourceTrust}->>'state','') <> 'quarantined'`))))).limit(2).for("update");
+            if (questions.length === 1) await tx.update(taskComments).set({ mailKind: "reviewed_question" })
+              .where(eq(taskComments.id, questions[0]!.id));
           }
-          return authoredApproval(tx, companyId, agentId, taskId, runId, input, hooks.draft, hooks, command);
+        };
+        const record = async (result: TaskInteraction, coverEdit?: typeof requestDecisionDeliveries.$inferInsert.coverEdit) => {
+          result = await withReceipt(tx, companyId, result);
+          if (draft && result.requestThreadId) await tx.insert(requestDecisionDeliveries).values({
+            companyId, deliveryKey: draft.deliveryKey, agentId: submittingAgentId, threadId: result.requestThreadId,
+            interactionId: result.id, attemptId: result.requestAttemptId ?? null, fingerprint: fingerprint({ draft, command }), coverEdit: coverEdit ?? null,
+          });
+          return result;
+        };
+        if (decision.kind === "existing") {
+          const { existing, open, slot } = decision;
+          let interaction = repo.toTaskInteraction(existing.row);
+          if (existing.row.status === "pending" && !existing.row.payload.decisionKey && input.decisionKey)
+            interaction = await repo.claimApprovalDecision(tx, interaction, slot, input.decisionKey);
+          return record({ ...interaction, requestThreadId: existing.threadId, ...(open && { requestAttemptId: open.id }),
+            disposition: existing.row.status === "pending" ? "already_pending" : "already_closed" });
         }
-        if (!input.effect && !hooks.draft) {
-          if (hooks.checkpoint) input = { ...input, checkpoint: hooks.checkpoint };
-          const published = (await repo.authoredApprovals(tx, companyId, taskId, agentId)).filter(({ row }) =>
-            row.payload.checkpoint === input.checkpoint && row.payload.independentPurpose === input.independentPurpose &&
-            isDeepStrictEqual(row.payload.reviewScope, input.reviewScope) && isDeepStrictEqual(row.payload.subject, input.subject));
-          if (new Set(published.map(item => item.threadId)).size > 1) {
-            throw new ConflictError("Several existing decisions share this task. Name the conversation in a draft.");
+        if (decision.kind === "amendment_reuse") return record(decision.receiptToRecord);
+        if (decision.kind === "amendment") {
+          const { open, amendmentThread } = decision;
+          if (open?.sourceId) {
+            await closeRequestAttemptForSource(tx, companyId, { kind: "interaction", id: open.sourceId }, "superseded", "replaced");
+            await repo.updateInteraction(tx, open.sourceId, { status: "withdrawn", resolvedAt: new Date() }, "pending");
           }
-          const latest = published[0];
-          if (latest) {
-            const row = await repo.lockInteraction(tx, companyId, latest.row.id);
-            if (!row) throw new ConflictError("The approval no longer exists");
-            const attempt = await getOpenRequestAttempt(tx, latest.threadId);
-            return withReceipt(tx, companyId, { ...repo.toTaskInteraction(row), requestThreadId: latest.threadId,
-              ...(attempt?.sourceId === row.id && { requestAttemptId: attempt.id }),
-              disposition: row.status === "pending" ? "already_pending" : "already_closed" });
+          const made = await requestApprovalWithin(tx, companyId, taskId, input, { kind: "agent", id: agentId }, runId);
+          await onRequest(made);
+          const published = await publishInteraction(tx, companyId, agentId, made, draft, command);
+          const attempt = await getOpenRequestAttempt(tx, amendmentThread.id);
+          return record({ ...published, ...(attempt && { requestAttemptId: attempt.id }) });
+        }
+
+        if (decision.kind === "checkpoint_reuse") {
+          const { attempt, open, draft, coverEdit, authorNotice } = decision;
+          if (authorNotice) {
+            await authorPendingNotice(tx, { companyId, agentId, taskId }, draft, attempt.threadId, attempt.id, { input: command });
+          } else if (coverEdit) {
+            await tx.update(requestThreads).set({ subject: coverEdit.subject }).where(eq(requestThreads.id, attempt.threadId));
+            await tx.update(requestThreadMessages).set({ body: coverEdit.body }).where(eq(requestThreadMessages.id, attempt.messageId));
+          }
+          return record({ ...repo.toTaskInteraction(open), requestThreadId: attempt.threadId, requestAttemptId: attempt.id,
+            disposition: "already_pending" }, coverEdit);
+        }
+        if (decision.kind === "checkpoint") {
+          const { open } = decision;
+          let made: TaskInteraction;
+          if (open?.status === "change_requested") made = await reopenWithin(tx, companyId, open.id, { title: input.title, payload: input });
+          else if (open) {
+            made = await refreshApprovalWithin(tx, open.id, input);
+          } else made = await requestApprovalWithin(tx, companyId, taskId, input, { kind: "agent", id: agentId }, runId);
+          await onRequest(made);
+          const published = await publishInteraction(tx, companyId, agentId, made, draft, command);
+          const attempt = published.requestThreadId && await getOpenRequestAttempt(tx, published.requestThreadId);
+          return record(attempt ? { ...published, requestAttemptId: attempt.id } : published);
+        }
+        const { existing, open, bound, binding, slot, unpublished } = decision;
+        if (!draft) {
+          if (unpublished?.status === "change_requested") {
+            const made = await reopenWithin(tx, companyId, unpublished.id, { title: input.title, payload: input });
+            await onRequest(made);
+            return made;
+          }
+          if (unpublished) {
+            return repo.toTaskInteraction(unpublished);
+          }
+          const made = await requestApprovalWithin(tx, companyId, taskId, input, { kind: "agent", id: agentId }, runId);
+          await onRequest(made);
+          return made;
+        }
+        if (existing && draft.expectedOwnerMessageId && draft.expectedAttemptId) {
+          const original = existing.row.payload as ApprovePayload;
+          if (!input.decisionScope) input = { ...input, decisionScope: original.decisionScope ?? (original.reviewedDocument ? "exact_material" : "direction") };
+          if (!original.subject || original.subject.kind === "unrenderable") {
+            const [attempt] = await tx.select({ messageId: requestThreadAttempts.messageId }).from(requestThreadAttempts)
+              .where(and(eq(requestThreadAttempts.threadId, existing.threadId), eq(requestThreadAttempts.id, draft.expectedAttemptId)));
+            if (attempt) input = { ...input, decisionTermsMessageId: original.decisionTermsMessageId ?? attempt.messageId };
           }
         }
-        if (isReview && revision && hooks.draft && (!threadId || input.reviewScope?.kind === "product_checkpoint")) {
-          const existing = await findPending();
-          if (existing?.status === "pending" && existing.payload.revisionId === revision.revisionId) {
-            const mapping = await findRequestThreadBySource(tx, companyId, { kind: "interaction", id: existing.id });
-            const attempt = mapping && await getOpenRequestAttempt(tx, mapping.id);
-            const presentation = attempt?.review?.ownerView && await currentReviewPresentation(tx, companyId, revision.workProductId,
-              revision.revisionId, attempt.review.assetId);
-            if ((!presentation || (isDeepStrictEqual(presentation.ownerView, attempt?.review?.ownerView) && presentation.stage?.review?.decisionScope === attempt?.review?.decisionScope)) &&
-              (!threadId || threadId === mapping?.id) && attempt?.sourceId === existing.id && attempt.review?.revisionId === revision.revisionId &&
-              attempt.review.effectKind === kind && attempt.review.previewUrl === (hooks.draft.previewUrl ?? null)) {
-              const [opening, later] = await tx.select({ sender: requestThreadMessages.sender }).from(requestThreadMessages)
-                .where(eq(requestThreadMessages.threadId, attempt.threadId)).limit(2);
-              if (!later && opening?.sender.kind === "system" && (!input.initiatingAgentId || input.initiatingAgentId === agentId)) {
-                await authorPendingNotice(tx, { companyId, agentId, taskId }, hooks.draft, attempt.threadId, attempt.id, { input: command });
-              } else if (threadId && hooks.draft.expectedAttemptId === attempt.id && !hooks.draft.expectedOwnerMessageId) {
-                const [message] = await tx.select().from(requestThreadMessages).where(eq(requestThreadMessages.id, attempt.messageId));
-                if (!message || !mapping || !isDeepStrictEqual(message.sharedDocument, hooks.draft.document ?? null)) {
-                  throw new ConflictError("Changing the review material requires a replacement attempt.");
-                }
-                // A delivery scope has an authoritative subject which discloses its destination and account.
-                const subject = input.effect?.kind === "send_out" && input.effect.scope ? mapping.subject : hooks.draft.subject;
-                const coverEdit = { previousSubject: mapping.subject, previousBody: message.body, subject, body: hooks.draft.body };
-                await tx.update(requestThreads).set({ subject }).where(eq(requestThreads.id, attempt.threadId));
-                await tx.update(requestThreadMessages).set({ body: hooks.draft.body }).where(eq(requestThreadMessages.id, attempt.messageId));
-                await tx.insert(requestDecisionDeliveries).values({ companyId, deliveryKey: hooks.draft.deliveryKey, threadId: attempt.threadId,
-                  agentId: input.initiatingAgentId ?? agentId, interactionId: existing.id, attemptId: attempt.id, coverEdit,
-                  fingerprint: fingerprint({ draft: hooks.draft, command }) });
-              }
-              return { ...repo.toTaskInteraction(existing), requestThreadId: attempt.threadId, requestAttemptId: attempt.id, disposition: "already_pending" };
-            }
+        if (existing && existing.row.payload.decisionKey && typeof existing.row.payload.decisionKey === "string") {
+          if (draft.expectedOwnerMessageId && input.decisionKey && input.decisionKey !== existing.row.payload.decisionKey) {
+            throw new ConflictError("Return the original decision key. A different decision needs its own request.", { code: "inapplicable_review_return", reason: "decision_key", threadId: draft.threadId, attemptId: draft.expectedAttemptId });
+          }
+          input = { ...input, decisionKey: existing.row.payload.decisionKey };
+        }
+        if (decision.kind === "replace" && existing && open) {
+          const previous = existing.row.payload as ApprovePayload;
+          const [message] = await tx.select().from(requestThreadMessages).where(eq(requestThreadMessages.id, open.messageId));
+          const structured = !!(input.subject || input.reviewedDocument || draft.document || input.attachments?.length);
+          const material = (v: ApprovePayload) => [v.subject, v.reviewedDocument, v.artifactRevisionId, v.attachments, v.reviewScope, v.decisionScope, v.amendment, v.detail];
+          if (bound && message && isDeepStrictEqual(material(previous), material(input)) &&
+              isDeepStrictEqual(message.sharedDocument, draft.document ?? null) && (structured || message.body === draft.body)) {
+            const coverEdit = { previousSubject: bound.subject, previousBody: message.body, subject: draft.subject, body: draft.body };
+            await tx.update(requestThreads).set({ subject: draft.subject }).where(eq(requestThreads.id, existing.threadId));
+            await tx.update(requestThreadMessages).set({ body: draft.body }).where(eq(requestThreadMessages.id, open.messageId));
+            return record({ ...repo.toTaskInteraction(existing.row), requestThreadId: existing.threadId, requestAttemptId: open.id,
+              disposition: "already_pending" }, coverEdit);
           }
         }
-        const made = await (async () => {
-          const open = input.effect ? await findPending() : await unpublishedTaskApproval(tx, companyId, taskId, agentId, input);
-          if (open && open.status !== "pending" && open.status !== "change_requested") {
-            return { ...repo.toTaskInteraction(open), disposition: "already_closed" as const };
-          }
-          if (open?.status === "change_requested") {
-            const run = runId && open.resolvedAt ? await findRun(tx, companyId, runId) : null;
-            if (!hooks.draft?.expectedOwnerMessageId && run?.startedAt && open.resolvedAt && run.startedAt < open.resolvedAt) return repo.toTaskInteraction(open);
-            return reopenWithin(tx, companyId, open.id, { title: input.title, payload: input });
-          }
-          if (open) {
-            await refreshApprovalWithin(tx, companyId, open.id, input);
-            return repo.toTaskInteraction((await repo.findInteraction(tx, companyId, open.id))!);
-          }
-          return requestApprovalWithin(tx, companyId, taskId, input, { kind: "agent", id: agentId }, runId);
-        })();
-        if (made.disposition === "already_closed") return made;
-        await hooks.after?.(tx, made);
-        if (input.reviewedDocument && !hooks.draft && hooks.command?.kind === "review") {
-          return publishInteraction(tx, companyId, agentId, made, {
-            subject: input.title, body: hooks.command.summary, deliveryKey: newId(),
-          }, command, true);
+        if (decision.kind === "replace" && existing) {
+          // Preserve the original material in history. A stale approval click must see a closed source as well as a closed attempt.
+          await closeRequestAttemptForSource(tx, companyId, { kind: "interaction", id: existing.row.id }, "superseded", "replaced");
+          await repo.updateInteraction(tx, existing.row.id, { status: "withdrawn", resolvedAt: new Date() }, "pending");
         }
-        return publishInteraction(tx, companyId, agentId, made, hooks.draft, command);
+        let made: TaskInteraction;
+        if (unpublished?.status === "change_requested") {
+          made = await reopenWithin(tx, companyId, unpublished.id, { title: input.title, payload: input });
+        } else if (unpublished) {
+          made = await refreshApprovalWithin(tx, unpublished.id, input);
+        } else if (existing?.row.status === "change_requested" && draft.threadId) {
+          made = await reopenWithin(tx, companyId, existing.row.id, { title: input.title, payload: input });
+        } else {
+          made = await requestApprovalWithin(tx, companyId, taskId, input, { kind: "agent", id: agentId }, runId);
+        }
+        const claimed = await repo.claimApprovalDecision(tx, made, slot, input.decisionKey);
+        await onRequest(claimed);
+        const published = await publishInteraction(tx, companyId, agentId, claimed, draft, command, systemNotice);
+        if (published.requestThreadId && !bound) {
+          await tx.insert(requestThreadSources).values({ companyId, threadId: published.requestThreadId, sourceKind: binding.kind, sourceId: binding.id });
+        }
+        const attempt = published.requestThreadId && await getOpenRequestAttempt(tx, published.requestThreadId);
+        return record(attempt ? { ...published, requestAttemptId: attempt.id } : published);
       }));
     },
     /** Approve only when the row is still pending under its lock. Null when it is not, and nothing changes. */
@@ -1493,6 +1292,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     async ask(companyId: string, agentId: string, taskId: string, runId: string | null, input: InteractionCreate, hooks: RequestHooks = {}): Promise<TaskInteraction> {
       await assertRequestFilesWithin(db, companyId, taskId, agentId, input.payload);
       return retryOnLockConflict(() => db.transaction(async (tx) => {
+        await authorizeMutation(tx, { kind: "agent", id: agentId, runId: runId ?? undefined }, { companyId, taskIds: [taskId], standing: true });
         const prior = await priorInteraction(tx, companyId, agentId, taskId, hooks.draft, { input, checkpoint: hooks.checkpoint });
         if (prior) return prior;
         await hooks.before?.(tx);
@@ -1500,6 +1300,9 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         if (!task) throw new NotFoundError("Task not found", { taskId });
         if (task.status === "done" || task.status === "cancelled") {
           throw new ConflictError("This task has closed. If the answer still matters, ask on the active task that needs it.", { code: "task_closed", taskId });
+        }
+        if (task.businessFunctionId && input.kind === "questions" && !interactionHoldsTask(input.payload) && !hooks.checkpoint && !hooks.replacesAttemptId) {
+          await checkOptionalAsk(tx, companyId, task.businessFunctionId, agentId);
         }
         // The agent asks properly now, so the question its own block made on this task goes.
         const fromBlock = (input.payload as { fromBlock?: unknown }).fromBlock === true;
@@ -1568,7 +1371,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       if (row?.status !== "pending" || row.kind !== "approve" || !deps.effects.prepareBeforeDecision) return undefined;
       const effect = (row.payload as unknown as ApprovePayload).effect;
       if (!effect || effect.kind === "run_tool_call") return undefined;
-      return { effect, prepared: await deps.effects.prepareBeforeDecision(companyId, effect) };
+      return { effect, prepared: await deps.effects.prepareBeforeDecision(effect) };
     },
 
     async lockSourceForThread(tx: Tx, companyId: string, id: string, reject: boolean) {
@@ -1666,6 +1469,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     /** The asking agent takes its own question back; nobody else can, and the operator cannot cancel it at all. */
     async withdraw(companyId: string, id: string, agentId: string, message?: string): Promise<TaskInteraction> {
       return retryOnLockConflict(() => db.transaction(async (tx) => {
+        await authorizeMutation(tx, { kind: "agent", id: agentId }, { companyId, standing: true });
         await lockCompany(tx, companyId);
         const row = await repo.lockInteraction(tx, companyId, id);
         if (!row) throw new NotFoundError("Interaction not found", { interactionId: id });

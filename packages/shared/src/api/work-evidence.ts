@@ -25,7 +25,7 @@ export const DeliveryScope = z.strictObject({
   operation: deliveryOperation, destination: z.string(), account: z.string(),
   actor: z.enum(["stage_owner", "owner"]),
   method: z.enum(["manual", "connector", "browser", "blocked"]), blocker: z.string().nullable(),
-  policyId: Id, planRevisionId: Id, connectionId: Id.nullable(), identityId: Id.nullable(),
+  policyId: Id, planRevisionId: Id.nullable(), connectionId: Id.nullable(), identityId: Id.nullable(),
   evidenceType: Slug,
 });
 export type DeliveryScope = z.infer<typeof DeliveryScope>;
@@ -69,6 +69,7 @@ export const EvidenceDefinition = z
     /** The release time accepted by the destination for a scheduling observation. */
     scheduledForField: fieldName.optional(),
     publicLink: EvidencePublicLink.optional(),
+    publicationUrlField: fieldName.optional(),
     browserOrigin: z.url({ protocol: /^https$/ }).optional(),
     requireApproval: z.boolean(),
     /** Connector argument names for sending the selected document revision to this destination. */

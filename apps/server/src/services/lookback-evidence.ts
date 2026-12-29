@@ -1,3 +1,5 @@
+import { historicalAcceptance } from "./assignment-lifecycle";
+import { producerOf } from "../repos/task-results";
 import { readWorkOutcome } from "../repos/work-outcomes";
 import { productBaselines } from "../repos/owner-decision-baselines";
 import {
@@ -23,6 +25,7 @@ import {
   taskInteractions,
   tasks,
   workProductActivity,
+  workProductInternalReleases,
   workEvidenceTargets,
   workProductEvidence,
   workProductLookbackHistory as earlier,
@@ -32,6 +35,7 @@ import {
 } from "@hindsightai/db";
 import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { reviewAtRelease } from "../repos/assignment-review";
 import { mailRecipient } from "../repos/mail-recipient";
 import { lookbackThreadScope } from "./lookback-thread-scope";
 import { lookbackToolFailures } from "./lookback-run-evidence";
@@ -48,7 +52,7 @@ export async function lookbackEvidence(
 ): Promise<{ facts: Fact[]; sourceRefs: string[]; sourceLinks: Record<string, string> }> {
   const { companyId, workProductId, businessFunctionId } = receipt;
   const [work] = await tx
-    .select({ title: workProducts.title, stopReason: workProducts.stopReason, policyId: workProducts.finalPolicyId, approved: workProducts.approvedRevisionId })
+    .select({ origin: workProducts.createdByTaskId, title: workProducts.title, stopReason: workProducts.stopReason, policyId: workProducts.finalPolicyId, first: workProducts.firstDeliveredRevisionId, approved: workProducts.approvedRevisionId })
     .from(workProducts)
     .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, workProductId)));
   if (!work) throw new Error("Lookback work product is missing");
@@ -62,6 +66,15 @@ export async function lookbackEvidence(
     note: tasks.noteSourceId,
   };
   const publicTask = and(isNull(tasks.conversationAgentId), isNull(mailRecipient));
+  // An assignment may release several products. Reference the producing tasks
+  // without adding sibling documents and their threads to this case.
+  const producers = await tx.selectDistinct({ id: tasks.id, identifier: tasks.identifier, title: tasks.title })
+    .from(workProductInternalReleases)
+    .innerJoin(documentRevisions, eq(documentRevisions.id, workProductInternalReleases.revisionId))
+    .innerJoin(tasks, eq(tasks.id, documentRevisions.taskId))
+    .where(and(eq(workProductInternalReleases.companyId, companyId),
+      eq(workProductInternalReleases.workProductId, workProductId), eq(documentRevisions.companyId, companyId),
+      eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, businessFunctionId), publicTask));
   const productTasks = await tx
     .select(taskFields)
     .from(tasks)
@@ -400,7 +413,8 @@ export async function lookbackEvidence(
   if (observation) facts.push(["Terminal observation", observationText(observation)]);
   else if (legacyReceipt) facts.push(["Terminal observation", `person ${legacyReceipt.authorId} · observed ${outcome?.completedAt} · recorded ${outcome?.confirmedAt}`]);
   list("Earlier observations", observations.filter(item => item.id !== observation?.id).map(observationText));
-  const supporting = [revisionLink(work.approved), revisionLink(observation?.sourceDocumentRevisionId ?? legacyReceipt?.id ?? null)].filter(Boolean);
+  if (work.first && work.first !== work.approved) facts.push(["Later correction", revisionLink(work.approved) ?? ""]);
+  const supporting = [revisionLink(work.first ?? work.approved), revisionLink(observation?.sourceDocumentRevisionId ?? legacyReceipt?.id ?? null)].filter(Boolean);
   if (supporting.length) facts.push(["Delivered revision and supporting receipt", supporting.join(" · ")]);
   const baselines = await productBaselines(tx, companyId, workProductId);
   list("Accepted owner decisions", baselines.map(item =>
@@ -413,6 +427,27 @@ export async function lookbackEvidence(
     "Pipeline stages at closure",
     receipt.stages.map((s) => `${s.name} (${s.id}) — ${reached.has(s.id) ? "reached" : "no recorded entry"}`),
   );
+  if (work.origin && (await producerOf(tx, companyId, workProductId))?.mode === "assignment") {
+    // An ordinary producer has no assignment review document. Its task
+    // remains a valid source, without importing the other outputs' evidence.
+    const [origin] = await tx.select({ id: tasks.id, identifier: tasks.identifier, title: tasks.title })
+      .from(tasks).where(and(eq(tasks.id, work.origin), eq(tasks.companyId, companyId),
+        eq(tasks.businessFunctionId, businessFunctionId), publicTask));
+    if (origin && !producers.some(t => t.id === origin.id)) producers.push(origin);
+    // Use the historical revision at closure. Later edits cannot rewrite this case.
+    const review = await reviewAtRelease(tx, companyId, businessFunctionId, work.origin, receipt.closedAt);
+    if (review) {
+      const entry = review.inventory.find(i => i.workProductId === workProductId);
+      if (entry && historicalAcceptance(review)) list("Assignment delivery", [
+        review.inventory.length + " verified results. This result: " + entry.key + ", revision " + entry.revisionId,
+        "Reviewer assessment: " + summary(review.assessment ?? null),
+        "Delivery is not evidence of business impact. Check measured outcomes separately.",
+      ]);
+    }
+  }
+  if (producers.length) list("Assignments that produced released revisions", producers.map(
+    t => `${ref("task", t.id, `tasks/${t.id}`)} ${t.identifier} ${summary(t.title)}`,
+  ));
   list(
     "Product tasks",
     productTasks.map(

@@ -194,3 +194,16 @@ test("the command service says the process is gone once it ran and stopped, or n
   never.advance(61_000);
   assert.match((await never.service.exited()) ?? "", /did not start within 60 seconds/);
 });
+
+test("onboarding and the service find npm binaries even when the prefix was absent at login", async () => {
+  const { harnessPath } = await import("../src/service-manager");
+  const prefix = join(home, "custom npm");
+  const env = { HOME: home, PATH: "/usr/bin" };
+  const path = await harnessPath(fakeExec({ "npm prefix -g": { stdout: prefix + "\n" } }), env);
+  assert.equal(path.split(":")[0], "/usr/bin");
+  assert.ok(path.split(":").includes(join(prefix, "bin")));
+  mkdirSync(join(prefix, "bin"), { recursive: true });
+  mkdirSync(join(home, ".local/bin"), { recursive: true });
+  const installed = servicePath({ ...env, PATH: path }).split(":");
+  for (const dir of [join(prefix, "bin"), join(home, ".local/bin")]) assert.ok(installed.includes(realpathSync(dir)));
+});

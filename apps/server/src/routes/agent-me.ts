@@ -1,3 +1,5 @@
+import { teamStep } from "../auth/run-authority";
+import { DeliveryAction, DelegationTransfer, ResultAudience, TaskReturnMode } from "@hindsightai/shared";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { RequiredResearchSource, ReviewScope, RequestMessageDraft, AgentInbox, AgentMe, Artifact, AttachedCount, AttachedDocumentIds, DOCUMENT_MAX_CHARS, DocumentDetail, DocumentEdited, DocumentKey, DocumentOwnerKind, Id, PLAN_DOCUMENT, Slug, Task, TaskAttachment, TaskAttachmentList, TaskCheckout, TaskDetail, TaskPriority, TaskWritten, WakeupResult, AgentDeliverableRead, DeliverableWritePreconditions, WorkProductDetail, WorkProductList } from "@hindsightai/shared";
 import type { Database } from "@hindsightai/db";
@@ -87,6 +89,9 @@ const CreateTaskBody = z.object({
   description: unsetOr(z.string().max(50000), ""),
   assigneeAgentId: unset(Id),
   parentTaskId: Id.nullable().optional(),
+  resultAudience: unset(ResultAudience),
+  returnMode: unset(TaskReturnMode),
+  independenceReason: unset(z.string().trim().min(1).max(2000)),
   priority: unsetOr(TaskPriority, 0),
   blockedByTaskIds: unsetOr(z.array(Id).max(200), []),
   businessFunctionId: unset(Id),
@@ -125,12 +130,12 @@ const UpdateWorkProductBody = z
   .refine((patch) => patch.title !== undefined || patch.fields !== undefined, { message: "Send a title or fields" });
 const QueryFlag = z.enum(["true", "false"]).transform((value) => value === "true");
 const ListWorkProductsQuery = z.object({ functionId: Id.optional(), typeId: Id.optional(), typeKey: z.string().trim().min(1).max(64).optional(), open: QueryFlag.optional(), limit: z.coerce.number().int().min(1).max(200).default(50) });
-const UpsertDocumentBody = z.object({ ownerKind: DocumentOwnerKind.default("task"), ownerId: Id.optional(), key: DocumentKey, title: z.string().trim().min(1).max(200), body: z.string().max(500000), summary: z.string().trim().max(500).optional() });
+const UpsertDocumentBody = z.object({ baseRevisionId: Id.nullable().optional(), ownerKind: DocumentOwnerKind.default("task"), ownerId: Id.optional(), key: DocumentKey, title: z.string().trim().min(1).max(200), body: z.string().max(500000), summary: z.string().trim().max(500).optional() });
 /** Exactly one of path, documentId or body, which is the rule the artifacts table already enforces. */
 /** `deliverable`: the file at `path` is the file of the deliverable. `text` and `note` describe the new version. */
 const HandOverBody = DeliverableWritePreconditions.extend({ title: z.string().trim().min(1).max(200), path: z.string().trim().min(1).max(1024).optional(), documentId: Id.optional(), body: z.string().max(50000).optional(), taskId: Id.optional(), workProductId: Id.optional(), deliverable: z.boolean().optional(), text: z.string().max(500000).optional(), note: z.string().trim().max(500).optional() });
 const ReviewBody = z.object({ scope: ReviewScope.optional(), summary: z.string().trim().min(1).max(20000), draft: RequestMessageDraft.optional() });
-const ReviewResult = Task.extend({ requestThreadId: Id.optional(), requestAttemptId: Id.optional(), receiptId: Id.optional(), disposition: z.literal("already_closed").optional() });
+const ReviewResult = Task.extend({ requestThreadId: Id.optional(), requestAttemptId: Id.optional(), receiptId: Id.optional(), disposition: z.enum(["continue", "internal_review", "already_pending", "already_closed"]).optional() });
 /** `needsPerson`: only the person can unblock it. The reason becomes a request to answer in Waiting on you. */
 const BlockBody = z.object({ draft: RequestMessageDraft.optional(), reason: z.string().trim().min(1).max(2000), blockedByTaskIds: z.array(Id).max(200).default([]), needsPerson: z.boolean().default(false) });
 const DependenciesBody = z.object({ blockedByTaskIds: z.array(Id).max(200) });
@@ -148,7 +153,7 @@ const getWorkProductRoute = createRoute({ method: "get", path: "/api/v1/agents/m
 const updateWorkProductRoute = createRoute({ method: "patch", path: "/api/v1/agents/me/work-products/{id}", tags: wpTags, summary: "update_work_product: a new title, or field values that merge over the ones it holds", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: UpdateWorkProductBody } } } }, responses: { 200: { description: "Work product", content: workProductJson }, 400: errorResponse("A field the type does not declare, or a new identity value"), 401: errorResponse("No agent key or no run"), 403: errorResponse("The function belongs to another team"), 404: errorResponse("Work product not found"), 409: errorResponse("The work product is out") } });
 const ReadDeliverableQuery = z.object({ workProductId: Id.optional(), revision: z.coerce.number().int().min(1).optional() });
 /** `sameFile`: the version changes the text only and keeps the file on purpose, such as after a person's change of words. */
-const WriteDeliverableBody = DeliverableWritePreconditions.extend({ workProductId: unset(Id), title: unset(z.string().trim().min(1).max(200)), body: z.string().max(500000), note: z.string().trim().min(1).max(500), sameFile: z.boolean().optional() });
+const WriteDeliverableBody = DeliverableWritePreconditions.extend({ additionalResult: z.boolean().optional(), workProductId: unset(Id), title: unset(z.string().trim().min(1).max(200)), body: z.string().max(500000), note: z.string().trim().min(1).max(500), sameFile: z.boolean().optional() });
 const deliverableJson = { "application/json": { schema: AgentDeliverableRead } };
 const readDeliverableRoute = createRoute({ method: "get", path: "/api/v1/agents/me/deliverable", tags: wpTags, summary: "read_deliverable: the work product's own document and its versions, newest first. Omitted workProductId: the work product of the run's task", request: { query: ReadDeliverableQuery }, responses: { 200: { description: "The deliverable, null until the first write", content: deliverableJson }, 400: errorResponse("The task has no work product and none was named"), 401: errorResponse("No agent key"), 404: errorResponse("Work product or revision not found") } });
 const writeDeliverableRoute = createRoute({ method: "put", path: "/api/v1/agents/me/deliverable", tags: wpTags, summary: "write_deliverable: a new version of the work product's own document, with a note of what changed", request: { body: { required: true, content: { "application/json": { schema: WriteDeliverableBody } } } }, responses: { 200: { description: "The written revision, including on replay", content: deliverableJson }, 409: errorResponse("Base revision changed or operation ID reused"), 428: errorResponse("Read the body and provide its revision and a write operation ID"), 400: errorResponse("No note, or the task has no work product and none was named"), 401: errorResponse("No agent key or no run"), 403: errorResponse("Not the stage owner, the lead, or an agent with an open task of it"), 404: errorResponse("Work product not found") } });
@@ -162,6 +167,7 @@ const EditDocumentBody = z.object({
 const editDocumentRoute = createRoute({ method: "post", path: "/api/v1/agents/me/documents/{id}/edit", tags, summary: "edit_document: change 1 part of a document, as a new revision with its note", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: EditDocumentBody } } } }, responses: { 200: { description: "The new revision, with no body", content: { "application/json": { schema: DocumentEdited } } }, 400: errorResponse("Not exactly 1 of replace and append, a find that does not match exactly 1 place, the plan, a charter, a deliverable, or a body over its limit"), 401: errorResponse("No agent key or no run"), 403: errorResponse("The owner is outside the agent's boundary, or a body that the agent may not read"), 404: errorResponse("Document not found") } });
 /** A call gives exactly 1 of `replace`, `append` and `body`. `body` is the whole new charter. With no `agentId`, the charter is the caller's. */
 const ChangeCharterBody = z.object({
+  baseRevisionId: Id.nullable().optional(),
   agentId: unset(Id),
   reason: z.string().trim().min(1).max(500),
   replace: unset(z.object({ find: z.string().min(1).max(DOCUMENT_MAX_CHARS), with: z.string().max(DOCUMENT_MAX_CHARS) })),
@@ -185,10 +191,20 @@ const requestChangesRoute = createRoute({
   request: { params: IdParam, body: { required: true, content: { "application/json": { schema: z.object({ authorTaskId: Id, instructions: z.string().trim().min(1).max(5000) }) } } } },
   responses: { 200: { description: "The author's task", content: { "application/json": { schema: Task } } }, 401: errorResponse("No agent key or run"), 403: errorResponse("Outside the assigned review or task boundary"), 404: errorResponse("Task not found"), 409: errorResponse("Closed task or missing dependency"), 422: errorResponse("Outstanding review checks") },
 });
-const requestReviewRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks/{id}/request-review", tags, summary: "The work is ready for the boss: comment, move to in review, and ask the boss to approve it", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: ReviewBody } } } }, responses: { 200: { description: "In review", content: { "application/json": { schema: ReviewResult } } }, 401: errorResponse("No agent key or no run"), 403: errorResponse("Missing claim, or the task is outside the agent's boundary"), 404: errorResponse("Not found") } });
+const requestReviewRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks/{id}/request-review", tags, summary: "Resolve the review obligation for this task or checkpoint", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: ReviewBody } } } }, responses: { 200: { description: "Decision receipt or instructions to continue", content: { "application/json": { schema: ReviewResult } } }, 401: errorResponse("No agent key or no run"), 403: errorResponse("Missing claim, or the task is outside the agent's boundary"), 404: errorResponse("Not found") } });
 const blockRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks/{id}/block", tags, summary: "The agent cannot continue: one sentence why; the task becomes blocked and shows it", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: BlockBody } } } }, responses: { 200: { description: "Blocked", content: { "application/json": { schema: Task } } }, 401: errorResponse("No agent key or no run"), 403: errorResponse("Missing claim, or the task is outside the agent's boundary"), 404: errorResponse("Not found"), 409: errorResponse("The task waits for work product capacity") } });
 const dependenciesRoute = createRoute({ method: "put", path: "/api/v1/agents/me/tasks/{id}/dependencies", tags, summary: "Replace the tasks that must finish before this one", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: DependenciesBody } } } }, responses: { 200: { description: "Task with relations", content: { "application/json": { schema: TaskDetail } } }, 401: errorResponse("No agent key or no run"), 403: errorResponse("Missing claim, or the task is outside the agent's boundary"), 404: errorResponse("Not found"), 409: errorResponse("The task waits for work product capacity") } });
 const scheduleWakeRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks/{id}/schedule-wake", tags, summary: "Come back to this task after a delay", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: ScheduleWakeBody } } } }, responses: { 202: { description: "Scheduled", content: { "application/json": { schema: WakeupResult } } }, 401: errorResponse("No agent key or no run"), 403: errorResponse("Missing claim, or the task is outside the agent's boundary"), 404: errorResponse("Not found"), 409: errorResponse("The task waits for work product capacity") } });
+const transferDelegationRoute = createRoute({
+  method: "post", path: "/api/v1/agents/me/tasks/{id}/transfer-delegation", tags,
+  summary: "Move every outstanding return of the running task to its successor",
+  request: { params: IdParam, body: { required: true, content: { "application/json": { schema: DelegationTransfer } } } },
+  responses: {
+    200: { description: "Transferred", content: { "application/json": { schema: z.object({ childTaskIds: z.array(Id) }) } } },
+    401: errorResponse("No agent key or no run"), 403: errorResponse("Not the authorized coordinator"),
+    404: errorResponse("Task not found"), 409: errorResponse("Stale or invalid transfer"),
+  },
+});
 const reassignRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks/{id}/reassign", tags, summary: "Hand a task to another agent with a reason; the new assignee is woken", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: ReassignBody } } } }, responses: { 200: { description: "Reassigned", content: { "application/json": { schema: Task } } }, 401: errorResponse("No agent key or no run"), 403: errorResponse("Missing claim, or the task is outside the agent's boundary"), 404: errorResponse("Task or agent not found"), 409: errorResponse("The bound task, a finished task, or a task in review") } });
 
 export interface AgentMeRouteDeps {
@@ -228,8 +244,8 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
     if (forStage) throw new ValidationError("create_task has no forStage. To write the task of the next stage, give workProductId and stageKey. To send a work product back to a stage, use move_work_product.", { field: "forStage" });
     if (body.stageKey !== undefined && body.workProductId === undefined) throw new ValidationError("Give workProductId with stageKey.", { field: "workProductId" });
     // A step of a work product of its own team is no delegation: the work product names the work.
-    const step = body.workProductId !== undefined && (await deps.agentApi.stepOfItsTeam(p, body.workProductId, body.assigneeAgentId));
-    if (!step) await deps.trust.requireClaims(p, ["delegation:tasks:create"]);
+    const step = body.workProductId !== undefined && (await teamStep(deps.db, p.companyId, p.agentId, body.workProductId, body.assigneeAgentId));
+    if (!step || body.returnMode === "parent" || body.delegateResearch) await deps.trust.requireClaims(p, ["delegation:tasks:create"]);
     await deps.trust.assertInsideBoundary(p, { taskId: p.taskId });
     // Check every task named by the delegation against the boundary.
     if (body.parentTaskId) await deps.trust.assertInsideBoundary(p, { taskId: body.parentTaskId });
@@ -255,6 +271,13 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
   });
   app.openapi(listWorkProductsRoute, async (c) => c.json(await deps.agentApi.listWorkProducts(await requireAgentPrincipal(deps.principal, c), c.req.valid("query")), 200));
   app.openapi(readDeliverableRoute, async (c) => c.json(await deps.agentApi.readDeliverable(await requireAgentPrincipal(deps.principal, c), c.req.valid("query")), 200));
+  app.openapi(createRoute({method:"post",path:"/api/v1/agents/me/assignment-delivery",tags:wpTags,
+    summary:"Manage the results of an internal assignment",request:{body:{required:true,content:{"application/json":{schema:DeliveryAction}}}},
+    responses:{200:{description:"Delivery receipt",content:{"application/json":{schema:z.record(z.string(),z.unknown())}}}}}),async c=>{
+    const p=requireRun(await requireAgentPrincipal(deps.principal,c));
+    await deps.trust.assertInsideBoundary(p,{taskId:p.taskId});
+    return c.json(await deps.agentApi.assignmentDelivery(p,c.req.valid("json"), c.req.raw.signal),200);
+  });
   app.openapi(writeDeliverableRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
     await deps.trust.assertInsideBoundary(p, { taskId: p.taskId });
@@ -276,7 +299,7 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
       // The plan has one door in the service, so a write from here also moves the waiting plan card. It checks the lead, the reason, the text and the length.
       const businessFunctionId = await functionOfPipeline(deps.db, p.companyId, body.ownerId);
       if (!businessFunctionId) throw new ForbiddenError(ONLY_THE_LEAD_WRITES_THE_PLAN, { code: "forbidden" });
-      return c.json(await deps.plans.write(p, { businessFunctionId, body: body.body, reason: reason ?? "" }), 200);
+      return c.json(await deps.plans.write(p, { businessFunctionId, baseRevisionId: body.baseRevisionId, body: body.body, reason: reason ?? "" }), 200);
     }
     return c.json(await deps.agentApi.upsertDocument(p, { ...body, ...(reason ? { summary: reason } : {}) }), 200);
   });
@@ -288,9 +311,9 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
   });
   app.openapi(changeCharterRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
-    const { agentId, reason, replace, append, body } = c.req.valid("json");
+    const { agentId, reason, replace, append, body, baseRevisionId } = c.req.valid("json");
     if ([replace, append, body].filter((part) => part !== undefined).length !== 1) throw new ValidationError("Give exactly 1 of replace, append and body.", { fields: [{ path: "replace", message: "exactly 1 of replace, append and body" }] });
-    return c.json(await deps.agentApi.changeCharter(p, agentId, replace ? { replace } : append !== undefined ? { append } : { body: body! }, reason), 200);
+    return c.json(await deps.agentApi.changeCharter(p, agentId, replace ? { replace } : append !== undefined ? { append } : { body: body!, baseRevisionId }, reason), 200);
   });
   app.openapi(readTaskFileRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
@@ -302,7 +325,7 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
   });
   app.openapi(handOverRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
-    return c.json(await deps.agentApi.handOver(p, c.req.valid("json")), 201);
+    return c.json(await deps.agentApi.handOver(p, c.req.valid("json"), c.req.raw.signal), 201);
   });
   app.openapi(requestChangesRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
@@ -335,6 +358,11 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
     await deps.trust.assertInsideBoundary(p, { taskId: c.req.valid("param").id });
     const body = c.req.valid("json");
     return c.json(await deps.agentApi.scheduleWake(p, c.req.valid("param").id, body.delaySec, body.note, body.waitForTaskIds), 202);
+  });
+  app.openapi(transferDelegationRoute, async (c) => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    await deps.trust.requireClaims(p, ["delegation:tasks:assign"]);
+    return c.json(await deps.agentApi.transferDelegation(p, c.req.valid("param").id, c.req.valid("json")), 200);
   });
   app.openapi(reassignRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));

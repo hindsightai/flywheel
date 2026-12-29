@@ -70,15 +70,15 @@ export function agentSkillRoutes(deps: AgentSkillRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(r.list, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);
-    return c.json(await deps.skills.listForTeamOfAgent(p.companyId, p.agentId), 200);
+    return c.json(await deps.skills.listForTeamOfAgent(p.companyId, p.agentId, p.taskId), 200);
   });
   app.openapi(r.get, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);
     const { slug } = c.req.valid("param");
     const { path, version, catalogReview } = c.req.valid("query");
     if (catalogReview) return c.json(await deps.skills.catalogFileForAgent(p.companyId, p.agentId, slug, catalogReview, path ?? "SKILL.md"), 200);
-    if (path !== undefined) return c.json(await deps.skills.readFileForAgent(p.companyId, p.agentId, slug, path, version), 200);
-    return c.json(await deps.skills.readForAgent(p.companyId, p.agentId, slug, version), 200);
+    if (path !== undefined) return c.json(await deps.skills.readFileForAgent(p.companyId, p.agentId, slug, path, version, p.taskId), 200);
+    return c.json(await deps.skills.readForAgent(p.companyId, p.agentId, slug, version, p.taskId), 200);
   });
   app.openapi(r.write, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);

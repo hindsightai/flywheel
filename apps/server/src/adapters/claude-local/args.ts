@@ -72,7 +72,7 @@ export function shouldResumeClaude(session: AdapterExecutionContext["session"], 
  * --strict-mcp-config on every run keeps the user's own MCP servers out of the agent's run (the trial spent 20 s loading
  * them). Never --bare (it disables the user's login). The MCP config is a file path (writeClaudeMcpConfig), never the key on argv.
  */
-export function buildClaudeArgs(input: { config: ClaudeConfig; webTools: WebToolAccess; mcpConfigPath: string; systemPrompt: string | null; session: AdapterExecutionContext["session"]; cwd: string; forceFreshSession: boolean; skillsDir: string | null }): string[] {
+export function buildClaudeArgs(input: { lookback?: boolean; config: ClaudeConfig; webTools: WebToolAccess; mcpConfigPath: string; systemPrompt: string | null; session: AdapterExecutionContext["session"]; cwd: string; forceFreshSession: boolean; skillsDir: string | null }): string[] {
   const { config } = input;
   const args = ["-p", "--output-format", "stream-json", "--verbose"];
   const resume = shouldResumeClaude(input.session, input.cwd, input.forceFreshSession);
@@ -108,7 +108,8 @@ export function buildClaudeArgs(input: { config: ClaudeConfig; webTools: WebTool
   // Claude Code 2.1.314 denies the file with the rule `Read(/x/**)`, which has one slash.
   // Only `Read(//x/**)` allows it, and it denies a file outside the directory. Proof: apps/server/eval/skill-files/README.md.
   // An agent with code access already has `Read` on every file. The extra rule does no harm there.
-  const allowed = [`mcp__${AGENT_MCP_SERVER_NAME}`, ...WEB_TOOLS.filter((tool) => input.webTools[tool]).map((tool) => CLAUDE_WEB_TOOLS[tool]), ...(config.codeAccess ? CODE_TOOLS : []), ...(config.subAgents ? ["Agent"] : []), ...(input.skillsDir ? [`Read(/${input.skillsDir}/**)`] : [])];
+  if (input.lookback) args.push("--tools", "");
+  const allowed = input.lookback ? [`mcp__${AGENT_MCP_SERVER_NAME}`] : [`mcp__${AGENT_MCP_SERVER_NAME}`, ...WEB_TOOLS.filter((tool) => input.webTools[tool]).map((tool) => CLAUDE_WEB_TOOLS[tool]), ...(config.codeAccess ? CODE_TOOLS : []), ...(config.subAgents ? ["Agent"] : []), ...(input.skillsDir ? [`Read(/${input.skillsDir}/**)`] : [])];
   args.push("--allowedTools", allowed.join(","));
   // The tools the run may never call. The CLI then never offers them, and a denied tool wins over an allowed one.
   // An agent with no code access has no shell, and its prompt says so. A tool that is only left out of the allowed

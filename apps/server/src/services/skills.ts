@@ -1,4 +1,9 @@
-import { and, asc, count, desc, eq, inArray, isNotNull, isNull, notExists, notInArray, sql, type SQL } from "drizzle-orm";
+import { authorizeMutation } from "../auth/run-authority";
+import type { RunPolicy } from "../runtime/execution-policy";
+import { installedSkillMode } from "./function-skills";
+import { functionIdOfTask } from "../repos/function-of-task";
+import { resolveFunctionSkills, selectSkillSource, type FunctionMode } from "@hindsightai/skills-catalog";
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, notExists, sql, type SQL } from "drizzle-orm";
 import {
   agentSkills,
   agents,
@@ -7,6 +12,8 @@ import {
   functionPathSteps,
   newId,
   pipelineStages,
+  packageInstallations,
+  packageInstallationRevisions,
   routineSkills,
   runs,
   skillCatalogReviews,
@@ -54,7 +61,6 @@ import type {
   SkillWrite,
   Task,
   TaskCreateArgs,
-  TaskInteraction,
   TeamSkillList,
   TeamSkillFileRead,
   TeamSkillRead,
@@ -70,14 +76,13 @@ import { isUniqueViolation } from "../db/errors";
 import { ConflictError, DomainError, NotFoundError, ValidationError } from "../errors";
 import { findCompanyById, listCompanyIds, lockCompany } from "../repos/companies";
 import { leadOfFunction } from "../repos/function-of-task";
-import { findOpenSkillWrite, findInteraction, toTaskInteraction } from "../repos/interactions";
+import { findOpenSkillWrite } from "../repos/interactions";
 import { listHoldingRules, NO_RULES } from "../repos/rules";
 import { NEW_ACT, placeOfRequest, sampledHold, strictestOf, type SamplePlace } from "./rule-holds";
 import type { Logger } from "../log";
 import type { InteractionService } from "./interactions";
 import { keptReasonColumnsOf, linkOf, NO_REASON_LINK, reasonColumnsOf, type ReasonColumns } from "./reason-links";
 import type { SkillGit } from "./skill-git";
-import { clearTaskBlockersWithin } from "./blockers";
 import { checkFiles, fileDigest, snapshot, writeSkillVersionWithin } from "./skill-versions";
 export { checkFiles, writeSkillVersionWithin } from "./skill-versions";
 import { acceptCatalogReview, acceptedBase, catalogUpdateAvailable, checkAgentCatalogReview, pendingReview, upgradeCatalogCopy } from "./skill-catalog-upgrades";
@@ -95,14 +100,14 @@ export interface SkillServiceDeps {
   /** The vault: a source names a credential by key and this reads the value, server-side only. */
   secrets: { readValue(companyId: string, key: string): Promise<string | null> };
   /** The task service's own transactional create, for test runs. */
-  tasks: { doneWithin(tx: Executor, companyId: string, taskId: string, reason: string, by: Actor): Promise<boolean>; createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra?: { routineRunId?: string; createdBy?: Actor }): Promise<Task>; remove?(companyId: string, taskId: string, actor: RequestActor): Promise<void> };
+  tasks: { cancelWithin(tx: Executor, companyId: string, taskId: string, by: Actor): Promise<boolean>; doneWithin(tx: Executor, companyId: string, taskId: string, reason: string, by: Actor): Promise<boolean>; createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra?: { routineRunId?: string; createdBy?: Actor }): Promise<Task>; remove?(companyId: string, taskId: string, actor: RequestActor): Promise<void> };
   /** What the shipped catalog holds. The server passes 1 function to each reader. A test passes its own. */
   catalog: SkillCatalog;
   /** The skills every solution ships. A team's copy of one is updated from here. A test passes its own. */
   solutionCatalog: () => CatalogSkill[];
   now?: () => Date;
   /** Part C2: a rule with the act `change_skill` holds an agent's write on an `approve` request. */
-  requests?: Pick<InteractionService, "requestOnNewTaskWithin" | "reopenWithin" | "refreshApprovalWithin"> | undefined;
+  requests?: Pick<InteractionService, "governWithin"> | undefined;
 }
 
 /** Part C2: what a held skill change carries, and what the yes writes. */
@@ -120,6 +125,7 @@ export interface PromptSkill {
   slug: string;
   description: string;
   body: string;
+  variant?: true;
   /** The other files of the current version. `SKILL.md` is not among them. */
   files: { path: string; body: string }[];
   /** True for the skill of the task's stage. The prompt names that skill by this mark, because 2 skills can have 1 slug. */
@@ -248,7 +254,7 @@ export function createSkillService(deps: SkillServiceDeps) {
     return new Map(accepted.map(row => [row.skillId, row.version]));
   }
 
-  async function assemble(companyId: string, rows: SkillRow[], userId: string | null): Promise<Skill[]> {
+  async function assemble(rows: SkillRow[], userId: string | null): Promise<Skill[]> {
     if (rows.length === 0) return [];
     const ids = rows.map((row) => row.id);
     const holders = await db.select({ skillId: agentSkills.skillId, agentId: agentSkills.agentId }).from(agentSkills).where(inArray(agentSkills.skillId, ids)).orderBy(asc(agentSkills.createdAt));
@@ -314,7 +320,7 @@ export function createSkillService(deps: SkillServiceDeps) {
   }
 
   async function one(companyId: string, skillId: string, userId: string | null): Promise<Skill> {
-    const found = (await assemble(companyId, [await loadRow(companyId, skillId)], userId))[0];
+    const found = (await assemble([await loadRow(companyId, skillId)], userId))[0];
     if (!found) throw new NotFoundError("Skill not found", { skillId });
     return found;
   }
@@ -331,14 +337,58 @@ export function createSkillService(deps: SkillServiceDeps) {
 
   const sizesOf = (files: SkillFile[]): SkillFileSize[] => files.map((file) => ({ path: file.path, characters: file.body.length }));
 
-  /** The skill that an agent reads under a slug, with the files of the current version or of the version named. */
-  async function versionForAgent(companyId: string, agentId: string, slug: string, versionNumber: number | undefined): Promise<{ detail: SkillDetail; files: SkillFile[]; versionNumber: number }> {
+  // A standing key has no trusted task. Do not infer a function from a lead's original hire.
+  async function skillContext(companyId: string, teamId: string | null, taskId?: string | null, functionId?: string | null) {
+    const id = taskId ? await functionIdOfTask(db, companyId, taskId) : functionId;
+    const fns = teamId ? await db.select({id:businessFunctions.id, key:businessFunctions.solutionKey,
+      sources:packageInstallations.sources, definition:packageInstallationRevisions.definition})
+      .from(businessFunctions)
+      .leftJoin(packageInstallations,eq(packageInstallations.businessFunctionId,businessFunctions.id))
+      .leftJoin(packageInstallationRevisions,eq(packageInstallationRevisions.id,packageInstallations.activeRevisionId))
+      .where(and(eq(businessFunctions.companyId,companyId),eq(businessFunctions.teamId,teamId))) : [];
+    const target = id ?? (fns.length === 1 ? fns[0]!.id : null);
+    const mode = target ? await installedSkillMode(db,companyId,target) : fns.length ? "direct" : "configured";
+    if (!mode) log.warn("Planning mode disagrees with assignment history. Preserving existing skills.", {companyId, functionId:target});
+    // Compare only stock owned by another package. An edited copy is team material.
+    const foreign = new Map<string, Set<string>>();
+    if (fns.length > 1 && mode) {
+      const relevant = fns.filter(fn => !target || fn.id === target);
+      const declarations = relevant.map(fn => new Set((fn.definition?.solution ?? findSolution(fn.key) ?? START_FROM_NOTHING).skills.map(s => s.slug)));
+      for (const fn of fns) {
+        for (const [slug,skillId] of Object.entries(fn.sources?.skills ?? {})) {
+          const source = fn.definition?.skills[slug];
+          if (!source || (declarations.length && declarations.every(set => set.has(slug)))) continue;
+          const digests = foreign.get(skillId) ?? new Set<string>();
+          digests.add(fileDigest(source.files));
+          foreign.set(skillId,digests);
+        }
+      }
+    }
+    return {mode:mode ?? "configured",foreign};
+  }
+
+  function selectedFiles(row: SkillRow, files: SkillFile[], context: Awaited<ReturnType<typeof skillContext>>) {
+    if (row.origin !== "catalog" || !row.originRef) return {files, description:row.description, variant:false};
+    if (context.foreign.get(row.id)?.has(fileDigest(files))) return null;
+    const source = {slug:row.slug, sourceId:row.originRef, files};
+    const selected = selectSkillSource(source, context.mode);
+    if (!selected) return null;
+    return {files:selected.files, description:"frontmatter" in selected ? selected.frontmatter.description : row.description, variant:selected !== source};
+  }
+
+  async function versionForAgent(companyId: string, agentId: string, slug: string, versionNumber: number | undefined, taskId?: string | null): Promise<{ detail: SkillDetail; files: SkillFile[]; versionNumber: number }> {
     const teamId = await teamOfKnownAgent(companyId, agentId);
     const row = (teamId ? await teamRow(db, companyId, teamId, slug) : null) ?? (await skillsOfEveryAgent(db, companyId, teamId, catalog, log)).find((skill) => skill.slug === slug) ?? null;
-    if (!row) throw new NotFoundError(teamId ? `Your team has no skill called ${slug}.` : `You read no skill called ${slug}.`, { slug });
+    const missing = () => new NotFoundError(teamId ? `Your team has no skill called ${slug}.` : `You read no skill called ${slug}.`, { slug });
+    if (!row) throw missing();
+    const context = await skillContext(companyId,teamId,taskId);
     const detail = await service.get(companyId, row.id, null);
-    if (versionNumber === undefined || versionNumber === detail.currentVersion) return { detail, files: detail.files, versionNumber: detail.currentVersion };
-    return { detail, files: await service.filesAt(companyId, row.id, versionNumber), versionNumber };
+    const current = selectedFiles(row,detail.files,context);
+    if (!current) throw missing();
+    const version = versionNumber ?? detail.currentVersion;
+    const selected = version === detail.currentVersion ? current : selectedFiles(row,await service.filesAt(companyId,row.id,version),context);
+    if (!selected) throw missing();
+    return {detail:{...detail,files:selected.files,description:selected.description}, files:selected.files, versionNumber:version};
   }
 
   /** The skill in the answer of `write_skill`: the sizes of its files, and no text. */
@@ -469,24 +519,61 @@ export function createSkillService(deps: SkillServiceDeps) {
     } else if (existing.origin === "catalog" && !(await editedNow(tx, existing.id))) {
       await upgradeCatalogCopy(tx, deps, companyId, existing.id, entry);
     }
-    const unique = [...new Set(agentIds)];
-    // Additive: `putAgents` replaces the whole set, which would take the skill off every agent that already has it.
-    if (unique.length > 0) await tx.insert(agentSkills).values(unique.map((agentId) => ({ agentId, skillId }))).onConflictDoNothing();
+    await grantWithin(tx, skillId, agentIds);
     return skillId;
   }
 
-  /**
-   * Each skill that the entry gives to the role goes to the agent, as the copy of the team. `installForAgentsWithin`
-   * makes a copy that the team does not have, and the skill policy decides, as for an install.
-   */
-  async function giveRoleSkillsWithin(tx: Executor, companyId: string, teamId: string, solution: Solution, roleKey: string, agentId: string, sources?: EffectiveDefinition["skills"]): Promise<void> {
-    for (const declared of solution.skills) {
-      if (!declared.roles.includes(roleKey)) continue;
-      const source = sources?.[declared.slug];
-      const entry = source ? packageCatalogSkill(source) : service.entryFor(declared.slug, solution.key);
-      if (!entry) throw new NotFoundError(`${solution.identity.name} declares a skill called ${declared.slug}, and nothing ships one`, { field: "skills", slug: declared.slug });
-      await installForAgentsWithin(tx, companyId, teamId, entry, [agentId], null);
+  async function grantWithin(tx: Executor, skillId: string, agentIds: string[]) {
+    const ids = [...new Set(agentIds)];
+    if (ids.length) await tx.insert(agentSkills).values(ids.map(agentId => ({agentId,skillId}))).onConflictDoNothing();
+  }
+
+  // A function owns source references, never the team's file or an agent's pre-existing link.
+  // On upgrades the three-way merger below the caller owns all existing file changes.
+  async function reconcileRoleSkillsWithin(
+    tx: Executor, companyId: string, teamId: string,
+    definition: Pick<EffectiveDefinition,"solution" | "skills">,
+    mode: FunctionMode | null,
+    owners: (roles:string[]) => string[],
+    options: { kind:"install"; actor:RequestActor } | { kind:"role" } |
+      { kind:"upgrade"; actor:RequestActor | undefined; previous:EffectiveDefinition; owned:Record<string,string> },
+  ) {
+    const {solution, skills:sources} = definition;
+    const fallback = (slug:string) => service.entryFor(slug,solution.key) ?? undefined;
+    const selected = mode && resolveFunctionSkills(definition,mode,fallback);
+    const ids = new Map<string,string>();
+    const required = new Map<string,Set<string>>();
+    for (const {slug} of solution.skills) {
+      const roles = selected?.get(slug)?.roles ?? [];
+      const holders = roles.length ? [...new Set(owners(roles))] : [];
+      if (options.kind === "role" && !holders.length) continue;
+      if (options.kind === "upgrade") {
+        const known = options.owned[slug];
+        if (known) required.set(known,new Set(holders));
+        if (!options.actor) continue;
+        if (options.previous.skills[slug]) {
+          if (known) await grantWithin(tx,known,holders);
+          continue;
+        }
+      }
+      // Preserve configured bytes for another function and for authorized catalog reviews.
+      const entry = sources[slug] ? packageCatalogSkill(sources[slug]) : fallback(slug);
+      if (!entry) throw new NotFoundError(`${solution.identity.name} declares a skill called ${slug}, and nothing ships one`, { field:"skills",slug });
+      const id = await installForAgentsWithin(tx,companyId,teamId,entry,holders,options.kind === "role" ? null : options.actor ?? null);
+      ids.set(slug,id);
+      if (options.kind === "upgrade") options.owned[slug] = id;
     }
+    return {ids,required};
+  }
+
+  async function giveRoleSkillsWithin(tx: Executor, companyId: string, teamId: string, solution: Solution, roleKey: string, agentId: string, sources: EffectiveDefinition["skills"] = {}, functionId?: string): Promise<void> {
+    const mode = functionId ? await installedSkillMode(tx,companyId,functionId) : "configured";
+    if (!mode) {
+      log.warn("Skipping role repair because planning mode disagrees with assignment history", {companyId, functionId});
+      return;
+    }
+    await reconcileRoleSkillsWithin(tx,companyId,teamId,{solution,skills:sources},mode,
+      roles => roles.includes(roleKey) ? [agentId] : [], {kind:"role"});
   }
 
   /**
@@ -505,7 +592,7 @@ export function createSkillService(deps: SkillServiceDeps) {
       const revision = await activePackage(tx, fn.id);
       const solution = revision?.definition.solution ?? (fn.solutionKey ? findSolution(fn.solutionKey) : null) ?? START_FROM_NOTHING;
       const role = solution.roles.find(candidate => candidate.lead);
-      if (role) await giveRoleSkillsWithin(tx, companyId, teamId, solution, role.key, team.leadAgentId, revision?.definition.skills);
+      if (role) await giveRoleSkillsWithin(tx, companyId, teamId, solution, role.key, team.leadAgentId, revision?.definition.skills, fn.id);
     }
   }
 
@@ -717,6 +804,9 @@ export function createSkillService(deps: SkillServiceDeps) {
     // Each team owns its skills. A slug is free for the team when the team has no skill of that slug. A write of a
     // built-in slug changes the skill that the team reads, so its base is the organization's skill.
     const base = await baseOfAgentWrite(db, companyId, teamId, input.slug);
+    const context = await skillContext(companyId,teamId,author.taskId);
+    if (base && input.reviewVersion === undefined && !selectedFiles(base,await filesOf(base.currentVersionId),context))
+      throw new NotFoundError("No such team skill.", {slug:input.slug});
     if (!Array.isArray(input.files) && !base) throw new NotFoundError(`Your team has no skill ${input.slug}. edit_skill changes a skill of your team. write_skill adds a skill.`, { slug: input.slug });
     // A new skill goes to the agent that wrote it, unless the agent gives who gets it. A built-in skill gets no
     // holder, because every agent reads it.
@@ -732,6 +822,7 @@ export function createSkillService(deps: SkillServiceDeps) {
     const mayHold = !(await shownAtStepCheckpoint(companyId, author, input.slug));
 
     const outcome = await db.transaction(async (tx) => {
+      await authorizeMutation(tx, { kind: "agent", id: author.agentId, runId: author.runId ?? undefined }, { companyId, standing: true });
       // A second ask of the same write keeps the place of the request that waits.
       const waiting = await findOpenSkillWrite(tx, companyId, teamId, input.slug, true);
       const hold = mayHold && deps.requests ? await skillChangeRule(tx, companyId, teamId, waiting ? placeOfRequest(waiting.payload) : NEW_ACT) : null;
@@ -744,7 +835,10 @@ export function createSkillService(deps: SkillServiceDeps) {
       if (Array.isArray(input.files)) files = input.files;
       else {
         const current = await lockedBaseOfAgentWrite(tx, companyId, teamId, input.slug);
-        files = input.files(hold && waiting ? ((waiting.payload as unknown as ApprovePayload).effect as HeldSkillWrite).files : await filesOf(current.currentVersionId, tx));
+        const version = await filesOf(current.currentVersionId,tx);
+        const visible = input.reviewVersion === undefined ? selectedFiles(current,version,context)?.files : version;
+        if (!visible) throw new NotFoundError("No such team skill.", {slug:input.slug});
+        files = input.files(hold && waiting ? ((waiting.payload as unknown as ApprovePayload).effect as HeldSkillWrite).files : visible);
         checkSlug(files);
       }
       const write: HeldSkillWrite = { kind: "write_skill", ...(input.reviewVersion !== undefined ? { reviewVersion: input.reviewVersion } : {}), teamId, slug: input.slug, files, agentIds, reason: input.reason.trim(), agentId: author.agentId, ...(author.taskId ? { taskId: author.taskId } : {}), ...link };
@@ -761,15 +855,10 @@ export function createSkillService(deps: SkillServiceDeps) {
       const detail = `${base ? "The change" : "The new skill"}: ${write.reason}\n\nThe rule says: ${hold.rule.text}`;
       const previousBody = proposalBase ? filesAsText(await filesOf(proposalBase.currentVersionId, tx)) : null;
       const payload: ApprovePayload = { title, detail, effect: write, ruleId: hold.rule.id, ...(hold.rule.samplePlace !== null ? { samplePlace: hold.rule.samplePlace } : {}), subject: { kind: "document", title: `The skill ${input.slug}`, body: filesAsText(files), previousBody, documentId: null } };
-      const open = waiting;
-      let request: TaskInteraction;
-      if (open?.status === "change_requested") request = await deps.requests.reopenWithin(tx, companyId, open.id, { title, payload: { ...payload, closesTask: true } });
-      else if (open) {
-        await deps.requests.refreshApprovalWithin(tx, companyId, open.id, { ...payload, closesTask: true });
-        request = toTaskInteraction((await findInteraction(tx, companyId, open.id))!);
-      } else {
-        request = await deps.requests.requestOnNewTaskWithin(tx, companyId, { title, description: detail, businessFunctionId: hold.functionIds.length === 1 ? hold.functionIds[0]! : null }, payload, { kind: "agent", id: author.agentId }, author.runId);
-      }
+      const { interaction: request } = await deps.requests.governWithin(tx, companyId, {
+        kind: "skill", open: waiting, actor: { kind: "agent", id: author.agentId }, runId: author.runId,
+        businessFunctionId: hold.functionIds.length === 1 ? hold.functionIds[0]! : null, payload,
+      });
       return { written: null, request, ruleText: hold.rule.text };
     });
 
@@ -837,7 +926,7 @@ export function createSkillService(deps: SkillServiceDeps) {
      * installed later or updated to require something new, and a prompt built from a stale resolution is
      * a prompt with a hole in it.
      */
-    async forAgent(companyId: string, agentId: string, run?: { routineId?: string | null; stageSkillId?: string | null; nextStageSkillIds?: readonly string[] }): Promise<PromptSkill[]> {
+    async forAgent(companyId: string, agentId: string, run?: { functionId?: string | null; skillMode?: RunPolicy["skillMode"]; routineId?: string | null; stageSkillId?: string | null; nextStageSkillIds?: readonly string[] }): Promise<PromptSkill[]> {
       const teamId = await teamOfAgent(db, companyId, agentId);
       // The skills of the agent's team given to the agent, and the organization skills a person gave it.
       const given = await db
@@ -885,28 +974,34 @@ export function createSkillService(deps: SkillServiceDeps) {
       const bySlug = bySlugFor(all);
       const ordered: SkillRow[] = [];
       const seen = new Set<string>();
-      const bodies = new Map<string, { body: string; requires: string[] }>();
+      const context = await skillContext(companyId,teamId,null,run?.functionId);
+      const bodies = new Map<string, { body:string; description:string; requires:string[]; files:SkillFile[]; variant:boolean }>();
       const read = async (row: SkillRow) => {
         const cached = bodies.get(row.id);
         if (cached) return cached;
-        const main = (await filesOf(row.currentVersionId)).find((file) => file.path === "SKILL.md");
-        let parsed = { body: "", requires: [] as string[] };
+        const selected = selectedFiles(row,await filesOf(row.currentVersionId),context);
+        if (!selected) return null;
+        const main = selected.files.find(file => file.path === "SKILL.md");
+        let body = main?.body.trim() ?? "";
+        let requires: string[] = [];
         if (main) {
           try {
-            const result = parseSkillMarkdown(main.body);
-            parsed = { body: result.body.trim(), requires: result.frontmatter.requires };
-          } catch {
-            parsed = { body: main.body.trim(), requires: [] };
-          }
+            const parsed = parseSkillMarkdown(main.body);
+            body = parsed.body.trim();
+            requires = parsed.frontmatter.requires;
+          } catch { /* Preserve unparsed organization text. */ }
         }
-        bodies.set(row.id, parsed);
-        return parsed;
+        const result = {...selected, body, requires};
+        bodies.set(row.id,result);
+        return result;
       };
       // Requirements come first, so a skill that builds on another reads after it.
       const visit = async (row: SkillRow, depth: number) => {
         if (seen.has(row.id) || depth > 10) return;
         seen.add(row.id);
-        const { requires } = await read(row);
+        const data = await read(row);
+        if (!data) return;
+        const { requires } = data;
         for (const slug of requires) {
           const required = bySlug.get(slug);
           if (required) await visit(required, depth + 1);
@@ -924,10 +1019,11 @@ export function createSkillService(deps: SkillServiceDeps) {
       }
       const out: PromptSkill[] = [];
       for (const row of ordered) {
-        const body = (await read(row)).body;
-        const files = (await filesOf(row.currentVersionId)).filter((file) => file.path !== "SKILL.md");
+        if (run?.skillMode === "lookback" && row.slug !== "reviewing-a-completed-work-product") continue;
+        const {body,description,files:version,variant} = bodies.get(row.id)!;
+        const files = version.filter(file => file.path !== "SKILL.md");
         const mark = everyById.get(row.id);
-        out.push({ slug: row.slug, description: row.description, body, files, ...(row.id === ofStage?.id ? { ofStage: true as const } : {}), ...(ofNextIds.has(row.id) ? { nextStageSkillId: row.id } : {}), ...(mark?.builtIn ? { builtIn: true as const } : {}), ...(mark?.always ? { always: true as const } : {}) });
+        out.push({ slug: row.slug, body, description, files, ...(variant ? {variant:true as const} : {}), ...(row.id === ofStage?.id ? { ofStage: true as const } : {}), ...(ofNextIds.has(row.id) ? { nextStageSkillId: row.id } : {}), ...(mark?.builtIn ? { builtIn: true as const } : {}), ...(mark?.always ? { always: true as const } : {}) });
       }
       return out;
     },
@@ -939,11 +1035,17 @@ export function createSkillService(deps: SkillServiceDeps) {
      * organization skill that every agent reads, when the team has no copy of its slug. An agent on no team gets
      * only those organization skills.
      */
-    async listForTeamOfAgent(companyId: string, agentId: string): Promise<TeamSkillList> {
+    async listForTeamOfAgent(companyId: string, agentId: string, taskId?: string | null): Promise<TeamSkillList> {
       const teamId = await teamOfKnownAgent(companyId, agentId);
       const own = teamId ? await db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, teamId))) : [];
       const every = (await skillsOfEveryAgent(db, companyId, teamId, catalog, log)).filter((skill) => skill.teamId === null);
-      return { items: await assemble(companyId, [...own, ...every].sort((a, b) => a.slug.localeCompare(b.slug)), null) };
+      const context = await skillContext(companyId,teamId,taskId);
+      const visible: SkillRow[] = [];
+      for (const row of [...own,...every]) {
+        const selected = selectedFiles(row,(context.mode === "direct" || context.foreign.has(row.id)) && row.origin === "catalog" ? await filesOf(row.currentVersionId) : [],context);
+        if (selected) visible.push({...row,description:selected.description});
+      }
+      return { items: await assemble(visible.sort((a, b) => a.slug.localeCompare(b.slug)), null) };
     },
 
     /**
@@ -952,8 +1054,8 @@ export function createSkillService(deps: SkillServiceDeps) {
      * the organization skill of that slug that every agent reads. An agent on no team reads only such an
      * organization skill.
      */
-    async readForAgent(companyId: string, agentId: string, slug: string, versionNumber?: number): Promise<TeamSkillRead> {
-      const { detail, files, versionNumber: read } = await versionForAgent(companyId, agentId, slug, versionNumber);
+    async readForAgent(companyId: string, agentId: string, slug: string, versionNumber?: number, taskId?: string | null): Promise<TeamSkillRead> {
+      const { detail, files, versionNumber: read } = await versionForAgent(companyId, agentId, slug, versionNumber, taskId);
       const { files: _files, ...skill } = detail;
       const main = files.find((file) => file.path === "SKILL.md");
       if (!main) throw new NotFoundError(`The skill ${slug} has no SKILL.md at version ${read}.`, { slug, versionNumber: read });
@@ -971,8 +1073,8 @@ export function createSkillService(deps: SkillServiceDeps) {
     },
 
     /** `get_skill` with a path: one file of the skill that `readForAgent` reads. */
-    async readFileForAgent(companyId: string, agentId: string, slug: string, path: string, versionNumber?: number): Promise<TeamSkillFileRead> {
-      const { files, versionNumber: read } = await versionForAgent(companyId, agentId, slug, versionNumber);
+    async readFileForAgent(companyId: string, agentId: string, slug: string, path: string, versionNumber?: number, taskId?: string | null): Promise<TeamSkillFileRead> {
+      const { files, versionNumber: read } = await versionForAgent(companyId, agentId, slug, versionNumber, taskId);
       const file = files.find((entry) => entry.path === path);
       if (!file) throw new NotFoundError(`The skill ${slug} has no file ${path} at version ${read}. Its files: ${files.map((entry) => entry.path).join(", ")}.`, { slug, path, versionNumber: read });
       return { slug, versionNumber: read, file };
@@ -1013,7 +1115,7 @@ export function createSkillService(deps: SkillServiceDeps) {
     async list(companyId: string, userId: string | null, filter: { teamId?: string | undefined } = {}): Promise<Skill[]> {
       await requireCompany(companyId);
       const where = filter.teamId ? and(eq(skills.companyId, companyId), eq(skills.teamId, filter.teamId)) : eq(skills.companyId, companyId);
-      return assemble(companyId, await db.select().from(skills).where(where).orderBy(asc(skills.slug)), userId);
+      return assemble(await db.select().from(skills).where(where).orderBy(asc(skills.slug)), userId);
     },
 
     async get(companyId: string, skillId: string, userId: string | null): Promise<SkillDetail> {
@@ -1223,11 +1325,11 @@ export function createSkillService(deps: SkillServiceDeps) {
       const every = (await skillsOfEveryAgent(db, companyId, teamId, catalog, log)).filter((skill) => !givenIds.has(skill.id));
       const everyIds = new Set(every.map((skill) => skill.id));
       const required = [...bySlug.values()].filter((row) => requiredBy.has(row.id) && !everyIds.has(row.id)).sort((a, b) => a.slug.localeCompare(b.slug));
-      const assembledRequired = await assemble(companyId, required, userId);
+      const assembledRequired = await assemble(required, userId);
       return {
-        items: await assemble(companyId, given, userId),
+        items: await assemble(given, userId),
         required: assembledRequired.map((skill) => ({ skill, requiredBy: [...(requiredBy.get(skill.id) ?? [])].sort() })),
-        everyAgent: await assemble(companyId, every, userId),
+        everyAgent: await assemble(every, userId),
       };
     },
 
@@ -1334,7 +1436,16 @@ export function createSkillService(deps: SkillServiceDeps) {
       return { entry, files: skill.files };
     },
 
+    async eligibleIds(companyId:string, teamId:string | null, taskId:string, rows:SkillRow[]) {
+      const context = await skillContext(companyId, teamId, taskId);
+      const ids = new Set<string>();
+      for (const row of rows) {
+        if (selectedFiles(row,await filesOf(row.currentVersionId),context)) ids.add(row.id);
+      }
+      return ids;
+    },
     installForAgentsWithin,
+    reconcileRoleSkillsWithin,
     giveRoleSkillsWithin,
     giveLeadSkillsWithin,
 
@@ -1717,19 +1828,14 @@ export function createSkillService(deps: SkillServiceDeps) {
       return Promise.all(rows.map((row) => service.settle(row)));
     },
 
-    async cancelTestRun(companyId: string, skillId: string, testRunId: string): Promise<SkillTestRun> {
+    async cancelTestRun(companyId: string, skillId: string, testRunId: string, actor: RequestActor): Promise<SkillTestRun> {
       const [row] = await db.select().from(skillTestRuns).where(and(eq(skillTestRuns.companyId, companyId), eq(skillTestRuns.skillId, skillId), eq(skillTestRuns.id, testRunId))).limit(1);
       if (!row) throw new NotFoundError("Test run not found", { testRunId });
       await db.transaction(async (tx) => {
         const [cancelled] = await tx.update(skillTestRuns).set({ status: "cancelled", finishedAt: now() })
           .where(and(eq(skillTestRuns.id, testRunId), inArray(skillTestRuns.status, ["queued", "running"])))
           .returning({ taskId: skillTestRuns.taskId });
-        if (cancelled?.taskId) {
-          const [closed] = await tx.update(tasks).set({ status: "cancelled", updatedAt: now() })
-            .where(and(eq(tasks.id, cancelled.taskId), notInArray(tasks.status, ["done", "cancelled"])))
-            .returning({ id: tasks.id });
-          if (closed) await clearTaskBlockersWithin(tx, { companyId, taskId: closed.id, resolvedBy: "operator" });
-        }
+        if (cancelled?.taskId) await deps.tasks.cancelWithin(tx, companyId, cancelled.taskId, actor);
       });
       return service.getTestRun(companyId, skillId, testRunId);
     },

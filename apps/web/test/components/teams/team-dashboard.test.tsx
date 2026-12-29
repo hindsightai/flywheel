@@ -1,3 +1,4 @@
+import { pipeline, pipelineId, stage } from "@/components/pipelines/test-fixtures";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { agent, api, blocked, cmo, company, ids, liveRunItem, me, retiredAgent, writer } from "@test/fixtures";
 import { mockFetch } from "@test/mock-fetch";
@@ -5,6 +6,7 @@ import { renderWithProviders } from "@test/render";
 import {
   businessFunction,
   deliverable,
+  deliverableType,
   functionIds,
   oneOfEach,
   routine,
@@ -51,6 +53,100 @@ const ask = (n: number) =>
   waitingQuestion({ id: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a0${n}`, kind: "questions", title: `Question ${n}`, taskId: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b0${n}`, taskIdentifier: `ACME-1${n}`, taskTitle: `Task ${n}` });
 
 describe("TeamDashboard", () => {
+  it("keeps the reviewed decision on the team home after the assignment closes", async () => {
+    const summary = "Compare two routes on Friday and keep the faster one.";
+    mockFetch([
+      { path: api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/dashboard-lifecycle`), body: {
+        ...lifecycleFixture(), reviewedDecision: { summary, documentId: ids.task1, revisionId: ids.task2, revisionNumber: 3 },
+      } }, ...routes(),
+    ]);
+    renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
+    expect(await screen.findByText(summary)).toBeVisible();
+    expect(screen.getByText("Read reviewed version 3")).toBeVisible();
+  });
+
+  it("shows the actual live assignment between plan approval and the first item", async () => {
+    const fn = sreFunction();
+    const live = liveRunItem();
+    mockFetch([
+      { path: api(`/companies/${ids.company}/business-functions/${fn.id}/dashboard-lifecycle`), body: {
+        businessFunctionId: fn.id, phase: "kickoff", lead: { id: ids.writer, name: "Wren" }, firstDelivery: "Report",
+        steps: [], currentTask: live.task, findings: [],
+        plan: { documentId: ids.task2, taskIdentifier: null, status: "accepted", acceptedAt: "2026-05-20T12:00:00Z" }, requests: [], startedWork: null,
+      } }, {path: api(`/companies/${ids.company}/runs/live`), body:{items:[live]}},
+      ...routes({ functions: [fn], teams: [team({ agentIds: [ids.cmo, ids.writer] })], groups: [], workProducts: [] }),
+    ]);
+    renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
+    expect(await screen.findByRole("link", {name:"Wren Ito · "+live.task!.title})).toBeVisible();
+  });
+
+  it("opens the assignment without promising a plan", async () => {
+    const fn = { ...sreFunction(), deliverableTypes: [deliverableType({ label: "Report" })] };
+    mockFetch([
+      { path: api(`/companies/${ids.company}/business-functions/${fn.id}/dashboard-lifecycle`), body: {
+        businessFunctionId: fn.id, phase: "kickoff", lead: { id: ids.writer, name: "Wren" }, firstDelivery: "Report",
+        assignment: {identifier: "ACME-1", title: "Prepare the briefing", status:"todo"}, leadQueued: true, steps: [], currentTask: { id: ids.task1, identifier: "ACME-1", title: "Prepare a plan" }, findings: [],
+        plan: { documentId: null, taskIdentifier: null, status: "preparing", acceptedAt: null }, requests: [], startedWork: null,
+      } }, ...routes({ functions: [fn], groups: [], workProducts: [] }),
+    ]);
+    renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
+    expect(await screen.findByRole("link", {name:"Prepare the briefing"})).toHaveAttribute("href", expect.stringContaining("/tasks/ACME-1"));
+    expect(screen.queryByText(/prepare your plan/i)).toBeNull();
+  });
+
+  it("uses the function as context when the first delivery is just a type", async () => {
+    const fn = { ...sreFunction(), deliverableTypes: [deliverableType({ label: "Report" })] };
+    mockFetch([
+      { path: api(`/companies/${ids.company}/business-functions/${fn.id}/dashboard-lifecycle`), body: {
+        businessFunctionId: fn.id, phase: "kickoff", lead: { id: ids.writer, name: "Wren" }, firstDelivery: "Report",
+        leadQueued: true, steps: [], currentTask: { id: ids.task1, identifier: "ACME-1", title: "Prepare a plan" }, findings: [],
+        plan: { documentId: null, taskIdentifier: null, status: "preparing", acceptedAt: null }, requests: [], startedWork: null,
+      } }, ...routes({ functions: [fn], groups: [], workProducts: [] }),
+    ]);
+    renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
+    expect(await screen.findByRole("heading", { name: fn.name })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Report" })).toBeNull();
+    expect(screen.getByText("Wren is queued to prepare your plan.")).toBeVisible();
+  });
+
+  it("points a new user to the welcome conversation while the lead prepares the plan", async () => {
+    const fn = sreFunction();
+    mockFetch([
+      { path: api(`/companies/${ids.company}/business-functions/${fn.id}/dashboard-lifecycle`), body: {
+        businessFunctionId: fn.id, phase: "kickoff", lead: { id: ids.writer, name: "Wren" }, firstDelivery: "Reliability plan",
+        introductionTaskId: ids.task1, leadQueued: true, steps: [], currentTask: { id: ids.task1, identifier: "ACME-1", title: "Prepare a plan" }, findings: [],
+        plan: { documentId: null, taskIdentifier: null, status: "preparing", acceptedAt: null }, requests: [], startedWork: null,
+      } },
+      ...routes({ functions: [fn], groups: [], workProducts: [] }),
+    ]);
+    renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
+    expect(await screen.findByRole("link", { name: "Read the team lead’s message" })).toHaveAttribute("href", expect.stringContaining(`inbox?view=messages&item=${ids.task1}`));
+    expect(screen.queryByTestId("team-state")).toBeNull();
+    expect(screen.getByText("Wren is queued to prepare your plan.")).toBeVisible();
+    expect(screen.getByRole("link", { name: "View task" })).toHaveAttribute("href", "/c/acme/tasks/ACME-1");
+    expect(screen.getByRole("heading", { name: "Reliability plan" })).toBeVisible();
+    expect(screen.getAllByText("Reliability plan")).toHaveLength(1);
+    expect(screen.queryByTestId("nothing-waits")).toBeNull();
+    expect(screen.queryByText(/is preparing your plan/)).toBeNull();
+  });
+
+  it.each([true, false])("keeps the plan link unless the matching review is actionable (matching %s)", async matching => {
+    const fn = sreFunction();
+    mockFetch([
+      { path: api(`/companies/${ids.company}/business-functions/${fn.id}/dashboard-lifecycle`), body: {
+        businessFunctionId: fn.id, phase: "kickoff", lead: null, firstDelivery: null,
+        steps: [], currentTask: null, findings: [], startedWork: null,
+        plan: { documentId: ids.task1, taskIdentifier: "ACME-1", status: "awaiting_approval", acceptedAt: null },
+        requests: [{ id: ids.task1, title: "Confirm the proposal", verb: "approve", inboxItem: ids.task1,
+          taskIdentifier: matching ? "ACME-1" : "ACME-2" }],
+      } },
+      ...routes({ functions: [fn], groups: [], workProducts: [] }),
+    ]);
+    renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
+    expect(await screen.findByRole("link", { name: "Review" })).toBeVisible();
+    expect(!!screen.queryByRole("link", { name: "Read the plan" })).toBe(!matching);
+  });
+
   it("opens the selected function's live kickoff request without repeating the team attention row", async () => {
     const fn = sreFunction();
     globalThis.__hosTestSearch = `function=${fn.id}`;
@@ -58,13 +154,18 @@ describe("TeamDashboard", () => {
     mockFetch([
       { path: api(`/companies/${ids.company}/business-functions/${fn.id}/dashboard-lifecycle`), body: {
         businessFunctionId: fn.id, phase: "kickoff", lead: { id: ids.writer, name: "Wren" }, firstDelivery: "Reliability plan",
-        steps: [], currentTask: null, findings: [], plan: { documentId: null, taskIdentifier: null, status: "preparing", acceptedAt: null },
+        steps: [], currentTask: { id: ids.task1, identifier: "ACME-1", title: "Prepare a plan" }, findings: [], plan: { documentId: null, taskIdentifier: null, status: "preparing", acceptedAt: null },
         requests: [{ id: req.id, title: req.title, taskIdentifier: req.taskIdentifier, verb: "answer", inboxItem: `question:${req.id}` }], startedWork: null,
       } },
       ...routes({functions: [businessFunction(), fn], groups: [waitingGroup({questions: [req]})]}),
     ]);
     renderWithProviders(<TeamDashboard teamSlug="video-production" />, {company: company()});
     await screen.findByText("Reliability plan", {exact:false});
+    expect(screen.getByRole("heading", { name: "Wren needs your input" })).toBeVisible();
+    expect(screen.queryByText("Team lead · Wren")).toBeNull();
+    expect(screen.getByRole("link", { name: "Answer" }).compareDocumentPosition(screen.getByText("View task")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByTestId("team-state")).toBeNull();
+    expect(screen.queryByText("Ask the lead for an update")).toBeNull();
     expect(screen.getByRole("link", {name: "Answer"})).toHaveAttribute("href", expect.stringContaining(encodeURIComponent(`question:${req.id}`)));
     expect(screen.getByRole("tab", {name: fn.name})).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByTestId("next-action")).toBeNull();
@@ -175,6 +276,14 @@ describe("TeamDashboard", () => {
     expect(await within(decisions).findByText("No decision from results yet.")).toBeInTheDocument();
   });
 
+  it("does not promise a start date before the linked goal is approved", async () => {
+    const task = workProduct({ status:"scheduled", startsAt:"2026-11-21T09:00:00.000Z" });
+    const scheduled = { ...task, goal:{id:ids.task1,measureKey:"views",target:40,endOn:"2026-12-01",proposed:true} };
+    render({ groups: [], tasks: [scheduled] });
+    expect(await screen.findByText("Work starts after goal approval.")).toBeVisible();
+    expect(screen.queryByTestId("next-work-starts")).toBeNull();
+  });
+
   it("says when the next work starts when work waits on the schedule and none is in progress, and does not call the team stalled", async () => {
     const planned = [
       workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f47", status: "scheduled", startsAt: "2026-11-28T09:00:00.000Z" }),
@@ -182,7 +291,8 @@ describe("TeamDashboard", () => {
     ];
     mockFetch([...routes({ groups: [], tasks: planned }), { path: api(`/companies/${ids.company}/runs/live`), body: { items: [] } }]);
     renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
-    expect(await screen.findByTestId("next-work-starts")).toHaveTextContent("Next work starts Nov 21, 2026.");
+    expect(await screen.findByTestId("next-work-starts")).toHaveTextContent("Next work starts Nov 21, 2026, 9:00 AM.");
+    expect(screen.queryByTestId("nothing-waits")).toBeNull();
     expect(screen.queryByTestId("why-nothing-runs")).toBeNull();
   });
 
@@ -571,6 +681,24 @@ describe("TeamDashboard header", () => {
   });
 
   /** The rail's rule: green only while an agent of the team runs now. The words carry the state, so a screen reader reads it. */
+  it("keeps distinct assignments visible when several agents run", async () => {
+    const first = liveRunItem();
+    const second = liveRunItem({agent: {id: ids.cmo, name: "Lee", slug: "lead"},
+      task: {...first.task!, id: ids.task2, title: "Check source coverage", identifier: "ACME-81"} });
+    renderLive({items: [first,second]}, {groups: []});
+    expect(await screen.findByRole("link", {name:"Lee · Check source coverage"})).toHaveAttribute("href", "/c/acme/tasks/ACME-81");
+    expect(screen.getByRole("link", {name: "Wren Ito · "+first.task!.title})).toBeVisible();
+  });
+
+  it("shows the active work and owner instead of an empty queue message and update prompt", async () => {
+    const item = liveRunItem();
+    renderLive({ items: [item] }, { groups: [] });
+    await waitFor(() => expect(screen.getByTestId("team-state")).toHaveAttribute("data-state", "working"));
+    expect(await screen.findByRole("link", { name: `Wren Ito · ${item.task!.title}` })).toHaveAttribute("href", `/c/acme/tasks/${item.task!.identifier}`);
+    expect(screen.queryByTestId("nothing-waits")).toBeNull();
+    expect(screen.queryByText("Ask the lead for an update")).toBeNull();
+  });
+
   it("says Working now while an agent of the team runs", async () => {
     renderLive({ items: [liveRunItem()] });
     const state = await screen.findByTestId("team-state");
@@ -600,7 +728,7 @@ describe("TeamDashboard words", () => {
     const review = waitingQuestion({ kind: "approve", reads: "deliverable", title: "Send out the short video: MEDA-387", taskId: deliverable().id, taskIdentifier: "MEDA-387", taskTitle: "Ford Model T (Review)" });
     render({ tasks: [fordTask()], groups: [waitingGroup({ questions: [review] })] });
     const next = await screen.findByTestId("next-action");
-    expect(within(next).getByText("Review the short video: Ford Model T in 60 seconds")).toBeInTheDocument();
+    expect(within(next).getByText("Ford Model T in 60 seconds")).toBeInTheDocument();
     expect(within(next).getByRole("link", { name: "Review the short video" })).toBeInTheDocument();
     expect(next).not.toHaveTextContent("MEDA-387");
   });
@@ -703,9 +831,50 @@ describe("TeamDashboard with a gallery in the saved layout", () => {
     expect(cards.map((card) => card.textContent?.includes("LEGO in 60 seconds"))).toEqual([false]);
   });
 
+  it("keeps the terminal stage and distinct evidence in default rows without repeating the title", async () => {
+    const fn = businessFunction();
+    const sample = sentFord();
+    fn.deliverableTypes = [deliverableType({ id: sample.type.id, isDeliverable: false, fields: [
+      { name: "method", label: "Method", kind: "text", choice: true, required: false, identity: false },
+      { name: "unpaid", label: "Outstanding", kind: "number", choice: false, required: false, identity: false },
+    ] })];
+    const item = { ...sample, fields: { method: "Wire", unpaid: 0, notes: "hidden text" }, stage: {...sample.stage!, name: "Reconciled", isTerminal: true},
+      outcome: {...sample.outcome!, status: "completed" as const, publicationExpected: false, completedAt: sample.createdAt},
+      preview: {title:"Transfer matched", text:"Transfer matched", by:null, mediaArtifactId:null} };
+    const layout = layoutFixture();
+    layout.revision = 0;
+    layout.definition.widgets=[{id:"activity",kind:"inventory",title:"Recent work",typeId:item.type.id,view:"table",filter:"all",columns:[],pageSize:10,showPreview:true}];
+    layout.definition.sections=[{id:"dashboard",kind:"widgets",widgetIds:["activity"]}];
+    mockFetch(routes({functions:[fn],workProducts:[item]}));
+    renderWithProviders(<FunctionDashboardWidgets fn={fn} layout={layout} teamSlug="operations" />, {company:company()});
+    expect(await screen.findByRole("link", {name:"Transfer matched"})).toBeVisible();
+    expect(screen.getAllByText("Transfer matched")).toHaveLength(1);
+    expect(screen.getByText("Wire")).toBeVisible();
+    expect(screen.getByText("0")).toBeVisible();
+    expect(screen.queryByText("hidden text")).toBeNull();
+    expect(screen.getByText("Reconciled")).toBeVisible();
+    expect(screen.getByText(/Completed/)).toBeVisible();
+  });
+
+  it("offers the completed attachment directly when it has no visual preview", async () => {
+    const attachment = videoArtifact();
+    attachment.asset = { ...attachment.asset!, contentType: "application/pdf" };
+    const sample = sentFord();
+    const fn = businessFunction({ deliverableTypes: [deliverableType({ id: sample.type.id, completedBy: "internal_assignment" })] });
+    const item = { ...sample, outcome: { ...sample.outcome!, status: "completed" as const, completedAt: sample.createdAt },
+      preview: { title: "Final report", text: "", by: null, mediaArtifactId: attachment.id } };
+    const layout = layoutFixture();
+    layout.revision = 0;
+    layout.definition.widgets = [{ id: "results", kind: "inventory", title: "Results", typeId: item.type.id, view: "table", filter: "all", columns: [], pageSize: 10, showPreview: true }];
+    layout.definition.sections = [{ id: "work", kind: "widgets", widgetIds: ["results"] }];
+    mockFetch(routes({ functions: [fn], workProducts: [item], artifacts: [attachment] }));
+    renderWithProviders(<FunctionDashboardWidgets fn={fn} layout={layout} teamSlug="operations" />, { company: company() });
+    expect(await screen.findByRole("link", { name: attachment.title })).toHaveAttribute("href", attachment.asset.url);
+  });
+
   it("updates an issue preview inside its table when its latest revision gains a cover image", async () => {
     const fn = businessFunction({solutionKey:"", name:"Newsletter"});
-    const issue = openLego({title:"December issue",preview:{title:null,text:"A December update",by:null,mediaArtifactId:null}});
+    const issue = openLego({title:"Collect newsletter sources",preview:{title:"December issue",text:"A December update",by:null,mediaArtifactId:null}});
     const other = sentFord();
     const cover = videoArtifact();
     cover.asset = {...cover.asset!,contentType:"image/png"};
@@ -725,4 +894,126 @@ describe("TeamDashboard with a gallery in the saved layout", () => {
     expect(within(table).getByRole("rowheader",{name:/Ford Model T/}).querySelector("img")).toBeNull();
     expect(screen.queryByTestId("team-deliverables")).toBeNull();
   });
+});
+
+it("leads with the expected work once the plan is accepted and keeps supporting research available", async () => {
+  const fn = sreFunction();
+  mockFetch([
+    { path: api(`/companies/${ids.company}/business-functions/${fn.id}/dashboard-lifecycle`), body: {
+      businessFunctionId: fn.id, phase: "kickoff", lead: { id: ids.writer, name: "Wren" }, firstDelivery: "Uptime report",
+      steps: [], currentTask: { id: ids.task1, identifier: "ACME-1", title: "Prepare a plan" },
+      findings: [{documentId:ids.task2,title:"Incident analysis",taskIdentifier:"ACME-1"}],
+      plan: { documentId: ids.task2, taskIdentifier: null, status: "accepted", acceptedAt: "2026-05-20T12:00:00Z" },
+      requests: [], startedWork: null,
+    } }, ...routes({ functions: [fn], groups: [], workProducts: [] }),
+  ]);
+  renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
+  expect(await screen.findByRole("heading", { name: "Uptime report" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Read the plan" })).toBeVisible();
+  expect(screen.queryByText("Prepare a plan")).toBeNull();
+  expect(screen.queryByText("Ask the lead for an update")).toBeNull();
+  expect(screen.getByText("Incident analysis").closest("details")).not.toHaveAttribute("open");
+});
+
+it("states progress once while a new function has no declared output", async () => {
+  const { FunctionKickoff } = await import("@/components/teams/function-kickoff");
+  const dashboard = {
+    ...lifecycleFixture(), firstDelivery: null, lead: { id: ids.writer, name: "Wren" },
+    currentTask: { id: ids.task1, identifier: "ACME-1", title: "Write the plan" },
+    plan: { documentId: null, taskIdentifier: null, status: "preparing" as const, acceptedAt: null },
+    requests: [], findings: [], steps: [],
+  };
+  renderWithProviders(<FunctionKickoff fn={businessFunction()} dashboard={dashboard} leadRunning showTaskState />, { company: company() });
+  expect(screen.getAllByText("Wren is preparing your plan.")).toHaveLength(1);
+  expect(screen.getByText("Requests for your input will appear in Inbox.")).toBeVisible();
+  expect(screen.getByRole("link", { name: "View task" })).toHaveAttribute("href", "/c/acme/tasks/ACME-1");
+});
+
+it("offers a direct blank message to the lead during an idle approved handoff", async () => {
+  const fn = sreFunction();
+  mockFetch([
+    { path: api(`/companies/${ids.company}/business-functions/${fn.id}/dashboard-lifecycle`), body: {
+      businessFunctionId: fn.id, phase: "kickoff", lead: { id: ids.writer, name: "Wren" }, firstDelivery: "Uptime report",
+      steps: [], currentTask: null,
+      findings: [{documentId:ids.task2,title:"Incident analysis",taskIdentifier:"ACME-1"}],
+      plan: { documentId: ids.task2, taskIdentifier: null, status: "accepted", excerpt: "Send the data in Inbox.", acceptedAt: "2026-05-20T12:00:00Z" },
+      requests: [], startedWork: null,
+    } }, ...routes({ functions: [fn], groups: [], workProducts: [] }),
+  ]);
+  renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
+  expect(await screen.findByRole("heading", { name: "Uptime report" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Read the plan" })).toBeVisible();
+  expect(screen.queryByText("Prepare a plan")).toBeNull();
+  expect(screen.queryByText("Ask the lead for an update")).toBeNull();
+  expect(screen.getByText("Incident analysis").closest("details")).not.toHaveAttribute("open");
+  expect(screen.getByRole("link", { name: "Message Wren" })).toHaveAttribute("href", expect.stringContaining("toAgent=" + ids.writer));
+});
+
+it("distinguishes successive records for the same subject without comparing other subjects", async () => {
+  const fn = businessFunction();
+  const item = sentFord();
+  fn.deliverableTypes = [deliverableType({ id: item.type.id, fields: [
+    { name: "machine", kind: "text", identity: true, required: true, choice: false },
+    { name: "faults", kind: "number", label: "Open faults", identity: false, required: true, choice: false },
+  ] })];
+  const row = (id: string, machine: string, faults: number, title: string) => ({
+    ...item, id, fields: { machine, faults }, preview: { title, text: "Routine inspection of the entire production line at the start of the shift.", by: null, mediaArtifactId: null },
+  });
+  const layout = layoutFixture();
+  layout.revision = 0;
+  layout.definition.widgets = [{ id: "reports", kind: "inventory", title: "Inspections", typeId: item.type.id, view: "table", filter: "all", columns: [], pageSize: 10, showPreview: true }];
+  layout.definition.sections = [{ id: "dashboard", kind: "widgets", widgetIds: ["reports"] }];
+  mockFetch(routes({ functions: [fn], workProducts: [
+    row(workProductIds.first, "M1", 0, "Follow-up"),
+    row(workProductIds.second, "M1", 3, "Original"),
+    row("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9abc", "M2", 9, "Other machine"),
+  ] }));
+  renderWithProviders(<FunctionDashboardWidgets fn={fn} layout={layout} teamSlug="operations" />, { company: company() });
+  expect(await screen.findAllByText("Open faults")).toHaveLength(2);
+  expect(screen.getByText("0")).toBeVisible();
+  expect(screen.getByText("3")).toBeVisible();
+  expect(screen.queryByText("9")).toBeNull();
+});
+
+it("orients the owner before the first external input even when the declared work is internal", async () => {
+  const fn = businessFunction({ name: "Warehouse checks", deliverableTypes: [deliverableType({ label: "Stock check", isDeliverable: false, pipelineId })] });
+  mockFetch([
+    { path: api(`/companies/${ids.company}/pipelines/${pipelineId}`), body: pipeline({ stages: [
+      stage("triage", { name: "Count boxes", ownerAgentName: "Counter", openCount: 0 }),
+      stage("working", { name: "Verify count", ownerAgentName: "Verifier", openCount: 0 }), stage("done"),
+    ] }) },
+    { path: api(`/companies/${ids.company}/business-functions/${fn.id}/dashboard-lifecycle`), body: {
+      businessFunctionId: fn.id, phase: "kickoff", lead: { id: ids.writer, name: "Wren" }, firstDelivery: null,
+      steps: [], currentTask: null, findings: [],
+      plan: { documentId: ids.task2, taskIdentifier: null, status: "accepted", excerpt: "Send a warehouse scan through Inbox. We check the shipment against the manifest.", acceptedAt: "2026-05-20T12:00:00Z" },
+      requests: [], startedWork: null,
+    } }, ...routes({ functions: [fn], groups: [], workProducts: [] }),
+  ]);
+  renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
+  expect(await screen.findByRole("heading", { name: "Warehouse checks" })).toBeVisible();
+  expect(await screen.findByText("Count boxes")).toBeVisible();
+  expect(screen.getByText("Verifier")).toBeVisible();
+  expect(screen.getByText("From the approved plan")).toBeVisible();
+  expect(screen.getByText("Stock check")).toBeVisible();
+  expect(screen.getByText("Send a warehouse scan through Inbox.")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Message Wren" })).toHaveAttribute("href", expect.stringContaining("toAgent=" + ids.writer));
+  expect(screen.queryByText("Plan approved.")).toBeNull();
+  expect(screen.queryByText("Idle")).toBeNull();
+});
+
+it("shows intake in progress before a work record exists without reviving the plan task", async () => {
+  const fn = businessFunction();
+  const job = liveRunItem({ agent: { id: ids.cmo, name: "Lee", slug: "lead" } });
+  mockFetch([
+    { path: api(`/companies/${ids.company}/business-functions/${fn.id}/dashboard-lifecycle`), body: {
+      businessFunctionId: fn.id, phase: "kickoff", lead: { id: ids.cmo, name: "Lee" }, firstDelivery: null,
+      steps: [], currentTask: null, findings: [],
+      setupTaskId: ids.task2, plan: { documentId: ids.task2, taskIdentifier: null, status: "accepted", acceptedAt: "2026-05-20T12:00:00Z" },
+      requests: [], startedWork: null,
+    } }, ...routes({ functions: [fn], groups: [], workProducts: [] }),
+    { path: api(`/companies/${ids.company}/runs/live`), body: { items: [job, liveRunItem({task: {...job.task!, id: ids.task2, title: "Write plan", identifier: "ACME-81"}, agent: job.agent})] } },
+  ]);
+  renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
+  expect(await screen.findByRole("link", {name: "Lee · " + job.task!.title})).toBeVisible();
+  expect(screen.queryByRole("link", {name: "Lee · Write plan"})).toBeNull();
 });

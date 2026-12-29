@@ -6,7 +6,7 @@
   "automate-seo-strategy/brief": ["The top results read, the gap, and the length and sections our page needs."],
   "automate-seo-strategy/draft": ["The page written against the outline and the style guide."],
   "automate-seo-strategy/outline": ["What the page answers, in order, approved before anybody writes."],
-  "automate-seo-strategy/published": ["Live on the site, or handed over to paste. In the publish record either way.", "Send the approved revision to the connected destination, or hand it to the owner to publish. Record when it goes live."],
+  "automate-seo-strategy/published": ["Live on the site, or handed over to paste. In the publish record either way.", "Send the approved revision to the connected destination, or hand it to the owner to publish. Record when it goes live.", "Verify the authorized public release and record the approved revision and live URL."],
   "automate-seo-strategy/review": ["Read against the style guide and the outline."],
   "book-qualified-meetings/booked": ["The meeting is on a calendar, with the time confirmed."],
   "book-qualified-meetings/dropped": ["They said no, or they do not match. The reason is on the record."],

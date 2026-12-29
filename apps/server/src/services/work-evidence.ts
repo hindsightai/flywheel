@@ -1,3 +1,4 @@
+import { authorizeRetry, mutationTransaction } from "../auth/run-authority";
 import { readWorkOutcome } from "../repos/work-outcomes";
 import {
   type toolInvocations,
@@ -29,7 +30,7 @@ import { functionIdOfTask } from "../repos/function-of-task";
 import { requireOnTeam } from "./team-lead";
 import { currentDeliverableRevisionId } from "../repos/work-product-reads";
 import { findWorkProduct, insertWorkProductActivity, isTerminal, openTasksOf, type WorkProductRow } from "../repos/work-products";
-import { graphOf } from "./stage-graph";
+import { graphOf, typeOf } from "./stage-graph";
 import type { TaskService } from "./tasks";
 import type { TrustService } from "./trust";
 
@@ -65,6 +66,10 @@ export async function installEvidencePolicy(
   if (!type) throw new NotFoundError("Work type not found.");
   if (definition.reporter === "connector" && (!definition.delivery || definition.delivery.operation === "manual_handoff"))
     throw new ValidationError("No authenticated connector evidence source is configured for final-stage observations.");
+  if (type.completedBy === "publish" && definition.reporter === "stage_owner" && !definition.requireApproval)
+    throw new ValidationError("Publication evidence must require the approved revision.");
+  if (definition.publicationUrlField && !type.fields.some(f => f.name === definition.publicationUrlField && f.kind === "text"))
+    throw new ValidationError("Choose a declared text field for the public URL.");
   const receipt = definition.receipt;
   if (receipt && definition.reporter !== "person") throw new ValidationError("A receipt requires a person as its source.");
   if (receipt?.kind === "bank_settlement" && !type.fields.some((f) => f.name === receipt.settledOnField && f.kind === "date")) {
@@ -159,25 +164,17 @@ export function validateEvidenceValues(definition: EvidenceDefinition, input: Re
   return Object.fromEntries(definition.identityFields.map((k) => [k, values[k]!]));
 }
 
-async function claimExternalIdentity(
-  tx: Tx,
-  product: WorkProductRow,
-  definition: EvidenceDefinition,
-  target: RecordWorkEvidence["values"],
-) {
-  const exclusive = definition.exclusiveIdentity;
-  if (!exclusive) return;
-  const identity = Object.fromEntries(exclusive.fields.map(name => [name, target[name]!]));
+export async function claimExternalIdentity(tx: Tx, product: WorkProductRow, namespace: string, identity: RecordWorkEvidence["values"]) {
   const identityHash = sql<string>`encode(sha256(convert_to((${JSON.stringify(identity)}::jsonb)::text,'UTF8')),'hex')`;
   const added = await tx.insert(workEvidenceClaims)
-    .values({ companyId: product.companyId, workProductId: product.id, namespace: exclusive.namespace, identity, identityHash })
+    .values({ companyId: product.companyId, workProductId: product.id, namespace, identity, identityHash })
     .onConflictDoNothing()
     .returning({ workProductId: workEvidenceClaims.workProductId });
   if (added.length) return;
   // The primary key serializes concurrent claimants. Re-observing the same identity remains valid for its original work.
   const [prior] = await tx.select({ workProductId: workEvidenceClaims.workProductId, identity: workEvidenceClaims.identity })
     .from(workEvidenceClaims).where(and(eq(workEvidenceClaims.companyId, product.companyId),
-      eq(workEvidenceClaims.namespace, exclusive.namespace), eq(workEvidenceClaims.identityHash, identityHash)));
+      eq(workEvidenceClaims.namespace, namespace), eq(workEvidenceClaims.identityHash, identityHash)));
   if (!prior || prior.workProductId !== product.id || !isDeepStrictEqual(prior.identity, identity))
     throw new ConflictError("That external identifier is already claimed in this namespace.");
 }
@@ -191,7 +188,9 @@ export async function recordWorkProductEvidence(
   const { companyId, agentId, runId, taskId } = principal;
   if (!taskId) throw new ForbiddenError("Report this observation from the stage task.");
   await deps.trust.assertInsideBoundary(principal, { taskId });
-  return deps.db.transaction(async (tx) => {
+  return mutationTransaction(deps.db, async (tx) => {
+    const candidates = await openTasksOf(tx, companyId, workProductId);
+    const access = await authorizeRetry(tx, principal, { companyId, taskIds: candidates.map(task => task.id), productIds: [workProductId] });
     const wp = await findWorkProduct(tx, companyId, workProductId, { lock: true });
     if (!wp) throw new NotFoundError("Work product not found.");
     await requireOnTeam(tx, companyId, wp.businessFunctionId, agentId, () => new ForbiddenError("This work belongs to another team."));
@@ -229,6 +228,7 @@ export async function recordWorkProductEvidence(
         throw new ConflictError("This idempotency key identifies a different observation.");
       return { workProductId, observationId: prior.id, target: prior.target, ...(prior.writeResult ?? { completed: false, taskId }) };
     }
+    if (access === "receipt_only") throw new ForbiddenError("A completed task cannot report new evidence.");
     if (wp.sentOutAt || wp.closedAt) throw new ConflictError("This work product is finished.");
     const open = (await openTasksOf(tx, companyId, workProductId)).filter((t) => t.workProductStageId === wp.stageId && !t.waitsForStage);
     const finalTaskId = open.length === 1 ? open[0]?.id : null;
@@ -250,7 +250,16 @@ export async function recordWorkProductEvidence(
         and(eq(tasks.id, finalTaskId), eq(tasks.companyId, companyId), eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, agentId)),
       );
     if (!assigned) throw new ForbiddenError("The stage task must still be assigned to you.");
-    if (policy.definition.requireApproval || input.revisionId) {
+    const publication = (await typeOf(tx, companyId, wp.typeId)).completedBy === "publish";
+    if (publication && input.values.revisionId !== undefined && input.values.revisionId !== input.revisionId)
+      throw new ConflictError("The publication and evidence revisions must agree.");
+    const urlField = policy.definition.publicationUrlField;
+    if (publication && urlField) {
+      const reference = input.values.externalReference;
+      if (!input.observedUrl || new URL(input.observedUrl).protocol !== "https:" || reference !== input.observedUrl || wp.fields[urlField] !== reference)
+        throw new ConflictError("Observe the public URL recorded on the deliverable.");
+    }
+    if (publication || policy.definition.requireApproval || input.revisionId) {
       if (
         !input.revisionId ||
         input.revisionId !== wp.approvedRevisionId ||
@@ -268,32 +277,10 @@ export async function recordWorkProductEvidence(
         (Date.parse(input.observedAt) === old.observedAt.getTime() && !isDeepStrictEqual(old.values, input.values)))
     )
       throw new ConflictError("A newer or conflicting observation already exists.");
-    await claimExternalIdentity(tx, wp, policy.definition, target);
-    const id = newId();
     await pinCurrentEvidencePolicy(tx, companyId, wp);
-    await tx.insert(workProductEvidence).values({
-      id,
-      companyId,
-      businessFunctionId: wp.businessFunctionId,
-      workProductId,
-      policyId: policy.policyId,
-      actorId: agentId,
-      reporter: "stage_owner",
-      taskId,
-      runId,
-      revisionId: input.revisionId ?? null,
-      observedAt: new Date(input.observedAt),
-      target,
-      observedUrl: input.observedUrl ?? null,
-      values: input.values,
-      note: input.note ?? null,
-      replacesObservationId: input.replacesObservationId ?? null,
-      idempotencyKey: input.idempotencyKey,
+    const id = await appendObservationWithin(tx, wp, policy, input, target, {
+      reporter: "stage_owner", actorId: agentId, taskId, runId,
     });
-    await tx
-      .insert(workEvidenceTargets)
-      .values({ companyId, workProductId, policyId: policy.policyId, observationId: id })
-      .onConflictDoUpdate({ target: [workEvidenceTargets.workProductId, workEvidenceTargets.policyId], set: { observationId: id } });
     if ((await currentCompletionEvidence(tx, companyId, wp))?.accepted) {
       try {
         await deps.tasks.patch(
@@ -379,31 +366,11 @@ export async function recordPersonEvidenceWithin(
       old.observedAt.getTime() > Date.parse(input.observedAt))
   )
     throw new ConflictError("Verify the current target before replacing an existing receipt.");
-  await claimExternalIdentity(tx, wp, policy.definition, target);
   await pinCurrentEvidencePolicy(tx, companyId, wp);
-  const id = newId();
-  await tx.insert(workProductEvidence).values({
-    id,
-    companyId,
-    businessFunctionId: wp.businessFunctionId,
-    workProductId,
-    policyId: policy.policyId,
-    actorId,
-    reporter: args.ownerReport ? "team_lead" : "person",
-    ...(args.ownerReport && { sourceRecord: args.ownerReport, runId: args.ownerReport.runId, taskId: args.ownerReport.taskId, observedUrl: input.observedUrl ?? null }),
-    sourceDocumentRevisionId,
-    revisionId: input.revisionId ?? null,
-    observedAt: new Date(input.observedAt),
-    target,
-    values: input.values,
-    note: input.note ?? null,
-    replacesObservationId: input.replacesObservationId ?? null,
-    idempotencyKey: input.idempotencyKey,
+  const id = await appendObservationWithin(tx, wp, policy, input, target, {
+    actorId, reporter: args.ownerReport ? "team_lead" : "person", sourceDocumentRevisionId,
+    ...(args.ownerReport && { sourceRecord: args.ownerReport, runId: args.ownerReport.runId, taskId: args.ownerReport.taskId }),
   });
-  await tx
-    .insert(workEvidenceTargets)
-    .values({ companyId, workProductId, policyId: policy.policyId, observationId: id })
-    .onConflictDoUpdate({ target: [workEvidenceTargets.workProductId, workEvidenceTargets.policyId], set: { observationId: id } });
   return { observationId: id };
 }
 
@@ -421,13 +388,34 @@ export async function recordDeliveryEvidence(tx: Tx, claim: typeof toolInvocatio
   const input = { evidenceType: scope.evidenceType, revisionId: claim.deliveryRevisionId, values: receipt.values,
     observedAt: at.toISOString(), idempotencyKey: claim.id, observedUrl: /^https:\/\//.test(receipt.remoteReference) ? receipt.remoteReference : undefined };
   const target = validateEvidenceValues(policy.definition, input);
-  await claimExternalIdentity(tx, work, policy.definition, target);
-  const observationId = newId();
-  await tx.insert(workProductEvidence).values({ id: observationId, companyId: work.companyId, businessFunctionId: work.businessFunctionId,
-    workProductId: work.id, policyId: scope.policyId, revisionId: claim.deliveryRevisionId, reporter: "connector", actorId: claim.agentId,
-    taskId: claim.taskId, runId: claim.runId, observedAt: at, values: receipt.values, target, idempotencyKey: claim.id,
-    sourceRecord: { invocationId: claim.id, scope, remoteReference: receipt.remoteReference }, observedUrl: input.observedUrl ?? null });
-  await tx.insert(workEvidenceTargets).values({ companyId: work.companyId, workProductId: work.id, policyId: scope.policyId, observationId })
-    .onConflictDoUpdate({ target: [workEvidenceTargets.workProductId, workEvidenceTargets.policyId], set: { observationId } });
+  await appendObservationWithin(tx, work, policy, input, target, {
+    reporter: "connector", actorId: claim.agentId, taskId: claim.taskId, runId: claim.runId,
+    sourceRecord: { invocationId: claim.id, scope, remoteReference: receipt.remoteReference },
+  });
   return true;
+}
+
+/** Only source-specific commands authorize observations. This writer never advances a task. */
+export async function appendObservationWithin(tx: Tx, work: WorkProductRow,
+  policy: { policyId: string; definition: EvidenceDefinition }, input: RecordWorkEvidence,
+  target: RecordWorkEvidence["values"],
+  provenance: Pick<typeof workProductEvidence.$inferInsert, "reporter" | "actorId" | "taskId" | "runId" | "sourceDocumentRevisionId" | "sourceRecord">,
+) {
+  const exclusive = policy.definition.exclusiveIdentity;
+  if (exclusive) {
+    const identity = Object.fromEntries(exclusive.fields.map(name => [name, target[name]!]));
+    await claimExternalIdentity(tx, work, exclusive.namespace, identity);
+  }
+  const id = newId();
+  const key = { companyId: work.companyId, workProductId: work.id, policyId: policy.policyId };
+  await tx.insert(workProductEvidence).values({
+    ...key, ...provenance, id, businessFunctionId: work.businessFunctionId,
+    revisionId: input.revisionId ?? null, observedAt: new Date(input.observedAt),
+    target, observedUrl: input.observedUrl ?? null, values: input.values,
+    note: input.note ?? null, replacesObservationId: input.replacesObservationId ?? null,
+    idempotencyKey: input.idempotencyKey,
+  });
+  await tx.insert(workEvidenceTargets).values({ ...key, observationId: id })
+    .onConflictDoUpdate({ target: [workEvidenceTargets.workProductId, workEvidenceTargets.policyId], set: { observationId: id } });
+  return id;
 }

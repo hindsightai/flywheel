@@ -1,8 +1,7 @@
 import { connectionWorkTitle, findSolution, type Task, type TaskListItem } from "@hindsightai/shared";
 import { businessFunction, functionIds, oneOfEach, solution as videoSolution, team, teamIds, waitingGroup, waitingQuestion, workProduct } from "@/components/teams/test-fixtures";
-import { publishedOutcome, workProductItem } from "@/components/work-products/test-fixtures";
 import { ids } from "@test/fixtures";
-import { boardTasks, connectionStates, isPublishedWork, markOptional, onBoard, platformOf, splitByTeam, waitingOnPerson } from "../../src/lib/team-work";
+import { boardTasks, connectionStates, markOptional, onBoard, platformOf, splitByTeam, waitingOnPerson } from "../../src/lib/team-work";
 
 /** A task as the list read answers it. */
 const listed = (item: Task): TaskListItem => ({ ...item, workProduct: null, waitsOnPerson: false, goal: null });
@@ -67,15 +66,7 @@ describe("the tasks the queue holds", () => {
   });
 });
 
-/** Spec 2026-11-03: Published is the work products of PRODUCES types that went out, and nothing else. */
-describe("published work", () => {
-  it("holds a sent-out work product of a PRODUCES type, and leaves out an open one and a closed tracked one", () => {
-    expect(isPublishedWork(workProductItem({ sentOutAt: "2026-10-29T09:00:00.000Z" }))).toBe(false);
-    expect(isPublishedWork(workProductItem({ outcome: publishedOutcome("2026-10-29T09:00:00.000Z") }))).toBe(true);
-    expect(isPublishedWork(workProductItem())).toBe(false);
-    expect(isPublishedWork(workProductItem({ closedAt: "2026-10-29T09:00:00.000Z", type: { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8f01", key: "ticket", label: "Ticket", isDeliverable: false, deliverableMedia: null } }))).toBe(false);
-  });
-
+describe("change requests", () => {
   /** Task 3.17: the queue names the tasks whose `approve` request the person sent back. */
   it("names the tasks the person sent back", () => {
     const [work] = splitByTeam({ teams: [team()], functions: [businessFunction()], tasks: [], queue: { groups: [], changeRequestedTaskIds: [ids2.a] } });

@@ -11,7 +11,7 @@ import { WorkProductPage } from "../../../src/components/work-products/work-prod
 
 const detailPath = api(`/companies/${ids.company}/work-products/${workProductIds.first}`);
 
-const render = (detail: WorkProductDetail = workProductDetail(), extra: Parameters<typeof mockFetch>[0] = []) => {
+const render = (detail: WorkProductDetail = workProductDetail(), extra: Parameters<typeof mockFetch>[0] = [], read = false) => {
   const calls = mockFetch([
     { path: api("/me"), body: me() },
     { path: detailPath, body: detail },
@@ -20,10 +20,22 @@ const render = (detail: WorkProductDetail = workProductDetail(), extra: Paramete
     { path: /\/interactions\/[^/]+\/document-review$/, body: { target: null } },
     ...teamRoutes(),
   ]);
-  return { calls, ...renderWithProviders(<WorkProductPage workProductId={workProductIds.first} />, { company: company() }) };
+  return { calls, ...renderWithProviders(<WorkProductPage readDocument={read} workProductId={workProductIds.first} />, { company: company() }) };
 };
 
 describe("WorkProductPage", () => {
+  it("opens the latest completed document with history one click away", async () => {
+    const id = workProductIds.third;
+    const at = "2026-10-30T09:00:00.000Z";
+    render({ ...workProductDetail(), closedAt: at,
+      outcome: { ...publishedOutcome(at), status: "completed", revisionId: id },
+      deliverable: { documentId: ids.document, title: "Field report", body: "Corrected findings.", format: "markdown",
+        revisions: [{ id, number: 2, createdAt: at, author: null, taskId: null, note: null, mediaArtifactId: null, sameFileAs: null }] }
+    }, [], true);
+    expect(await screen.findByText("Corrected findings.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View work history" })).toHaveAttribute("href", "/c/acme/work/" + workProductIds.first);
+    expect(screen.queryByTestId("stage-bar")).toBeNull();
+  });
   it("names the type and the function, and marks the stages in the stage bar", async () => {
     render();
     expect(await screen.findByText("Short video · Example channel")).toBeInTheDocument();
@@ -90,9 +102,49 @@ describe("WorkProductPage", () => {
     expect(box).not.toHaveTextContent("Published");
   });
 
+  it("does not present research on a task as the first draft between runs", async () => {
+    const base = workProductDetail();
+    const task = base.tasks.items[0]!;
+    render({ ...base, workingNow: null, outcome: {
+      open: true, status: "unverified", delivery: null, revisionId: null, completedAt: null,
+      confirmedAt: null, confirmedBy: null, handedOverAt: null, scheduledFor: null,
+      externalReference: null, publicationExpected: true, canConfirmPublication: false,
+    } }, [{
+      path: api(`/companies/${ids.company}/documents?ownerKind=task&ownerId=${task.id}`),
+      body: { items: [documentRow({ ownerId: task.id, title: "Interview notes" })] },
+    }]);
+    expect(await screen.findByText(/has not handed over/)).toBeVisible();
+    expect(screen.queryByText("Interview notes")).toBeNull();
+    expect(screen.getByRole("link", {name: new RegExp(task.identifier)})).toBeInTheDocument();
+  });
+
+  it("keeps the task link without repeating a shared title during preparation", async () => {
+    const title = "Check the source material";
+    render(workProductDetail({ title, workingNow: {
+      agent: { id: ids.cmo, name: "Maya Chen" },
+      task: { id: ids.task3, identifier: "MEDA-402", title },
+      since: "2026-10-28T10:00:00.000Z",
+    } }));
+    expect(await screen.findByRole("link", { name: title })).toBeVisible();
+    expect(screen.getAllByText(title)).toHaveLength(1);
+  });
+
+  it("leads with the active task pending the first draft and retains the management tools", async () => {
+    const base = workProductDetail();
+    render({ ...base, outcome:{open:true,status:"unverified",delivery:null,revisionId:null,completedAt:null,confirmedAt:null,
+      confirmedBy:null,handedOverAt:null,scheduledFor:null,externalReference:null,publicationExpected:true,canConfirmPublication:false}, workingNow: {agent:{id:ids.cmo,name:"Maya Chen"},task:{id:ids.task3,identifier:"MEDA-402",title:"Write the script"},since:"2026-10-28T10:00:00.000Z"} });
+    const history = await screen.findByText("Tasks and activity");
+    expect(within(screen.getByTestId("now-box")).getByRole("link", { name:"Write the script" })).toHaveAttribute("href","/c/acme/tasks/MEDA-402");
+    expect(screen.queryByText(/has not handed over/)).toBeNull();
+    expect(screen.queryByText("No readings yet.")).toBeNull();
+    expect(screen.queryByRole("button", {name:/Move to/})).not.toBeVisible();
+    await userEvent.click(history);
+    expect(screen.getByRole("button", {name:/Move to/})).toBeVisible();
+  });
+
   it("says who works on it now", async () => {
     render(workProductDetail({ workingNow: { agent: { id: ids.cmo, name: "Maya Chen" }, task: { id: ids.task3, identifier: "MEDA-402", title: "Write the script" }, since: "2026-10-28T10:00:00.000Z" } }));
-    expect(within(await screen.findByTestId("now-box")).getByText("Maya Chen is working on Write the script.")).toBeInTheDocument();
+    expect(await screen.findByTestId("now-box")).toHaveTextContent("Maya Chen is working");
   });
 
   it("says it waits on you when no one works on it and a task waits on the person", async () => {
@@ -125,7 +177,7 @@ describe("WorkProductPage", () => {
   /** The Now box says where the work product goes next, from the type's stage edges. */
   it("says what comes next: the next stage, going out, or the owner's choice", async () => {
     render(workProductDetail({ stage: { id: stageIds.triage, key: "triage", name: "Triage", position: 0, isTerminal: false } }));
-    expect(await screen.findByTestId("now-next")).toHaveTextContent("Next: when its open tasks are done, it moves to Working.");
+    expect(await screen.findByTestId("now-next")).toHaveTextContent("Next stage: Working");
   });
 
   it("says it goes out next from the stage before the last one, and says nothing next once it is out", async () => {
@@ -341,11 +393,30 @@ describe("WorkProductPage", () => {
       };
       const revisionRoute = (n: number, body: string) => ({ path: api(`/companies/${ids.company}/documents/${ids.document}/revisions/${n}`), body: revision({ revisionNumber: n, body }) });
 
+      it("uses the revision heading when the task and the file have different names", async () => {
+        render(workProductDetail({ title: "Check the interviews", deliverable: {
+          ...deliverable, title: "Report", body: "# What customers need\n\nCustomer feedback.",
+        } }));
+        const box = await screen.findByTestId("deliverable");
+        expect(within(box).getByTestId("deliverable-title")).toHaveTextContent("What customers need");
+        expect(within(box).queryByText("Report")).toBeNull();
+        expect(within(screen.getByTestId("work-properties")).getByText("Check the interviews")).toBeVisible();
+      });
+
+      it("shows the draft title once when the document and work item share a name", async () => {
+        render(workProductDetail({ title: deliverable.title, deliverable: {
+          ...deliverable, body: "# Agent memory, explained\n\nBody.", revisions: [deliverable.revisions[2]!],
+        } }));
+        await screen.findByText(/Body\./);
+        expect(screen.getAllByText(deliverable.title)).toHaveLength(1);
+        expect(screen.getByText("Version 1")).toBeVisible();
+      });
+
       it("shows the current body, and the switch walks the revisions with author, note and task", async () => {
         const { calls } = render(workProductDetail({ deliverable, artifacts: [newer, older] }), [...artifactRoutes, revisionRoute(2, "The second draft says more.")]);
         const box = await screen.findByTestId("deliverable");
         expect(await within(box).findByText(/The published page says the most/)).toBeInTheDocument();
-        expect(within(box).getByTestId("deliverable-title")).toHaveTextContent("Agent memory, explained");
+        expect(within(box).getByTestId("deliverable-title")).toHaveTextContent("Agent memory");
         expect(within(box).getByTestId("deliverable-version")).toHaveTextContent("Version 3 of 3");
         expect(within(box).getByText(/Editor wrote this version on/)).toBeInTheDocument();
         expect(within(box).getByTestId("deliverable-note")).toHaveTextContent("Final edit for the page.");
@@ -500,9 +571,16 @@ describe("WorkProductPage", () => {
 it("opens the existing editable review for the current version from a previously handed-over item", async () => {
   render(workProductDetail({
     sentOutAt: "2026-11-05T13:00:00.000Z",
-    pendingDocumentReview: { threadId: ids.task1, taskId: ids.task2, revisionId: ids.task3, revisionNumber: 15 },
+    pendingDocumentReview: { threadId: ids.task1, attemptId: ids.event1, taskId: ids.task2, revisionId: ids.task3, revisionNumber: 15 },
   }));
   const review = await screen.findByRole("link", { name: "Review this version" });
-  expect(review).toHaveAttribute("href", `/c/acme/inbox?view=all&item=${ids.task1}`);
+  expect(review).toHaveAttribute("href", `/c/acme/inbox?view=all&item=${ids.task1}&attempt=${ids.event1}&revision=${ids.task3}`);
   expect(review.parentElement).toHaveTextContent("Awaiting your approval · Version 15");
+});
+
+it("does not ask for a handoff on internal work with no document or artifact", async () => {
+  const detail = workProductDetail();
+  render({ ...detail, type: { ...detail.type, isDeliverable: false }, deliverable: null, artifacts: [], tasks: { ...detail.tasks, items: [] } });
+  await screen.findByTestId("stage-bar");
+  expect(screen.queryByText(/handed over a version yet/)).toBeNull();
 });

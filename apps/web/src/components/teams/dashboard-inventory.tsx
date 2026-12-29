@@ -15,13 +15,16 @@ import { Button, Skeleton } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useCompany } from "@/components/company-context";
 import { ErrorState } from "@/components/error-state";
+import { resultPath } from "@/components/work-products/part-of-chip";
 import { teamHref, workProductHref } from "@/components/nav-items";
 import { useWorkProducts, type WorkProductFilters } from "@/lib/api/work-products";
 import { progressQuery } from "@/lib/api/business-functions";
 import { matchesSeries } from "@/lib/dashboard-series";
-import { formatCalendarMonthDay, formatCalendarDay, formatMeasureValue } from "@/lib/format";
+import { renderBlockedSentence } from "@/lib/blocked-reason";
+import { formatDateTime, formatDay, formatCalendarMonthDay, formatCalendarDay, formatMeasureValue } from "@/lib/format";
+import { useArtifact } from "@/lib/api/artifacts";
 import { usePreviewMedia } from "@/components/work-products/sent-out-card";
-import { DeliverableMedia } from "./deliverable-media";
+import { DeliverableMedia, DeliverableText } from "./deliverable-media";
 import { summaryOf } from "./deliverable-card";
 import { TeamDeliverables } from "./team-deliverables";
 
@@ -114,15 +117,17 @@ function filtersFor(widget: Inventory, fn: BusinessFunction): WorkProductFilters
   };
 }
 
-function useInventoryPage({ fn, widget }: Props) {
+function useInventoryPage({ fn, widget, layout }: Props) {
   const company = useCompany();
   const [page, setPage] = useState(0);
   const preview = widget.view === "cards" && widget.previewOnly;
+  const activeFirst = layout.revision === 0 && widget.view === "table" && widget.filter === "all" &&
+    fn.deliverableTypes.some(type => type.id === widget.typeId && !type.isDeliverable);
   const filters = {
     ...filtersFor(widget, fn),
     limit: widget.pageSize + (preview ? 0 : 1),
     offset: preview ? undefined : page * widget.pageSize,
-    order: preview ? ("dashboard" as const) : undefined,
+    order: preview ? ("dashboard" as const) : activeFirst ? ("active-first" as const) : undefined,
   };
   const query = useWorkProducts(company.id, filters, true, true);
   const rows = query.data?.items.slice(0, widget.pageSize) ?? [];
@@ -185,16 +190,95 @@ function InventoryCards(props: Props) {
   );
 }
 
-function RowPreview({ item }: { item: WorkProductListItem }) {
+function RowPreview({ item, simple, fields, rows }: { rows: readonly WorkProductListItem[]; item: WorkProductListItem; simple: boolean; fields: DeliverableField[] }) {
   const company = useCompany();
   const media = usePreviewMedia(company.id, item.preview);
-  const excerpt = summaryOf(item.preview?.text ?? "") || item.preview?.text;
+  const title = item.preview?.title?.trim() || item.title;
+  const source = item.preview?.text?.trim() ?? "";
+  const excerpt = summaryOf(source) || (source.startsWith(`# ${title}\n`) ? source.slice(title.length + 2).trim() : source);
+  // For repeated work about the same subject, prefer values that distinguish the rows.
+  const identity = fields.filter(field => field.identity);
+  const peers = simple && !media && identity.length ? rows.filter(row => row.id !== item.id && identity.every(field => {
+    const value = item.fields?.[field.name];
+    return value != null && value !== "" && row.fields?.[field.name] === value;
+  })) : [];
+  const changed = peers.length ? fields.filter(field => {
+    const value = item.fields?.[field.name];
+    return field.kind === "number" && typeof value === "number" &&
+      peers.some(row => typeof row.fields?.[field.name] === "number" && row.fields[field.name] !== value);
+  }).slice(0, 2) : [];
+  const facts = changed.length ? changed : simple && (!excerpt || excerpt === title) && !media
+    ? fields.filter(field => !field.identity && (field.choice || (field.kind === "number" && field.label) || field.kind === "date"))
+      .filter(field => {
+        const value = item.fields?.[field.name];
+        return typeof value === "number" || typeof value === "boolean" ||
+          (typeof value === "string" && value.trim() && value.length <= 80 && !title.includes(value));
+      })
+      .sort((a, b) => Number(b.choice) - Number(a.choice) || Number(a.kind === "date") - Number(b.kind === "date"))
+      .slice(0, 2) : [];
+  const completed = !item.stopReason && item.outcome?.status === "completed" && item.outcome.completedAt;
+  const handoff = !item.stopReason && item.outcome?.status === "handed_over" && item.outcome.handedOverAt;
+  const date = completed || handoff || (!item.stopReason && item.outcome?.status === "published" && item.outcome.completedAt);
+  const blocked = item.flags.blocked && item.flags.blockedReason;
+  const delivery = useTranslations("deliveryStatus");
+  const tasks = useTranslations("tasks.views");
+  const status = item.stage && <DeliveryStatus item={item} fallback={item.stage.name} />;
   return (
     <div className="mt-1 space-y-1 text-xs font-normal text-muted-foreground">
-      {media && <DeliverableMedia artifact={media} autoPlayable={false} className="h-20 max-w-32" />}
-      {excerpt && <p className="line-clamp-2">{excerpt}</p>}
-      {item.stage && <p><DeliveryStatus item={item} fallback={item.stage.name} /></p>}
+      {media && <DeliverableMedia artifact={media} autoPlayable={!!completed && simple}
+        className={completed && simple ? "mb-3 mt-3 h-auto max-h-[60dvh] w-auto max-w-full object-contain" : "h-20 max-w-32"} />}
+      {simple && item.stage && (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+          {completed && item.stage.isTerminal && ![delivery("completed"), tasks("done")].includes(item.stage.name) && <span className="font-medium text-foreground">{item.stage.name}</span>}
+          <span>{status}{date && <> · <time dateTime={date}>{handoff && peers.length ? formatDateTime(date) : formatDay(date)}</time></>}</span>
+        </div>
+      )}
+      {simple && blocked && <p className="break-words text-warning-text">{renderBlockedSentence(blocked)}</p>}
+      {facts.length > 0 && (
+        <dl className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+          {facts.map(field => {
+            const value = item.fields[field.name];
+            const display = field.choice && typeof value === "string" && /^[a-z]+(?:[-_][a-z]+)+$/.test(value)
+              ? value.replace(/[-_]/g, " ")
+              : field.kind === "date" && typeof value === "string" && value.includes("T") && Number.isFinite(Date.parse(value))
+              ? formatDateTime(value) : fieldValue(value, field);
+            return <div key={field.name} className="flex flex-wrap gap-x-1.5">
+              <dt className="first-letter:uppercase">{field.label || field.name.replace(/[-_]/g, " ")}</dt>
+              <dd className="break-words font-medium text-foreground">{display}</dd>
+            </div>;
+          })}
+        </dl>
+      )}
+      {!changed.length && excerpt && excerpt !== title && (
+        <p className={simple ? "mt-2 max-w-[60ch] text-pretty line-clamp-4 break-words text-sm leading-5" : "line-clamp-2"}>{excerpt}</p>
+      )}
+      {!simple && status && <p>{status}</p>}
     </div>
+  );
+}
+
+/** A single finished item can use the full width of the default inventory. */
+function FinishedResult({ item }: { item: WorkProductListItem }) {
+  const company = useCompany();
+  const t = useTranslations("workProduct");
+  const dates = useTranslations("publishedWork");
+  const { data: media, isPending } = useArtifact(company.id, item.preview?.mediaArtifactId ?? null);
+  const title = item.preview?.title?.trim() || item.title;
+  const body = item.preview?.text?.trim() ?? "";
+  const text = body.startsWith(`# ${title}\n`) ? body.slice(title.length + 2).trim() : body;
+  return (
+    <article className="grid min-w-0 items-start gap-5 p-5 sm:p-7 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] md:gap-8">
+      {media ? <DeliverableMedia artifact={media} className="max-h-[62dvh] w-auto max-w-full justify-self-center object-contain" />
+        : isPending ? <Skeleton aria-busy="true" className="aspect-square w-full" /> : null}
+      <div className="min-w-0">
+        <p className="text-xs text-muted-foreground">{dates("completedOn", { date: formatDay(item.outcome!.completedAt!) })}</p>
+        <h3 className="mt-2 text-balance break-words text-xl font-semibold tracking-tight">{title}</h3>
+        {text && <DeliverableText text={text} slug={company.slug} className="mt-4 border-0 bg-transparent p-0" />}
+        <Link className="mt-5 inline-block text-sm font-medium text-info-text hover:underline" href={workProductHref(company.slug, item.id)}>
+          {t("receipt.history")}
+        </Link>
+      </div>
+    </article>
   );
 }
 
@@ -206,9 +290,15 @@ function InventoryTable(props: Props) {
   const { query, rows } = paging;
   const names = columnNames(props);
   const fields = fn.deliverableTypes.find((type) => type.id === widget.typeId)?.fields ?? [];
+  const simple = props.layout.revision === 0 && !names.length && !widget.itemLabel && widget.showPreview === true;
+  const only = simple && rows.length === 1 && !paging.page && !paging.more ? rows[0] : undefined;
+  if (fn.deliverableTypes.some(type => type.id === widget.typeId && type.completedBy === "internal_assignment")
+    && only?.outcome?.status === "completed" && only.outcome.completedAt && only.preview?.mediaArtifactId && !query.isError) {
+    return <FinishedResult item={only} />;
+  }
   return (
     <div className="p-5 sm:p-7">
-      <h3 className="text-lg font-semibold">{widget.title}</h3>
+      <h3 className="text-balance break-words text-lg font-semibold">{widget.title}</h3>
       {query.isError ? (
         <ErrorState error={query.error} onRetry={query.refetch} />
       ) : query.isPending ? (
@@ -218,7 +308,7 @@ function InventoryTable(props: Props) {
           {widget.description && <p className="mt-1 text-xs text-muted-foreground">{widget.description}</p>}
           <div className="mt-4 overflow-x-auto">
             <table className="w-full text-sm">
-              <thead>
+              <thead className={simple ? "sr-only" : undefined}>
                 <tr className="text-xs text-muted-foreground">
                   <th className="min-w-48 pb-2 text-left">{widget.itemLabel ?? t("workProduct")}</th>
                   {names.map((name, index) => (
@@ -232,10 +322,10 @@ function InventoryTable(props: Props) {
                 {rows.map((item) => (
                   <tr key={item.id} className="border-t border-border">
                     <th scope="row" className="py-3 pr-4 text-left font-medium">
-                      <Link className="hover:underline" href={workProductHref(company.slug, item.id)}>
-                        {item.title}
+                      <Link className={simple ? "break-words text-base font-semibold hover:underline" : "hover:underline"} href={resultPath(company.slug, item)}>
+                        {item.preview?.title?.trim() || item.title}
                       </Link>
-                      {widget.showPreview && <RowPreview item={item} />}
+                      {widget.showPreview && <RowPreview item={item} simple={simple} fields={fields} rows={rows} />}
                     </th>
                     <ItemValues item={item} widget={widget} names={names} fields={fields} />
                   </tr>

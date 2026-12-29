@@ -2,7 +2,7 @@ import { and, eq, ne } from "drizzle-orm";
 import { accessRequests, businessFunctions, newId, taskInteractions, tasks } from "@hindsightai/db";
 import type { Actor } from "@hindsightai/shared";
 import { createCompany, createTask } from "../support/fixtures";
-import { createTestContext, type TestContext } from "../support/harness";
+import { createLegacyWorkflowContext, type TestContext } from "../support/harness";
 
 /**
  * A request with `blocksTask: false` in its payload never holds its task. No agent asked it. The person sees it and
@@ -16,7 +16,8 @@ import { createTestContext, type TestContext } from "../support/harness";
 let ctx: TestContext;
 
 beforeAll(async () => {
-  ctx = await createTestContext({}, { databaseSuffix: "notecard" });
+  // Legacy fixture for kickoff steps and setup requests created on install.
+  ctx = await createLegacyWorkflowContext({}, { databaseSuffix: "notecard" });
 }, 120_000);
 afterAll(() => ctx.close());
 

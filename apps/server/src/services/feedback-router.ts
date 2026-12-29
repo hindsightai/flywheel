@@ -163,7 +163,7 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
         : ([["Answer of the sorting model", "The model gave no answer."]] as const);
     await db.transaction(async (tx) => {
       const stage = stageId ? await stageFacts(tx, note.companyId, stageId) : [];
-      const scope: Fact[] = note.inboxThreadId ? [["Assignment", "The conversation owner handles the immediate request. Record any lasting instructions for future work here."]] : [];
+      const scope: Fact[] = note.inboxThreadId || task?.conversationAgentId ? [["Assignment", "The conversation owner handles the immediate request. Record any lasting instructions for future work here."]] : [];
       await openLeadTaskWithin(tx, note, [...noteFacts(note, task), ...scope, ...stage, ...answer]);
     });
   }
@@ -231,11 +231,11 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
         return;
       }
       // Only the conversation owner can handle feedback outside the team's shared scope.
-      if (note.inboxThreadId && !await shareableNote(db, note)) return;
+      if ((note.inboxThreadId || task?.conversationAgentId) && !await shareableNote(db, note)) return;
       const d1 = await sort(note, task);
       const decided = d1?.outcome === "decided" ? (d1.answer as NoteSort) : null;
       // A question on a review gets the same treatment as a comment on the task.
-      const needsGeneralDecision = isBrief(note) || (note.inboxThreadId && source.inboxIntent !== "question" && source.inboxIntent !== "feedback");
+      const needsGeneralDecision = !!task?.conversationAgentId || isBrief(note) || (note.inboxThreadId && source.inboxIntent !== "question" && source.inboxIntent !== "feedback");
       const toLead = stageWork || (needsGeneralDecision ? decided === "general" : decided !== "this-work");
       if (toLead) await openLeadTask(note, task, d1, stageId);
     } catch (err) {

@@ -1,3 +1,4 @@
+import { requestedInteraction, seedApproval } from "../support/decisions";
 import { publishSystemRequest } from "../../src/services/request-thread-notices";
 import { eq } from "drizzle-orm";
 import { agents, artifacts, newId, rules, taskInteractions } from "@hindsightai/db";
@@ -18,10 +19,10 @@ beforeEach(() => ctx.reset());
  * folds the answer's wake into it, which stamps its own `coalesced` sentence on the task (the same reason Task 4's
  * approval tests run the tick before asking).
  */
-async function scene() {
+async function scene(requireAcceptance = false) {
   const company = (await createCompany(ctx)) as { id: string };
   const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string; apiKey: { token: string } };
-  const task = (await createTask(ctx, company.id, { title: "Pick a name", assignee: { kind: "agent", id: agent.id } })) as { id: string };
+  const task = (await createTask(ctx, company.id, { title: "Pick a name", requireAcceptance, assignee: { kind: "agent", id: agent.id } })) as { id: string };
   await ctx.runtime.tick();
   await ctx.runtime.drain();
   return { companyId: company.id, agent, task };
@@ -51,7 +52,13 @@ describe("agent-authored request conversations", () => {
     await expect(ctx.db.insert(taskInteractions).values({ ...source!, id: newId() })).rejects.toMatchObject({
       cause: expect.objectContaining({ code: "23505", constraint_name: "task_interactions_idempotency_unique" }),
     });
-    const script = await ask(0, "script", { independentPurpose: "approve-final-script" });
+    const paraphrase = await ctx.request("POST", "/api/v1/agents/me/approvals", {
+      title: "Is the story ready?", independentPurpose: "another-phrasing", taskIds: [task.id],
+      draft: { subject: "Ready?", body: "Review the same concept.", deliveryKey: newId() },
+    }, boundAgent(agent.apiKey.token, runs[0]!.id));
+    expect(paraphrase.status).toBe(409);
+    const script = await ask(0, "script", { independentPurpose: "approve-final-script",
+      subject: { kind: "document", title: "Final script", body: "Floating farms support a growing community." } });
     expect(script.requestThreadId).not.toBe(a.requestThreadId);
     const updated = await ask(1, "concept", { replacesAttemptId: thread.currentAttemptId,
       draft: { threadId: a.requestThreadId, subject: "Updated concept", body: "The ending has changed.", deliveryKey: newId() } });
@@ -195,7 +202,7 @@ describe("agent-authored request conversations", () => {
       { kind: "user", id: ctx.operator.id })).teamId : (await createTeam(ctx, companyId, { name: "Purchasing", slug: "purchasing" })).id;
     await ctx.db.update(agents).set({ teamId }).where(eq(agents.id, agent.id));
     const original = kind === "catalog" ? "Compare the two research approaches." : "Source the order from the regional supplier.";
-    const owner = { kind: "agent" as const, id: agent.id };
+    const owner = { kind: "agent" as const, id: agent.id, runId: (await startRun(ctx, companyId, agent.id, task.id)).id };
     const ask = (content: string, turn: Record<string, unknown> = {}, options: Record<string, unknown> = {}, documentId?: string, documentType = "direction") =>
       ctx.request("POST", "/api/v1/agents/me/approvals", {
         title: "Choose the direction", decisionKey: "direction-choice", taskIds: [task.id],
@@ -555,7 +562,7 @@ describe("interactions", () => {
 describe("the approve request", () => {
   /** A request the server opens on the task, as a rule hold or an agent's own request does. */
   const openRequest = (companyId: string, taskId: string, agentId: string) =>
-    ctx.db.transaction((tx) => ctx.services.interactions.requestApprovalWithin(tx, companyId, taskId, { title: "Post the launch note", detail: "It is ready." }, { kind: "agent", id: agentId }));
+    ctx.db.transaction((tx) => seedApproval(ctx, tx, companyId, taskId, { title: "Post the launch note", detail: "It is ready." }, { kind: "agent", id: agentId }));
   const taskOf = async (companyId: string, taskId: string) => (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${taskId}`)).json();
 
   it("shows on the task as an approval, and the approve wakes the agent and clears the sentence", async () => {
@@ -590,16 +597,16 @@ describe("the approve request", () => {
     // The agent owes the next move, so the task no longer says it waits on the person.
     expect((await taskOf(companyId, task.id)).blockedReason).toBeNull();
 
-    const reopened = await ctx.db.transaction((tx) => ctx.services.interactions.reopenWithin(tx, companyId, request.id));
+    const reopened = await ctx.services.interactions.requestFromAgent(companyId, agent.id, task.id, null, { title: "Post the launch note" }).then(requestedInteraction);
     expect(reopened).toMatchObject({ status: "pending", result: null, changesRequested: 1 });
     expect(Date.parse(reopened.pendingSince)).toBeGreaterThanOrEqual(Date.parse(request.pendingSince));
   });
 
-  it("an agent's second ask on a waiting card writes the new words into it, and opens no second card", async () => {
+  it("keeps an unpublished decision immutable until the caller can address its attempt", async () => {
     const { companyId, agent, task } = await scene();
-    const first = await ctx.services.interactions.requestFromAgent(companyId, agent.id, task.id, null, { title: "Concept check v8", detail: "The v8 script." });
-    const second = await ctx.services.interactions.requestFromAgent(companyId, agent.id, task.id, null, { title: "Concept check v9", detail: "The v9 script." });
-    expect(second).toMatchObject({ id: first.id, status: "pending", title: "Concept check v9", payload: { detail: "The v9 script." } });
+    const first = await ctx.services.interactions.requestFromAgent(companyId, agent.id, task.id, null, { title: "Concept check v8", detail: "The v8 script." }).then(requestedInteraction);
+    const second = await ctx.services.interactions.requestFromAgent(companyId, agent.id, task.id, null, { title: "Concept check v9", detail: "The v9 script." }).then(requestedInteraction);
+    expect(second).toMatchObject({ id: first.id, status: "pending", title: "Concept check v8", payload: { detail: "The v8 script." } });
     const thread = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}/thread`)).json();
     expect(thread.items.filter((i: { type: string; interaction?: { kind: string } }) => i.interaction?.kind === "approve")).toHaveLength(1);
   });
@@ -607,13 +614,13 @@ describe("the approve request", () => {
   it("an ask from a run that started before the person sent the card back leaves the card with the agent", async () => {
     const { companyId, agent, task } = await scene();
     const early = await startRun(ctx, companyId, agent.id, task.id);
-    const card = await ctx.services.interactions.requestFromAgent(companyId, agent.id, task.id, early.id, { title: "Concept check v8" });
+    const card = await ctx.services.interactions.requestFromAgent(companyId, agent.id, task.id, early.id, { title: "Concept check v8" }).then(requestedInteraction);
     await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${card.id}/request-change`, { note: "Use my outline from beat 4." });
     // The early run had not read the note. Its ask does not count as the change (MYORGA-646).
-    const stale = await ctx.services.interactions.requestFromAgent(companyId, agent.id, task.id, early.id, { title: "Concept check v8, new picture plan" });
+    const stale = await ctx.services.interactions.requestFromAgent(companyId, agent.id, task.id, early.id, { title: "Concept check v8, new picture plan" }).then(requestedInteraction);
     expect(stale).toMatchObject({ id: card.id, status: "change_requested", title: "Concept check v8" });
     const late = await startRun(ctx, companyId, agent.id, task.id, "commented");
-    const fresh = await ctx.services.interactions.requestFromAgent(companyId, agent.id, task.id, late.id, { title: "Concept check v9" });
+    const fresh = await ctx.services.interactions.requestFromAgent(companyId, agent.id, task.id, late.id, { title: "Concept check v9" }).then(requestedInteraction);
     expect(fresh).toMatchObject({ id: card.id, status: "pending", title: "Concept check v9" });
   });
 
@@ -738,5 +745,77 @@ describe("files on a request", () => {
     const seven = Array.from({ length: 7 }, () => ({ artifactId: file }));
     expect((await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/interactions`, question(options, seven), asAgent(agent.apiKey.token))).status).toBe(400);
     expect((await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Use it", taskIds: [task.id], attachments: seven }, asAgent(agent.apiKey.token))).status).toBe(400);
+  });
+});
+
+describe("one material decision across permission and review", () => {
+  it("refuses stale exact material instead of creating an unpinned permission", async () => {
+    const { companyId, agent, task } = await scene(true);
+    const auth = boundAgent(agent.apiKey.token, (await startRun(ctx, companyId, agent.id, task.id)).id);
+    const doc = await ctx.services.documents.create(companyId, { ownerKind: "task", ownerId: task.id,
+      title: "Supplier recommendation", key: "recommendation", body: "Order one pallet." }, { kind: "agent", id: agent.id, runId: (await startRun(ctx, companyId, agent.id, task.id)).id });
+    const response = await ctx.request("POST", "/api/v1/agents/me/approvals", {
+      taskIds: [task.id], title: "Approve the recommendation", decisionScope: "exact_material",
+      subject: { kind: "document", documentId: doc.id, title: doc.title, body: "Order twelve pallets.", previousBody: null },
+      draft: { subject: "Supplier decision", body: "Can we use this version?", deliveryKey: newId() },
+    }, auth);
+    expect(response.status).toBe(409);
+    expect(await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, task.id))).toHaveLength(0);
+  });
+
+  it("keeps quality review inside an independent assignment", async () => {
+    const { companyId, agent } = await scene();
+    const task = await ctx.db.transaction(tx => ctx.services.tasks.createWithin(tx, companyId, {
+      title: "Check the storage forecast", description: "", status: "todo", priority: 0, parentTaskId: null,
+      dueDate: null, businessFunctionId: null, assignee: { kind: "agent", id: agent.id },
+    }, { kind: "user", id: ctx.operator.id }, { directAssignment: true, assignmentMode: "delivery-v1" }));
+    const review = await ctx.services.interactions.requestFromAgent(companyId, agent.id, task.id, null,
+      { title: "Review forecast" }, { command: { kind: "review", summary: "Review forecast" } });
+    expect(review).toEqual({ taskId: task.id, disposition: "internal_review" });
+    expect(await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, task.id))).toHaveLength(0);
+  });
+
+  describe.each([false, true])("requireAcceptance=%s", requireAcceptance => {
+    it.each(["permission", "review", "concurrent"] as const)("resolves one policy, %s first", async order => {
+      const { companyId, agent, task } = await scene(requireAcceptance);
+      const auth = boundAgent(agent.apiKey.token, (await startRun(ctx, companyId, agent.id, task.id)).id);
+      const doc = await ctx.services.documents.create(companyId, { ownerKind: "task", ownerId: task.id,
+        title: "Supplier recommendation", key: "recommendation", body: "Start with one pallet." }, { kind: "agent", id: agent.id, runId: (await startRun(ctx, companyId, agent.id, task.id)).id });
+      const draft = () => ({ subject: "Supplier decision", body: "Can we use this version?", deliveryKey: newId() });
+      let permissionAuth = auth;
+      if (order === "concurrent") {
+        const supervisor = await hireAgent(ctx, companyId, { role: "engineer", name: "Supervisor" }) as typeof agent;
+        await ctx.db.update(agents).set({ reportsToAgentId: supervisor.id }).where(eq(agents.id, agent.id));
+        const oversight = await createTask(ctx, companyId, { title: "Review supplier options", assignee: { kind: "agent", id: supervisor.id } });
+        permissionAuth = boundAgent(supervisor.apiKey.token, (await startRun(ctx, companyId, supervisor.id, oversight.id)).id);
+      }
+      const permission = () => ctx.request("POST", "/api/v1/agents/me/approvals", {
+        taskIds: [task.id], title: "Approve the recommendation", decisionScope: "exact_material",
+        subject: { kind: "document", documentId: doc.id, title: doc.title, body: doc.currentRevision.body, previousBody: null },
+        draft: draft(),
+      }, permissionAuth);
+      const review = () => ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, {
+        summary: "Review the recommendation", draft: { ...draft(), revisionId: doc.currentRevision.id },
+      }, auth);
+      const responses = order === "concurrent" ? await Promise.all([permission(), review()]) :
+        order === "review" ? [await review(), await permission()] : [await permission(), await review()];
+      for (const res of responses) expect(res.ok, await res.clone().text()).toBe(true);
+      const rows = await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, task.id));
+      if (!requireAcceptance) {
+        expect(rows).toHaveLength(0);
+        for (const response of responses) expect(await response.json()).toMatchObject({ disposition: "continue" });
+        expect((await ctx.services.tasks.getPlain(companyId, task.id)).status).not.toBe("in_review");
+        expect(await ctx.sql`select * from flywheel.request_thread_attempts`).toHaveLength(0);
+        return;
+      }
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.payload).toMatchObject({ effect: { kind: "complete_task", taskId: task.id }, reviewedDocument: { revisionId: doc.currentRevision.id } });
+      expect((await ctx.services.tasks.getPlain(companyId, task.id)).status).toBe("in_review");
+      expect(await ctx.sql`select * from flywheel.request_thread_attempts`).toHaveLength(1);
+      expect(rows[0]?.idempotencyKey).toBeTruthy();
+      const [one, two] = await Promise.all(responses.map(r => r.json()));
+      expect(one.requestThreadId).toBeTruthy();
+      expect(one.requestThreadId).toBe(two.requestThreadId);
+    });
   });
 });

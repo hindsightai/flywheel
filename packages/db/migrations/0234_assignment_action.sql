@@ -1,0 +1,1 @@
+ALTER TABLE "flywheel"."task_comments" ADD COLUMN "assignment_action" text;

@@ -12,7 +12,7 @@ import { workOutcomeSql } from "../repos/work-outcomes";
 import { waitingToGoOut } from "../repos/work-product-reads";
 import type { BlockerService } from "./blockers";
 import { dayIn } from "./business-functions";
-import { identityFieldOf } from "./deliverable-fields";
+import { identityFieldIn } from "../repos/function-of-task";
 import type { PlanHook } from "./outcome-loop";
 import type { TaskService } from "./tasks";
 import { instantOf } from "./routine-schedule";
@@ -115,7 +115,7 @@ export async function scheduleWarningsOf(db: Executor, companyId: string, goal: 
 /** The scheduled work of a goal in words, for the request of the goal. */
 export async function goalScheduleInWords(db: Executor, companyId: string, goalId: string): Promise<string> {
   const planned = (await plannedOfGoal(db, companyId, goalId)).filter((row) => row.status === "scheduled");
-  if (planned.length === 0) return "No work is on the schedule for this goal yet.";
+  if (planned.length === 0) return "No scheduled tasks are linked to this target.";
   const zone = planned[0]!.businessFunctionId ? await zoneOf(db, planned[0]!.businessFunctionId) : "UTC";
   return [`Work on the schedule for this goal:`, ...planned.map((row) => `- ${row.title}, starts ${startWords(row.startsAt!, zone)}`)].join("\n");
 }
@@ -190,7 +190,7 @@ async function typesOfItems(db: Executor, fn: Pick<BusinessFunctionRow, "id">, i
 
 /** The identity of the work product of an item: the field of its type and the value. Null when the type has no identity, or the item gives no value. */
 async function identityOf(db: Executor, companyId: string, type: DeliverableTypeRow, fields: Record<string, unknown>): Promise<{ field: string; value: string } | null> {
-  const field = await identityFieldOf(db, companyId, type);
+  const field = identityFieldIn(type.fields);
   const value = field ? fields[field] : undefined;
   return !field || value === undefined || value === null || value === "" ? null : { field, value: String(value) };
 }
@@ -413,6 +413,7 @@ export async function putResultCheckWithin(
   movedByTaskId: string | null,
   completedAt: Date,
   published: boolean,
+  scheduleAfter?: Date,
 ): Promise<Task[]> {
   const offsets = readOffsetsOf(type);
   if (offsets.length === 0) return [];
@@ -426,7 +427,9 @@ export async function putResultCheckWithin(
   }
   const existing = await tx.select({ offset: tasks.resultOffsetHours }).from(tasks).where(and(eq(tasks.companyId, workProduct.companyId), eq(tasks.resultOfWorkProductId, workProduct.id)));
   if (existing.some((row) => row.offset === null)) return [];
-  const missing = offsets.filter((offset) => !existing.some((row) => row.offset === offset));
+  // A correction can establish publication weeks later. Never manufacture missed readings.
+  const missing = offsets.filter(offset => !existing.some(row => row.offset === offset) &&
+    (!scheduleAfter || completedAt.getTime() + offset * HOUR_MS > scheduleAfter.getTime()));
   if (missing.length === 0) return [];
   const fn = await findFunction(tx, workProduct.companyId, workProduct.businessFunctionId);
   const reader = (await usableReader(tx, workProduct.companyId, workProduct.businessFunctionId, fn?.resultReaderAgentId ?? null)) ?? (await leadOfFunction(tx, workProduct.companyId, workProduct.businessFunctionId));

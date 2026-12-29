@@ -7,7 +7,10 @@
     "dev": "tsx watch --include 'src/**/*.md' src/index.ts",
     "start": "tsx src/index.ts",
     "typecheck": "tsc --noEmit",
+    "migrate:charters": "tsx scripts/migrate-agent-charters.ts",
     "test": "vitest run",
+    "test:delivery": "vitest run test/services/assignment-delivery.test.ts test/services/catalog-delivery.test.ts test/services/optional-planning.test.ts test/services/recurring-delivery.test.ts test/services/work-product-review-delivery-journey.test.ts",
+    "eval:recurring": "tsx eval/recurring-delivery/run.ts",
     "eval:replay": "tsx eval/replay-feedback/run.ts",
     "eval:decide": "tsx eval/decide-calibration/run.ts"
   },
@@ -31,6 +34,7 @@
     "postgres": "^3.4.9",
     "undici": "^7.30.5",
     "ws": "^8.22.0",
+    "yaml": "^2.9.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {

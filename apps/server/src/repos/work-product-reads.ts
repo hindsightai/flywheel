@@ -1,10 +1,25 @@
+import { assignmentResult } from "../repos/task-results";
+import { mailRecipient } from "./mail-recipient";
 import { openWorkSql, workOutcomeSql } from "./work-outcomes";
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import { finalStageWaits } from "./final-stage-waits";
 import { holdsTaskSql } from "./interactions";
 import { graphOfPipeline, isTerminal, type StageGraph } from "./work-products";
-import { agents, artifacts, assets, businessFunctions, deliverableTypes, documentRevisions, documents, facts, goals, measures, pipelineStages, runs, skills, taskInteractions, tasks, users, workProductActivity, workProducts, type Executor } from "@hindsightai/db";
+import { agents, artifacts, assets, businessFunctions, deliverableTypes, documentRevisions, documents, facts, goals, measures, pipelineStages, requestReviewObligations, runs, skills, taskInteractions, tasks, users, workProductActivity, workProducts, type Executor } from "@hindsightai/db";
 import { type WorkProductListQuery, type WorkProductHistoryQuery, type WorkProductHistoryItem, type RequestReviewEvidence, type DeliverableMedia, WORK_PRODUCT_DELIVERABLE_KEY, type ActorKind, type BlockedReasonParams, type TaskListItem, type TaskGoal, type TaskStatus, type TaskWorkProduct } from "@hindsightai/shared";
+
+// Assignment review pins the product title. Other workflows can start with a research task's name.
+function assignmentTitle(completedBy: SQL) {
+  return sql<string | null>`case when ${completedBy} = 'internal_assignment' then ${workProducts.title} end`;
+}
+
+export function deliverableTitleSql() {
+  const owner = assignmentTitle(sql`(select t.completed_by from ${deliverableTypes} t where t.id = "work_products"."type_id")`);
+  return sql<string>`coalesce(${owner}, (select nullif(trim(d.title), '') from ${documents} d
+    where d.company_id = "work_products"."company_id" and d.owner_kind = 'work_product'
+      and d.owner_id = "work_products"."id" and d.key = ${WORK_PRODUCT_DELIVERABLE_KEY}
+      and d.current_revision_id is not null limit 1), ${workProducts.title})`;
+}
 
 /**
  * The reads behind the Work page, the work product page and the Task Board. Each one is a batch: a list of fifty
@@ -27,10 +42,19 @@ export async function listWorkProductRows(db: Executor, companyId: string, filte
   if (filter.sentOut === true) where.push(isNotNull(workProducts.sentOutAt));
   if (filter.sentOut === false) where.push(isNull(workProducts.sentOutAt));
   const outcome = workOutcomeSql();
+  // Library membership is broader than verified external publication.
+  if (filter.library) where.push(sql`${deliverableTypes.isDeliverable} and (
+    ${outcome}->>'status' = 'published' or
+    (${deliverableTypes.completedBy} = 'internal_assignment' and ${outcome}->>'status' = 'completed'
+      and ${workProducts.approvedRevisionId} is not null))`);
   if (filter.published !== undefined) where.push(sql`(${outcome}->>'status' = 'published') = ${filter.published}`);
   // A publication is sorted by its observed date, a handoff by its send time, and other work by creation.
   const order = filter.sentOut === true ? [desc(workProducts.sentOutAt), desc(workProducts.id)] : [desc(workProducts.createdAt), desc(workProducts.id)];
-  if (filter.published) order.unshift(desc(sql`(${outcome}->>'completedAt')::timestamptz`));
+  if (filter.published || filter.library) order.unshift(desc(sql`(${outcome}->>'completedAt')::timestamptz`));
+  if (filter.order === "active-first") {
+    // Keep the open queue ahead of recent results, including across page boundaries.
+    order.unshift(desc(openWorkSql()), desc(workProducts.updatedAt));
+  }
   if (filter.order === "dashboard") {
     where.push(isNull(workProducts.stopReason));
     // Use the same pending-request and current-revision rules as the card itself.
@@ -53,6 +77,11 @@ export async function listWorkProductRows(db: Executor, companyId: string, filte
   return db
     .select({
       workProduct: workProducts,
+      assignmentTitle: assignmentTitle(sql`${deliverableTypes.completedBy}`),
+      revising: sql<boolean>`exists (select 1 from ${requestReviewObligations}
+        where ${requestReviewObligations.companyId} = ${workProducts.companyId}
+          and ${requestReviewObligations.workProductId} = ${workProducts.id}
+          and ${requestReviewObligations.status} = 'revising')`,
       outcome,
       fn: { id: businessFunctions.id, name: businessFunctions.name, slug: businessFunctions.slug },
       type: { id: deliverableTypes.id, key: deliverableTypes.key, label: deliverableTypes.label, isDeliverable: deliverableTypes.isDeliverable, deliverableMedia: deliverableTypes.deliverableMedia, pipelineId: deliverableTypes.pipelineId, resultAfterHours: deliverableTypes.resultAfterHours },
@@ -136,7 +165,7 @@ export async function tasksOfWorkProducts(db: Executor, companyId: string, workP
       status: tasks.status,
       assigneeKind: tasks.assigneeKind,
       assigneeId: tasks.assigneeId,
-      workProductId: tasks.workProductId,
+      workProductId: workProducts.id,
       workProductStageId: tasks.workProductStageId,
       createdAt: tasks.createdAt,
       completedAt: tasks.completedAt,
@@ -144,10 +173,16 @@ export async function tasksOfWorkProducts(db: Executor, companyId: string, workP
       blockedReasonParams: tasks.blockedReasonParams,
       blockedSince: tasks.blockedSince,
     })
-    .from(tasks)
-    .where(and(eq(tasks.companyId, companyId), inArray(tasks.workProductId, [...workProductIds])))
+    .from(workProducts)
+    .innerJoin(tasks, and(eq(tasks.companyId, companyId), or(
+      eq(tasks.workProductId, workProducts.id),
+      and(eq(tasks.id, workProducts.createdByTaskId), isNull(tasks.workProductId),
+        eq(tasks.businessFunctionId, workProducts.businessFunctionId), isNull(tasks.conversationAgentId),
+        isNull(mailRecipient), assignmentResult),
+    )))
+    .where(and(eq(workProducts.companyId, companyId), inArray(workProducts.id, [...workProductIds])))
     .orderBy(asc(tasks.createdAt), asc(tasks.id));
-  return rows.map((row) => ({ ...row, workProductId: row.workProductId! }));
+  return rows;
 }
 
 /**

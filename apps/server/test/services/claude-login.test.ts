@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { createClaudeLoginService, parseSetupTokenOutput, spawnSetupTokenPty, type PtyChild } from "../../src/services/claude-login";
 
 const fixture = readFileSync(new URL("../support/fixtures/claude-setup-token.txt", import.meta.url), "utf8");
+const inkFixture = readFileSync(new URL("../support/fixtures/claude-setup-token-ink.txt", import.meta.url), "utf8");
+const inkSuccessFixture = readFileSync(new URL("../support/fixtures/claude-setup-token-ink-success.txt", import.meta.url), "utf8");
 const COMPANY = "11111111-1111-7111-8111-111111111111";
 const OTHER_ID = "11111111-1111-7111-8111-111111111112";
 
@@ -43,6 +45,38 @@ describe("parseSetupTokenOutput", () => {
   it("finds the token in the success line and reads through Ink's redraws", () => {
     expect(parseSetupTokenOutput("x\nexport CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-abc_DEF-123\n").token).toBe("sk-ant-oat01-abc_DEF-123");
     expect(parseSetupTokenOutput("\u001b[2K\rPaste code here if prompted > ").promptSeen).toBe(true);
+  });
+  it("reads the raw terminal output of Claude Code 2.1.218 (#23)", () => {
+    // Captured with `script -qfc "claude setup-token" /dev/null` on Linux. Ink places each word with a cursor move
+    // and writes no space, and prints the URL as a terminal link: the full address, BEL, then a copy cut at the
+    // terminal's width.
+    const parsed = parseSetupTokenOutput(inkFixture);
+    expect(parsed.promptSeen).toBe(true);
+    expect(parsed.url).toMatch(/^https:\/\/claude\.com\/cai\/oauth\/authorize\?code=true&client_id=[^&]+&response_type=code&/);
+    expect(parsed.url).toMatch(/&state=REDACTED$/);
+    expect([...(parsed.url ?? "")].every((c) => c.charCodeAt(0) > 31 && c.charCodeAt(0) !== 127)).toBe(true);
+  });
+  it("reads the whole token that Claude Code 2.1.218 wraps over two lines", () => {
+    // Captured from a real sign-in, with the token replaced. The token is 108 characters: 79 on one line and 29 on
+    // the next. The export line shows `<token>`, not the token.
+    const parsed = parseSetupTokenOutput(inkSuccessFixture);
+    expect(parsed.token).toBe(`sk-ant-oat01-${"a".repeat(66)}${"b".repeat(29)}`);
+  });
+  it("waits for the end of a wrapped token", () => {
+    const head = "Your OAuth token (valid for 1 year):\r\n\r\n sk-ant-oat01-aaaa\r\u001b[1C\u001b[1Bbbbb";
+    expect(parseSetupTokenOutput(head).token).toBeNull();
+    expect(parseSetupTokenOutput(`${head}\r\n\r\nStore\u001b[8Gthis\u001b[13Gtoken`).token).toBe("sk-ant-oat01-aaaabbbb");
+  });
+  it("never takes the placeholder in the export line as a token", () => {
+    expect(parseSetupTokenOutput("Use this token by setting: export CLAUDE_CODE_OAUTH_TOKEN=<token>").token).toBeNull();
+  });
+  it("reads words that Ink separates with cursor moves", () => {
+    expect(parseSetupTokenOutput("\u001b[2GPaste\u001b[8Gcode\u001b[13Ghere").promptSeen).toBe(true);
+    expect(parseSetupTokenOutput("Paste\u001b[1Ccode\u001b[1Chere").promptSeen).toBe(true);
+  });
+  it("ends the URL at a control character", () => {
+    const url = "https://claude.ai/oauth/authorize?code=true&state=abc";
+    expect(parseSetupTokenOutput(`\u001b]8;id=1;${url}\u0007${url.slice(0, 30)}\u001b]8;;\u0007`).url).toBe(url);
   });
   it("ignores an unrelated URL", () => {
     expect(parseSetupTokenOutput("see https://docs.anthropic.com/x").url).toBeNull();

@@ -1,5 +1,9 @@
+import { authorizeMutation } from "../auth/run-authority";
+import { producerOf } from "../repos/task-results";
+
 import { roleIn } from "../auth/capabilities";
-import type { WorkReceiptCompletion } from "./work-memory-receipts";
+import type { TenancySlot } from "@hindsightai/shared";
+import type { WorkProductService } from "../services/work-products";
 import { registerWorkMemoryReceiptRoute } from "./work-memory-receipts";
 import type { Context } from "hono";
 import { OpenAPIHono, createRoute } from "@hono/zod-openapi";
@@ -18,7 +22,6 @@ import { requireAgentPrincipal, requireRun, requireUser, type AgentPrincipal, ty
 import type { AppEnv } from "../env";
 import { ConflictError, ForbiddenError, ValidationError } from "../errors";
 import { mailRecipient } from "../repos/mail-recipient";
-import { lockCompany } from "../repos/companies";
 import type { DocumentService } from "../services/documents";
 import { findWorkProduct } from "../repos/work-products";
 import { submitWorkMemoryWithin, getWorkMemoryPolicy } from "../services/work-product-memory";
@@ -44,10 +47,11 @@ export function similarWorkRoutes(
   documentService: DocumentService,
   search: ReturnType<typeof createWorkProductMemorySearch>,
   settings: ReturnType<typeof createWorkMemorySettings>,
-  completion: WorkReceiptCompletion,
+  tenancy: TenancySlot,
+  workProducts: Pick<WorkProductService, "recordReceipt">,
 ) {
   const app = new OpenAPIHono<AppEnv>();
-  registerWorkMemoryReceiptRoute(app, db, principal, documentService, completion);
+  registerWorkMemoryReceiptRoute(app, db, principal, workProducts);
   const base = "/api/v1/agents/me/similar-work";
   async function agent(c: Context<AppEnv>) {
     const p = requireRun(await requireAgentPrincipal(principal, c));
@@ -60,7 +64,9 @@ export function similarWorkRoutes(
   async function writable(tx: Executor, p: AgentPrincipal & { runId: string }, workProductId: string) {
     const scope = await authorizedWorkAssignment(tx, p);
     const work = await findWorkProduct(tx, p.companyId, workProductId);
-    if (!work || scope.functionId !== work.businessFunctionId || ((!scope.lead || !!scope.currentWorkProductId) && scope.currentWorkProductId !== workProductId))
+    const owns = scope.currentWorkProductId ? scope.currentWorkProductId === workProductId :
+      scope.lead || (work?.createdByTaskId === scope.task.id && (await producerOf(tx, p.companyId, work.id))?.mode === "assignment");
+    if (!work || scope.functionId !== work.businessFunctionId || !owns)
       throw new ForbiddenError("This work product is outside your assignment.");
     return { scope, work };
   }
@@ -107,7 +113,7 @@ export function similarWorkRoutes(
     const input = await body(c, z.strictObject({ text: z.string().trim().min(1).max(4000), expectedRevisionId: Id.nullable() }));
     return c.json(
       await db.transaction(async (tx) => {
-        await lockCompany(tx, p.companyId);
+        await authorizeMutation(tx, p, { companyId: p.companyId, productIds: [workId] });
         const { scope, work } = await writable(tx, p, workId);
         const { policy } = await getWorkMemoryPolicy(tx, p.companyId, work.typeId);
         if (policy.mode === "disabled") throw new ConflictError("Past work memory is off for this type.");
@@ -152,8 +158,7 @@ export function similarWorkRoutes(
     const input = await body(c, SubmitWorkMemory);
     return c.json(
       await db.transaction(async (tx) => {
-        await lockCompany(tx, p.companyId);
-        await findWorkProduct(tx, p.companyId, workProductId, { lock: true });
+        await authorizeMutation(tx, p, { companyId: p.companyId, productIds: [workProductId] });
         const { scope } = await writable(tx, p, workProductId);
         return submitWorkMemoryWithin(tx, { companyId: p.companyId, workProductId, actorId: p.agentId, isLead: scope.lead }, input);
       }),
@@ -191,7 +196,7 @@ export function similarWorkRoutes(
   }), async c => {
     const user = await requireUser(principal, c);
     const { companyId, id: functionId, typeId } = c.req.valid("param");
-    if (await roleIn({ db, tenancy: completion.tenancy }, user, companyId) !== "owner")
+    if (await roleIn({ db, tenancy }, user, companyId) !== "owner")
       throw new ForbiddenError("The organization owner confirms a team memory destination.");
     return c.json(await settings.reconnect(companyId, functionId, typeId, c.req.valid("json")), 200);
   });

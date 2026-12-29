@@ -1,5 +1,6 @@
 import { and, eq, isNotNull } from "drizzle-orm";
 import { businessFunctions, routines, skills, type Database, type Executor } from "@hindsightai/db";
+import { selectSkillSource } from "@hindsightai/skills-catalog";
 import { SYSTEM_ACTOR } from "@hindsightai/shared";
 import { ConflictError } from "../errors";
 import type { Logger } from "../log";
@@ -23,9 +24,11 @@ export interface KeptRoutine {
   instructions: string;
 }
 
+export const PLAN_ROUTINE_KEY = "plan-the-schedule";
+
 export const KEPT_ROUTINES: readonly KeptRoutine[] = [
   {
-    key: "plan-the-schedule",
+    key: PLAN_ROUTINE_KEY,
     name: "Plan the schedule",
     cron: "0 7 * * *",
     skills: ["planning-the-schedule-of-a-goal"],
@@ -86,15 +89,16 @@ export function createKeptRoutines(deps: KeptRoutineDeps) {
    * Answers the slugs the routine can give. A slug with no catalog entry, or one the skill policy refuses, is left
    * out with a warning. The function still gets its routine.
    */
-  async function installSkills(tx: Executor, companyId: string, teamId: string, leadId: string, entry: KeptRoutine): Promise<string[]> {
+  async function installSkills(tx: Executor, companyId: string, teamId: string, leadId: string, entry: KeptRoutine, optional: boolean): Promise<string[]> {
     const given: string[] = [];
     for (const slug of entry.skills) {
+      const catalog = deps.skills.entryFor(slug, null);
+      if (catalog && optional && !selectSkillSource(catalog, "direct")) continue;
       const [had] = await tx.select({ id: skills.id }).from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, teamId), eq(skills.slug, slug))).limit(1);
       if (had) {
         given.push(slug);
         continue;
       }
-      const catalog = deps.skills.entryFor(slug, null);
       if (!catalog) {
         log.warn("a kept routine names a skill that the catalog does not ship", { companyId, teamId, key: entry.key, slug });
         continue;
@@ -114,7 +118,7 @@ export function createKeptRoutines(deps: KeptRoutineDeps) {
   async function ensureKeptRoutinesWithin(tx: Executor, companyId: string, businessFunctionId: string, timeZone?: string): Promise<number> {
     // The lock on the function row keeps two callers from creating the same routine twice.
     const [fn] = await tx
-      .select({ name: businessFunctions.name, teamId: businessFunctions.teamId })
+      .select({ name: businessFunctions.name, teamId: businessFunctions.teamId, optional: businessFunctions.optionalPlanning })
       .from(businessFunctions)
       .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, businessFunctionId)))
       .for("update");
@@ -130,7 +134,7 @@ export function createKeptRoutines(deps: KeptRoutineDeps) {
     for (const entry of KEPT_ROUTINES) {
       // A routine that exists stays as it is. The Boss may have given it to another agent.
       if (keys.has(entry.key)) continue;
-      const slugs = await installSkills(tx, companyId, fn.teamId, leadId, entry);
+      const slugs = await installSkills(tx, companyId, fn.teamId, leadId, entry, fn.optional);
       await deps.routines.createWithin(
         tx,
         companyId,
@@ -171,7 +175,7 @@ export function createKeptRoutines(deps: KeptRoutineDeps) {
   async function teamChangedWithin(tx: Executor, companyId: string, businessFunctionId: string, oldLeadId: string | null): Promise<void> {
     const leadId = await leadOfFunction(tx, companyId, businessFunctionId);
     if (leadId !== oldLeadId) await syncKeptRoutinesWithin(tx, companyId, businessFunctionId, oldLeadId);
-    const [fn] = await tx.select({ teamId: businessFunctions.teamId }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, businessFunctionId)));
+    const [fn] = await tx.select({ teamId: businessFunctions.teamId, optional: businessFunctions.optionalPlanning }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, businessFunctionId)));
     if (!fn) return;
     await deps.skills.giveLeadSkillsWithin(tx, companyId, fn.teamId);
     const kept = await tx
@@ -181,7 +185,7 @@ export function createKeptRoutines(deps: KeptRoutineDeps) {
     for (const routine of kept) {
       const entry = KEPT_ROUTINES.find((candidate) => candidate.key === routine.keptKey);
       // With no lead, the server installs nothing. The routine keeps only the skills that the new team reads.
-      const add = entry && leadId ? await installSkills(tx, companyId, fn.teamId, leadId, entry) : [];
+      const add = entry && leadId ? await installSkills(tx, companyId, fn.teamId, leadId, entry, fn.optional) : [];
       await deps.routines.resolveSkillsAgainWithin(tx, companyId, routine.id, add, "The business function moved to another team.");
     }
   }

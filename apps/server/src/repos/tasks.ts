@@ -1,13 +1,17 @@
 import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, lt, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { agents, businessFunctions, requestThreadSources, requestThreads, documents, routineRuns, routines, runs, taskRelations, tasks, workProducts, type Executor } from "@hindsightai/db";
+import { agents, businessFunctions, inboxSubjects, requestThreadSources, requestThreads, documents, routineRuns, routines, runs, taskRelations, tasks, workProducts, type Executor } from "@hindsightai/db";
 import type { Actor, ActorKind, BlockedReasonParams, Task, TaskStatus, TaskSummary } from "@hindsightai/shared";
+import { deliveryOrigin, isDelivery, assignmentOwners, workerChanged } from "./assignment-origin";
+import { ConflictError } from "../errors";
 import { mailRecipient } from "./mail-recipient";
 import { toActor } from "../db/actors";
 import { toBlockedReason } from "../db/blocked";
 
 export type TaskRow = typeof tasks.$inferSelect;
 export type NewTaskRow = typeof tasks.$inferInsert;
+
+export const isClosed = (status: TaskStatus) => status === "done" || status === "cancelled";
 
 /** A running task parks on the production cap until capacity is checked again. */
 export function isAgentCapacityWait(task: Pick<TaskRow, "blockedReasonCode" | "blockedReasonParams"> | null): boolean {
@@ -30,6 +34,7 @@ export function toTask(row: TaskRow): Task {
     priority: row.priority,
     assignee: toActor(row.assigneeKind, row.assigneeId),
     parentTaskId: row.parentTaskId,
+    returnMode: row.returnMode,
     dueDate: row.dueDate,
     createdBy: toActor(row.createdByKind, row.createdById),
     completedAt: row.completedAt ? row.completedAt.toISOString() : null,
@@ -75,6 +80,7 @@ export interface TaskChanges {
   assigneeKind?: ActorKind | null;
   assigneeId?: string | null;
   parentTaskId?: string | null;
+  returnMode?: TaskRow["returnMode"];
   dueDate?: string | null;
   completedAt?: Date | null;
   businessFunctionId?: string | null;
@@ -177,6 +183,17 @@ export async function lockTask(db: Executor, companyId: string, id: string): Pro
   return row ?? null;
 }
 
+// Closing can write a receipt on an older thread. Internal closures that
+// have no run admission must take those rows in the same order as admission.
+export async function lockTaskWithThreads(tx: Executor, companyId: string, id: string, skipLocked = false) {
+  const threads = tx.select({ id: inboxSubjects.taskId }).from(inboxSubjects)
+    .where(and(eq(inboxSubjects.companyId, companyId), eq(inboxSubjects.assignmentId, id)));
+  const rows = await tx.select().from(tasks).where(and(eq(tasks.companyId, companyId),
+    or(eq(tasks.id, id), inArray(tasks.id, threads)))).orderBy(tasks.id).for("no key update", skipLocked ? { skipLocked } : {});
+  const byId = new Map(rows.map(row => [row.id, row]));
+  return { task: byId.get(id), byId };
+}
+
 export async function findTaskByIdentifier(db: Executor, companyId: string, identifier: string): Promise<TaskRow | null> {
   const [row] = await db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.identifier, identifier))).limit(1);
   return row ?? null;
@@ -191,8 +208,22 @@ export async function insertTask(db: Executor, row: NewTaskRow): Promise<TaskRow
 export async function updateTask(db: Executor, companyId: string, id: string, changes: TaskChanges): Promise<TaskRow | null> {
   const update = async (tx: Executor) => (await tx.update(tasks).set({ ...changes, updatedAt: sql`now()` })
     .where(and(eq(tasks.companyId, companyId), eq(tasks.id, id))).returning())[0] ?? null;
-  if (changes.assigneeKind !== "agent" || !changes.assigneeId) return update(db);
+  const mayReopen = changes.status !== undefined && !isClosed(changes.status);
+  if (!mayReopen && changes.assigneeKind === undefined && changes.assigneeId === undefined && changes.businessFunctionId === undefined)
+    return update(db);
   return db.transaction(async tx => {
+    const current = await lockTask(tx, companyId, id);
+    if (!current) return null;
+    const changed = workerChanged(current, changes);
+    if (changed || (mayReopen && isClosed(current.status))) {
+      const origin = await deliveryOrigin(tx, companyId, id);
+      if (isDelivery(origin)) {
+        if (changed) throw new ConflictError("Keep the assignment worker and function. Delegate a child task for help.");
+        const [owner] = await assignmentOwners(tx, current);
+        if (!owner || owner.reasons.length) throw new ConflictError("Check the assignment worker, function and conversation before reopening.", { reasons: owner?.reasons });
+      }
+    }
+    if (changes.assigneeKind !== "agent" || !changes.assigneeId) return update(tx);
     const row = await update(tx);
     if (!row || !row.assigneeId || (row.conversationAgentId && row.assigneeId !== row.conversationAgentId)) return row;
     // The immutable request sender remains in history. Only transfer a decision within its original visibility.
@@ -413,12 +444,26 @@ export async function countTasksCreatedByRun(db: Executor, companyId: string, ru
   return row?.n ?? 0;
 }
 
-/** Children that are not done or cancelled (the children gate and the agent inbox). */
+/** Admission, inbox, closure and transfer must use the same obligation set. */
+function openReturns(companyId: string, parentId: string) {
+  return and(eq(tasks.companyId, companyId), eq(tasks.parentTaskId, parentId),
+    eq(tasks.returnMode, "parent"), notInArray(tasks.status, ["done", "cancelled"]));
+}
+
+/** Cancellation retires active obligations. Removal must detach every structural child before FK cleanup. */
+export async function lockChildren(db: Executor, companyId: string, parentId: string, scope: "returns" | "all") {
+  const predicate = scope === "returns" ? openReturns(companyId, parentId) :
+    and(eq(tasks.companyId, companyId), eq(tasks.parentTaskId, parentId));
+  return db.select().from(tasks).where(predicate).orderBy(asc(tasks.id)).for("no key update");
+}
+
+export async function openReturnIds(db: Executor, companyId: string, parentId: string): Promise<string[]> {
+  const rows = await db.select({ id: tasks.id }).from(tasks).where(openReturns(companyId, parentId)).orderBy(asc(tasks.id));
+  return rows.map(row => row.id);
+}
+
 export async function countOpenChildren(db: Executor, companyId: string, parentId: string): Promise<number> {
-  const [row] = await db
-    .select({ n: count() })
-    .from(tasks)
-    .where(and(eq(tasks.companyId, companyId), eq(tasks.parentTaskId, parentId), notInArray(tasks.status, ["done", "cancelled"])));
+  const [row] = await db.select({ n: count() }).from(tasks).where(openReturns(companyId, parentId));
   return row?.n ?? 0;
 }
 

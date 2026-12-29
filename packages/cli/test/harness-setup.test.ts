@@ -108,3 +108,11 @@ test("an existing installation can explicitly reuse its saved Anthropic key with
   assert.match(readFileSync(file, "utf8"), /^FLYWHEEL_CLAUDE_API_KEY=old-secret$/m);
   assert.ok(!said.join().includes("old-secret"));
 });
+
+test("service readiness checks every configured harness, including an absent one", async () => {
+  const { verifyHarnesses } = await import("../src/harness-setup");
+  const probe = async () => Response.json({ items: [{ kind: "claude_local", status: "ready", adapter: true }] });
+  await verifyHarnesses(4800, ["claude_local"], probe);
+  await assert.rejects(verifyHarnesses(4800, ["claude_local", "codex_local"], probe), /Codex/);
+  await assert.rejects(verifyHarnesses(4800, ["claude_local"], async () => new Response(null, { status: 401 })), /401/);
+});

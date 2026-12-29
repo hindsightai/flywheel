@@ -86,25 +86,38 @@ async function ownedThread(tx: Tx, author: RequestAuthor, threadId: string, revi
 
 export async function priorAuthoredRequest(tx: Tx, author: RequestAuthor, draft: RequestMessageDraft, sourceKind: string | null, requestInput?: unknown) {
   if (!(await lockCompany(tx, author.companyId))) throw new NotFoundError("Organization not found");
+  const seen = await priorDecisionDelivery(tx, author, draft, sourceKind, requestInput);
+  if (seen) {
+    if (!seen.messageId) throw new ConflictError("Message delivery key already used");
+    return { threadId: seen.threadId, messageId: seen.messageId, sourceId: seen.sourceId };
+  }
+  return priorAuthoredMessage(tx, author, draft, sourceKind, requestInput);
+}
+
+/** Read under the company lock. A retry can have a receipt even when it did not append a message. */
+export async function priorDecisionDelivery(tx: Tx, author: RequestAuthor, draft: RequestMessageDraft, sourceKind: string | null, requestInput?: unknown) {
+  const [seen] = await tx.select({ delivery: requestDecisionDeliveries, thread: requestThreads, messageId: requestThreadAttempts.messageId }).from(requestDecisionDeliveries)
+    .leftJoin(requestThreadAttempts, eq(requestThreadAttempts.id, requestDecisionDeliveries.attemptId))
+    .innerJoin(requestThreads, eq(requestThreads.id, requestDecisionDeliveries.threadId))
+    .where(and(eq(requestDecisionDeliveries.companyId, author.companyId), eq(requestDecisionDeliveries.deliveryKey, draft.deliveryKey)));
+  if (!seen) return null;
+  const owner = await activeRequestOwner(tx, author.companyId, author.agentId);
+  const task = await sourceTask(tx, author.companyId, author.taskId);
+  if (!owner || seen.thread.ownerAgentId !== owner.id || seen.thread.teamId !== owner.teamId ||
+      seen.thread.sourceTaskId !== author.taskId || seen.thread.recipientUserId !== (task?.recipientUserId ?? null) ||
+      seen.delivery.agentId !== (author.initiatingAgentId ?? author.agentId)) throw new NotFoundError("Conversation not found");
+  if (sourceKind !== "interaction" || seen.delivery.fingerprint !== fingerprint({ draft, command: requestInput })) throw new ConflictError("Message delivery key already used");
+  return { threadId: seen.thread.id, messageId: seen.messageId, sourceId: seen.delivery.interactionId, attemptId: seen.delivery.attemptId };
+}
+
+/** Older requests predate the delivery ledger. Preserve their original message fingerprints. */
+export async function priorAuthoredMessage(tx: Tx, author: RequestAuthor, draft: RequestMessageDraft, sourceKind: string | null, requestInput?: unknown) {
   const [prior] = await tx.select({ message: requestThreadMessages, attempt: requestThreadAttempts, thread: requestThreads })
     .from(requestThreadMessages)
     .innerJoin(requestThreads, eq(requestThreads.id, requestThreadMessages.threadId))
     .leftJoin(requestThreadAttempts, eq(requestThreadAttempts.messageId, requestThreadMessages.id))
     .where(and(eq(requestThreadMessages.companyId, author.companyId), eq(requestThreadMessages.deliveryKey, draft.deliveryKey)));
-  if (!prior) {
-    const [seen] = await tx.select({ delivery: requestDecisionDeliveries, thread: requestThreads, messageId: requestThreadAttempts.messageId }).from(requestDecisionDeliveries)
-      .innerJoin(requestThreadAttempts, eq(requestThreadAttempts.id, requestDecisionDeliveries.attemptId))
-      .innerJoin(requestThreads, eq(requestThreads.id, requestDecisionDeliveries.threadId))
-      .where(and(eq(requestDecisionDeliveries.companyId, author.companyId), eq(requestDecisionDeliveries.deliveryKey, draft.deliveryKey)));
-    if (!seen) return null;
-    const owner = await activeRequestOwner(tx, author.companyId, author.agentId);
-    const task = await sourceTask(tx, author.companyId, author.taskId);
-    if (!owner || seen.thread.ownerAgentId !== owner.id || seen.thread.teamId !== owner.teamId ||
-        seen.thread.sourceTaskId !== author.taskId || seen.thread.recipientUserId !== (task?.recipientUserId ?? null) ||
-        seen.delivery.agentId !== (author.initiatingAgentId ?? author.agentId)) throw new NotFoundError("Conversation not found");
-    if (sourceKind !== "interaction" || seen.delivery.fingerprint !== fingerprint({ draft, command: requestInput })) throw new ConflictError("Message delivery key already used");
-    return { threadId: seen.thread.id, messageId: seen.messageId, sourceId: seen.delivery.interactionId };
-  }
+  if (!prior) return null;
   let originalBody = prior.message.body;
   if (draft.body !== originalBody && prior.attempt) {
     const [edit] = await tx.select({ edit: requestDecisionDeliveries.coverEdit }).from(requestDecisionDeliveries)
@@ -121,7 +134,7 @@ export async function priorAuthoredRequest(tx: Tx, author: RequestAuthor, draft:
     prior.message.requestFingerprint !== draftFingerprint(draft, requestInput)) {
     throw new ConflictError("Message delivery key already used");
   }
-  return { threadId: prior.thread.id, messageId: prior.message.id, sourceId: prior.attempt?.sourceId ?? null };
+  return { threadId: prior.thread.id, messageId: prior.message.id, sourceId: prior.attempt?.sourceId ?? null, attemptId: prior.attempt?.id ?? null };
 }
 
 function draftFingerprint(draft: RequestMessageDraft, input: unknown) {

@@ -90,3 +90,20 @@ test("accepting a reply stays in the draft until the reviewer submits", async ()
   click("Request revision");
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledWith(expect.objectContaining({ outcome: "request_revision", acceptedAnnotationIds: [ids[0]] })));
 });
+
+test("starting a passage comment preserves the rendered document and selected occurrence", async () => {
+  const { container } = renderWithProviders(<InlineDocumentReview {...props} />);
+  await screen.findAllByText("Repeat.");
+  const article = container.querySelector("[data-review-body]");
+  click("Comment");
+  expect(container.querySelector("[data-review-body]")).toBe(article);
+  expect(screen.queryByRole("textbox")).toBeNull();
+  const second = screen.getAllByText("Repeat.")[1]!;
+  const range = document.createRange();
+  range.selectNodeContents(second.firstChild!);
+  window.getSelection()!.removeAllRanges();
+  window.getSelection()!.addRange(range);
+  fireEvent.mouseUp(second);
+  expect(screen.getByLabelText("Passage comment")).toBeVisible();
+  expect(props.onSubmit).not.toHaveBeenCalled();
+});

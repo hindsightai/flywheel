@@ -20,6 +20,7 @@ export function measuresOf(solution: Solution, fallbackZone = "UTC"): MeasureDef
   return solution.reports.map((report, index) => ({
     key: measureKeyOf(report, index),
     name: report.name,
+    better: report.better,
     unit: report.unit,
     source: report.source,
     from: report.from,

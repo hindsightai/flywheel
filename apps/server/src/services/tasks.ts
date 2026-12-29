@@ -1,17 +1,25 @@
+import { decideDiscussion } from "./assignment-lifecycle";
+import { assignmentForThread, guardTurnSource, requiresAddressedReply } from "../repos/assignment-replies";
+import { isPlanTask } from "./setup";
+import { DELIVERY_MODE, hasResponsibilityContract, usesDelivery } from "../repos/assignment-origin";
+import { taskResults as resultBindings } from "@hindsightai/db";
+import { authorizeMutation, revokeTaskRuns } from "../auth/run-authority";
+import { assertNoOutstandingReturns, checkCoordinator, completeDelegation, resolveDelegation } from "./delegation";
 import { researchSourceInstructions, requireResearchRead, validateResearchSource, type ResearchPermissions } from "./task-research-source";
+import { finishAssignment, taskResults, applyTurnWithin, continueAssignment } from "./assignment-delivery";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { taskRequiresReview, withdrawReviewsForTask } from "../repos/request-reviews";
-import { agentWakeupRequests, decisions, taskNamespaces, workProductLookbacks, newId, runs, taskActivity, taskComments, tasks as taskRows, type Database, type Executor, type Tx } from "@hindsightai/db";
-import { and, desc, eq, gte, isNull, inArray, notExists, notInArray, sql } from "drizzle-orm";
+import { acceptanceTurn, userRequiresAcceptance, taskRequiresReview, withdrawReviewsForTask } from "../repos/request-reviews";
+import { inboxSubjects, taskRelations, agentWakeupRequests, decisions, taskNamespaces, workProductLookbacks, newId, runs, taskActivity, taskComments, tasks as taskRows, type Database, type Executor, type Tx } from "@hindsightai/db";
+import { and, desc, eq, gte, inArray, isNull, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type {
   Actor,
   BlockedReasonCode,
+  DelegationTransfer,
   SourceTrust,
   Task,
   TaskActivity,
-  TaskActivityKind,
   TaskBlockerList,
   TaskComment,
   TaskCommentCreate,
@@ -34,7 +42,7 @@ import type {
 import { SYSTEM_ACTOR, toolNamesInWords, type SolutionConnection, type WakeReason } from "@hindsightai/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { actorPair, sameActor, toActor } from "../db/actors";
-import { openTriggeredTask, type TriggeredTask } from "./triggered-tasks";
+import { openTriggeredTask, setupBrief, type TriggeredTask } from "./triggered-tasks";
 import { reach } from "./milestones";
 import { decodeCursor, encodeCursor } from "../db/cursor";
 import { isUniqueViolation, retryOnLockConflict } from "../db/errors";
@@ -51,11 +59,12 @@ import { findCheckout, toTaskCheckout } from "../repos/checkouts";
 import { findCompanyById, lockCompany, setCompanyNextTaskNumber } from "../repos/companies";
 import { countRevisionsForRun, deleteDocumentsByOwner } from "../repos/documents";
 import { approvePendingOnTask, listInteractionsForTask, personOwesOnTask, toTaskInteraction, withdrawPendingForTask, type InteractionRow } from "../repos/interactions";
-import { countNoProgressContinuations } from "../repos/runs";
+import { countNoProgressContinuations, findRunningRunForTask } from "../repos/runs";
 import { insertActivity, listActivityForRun, listActivityForTask, toTaskActivity, type ActivityRow } from "../repos/task-activity";
 import * as comments from "../repos/task-comments";
 import * as relations from "../repos/task-relations";
 import * as repo from "../repos/tasks";
+import { isClosed } from "../repos/tasks";
 import { validateActor } from "./actors";
 import { reasonKindOf } from "./change-reasons";
 import { validateTaskFields } from "./deliverable-fields";
@@ -93,6 +102,8 @@ const SAY_WHY_YOU_CANCEL = "Say in resolution why the task is not needed.";
 const AGENT_PATCH_FIELDS: ReadonlySet<string> = new Set(["title", "description", "status", "priority", "resolution", "assignee", "fields", "documentIds", "reviewOffer"]);
 
 export interface TaskServiceDeps {
+  issueResponsibilities?: boolean;
+  openDeliveryFile?:(id:string)=>Promise<ReadableStream<Uint8Array>>;
   researchPermissions?: { current?: ResearchPermissions };
   db: Database;
   log: Logger;
@@ -102,8 +113,6 @@ export interface TaskServiceDeps {
   /** The one place that decides which governance cause a task shows: a clear here resolves only what moved and restates the rest. */
   governance: GovernanceBlockers;
   wakes: WakeService;
-  /** A task moved to cancelled: the run service (Task 9) cancels any run on it. Called after the transaction commits. */
-  onTaskCancelled?: ((companyId: string, taskId: string) => Promise<void>) | undefined;
   /**
    * P5b channels: a task bound to a Slack thread has a person reading it. Called after the comment's own
    * transaction commits, from `addComment` only — never from `addCommentInTx`, which is the path a message
@@ -127,6 +136,7 @@ export interface TaskServiceDeps {
  * work product back. A person's done asks an agent for the task of the next stage.
  */
 export interface TaskStageMoveSeam {
+  applyOutcomeWithin: StageMoves["applyOutcomeWithin"];
   afterTaskDoneWithin: StageMoves["afterTaskDoneWithin"];
   sendBackWithin: StageMoves["sendBackWithin"];
   askForNextTaskOfTaskWithin: StageMoves["askForNextTaskOfTaskWithin"];
@@ -153,9 +163,6 @@ export interface ChannelPublishSeam {
   publishComment(companyId: string, taskId: string, comment: TaskComment): Promise<void>;
 }
 
-const CLOSED: readonly TaskStatus[] = ["done", "cancelled"];
-
-const isClosed = (status: TaskStatus) => CLOSED.includes(status);
 const SCHEDULED_NEEDS_START = "A scheduled task needs a start time. Put work on the schedule with schedule_work.";
 const START_ONLY_WHEN_SCHEDULED = "Only a scheduled task has a start time. Set the status to scheduled with it.";
 const START_HAS_PASSED = "This start time has passed. Give a time after now.";
@@ -169,7 +176,7 @@ interface WorkInput {
 }
 
 interface ActivityEvent {
-  kind: TaskActivityKind;
+  kind: ActivityRow["kind"];
   data: Record<string, unknown>;
 }
 
@@ -184,6 +191,7 @@ export interface AddCommentOptions {
   /** Agent who explicitly invited this feedback. */
   feedbackRecipient?:string|null;
   deliveryId?: string;
+  assignmentAction?: "pause" | "resume" | undefined;
   mailKind?: "question";
   silent?: boolean | undefined;
   sourceTrust?: SourceTrust | undefined;
@@ -211,7 +219,7 @@ export function mergeThread(commentRows: readonly comments.CommentRow[], activit
       .filter((row) => row.kind !== "commented")
       .filter((row) => !(row.kind === "comment_queued" && delivered.has(String(row.data.queuedCommentId))))
       // The card carries the question and its answer, so the two activity rows beside it would say it twice.
-      .filter((row) => row.kind !== "question_asked" && row.kind !== "question_answered")
+      .filter((row) => row.kind !== "assignment_direction" && row.kind !== "question_asked" && row.kind !== "question_answered")
       .map((row) => ({ at: row.createdAt.getTime(), id: row.id, item: { type: "activity" as const, activity: toTaskActivity(byAnswer(row) ? { ...row, data: { ...row.data, byAnswer: true } } : row) } })),
     ...interactionRows.map((row) => ({ at: row.createdAt.getTime(), id: row.id, item: { type: "interaction" as const, interaction: toTaskInteraction(row) } })),
   ];
@@ -266,19 +274,22 @@ export function createTaskService(deps: TaskServiceDeps) {
     return { identifier: `${company.taskKey}-${company.nextTaskNumber}`, issuingNamespaceId: null };
   }
 
-  /** Spec §5: parent and child share a company; a task cannot be its own parent or descendant. Call under the company lock when `taskId` is set. */
-  async function validateParent(tx: Executor, companyId: string, taskId: string | null, parentId: string): Promise<void> {
-    if (parentId === taskId) throw new ConflictError("A task cannot be its own parent", { field: "parentTaskId" });
-    if (!(await repo.findTask(tx, companyId, parentId))) {
+  /** Spec §5: parent and child share a company; a task cannot be its own parent or descendant. Call under the company lock when moving existing children. */
+  async function validateParent(tx: Executor, companyId: string, childIds: string[], parentId: string, required: boolean) {
+    if (childIds.includes(parentId)) throw new ConflictError("A task cannot be its own parent", { field: "parentTaskId" });
+    const parent = await repo.lockTask(tx, companyId, parentId);
+    if (!parent) {
       throw new NotFoundError("Parent task not found in this organization", { field: "parentTaskId", parentTaskId: parentId });
     }
-    if (taskId) {
-      const rows = (await repo.listTaskParents(tx, companyId)).map((row) => ({ id: row.id, parentId: row.parentTaskId }));
+    if (!childIds.length) return parent;
+    const rows = (await repo.listTaskParents(tx, companyId)).map((row) => ({ id: row.id, parentId: row.parentTaskId }));
+    for (const taskId of childIds) {
       if (wouldCreateCycle(taskId, parentId, rows)) {
         throw new ConflictError("This parent would make the task its own ancestor", { field: "parentTaskId", parentTaskId: parentId });
       }
-      await assertNoDependencyCycle(tx, companyId, taskId, parentId);
+      if (required) await assertNoDependencyCycle(tx, companyId, taskId, parentId);
     }
+    return parent;
   }
 
   /**
@@ -302,8 +313,41 @@ export function createTaskService(deps: TaskServiceDeps) {
     if (refusal) throw new ConflictError(refusal, { code: "checkpoint_unanswered", taskId: task.id });
   }
 
+  async function retireReturns(tx: Executor, companyId: string, parentId: string, actor: RequestActor, deleting = false) {
+    for (const child of await repo.lockChildren(tx, companyId, parentId, deleting ? "all" : "returns")) {
+      const after = deleting ? null : parentId;
+      await repo.updateTask(tx, companyId, child.id, { parentTaskId: after, returnMode: "record" });
+      await record(tx, companyId, child.id, actor, { kind: "parent_changed",
+        data: { before: parentId, after, returnMode: "record", reason: deleting ? "Coordinator deleted" : "Coordinator cancelled" } });
+    }
+  }
+
+  // A historical closure may have no recorded decision. Never silently turn that
+  // delegation into independent work just because migration preserved its history.
+  async function prepareReopen(tx: Executor, task: repo.TaskRow, actor: RequestActor | null) {
+    if (task.returnMode === "parent" && task.parentTaskId) {
+      const parent = await repo.lockTask(tx, task.companyId, task.parentTaskId);
+      // A correction after delivery keeps its producer link. It creates no new
+      // obligation for a coordinator whose own work is already finished.
+      if (parent && isClosed(parent.status)) {
+        await repo.updateTask(tx, task.companyId, task.id, { returnMode: "record" });
+        await record(tx, task.companyId, task.id, actor, { kind: "parent_changed", data: {
+          before: parent.id, after: parent.id, returnMode: "record", reason: "Correction after coordinator closed",
+        } });
+      } else checkCoordinator(parent, task);
+      return;
+    }
+    const delegated = task.createdByKind === "agent" && !task.waitsForStage &&
+      (task.assigneeKind !== "agent" || task.assigneeId !== task.createdById);
+    if (!task.parentTaskId && !delegated) return;
+    const [decision] = await tx.select({ id: taskActivity.id }).from(taskActivity).where(and(
+      eq(taskActivity.companyId, task.companyId), eq(taskActivity.taskId, task.id),
+      inArray(taskActivity.kind, ["created", "parent_changed"]), sql`${taskActivity.data} ? 'returnMode'`)).limit(1);
+    if (!decision) throw new ConflictError("Choose a return destination before reopening this historical task.", { taskId: task.id, field: "returnMode" });
+  }
+
   /**
-   * A task closed (done or cancelled): wake the parent's agent when this was its last open child, and the agent of every
+   * A task closed (done or cancelled): wake the parent's agent when this was its last required child, and the agent of every
    * task this one blocked that now has no other open blocker (clearing its `dependency` reason and `blocked` status).
    * A done task of a work product can move it on (spec 2026-11-03, rule 4).
    */
@@ -314,6 +358,10 @@ export function createTaskService(deps: TaskServiceDeps) {
      * The parent then sat in To do with nothing queued. A second delivery of the same finish has the same stamp,
      * so it still makes one wake.
      */
+    if (closed.status === "cancelled") {
+      await revokeTaskRuns(tx, companyId, closed.id);
+      await retireReturns(tx, companyId, closed.id, actor);
+    }
     const finish = `${closed.id}@${(closed.completedAt ?? closed.updatedAt).toISOString()}`;
     await deps.blockers.clear(tx, { companyId, taskId: closed.id, resolvedBy: actor.kind === "user" ? "operator" : "run_advanced" });
     // A done task keeps the questions that did not stop it, so the boss can still answer them.
@@ -342,45 +390,20 @@ export function createTaskService(deps: TaskServiceDeps) {
     }
     // A cancelled setup task owes nothing. Done goes through the setup service, which starts the function itself.
     if (closed.status === "cancelled" && deps.setup) await deps.setup.startFunctionIfNothingOwed(tx, companyId, closed.businessFunctionId);
-    if (closed.parentTaskId) {
-      const parent = await repo.findTask(tx, companyId, closed.parentTaskId);
-      if (parent && parent.assigneeKind === "agent" && parent.assigneeId && !isClosed(parent.status) && (await repo.countOpenChildren(tx, companyId, parent.id)) === 0) {
-        await deps.wakes.enqueue(tx, {
-          companyId,
-          agentId: parent.assigneeId,
-          taskId: parent.id,
-          reason: closed.status === "cancelled" ? "cancelled" : "children_completed",
-          detail: finish,
-          requestedBy: actor,
-          payload: { childTaskId: closed.id },
-        });
-      }
-    }
-    await wakeFiler(tx, companyId, closed, actor, finish);
+    const stageTaskId = closed.status === "done" ? await afterWorkProductTaskDone(tx, companyId, closed, actor) : null;
+    const dependencyTaskIds = new Set<string>();
     for (const blocked of await relations.listBlockedByTask(tx, companyId, closed.id)) {
       if (blocked.assigneeKind !== "agent" || !blocked.assigneeId || isClosed(blocked.status)) continue;
-      const stillOpen = await relations.listOpenBlockersForTask(tx, companyId, blocked.id);
-      if (stillOpen.length > 0) {
-        /*
-         * It is still blocked, but not on what its sentence says.
-         *
-         * The sentence is written when admission refuses the task, and a task that is blocked is not actionable,
-         * so nothing runs admission on it again and the sentence never changes. On a live company a task read
-         * "Waiting on STRK-3" for thirty-eight minutes: STRK-3 had been done for half an hour and the task was
-         * really waiting on SWTT-5. A board that names the wrong blocker sends whoever reads it to the wrong task.
-         */
-        const owner = await findAgent(tx, companyId, blocked.assigneeId);
-        await deps.blockers.block(tx, { companyId, taskId: blocked.id, cause: "dependency", params: { agent: owner?.name ?? "The agent", blocker: stillOpen.map((b) => b.identifier).join(", ") } });
-        continue;
-      }
-      // Recompute before enqueue: a deferred wake can replace a dependency sentence and hide the boss's pending question.
-      const hold = await deps.governance.release(tx, { companyId, taskId: blocked.id, codes: REVISION_WAIT_CODES, resolvedBy: actor.kind === "user" ? "operator" : "run_advanced" });
-      if (hold) continue;
-      await unblockStatus(tx, companyId, blocked.id, actor);
-      const sentBack = await sentBackHeldBy(tx, companyId, blocked.id, blocked.assigneeId);
-      await deps.wakes.enqueue(tx, { companyId, agentId: blocked.assigneeId, taskId: blocked.id, reason: "dependency_cleared", detail: finish, requestedBy: actor, payload: { blockerTaskId: closed.id, ...(sentBack ? { sentBack } : {}) } });
+      const released = await restateDependency(tx, companyId, blocked.id, actor, finish,
+        { blockerTaskId: closed.id, stageAssigned: stageTaskId === blocked.id });
+      if (released) dependencyTaskIds.add(blocked.id);
     }
-    if (closed.status === "done") await afterWorkProductTaskDone(tx, companyId, closed, actor);
+    const result = await completeDelegation(tx, deps.wakes, closed, actor, finish, { stageTaskId, dependencyTaskIds });
+    if (result.kind === "transferred") {
+      await record(tx, companyId, result.taskId, actor, { kind: "unblocked", data: {
+        childTaskId: closed.id, reasons: [...result.via, closed.status === "cancelled" ? "cancelled" : "children_completed"],
+      } });
+    }
     // Part 3: the task of a getting-started step. Done moves the step on, and a cancel opens the step again.
     if (deps.setup?.stepTaskClosedWithin) await deps.setup.stepTaskClosedWithin(tx, companyId, closed, before);
   }
@@ -478,63 +501,22 @@ export function createTaskService(deps: TaskServiceDeps) {
     if (changed) await restateDependency(tx, companyId, taskId, actor, `relation:${changed}`);
   }
 
-  /**
-   * One task waits for another, on the caller's transaction: `blocker` blocks `blocked`. The relation is written on
-   * both tasks' threads, as `addRelation` writes it. A blocked task with an agent is refused by admission until the
-   * blocker closes. The close wakes its agent with `dependency_cleared`.
-   */
-  async function addBlockerWithin(tx: Executor, companyId: string, blockerId: string, blockedId: string, actor: RequestActor | null): Promise<string> {
-    await assertNoDependencyCycle(tx, companyId, blockerId, blockedId);
-    const inserted = await relations.insertRelation(tx, { id: newId(), companyId, taskId: blockerId, relatedTaskId: blockedId, kind: "blocks" });
-    const event: ActivityEvent = { kind: "relation_added", data: { relationId: inserted.id, kind: inserted.kind, taskId: inserted.taskId, relatedTaskId: inserted.relatedTaskId } };
-    await record(tx, companyId, inserted.taskId, actor, event);
-    await record(tx, companyId, inserted.relatedTaskId, actor, event);
-    return inserted.id;
+  // Both internal blockers and public edits write the same two activity rows.
+  async function linkWithin(tx: Executor, companyId: string, taskId: string, relatedTaskId: string, kind: TaskRelationKind, actor: RequestActor | null) {
+    if (kind === "blocks") await assertNoDependencyCycle(tx, companyId, taskId, relatedTaskId);
+    const ends = normalizeRelation(taskId, relatedTaskId, kind);
+    const inserted = await relations.insertRelation(tx, { id: newId(), companyId, ...ends, kind }).catch(err => {
+      if (isUniqueViolation(err)) throw new ConflictError("These tasks are already related this way", { kind, relatedTaskId });
+      throw err;
+    });
+    const event: ActivityEvent = { kind: "relation_added", data: { relationId: inserted.id, kind, ...ends } };
+    await record(tx, companyId, ends.taskId, actor, event);
+    await record(tx, companyId, ends.relatedTaskId, actor, event);
+    return inserted;
   }
 
-  /**
-   * The agent that filed a task for another agent learns when it closes.
-   *
-   * On 2026-11-18 a Producer filed a topic list for its Researcher with no parent, then closed its own plan task. The
-   * Researcher finished the list, and nothing woke the Producer. The team had no open task and slept. The wake binds
-   * no task, because the filed task is closed, and its payload names the task. A filer whose own open task is the
-   * parent hears through the parent. A task with no agent assignee is a request, and its answer wakes the asker.
-   */
-  async function wakeFiler(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor, finish: string): Promise<void> {
-    if (closed.createdByKind !== "agent" || !closed.createdById) return;
-    if (closed.assigneeKind !== "agent" || !closed.assigneeId || closed.assigneeId === closed.createdById) return;
-    if (closed.parentTaskId) {
-      const parent = await repo.findTask(tx, companyId, closed.parentTaskId);
-      if (parent && !isClosed(parent.status) && parent.assigneeKind === "agent" && parent.assigneeId === closed.createdById) return;
-    }
-    /*
-     * A filer that the closed task's own run handed new work hears through that task. On 2026-11-21 the Editor finished
-     * the Reviewer's fix task and opened the next review for the Reviewer. The Reviewer was also woken for the finished
-     * fix. Two Reviewer runs judged draft 8 at once: one passed it, one sent it back (MYORGA-658).
-     */
-    const [handedOn] = await tx
-      .select({ id: taskRows.id })
-      .from(taskRows)
-      .where(
-        and(
-          eq(taskRows.companyId, companyId),
-          eq(taskRows.assigneeKind, "agent"),
-          eq(taskRows.assigneeId, closed.createdById),
-          notInArray(taskRows.status, ["done", "cancelled"]),
-          inArray(taskRows.createdByRunId, tx.select({ id: runs.id }).from(runs).where(and(eq(runs.companyId, companyId), eq(runs.taskId, closed.id)))),
-        ),
-      )
-      .limit(1);
-    if (handedOn) return;
-    await deps.wakes.enqueue(tx, {
-      companyId,
-      agentId: closed.createdById,
-      taskId: null,
-      reason: closed.status === "cancelled" ? "cancelled" : "children_completed",
-      detail: `filed:${finish}`,
-      requestedBy: actor,
-      payload: { filedTask: { id: closed.id, identifier: closed.identifier, title: closed.title, status: closed.status } },
-    });
+  async function addBlockerWithin(tx: Executor, companyId: string, blockerId: string, blockedId: string, actor: RequestActor | null) {
+    return (await linkWithin(tx, companyId, blockerId, blockedId, "blocks", actor)).id;
   }
 
   /**
@@ -543,11 +525,15 @@ export function createTaskService(deps: TaskServiceDeps) {
    * With two or more forward transitions, the stage owner chooses. The owner is woken with no task, because the
    * done task wakes nobody, and the payload names the work product and the stages it can go to.
    */
-  async function afterWorkProductTaskDone(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor): Promise<void> {
-    if (!closed.workProductId) return;
-    if (await deps.moves.afterTaskDoneWithin(tx, closed, actor)) return;
+  async function afterWorkProductTaskDone(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor): Promise<string | null> {
+    if (!closed.workProductId) {
+      await finishAssignment(tx, closed, actor, deps.moves, deps.openDeliveryFile);
+      return null;
+    }
+    const move = await deps.moves.afterTaskDoneWithin(tx, closed, actor);
+    if (move) return move.openedTask?.assignee?.kind === "agent" && move.workProduct.stageId !== closed.workProductStageId ? move.openedTask.id : null;
     const choice = await choiceAfterDoneWithin(tx, closed);
-    if (!choice?.stage.ownerAgentId) return;
+    if (!choice?.stage.ownerAgentId) return null;
     await deps.wakes.enqueue(tx, {
       companyId,
       agentId: choice.stage.ownerAgentId,
@@ -566,6 +552,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         },
       },
     });
+    return null;
   }
 
   async function clearInapplicableCapacityWait(tx: Executor, task: repo.TaskRow, reassigned: boolean) {
@@ -580,51 +567,47 @@ export function createTaskService(deps: TaskServiceDeps) {
     await deps.blockers.clear(tx, { companyId: task.companyId, taskId: task.id, resolvedBy: "superseded" });
   }
 
-  async function reassignWithin(tx: Executor, companyId: string, taskId: string, assignee: Actor, mutation: "lookback_lead_changed"): Promise<void> {
+  async function assignmentChange(tx: Executor, task: repo.TaskRow, after: Actor | null) {
+    const before = toActor(task.assigneeKind, task.assigneeId);
+    if (sameActor(before, after)) return;
+    await validateActor(tx, deps.tenancy, task.companyId, after, "assignee");
+    const pair = actorPair(after);
+    return { assigneeKind: pair.kind, assigneeId: pair.id };
+  }
+
+  // A worker change and its history are atomic. The caller owns the wake:
+  // checkout starts no new run, and rework must carry the reviewer's note.
+  async function assignWithin(tx: Executor, current: repo.TaskRow, after: Actor, by: RequestActor | null,
+    change: { status?: TaskStatus; waitsForStage?: false } = {}) {
+    const { companyId, id } = current;
+    const assignment = await assignmentChange(tx, current, after);
+    const moved = change.status !== undefined && change.status !== current.status;
+    if (!assignment && !moved && change.waitsForStage === undefined)
+      return { updated: current, activityId: id, reassigned: false };
+    const updated = await repo.updateTask(tx, companyId, id, {
+      ...assignment, ...change,
+    });
+    if (!updated) throw new NotFoundError("Task not found", { companyId, taskId: id });
+    if (assignment) await record(tx, companyId, id, by, { kind: "assigned", data: { before: toActor(current.assigneeKind, current.assigneeId), after } });
+    const activityId = moved ? await record(tx, companyId, id, by, { kind: "status_changed", data: { before: current.status, after: change.status } }) : id;
+    return { updated, activityId, reassigned: !!assignment };
+  }
+
+  async function reassignWithin(tx: Executor, companyId: string, taskId: string, assignee: Actor, mutation: "lookback_lead_changed") {
     const current = await load(tx, companyId, taskId);
-    const before = toActor(current.assigneeKind, current.assigneeId);
-    if (sameActor(before, assignee)) return;
-    await validateActor(tx, deps.tenancy, companyId, assignee, "assignee");
-    const pair = actorPair(assignee);
-    const updated = await repo.updateTask(tx, companyId, taskId, { assigneeKind: pair.kind, assigneeId: pair.id });
-    if (updated) await clearInapplicableCapacityWait(tx, updated, true);
-    await record(tx, companyId, taskId, null, { kind: "assigned", data: { before, after: assignee } });
+    const { updated, reassigned } = await assignWithin(tx, current, assignee, null);
+    if (!reassigned) return;
+    await clearInapplicableCapacityWait(tx, updated, true);
     if (assignee.kind === "agent" && !isClosed(current.status)) {
-      await deps.wakes.enqueue(tx, {
-        companyId,
-        agentId: assignee.id,
-        taskId,
-        reason: "reassigned",
-        detail: `${before?.id ?? "nobody"}>${assignee.id}`,
-        requestedBy: null,
-        payload: { mutation },
-      });
+      await deps.wakes.enqueue(tx, { companyId, agentId: assignee.id, taskId, reason: "reassigned",
+        detail: `${current.assigneeId ?? "nobody"}>${assignee.id}`, requestedBy: null, payload: { mutation } });
     }
   }
 
-  /**
-   * A deliverable came back for a change. One agent reworks it, on the caller's transaction.
-   *
-   * The task is assigned to that agent, with an `assigned` activity. A task in review goes back to `todo`.
-   * The caller wakes the agent. This writes no wake, so the one wake carries the note.
-   */
-  async function reworkWithin(tx: Executor, companyId: string, taskId: string, agentId: string, actor: RequestActor | null): Promise<void> {
+  async function reworkWithin(tx: Executor, companyId: string, taskId: string, agentId: string, actor: RequestActor | null) {
     const current = await load(tx, companyId, taskId);
-    if (isClosed(current.status)) return;
-    const before = toActor(current.assigneeKind, current.assigneeId);
-    const after: Actor = { kind: "agent", id: agentId };
-    const changes: repo.TaskChanges = {};
-    const assign = !sameActor(before, after);
-    if (assign) {
-      await validateActor(tx, deps.tenancy, companyId, after, "assignee");
-      changes.assigneeKind = "agent";
-      changes.assigneeId = agentId;
-    }
-    if (current.status === "in_review") changes.status = "todo";
-    if (Object.keys(changes).length === 0) return;
-    await repo.updateTask(tx, companyId, taskId, changes);
-    if (assign) await record(tx, companyId, taskId, actor, { kind: "assigned", data: { before, after } });
-    if (changes.status) await record(tx, companyId, taskId, actor, { kind: "status_changed", data: { before: current.status, after: changes.status } });
+    if (!isClosed(current.status)) await assignWithin(tx, current, { kind: "agent", id: agentId }, actor,
+      { status: current.status === "in_review" ? "todo" : current.status });
   }
 
   /**
@@ -653,28 +636,35 @@ export function createTaskService(deps: TaskServiceDeps) {
     return null;
   }
 
-  /** blocked → todo with activity; the dependency-cleared trigger calls this. */
-  /**
-   * A relation changed on a task that waits on a dependency. With a blocker still open, the sentence names the open
-   * ones. With none open, the task is released and its agent woken, as when the last blocker closes.
-   *
-   * On 2026-11-19 the Producer moved MYORGA-431 from MYORGA-428 to MYORGA-463, which was already done. Only a
-   * blocker closing released a task, so MYORGA-431 stayed blocked on MYORGA-428 after both were done.
-   */
-  async function restateDependency(tx: Executor, companyId: string, taskId: string, actor: RequestActor, detail: string): Promise<void> {
-    const blocked = await repo.findTask(tx, companyId, taskId);
-    if (!blocked || isClosed(blocked.status) || blocked.blockedReasonCode !== "dependency") return;
-    const open = await relations.listOpenBlockersForTask(tx, companyId, blocked.id);
-    if (open.length > 0) {
-      await deps.blockers.block(tx, { companyId, taskId: blocked.id, cause: "dependency", params: { ...(blocked.blockedReasonParams ?? {}), blocker: open.map((b) => b.identifier).join(", ") } });
-      return;
+  // Closing and unlinking a prerequisite must agree on who runs next. A
+  // discussion resumes only after its accompanying message has been saved.
+  async function restateDependency(tx: Executor, companyId: string, taskId: string, actor: RequestActor, detail: string,
+    cause?: { blockerTaskId: string; stageAssigned: boolean } | "resume") {
+    const blocked = await repo.lockTask(tx, companyId, taskId);
+    if (!blocked || isClosed(blocked.status)) return false;
+    const closed = typeof cause === "object" ? cause : undefined;
+    const protectedTask = await usesDelivery(tx, companyId, taskId);
+    if (!closed && !protectedTask && blocked.blockedReasonCode !== "dependency") return false;
+    const open = await relations.listOpenBlockersForTask(tx, companyId, taskId);
+    const agentId = blocked.assigneeKind === "agent" ? blocked.assigneeId : null;
+    if (open.length) {
+      const owner = closed && agentId ? await findAgent(tx, companyId, agentId) : null;
+      await deps.blockers.block(tx, { companyId, taskId, cause: "dependency",
+        params: { ...(closed ? { agent: owner?.name ?? "The agent" } : blocked.blockedReasonParams), blocker: open.map(b => b.identifier).join(", ") } });
+      return false;
     }
-    if (blocked.assigneeKind === "agent" && blocked.assigneeId) {
-      const sentBack = await sentBackHeldBy(tx, companyId, blocked.id, blocked.assigneeId);
-      await deps.wakes.enqueue(tx, { companyId, agentId: blocked.assigneeId, taskId: blocked.id, reason: "dependency_cleared", detail, requestedBy: actor, payload: sentBack ? { sentBack } : {} });
+    const held = await deps.governance.release(tx, { companyId, taskId, codes: closed ? REVISION_WAIT_CODES : ["dependency"],
+      resolvedBy: actor.kind === "user" ? "operator" : "run_advanced" });
+    if (held) return false;
+    await unblockStatus(tx, companyId, taskId, actor);
+    if (!agentId || closed?.stageAssigned || cause === "resume") return true;
+    if (protectedTask) await continueAssignment(tx, blocked, actor, deps.wakes, { kind: "unblock" }, detail);
+    else {
+      const sentBack = await sentBackHeldBy(tx, companyId, taskId, agentId);
+      await deps.wakes.enqueue(tx, { companyId, agentId, taskId, reason: "dependency_cleared", detail, requestedBy: actor,
+        payload: { ...(closed && { blockerTaskId: closed.blockerTaskId }), ...(sentBack && { sentBack }) } });
     }
-    await deps.governance.release(tx, { companyId, taskId: blocked.id, codes: ["dependency"], resolvedBy: actor.kind === "user" ? "operator" : "run_advanced" });
-    await unblockStatus(tx, companyId, blocked.id, actor);
+    return true;
   }
 
   /** todo/in_progress → blocked with activity; the scheduler's dependency gate (Task 6) and block_task (Task 12) call this. */
@@ -692,68 +682,66 @@ export function createTaskService(deps: TaskServiceDeps) {
     await record(tx, companyId, taskId, actor, { kind: "status_changed", data: { before: "blocked", after: "todo" } });
   }
 
-  /**
-   * Part 3, Task 3.3: the held task is done, with its resolution, on the caller's transaction. Its done moves the
-   * work product out (spec 2026-11-03, rule 7).
-   *
-   * The approval effect `send_out` calls this when a person approves. It never asks the rule again: the person
-   * has just said yes. The agent's own resolution stays when it gave one. The approval's sentence fills it otherwise.
-   */
-  async function sendOutWithin(tx: Executor, companyId: string, taskId: string, resolution: string, by: Actor, winningInteractionId?: string): Promise<void> {
-    const current = await load(tx, companyId, taskId);
-    if (current.status === "done") throw new ConflictError("That task is already done", { taskId });
-    if (current.status === "cancelled") throw new ConflictError("That task was cancelled, so it does not go out", { taskId });
-    // An approval on a preview also lands here, and that work has not gone out. So the mark asks where the done leads.
-    await requireResearchRead(tx, current, deps.researchPermissions?.current);
-    await refuseUnansweredCheckpoint(tx, companyId, current, by);
-    const goesOut = await wouldSendOut(tx, current);
-    const updated = await repo.updateTask(tx, companyId, taskId, { status: "done", completedAt: new Date(), resolution: current.resolution ?? resolution, waitingOn: null, waitingSince: null });
-    if (!updated) throw new NotFoundError("Task not found", { companyId, taskId });
-    // Part 5: the mark counts the times this task went out.
-    await record(tx, companyId, taskId, by, { kind: "status_changed", data: { before: current.status, after: "done", ...(goesOut ? { sentOut: true } : {}) } });
-    // Rule 4: the done moves the work product into its terminal stage, which reaches `first_published`.
-    await onClosed(tx, companyId, updated, by, current.status, winningInteractionId);
-    log.info("a deliverable task went out", { companyId, taskId, identifier: updated.identifier });
+  // All callers hold the task lock. Only an explicit patch advances ordinary
+  // production. A send-back abandons the step and an approved dispatch already
+  // owns its consent, so neither may open another hold.
+  async function prepareCloseWithin(tx: Executor, task: repo.TaskRow, actor: RequestActor,
+    route: {kind:"patch"; patch: TaskPatch} | {kind:"approved" | "sendBack" | "internal"}) {
+    const {companyId, id} = task;
+    await assertNoOutstandingReturns(tx,task);
+    const patch = route.kind === "patch" ? route.patch : undefined;
+    const source = patch?.requiredSource === undefined ? task.requiredSource : patch.requiredSource;
+    await requireResearchRead(tx, {...task, requiredSource:source}, deps.researchPermissions?.current);
+    if (patch) {
+      const [pending] = await tx.select({ id: workProductLookbacks.workProductId }).from(workProductLookbacks)
+        .where(and(eq(workProductLookbacks.companyId, companyId), eq(workProductLookbacks.leadTaskId, id), isNull(workProductLookbacks.disposition)));
+      if (pending) throw new ConflictError(actor.kind === "agent" ? "Use complete_lookback to finish the review." : "The assigned lead must finish this review. You can cancel it to skip the lookback.", { code: "lookback_pending", taskId: id });
+      const noFile = await fileRefusal(tx, task, actor);
+      if (noFile) throw new ConflictError(noFile, { code: "nothing_handed_over", taskId: id });
+      const noNext = await nextTaskRefusal(tx, task);
+      if (noNext && (actor.kind === "agent" || !noNext.owned)) throw new ConflictError(noNext.sentence, { code: "next_task_not_written", taskId: id, workProductId: noNext.workProductId, stageKey: noNext.stageKey, stageName: noNext.stageName });
+      if (noNext) return {kind:"next", message: await deps.moves.askForNextTaskOfTaskWithin(tx,task,actor)} as const;
+    }
+    if (route.kind !== "sendBack") await refuseUnansweredCheckpoint(tx,companyId,task,actor);
+    const checksPassed = patch ? await assertDoneAllowed(tx,companyId,task,actor) : false;
+    const held = (patch || route.kind === "internal") && deps.holds
+      ? await deps.holds.guardTaskWithin(tx,companyId,task,actor,patch?.reviewOffer) : null;
+    return {kind:"ready", checksPassed, held} as const;
   }
 
-  /**
-   * The task is done, with its resolution, on the caller's transaction. A saved sign-in closes its connect task.
-   *
-   * A task already done or cancelled is left as it is, and the answer is false.
-   */
-  async function doneWithin(tx: Executor, companyId: string, taskId: string, resolution: string, by: Actor, options: { sentBack?: boolean; winningInteractionId?: string } = {}): Promise<boolean> {
-    const current = await repo.findTask(tx, companyId, taskId);
-    if (!current || isClosed(current.status)) return false;
-    await requireResearchRead(tx, current, deps.researchPermissions?.current);
-    // A send-back finishes the task that sent the work back. That is not the end of a step, so no checkpoint is owed.
-    if (!options.sentBack) await refuseUnansweredCheckpoint(tx, companyId, current, by);
-    if (!options.sentBack && deps.holds) {
-      const held = await deps.holds.guardTaskWithin(tx, companyId, current, by);
-      if (held) {
+  // Approval is a command. Automatic closures are idempotent, including a
+  // refusal racing another interaction. They all commit one terminal event.
+  async function closeWithin(tx: Executor, companyId: string, taskId: string, by: Actor,
+    route: "approved" | "internal" | "sendBack" | "cancel", resolution: string | null, winningInteractionId?: string) {
+    const current = route === "cancel" ? await repo.lockTask(tx, companyId, taskId)
+      : (await repo.lockTaskWithThreads(tx, companyId, taskId)).task;
+    if (!current || isClosed(current.status)) {
+      if (route !== "approved") return false;
+      if (!current) throw new NotFoundError("Task not found", { companyId, taskId });
+      throw new ConflictError(current.status === "done" ? "That task is already done" : "That task was cancelled, so it does not go out", { taskId });
+    }
+    if (route !== "cancel") {
+      const close = await prepareCloseWithin(tx, current, by, { kind: route });
+      if (close.kind === "ready" && close.held) {
         await repo.updateTask(tx, companyId, taskId, { status: "in_review" });
         return true;
       }
     }
-    const updated = await repo.updateTask(tx, companyId, taskId, { status: "done", completedAt: new Date(), resolution: current.resolution ?? resolution, waitingOn: null, waitingSince: null });
-    if (!updated) return false;
-    await record(tx, companyId, taskId, by, { kind: "status_changed", data: { before: current.status, after: "done" } });
-    await onClosed(tx, companyId, updated, by, current.status, options.winningInteractionId);
+    // Preview approval does not necessarily send the work outside Flywheel.
+    const sentOut = route === "approved" && await wouldSendOut(tx, current);
+    const status = route === "cancel" ? "cancelled" : "done";
+    const updated = await repo.updateTask(tx, companyId, taskId, {
+      status, completedAt: status === "done" ? new Date() : null, waitingOn: null, waitingSince: null,
+      resolution: route === "cancel" ? resolution || current.resolution : current.resolution ?? resolution,
+    });
+    if (!updated) throw new NotFoundError("Task not found", { companyId, taskId });
+    await record(tx, companyId, taskId, by, { kind: "status_changed", data: { before: current.status, after: status, ...(sentOut && { sentOut }) } });
+    await onClosed(tx, companyId, updated, by, current.status, winningInteractionId);
     return true;
   }
 
-  /**
-   * Task 3.16: the task is cancelled, on the caller's transaction. A refused request closes the task made for it.
-   *
-   * A task already done or cancelled is left as it is, and the answer is false.
-   */
-  async function cancelWithin(tx: Executor, companyId: string, taskId: string, by: Actor, resolution: string | null = null, winningInteractionId?: string): Promise<boolean> {
-    const current = await repo.findTask(tx, companyId, taskId);
-    if (!current || isClosed(current.status)) return false;
-    const updated = await repo.updateTask(tx, companyId, taskId, { status: "cancelled", completedAt: null, waitingOn: null, waitingSince: null, ...(resolution ? { resolution } : {}) });
-    if (!updated) return false;
-    await record(tx, companyId, taskId, by, { kind: "status_changed", data: { before: current.status, after: "cancelled" } });
-    await onClosed(tx, companyId, updated, by, current.status, winningInteractionId);
-    return true;
+  function cancelWithin(tx: Executor, companyId: string, taskId: string, by: Actor, resolution: string | null = null, winningInteractionId?: string) {
+    return closeWithin(tx, companyId, taskId, by, "cancel", resolution, winningInteractionId);
   }
 
   /**
@@ -765,15 +753,8 @@ export function createTaskService(deps: TaskServiceDeps) {
    */
   async function startWrittenWithin(tx: Executor, companyId: string, taskId: string, start: { assigneeAgentId: string }, actor: RequestActor | null): Promise<Task> {
     const current = await load(tx, companyId, taskId);
-    const before = toActor(current.assigneeKind, current.assigneeId);
-    const after: Actor = { kind: "agent", id: start.assigneeAgentId };
-    const assign = !sameActor(before, after);
-    if (assign) await validateActor(tx, deps.tenancy, companyId, after, "assignee");
-    const status = current.status === "backlog" ? "todo" : current.status;
-    const updated = await repo.updateTask(tx, companyId, taskId, { status, waitsForStage: false, ...(assign ? { assigneeKind: "agent" as const, assigneeId: start.assigneeAgentId } : {}) });
-    if (!updated) throw new NotFoundError("Task not found", { companyId, taskId });
-    if (assign) await record(tx, companyId, taskId, actor, { kind: "assigned", data: { before, after } });
-    const activityId = status !== current.status ? await record(tx, companyId, taskId, actor, { kind: "status_changed", data: { before: current.status, after: status } }) : taskId;
+    const { updated, activityId } = await assignWithin(tx, current, { kind: "agent", id: start.assigneeAgentId },
+      actor, { status: current.status === "backlog" ? "todo" : current.status, waitsForStage: false });
     await deps.wakes.enqueue(tx, { companyId, agentId: start.assigneeAgentId, taskId, reason: "assigned", detail: activityId, requestedBy: actor, payload: { mutation: "stage_entry" } });
     return repo.toTask(updated);
   }
@@ -827,8 +808,11 @@ export function createTaskService(deps: TaskServiceDeps) {
         return {
           ...repo.toTask(row),
           ...extra,
+          ...(!row.workProductId && row.businessFunctionId && !row.conversationAgentId
+            ? { results: await taskResults(tx, row) }
+            : {}),
           parent: parent ? repo.toTaskSummary(parent) : null,
-          children: children.map((child) => ({ ...repo.toTaskSummary(child), waitsFor: childBlockers.filter((pair) => pair.taskId === child.id).map((pair) => pair.blockerId) })),
+          children: children.map((child) => ({ ...repo.toTaskSummary(child), returnMode: child.returnMode, waitsFor: childBlockers.filter((pair) => pair.taskId === child.id).map((pair) => pair.blockerId) })),
           relations: relationRows.map(relations.toTaskRelation),
           blockingChain: chain.map((step) => ({
             id: step.id,
@@ -840,7 +824,7 @@ export function createTaskService(deps: TaskServiceDeps) {
             blocked: step.blocked,
           })),
           checkout: checkout ? toTaskCheckout(checkout) : null,
-          fromSolution,
+          fromSolution: fromSolution && { ...fromSolution, brief: setupBrief(row.description) },
           origin: await originOf(tx, companyId, row, fromSolution),
           createdByRunId: row.createdByRunId,
           moves: await movesOfRow(tx, companyId, row),
@@ -858,35 +842,69 @@ export function createTaskService(deps: TaskServiceDeps) {
    * queued comment is already the wake (Task 7's deliverQueued).
    */
   async function addCommentInTx(tx: Executor, companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor | null, options: AddCommentOptions = {}): Promise<TaskComment> {
-    const task = await load(tx, companyId, taskId);
     const addressed = input.privateReply;
-    let mailKind: typeof taskComments.$inferInsert.mailKind = options.mailKind;
-    if (addressed || (task.conversationAgentId && actor?.kind === "agent")) {
-      await tx.select({ id: taskRows.id }).from(taskRows).where(eq(taskRows.id, task.id)).for("update");
-      const [turn] = await tx.select().from(taskComments).where(and(eq(taskComments.companyId, companyId),
-        eq(taskComments.taskId, taskId), eq(taskComments.authorKind, "user"),
-        addressed ? eq(taskComments.id, addressed.turnId) : undefined))
-        .orderBy(desc(taskComments.createdAt), desc(taskComments.id)).limit(1).for("update");
-      if (addressed) {
-        if (actor?.kind !== "agent" || !actor.runId || task.conversationAgentId !== actor.id || (turn?.mailKind !== "question" && turn?.mailKind !== "reviewed_question"))
-          throw new ForbiddenError("Only the recipient can answer this inbox message.");
-        const [ownerRun] = await tx.select({ id: runs.id }).from(runs).where(and(eq(runs.companyId, companyId),
-          eq(runs.agentId, actor.id), eq(runs.taskId, taskId), eq(runs.id, actor.runId)));
-        if (!ownerRun) throw new ForbiddenError("Use the run for this inbox conversation to answer it.");
-        const [prior] = await tx.select().from(taskComments).where(eq(taskComments.id, addressed.deliveryKey));
-        if (prior) {
-          if (prior.taskId !== taskId || prior.companyId !== companyId || prior.authorId !== actor.id || prior.body !== input.body ||
-              !isDeepStrictEqual(prior.sharedDocument, addressed.document ?? null) || prior.replyTo !== turn.id || prior.mailKind !== addressed.intent) throw new ConflictError("Message delivery key already used");
+    const response = addressed ?? input.assignmentResponse;
+    if ((addressed && input.assignmentResponse) || (addressed?.intent === "progress" && addressed.assignmentEffect))
+      throw new ConflictError("Include an assignment decision only on a final response.");
+    const linked = addressed || actor?.kind==="user" ? await assignmentForThread(tx,companyId,taskId) : null;
+    const origin = linked ?? taskId;
+    const bound = (response || actor?.kind==="user") && await usesDelivery(tx,companyId,origin)
+      ? await repo.lockTask(tx,companyId,origin) : null;
+    const assignment = bound && !isClosed(bound.status) ? bound : null;
+    const task = bound?.id===taskId ? bound : await repo.lockTask(tx,companyId,taskId);
+    if (!task) throw new NotFoundError("Task not found", { companyId, taskId });
+    let mailKind: typeof taskComments.$inferInsert.mailKind = assignment && linked && actor?.kind === "user"
+      ? "question" : addressed?.intent ?? options.mailKind;
+    let disposition;
+    if (response) {
+      const { turnId, assignmentEffect: effect } = response;
+      if (actor?.kind !== "agent" || !actor.runId || (addressed && task.conversationAgentId !== actor.id))
+        throw new ForbiddenError("Only the recipient can answer this message.");
+      const [source] = await tx.select({ kind: taskComments.mailKind }).from(taskComments)
+        .innerJoin(runs, and(eq(runs.companyId, companyId), eq(runs.taskId, taskId), eq(runs.agentId, actor.id),
+          eq(runs.id, actor.runId), eq(runs.status, "running")))
+        .where(and(eq(taskComments.companyId, companyId), eq(taskComments.taskId, taskId), eq(taskComments.id, turnId),
+          eq(taskComments.authorKind, "user"), isNull(taskComments.sourceTrust))).for("update");
+      if (!source) throw new ForbiddenError("Use the active run for this turn.");
+      if (bound && (assignment || effect)) {
+        if (options.sourceTrust || bound.assigneeKind !== "agent" || actor.id !== bound.assigneeId)
+          throw new ForbiddenError("Only the responsible agent can handle this turn.");
+        if (addressed?.intent !== "progress")
+          disposition = await applyTurnWithin(tx, bound, taskId, turnId, effect, addressed?.deliveryKey);
+      } else if (effect) throw new ConflictError("No active assignment is linked to this response.");
+      else if (source.kind !== "question" && source.kind !== "reviewed_question")
+        throw new ForbiddenError("Only the recipient can answer this inbox message.");
+      const key = disposition?.kind === "replay" ? disposition.id : addressed?.deliveryKey;
+      if (key) {
+        const [prior] = await tx.select().from(taskComments).where(eq(taskComments.id, key));
+        if (prior || disposition?.kind === "replay") {
+          if (!prior || disposition?.kind === "record" || prior.taskId !== taskId || prior.companyId !== companyId ||
+              prior.authorKind !== "agent" || prior.authorId !== actor.id || prior.body !== input.body ||
+              !isDeepStrictEqual(prior.sharedDocument, addressed?.document ?? null) ||
+              prior.replyTo !== (addressed?.turnId ?? null) || prior.mailKind !== (mailKind ?? null))
+            throw new ConflictError("Message delivery key already used");
           return comments.toTaskComment(prior);
         }
-        if (turn.mailKind === "reviewed_question") throw new ConflictError("Your review request already answered this inbox message. Wait for the person to review it.");
+      }
+      if (disposition && !assignment) throw new ConflictError("No active assignment is linked to this response.");
+      if (!disposition) {
+        if (source.kind === "reviewed_question") throw new ConflictError("Your review request already answered this inbox message. Wait for the person to review it.");
+        if (addressed?.intent === "final" && turnId === await acceptanceTurn(tx, companyId, taskId))
+          throw new ConflictError("The sender requires approval. Submit the work with request_review and a draft.");
         const [final] = await tx.select({ id: taskComments.id }).from(taskComments)
-          .where(and(eq(taskComments.taskId, taskId), eq(taskComments.replyTo, turn.id), eq(taskComments.mailKind, "final"), sql`coalesce(${taskComments.sourceTrust}->>'state','') <> 'quarantined'`));
+          .where(and(eq(taskComments.taskId, taskId), eq(taskComments.replyTo, turnId), eq(taskComments.mailKind, "final"), sql`coalesce(${taskComments.sourceTrust}->>'state','') <> 'quarantined'`));
         if (final) throw new ConflictError("This inbox message has already been answered.");
-        mailKind = addressed.intent;
-      } else if (turn?.mailKind === "question" || turn?.mailKind === "reviewed_question") mailKind = "internal";
+      }
+    } else if (task.conversationAgentId && actor?.kind === "agent") {
+      if (await requiresAddressedReply(tx, task)) mailKind = "internal";
     }
-    const inserted = await comments.insertComment(tx, { sharedDocument: addressed?.document ?? null, mailKind: mailKind ?? null, replyTo: addressed?.turnId ?? null, id: addressed?.deliveryKey ?? options.deliveryId ?? newId(), companyId, taskId, authorKind: actor?.kind ?? null, authorId: actor?.id ?? null, body: input.body, ...(options.sourceTrust ? { sourceTrust: options.sourceTrust } : {}), ...(options.at ? { createdAt: options.at } : {}) });
+    const inserted = await comments.insertComment(tx, { sharedDocument: addressed?.document ?? null, mailKind: mailKind ?? null, replyTo: addressed?.turnId ?? null, assignmentAction: options.assignmentAction ?? null, id: addressed?.deliveryKey ?? options.deliveryId ?? newId(), companyId, taskId, authorKind: actor?.kind ?? null, authorId: actor?.id ?? null, body: input.body, ...(options.sourceTrust ? { sourceTrust: options.sourceTrust } : {}), ...(options.at ? { createdAt: options.at } : {}) });
+    if (assignment && disposition?.kind === "record") {
+      const {kind, ...data} = disposition;
+      const id = await record(tx,companyId,assignment.id,actor,{kind:"assignment_direction",data:{
+        ...data,runId:actor!.runId,replyId:inserted.id}});
+      await continueAssignment(tx,assignment,actor,deps.wakes,{kind:"answer",channel:taskId,amended:data.assignmentEffect==="amend"},id);
+    }
     // Part 1: an agent's first comment on a function's work is the first finding the person sees.
     if (actor?.kind === "agent" && task.businessFunctionId) await reach(tx, log, companyId, task.businessFunctionId, "first_finding", { taskId, commentId: inserted.id, agentId: actor.id });
     // A quarantined comment wakes nobody: until the operator publishes it there is nothing anyone else may read.
@@ -905,9 +923,19 @@ export function createTaskService(deps: TaskServiceDeps) {
      * for a person's task, or else to the agent that last ran on it. With no agent to wake, the task stays closed,
      * because nobody would do the work. A comment by an agent, or one with no author, opens nothing.
      */
+    if (task.status === "done" && options.feedbackRecipient && actor?.kind === "user" && !silent) {
+      const owned = task.assigneeKind === "agent" && task.assigneeId === options.feedbackRecipient;
+      await deps.wakes.enqueue(tx, {
+        companyId, agentId: options.feedbackRecipient, taskId: owned ? taskId : null, reason: "question_answered",
+        detail: inserted.id, requestedBy: actor,
+        payload: { commentIds: [inserted.id], ...(owned ? { answeredAfterDone: true } : { feedbackTaskId: taskId, feedbackBody: input.body }) },
+      });
+      return comments.toTaskComment(inserted);
+    }
     if (isClosed(task.status)) {
       const reopener = !silent && actor?.kind === "user" ? await agentToReopenFor(tx, companyId, task) : null;
       if (!reopener) return comments.toTaskComment(inserted);
+      await prepareReopen(tx, task, actor);
       await repo.updateTask(tx, companyId, taskId, { status: "todo", completedAt: null });
       const activityId = await record(tx, companyId, taskId, actor, { kind: "status_changed", data: { before: task.status, after: "todo", reopenedBy: "comment", commentId: inserted.id } });
       await deps.wakes.enqueue(tx, { companyId, agentId: reopener, taskId, reason: "reopened", detail: activityId, requestedBy: actor, payload: { commentIds: [inserted.id] } });
@@ -920,7 +948,10 @@ export function createTaskService(deps: TaskServiceDeps) {
      */
     const leavesBlocked = actor?.kind === "agent" && task.status === "blocked" && input.clearsBlock !== true;
     if (!silent && !selfComment) {
-      if (assigneeAgent && !leavesBlocked) {
+      if (assignment && actor?.kind==="user") {
+        const event = options.assignmentAction==="resume" ? {kind:"resume" as const} : {kind:"comment" as const,channel:taskId};
+        await continueAssignment(tx,assignment,actor,deps.wakes,event,inserted.id);
+      } else if (assigneeAgent && !leavesBlocked) {
         await deps.wakes.enqueue(tx, { companyId, agentId: assigneeAgent, taskId, reason: "commented", detail: inserted.id, requestedBy: actor, payload: { commentIds: [inserted.id] } });
       } else if (!assigneeAgent && actor?.kind === "user" && task.createdByKind === "agent" && task.createdById) {
         /*
@@ -1039,7 +1070,10 @@ export function createTaskService(deps: TaskServiceDeps) {
    *
    * `extra.waitsForStage` marks a task that an agent wrote for the next stage of its work product.
    */
-  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { blockedByTaskIds?: string[]; mailSubject?: boolean; teamBrowserSignIn?: boolean; routineRunId?: string; plannedRoutineId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null };   startsAt?: Date; goalId?: string | null; resultOfWorkProductId?: string; resultOffsetHours?: number; openedWith?: WakeReason; fromPerson?: boolean; noteSourceId?: string; ruleId?: string; waitsForStage?: boolean } = {}): Promise<Task & { reused?: true }> {
+  type Creation = Omit<TaskCreateArgs, "parentTaskId"> & { parentTaskId?: string | null; independenceReason?: string };
+  type ResolveMoves = (tx: Executor, parentId: string | null, functionId: string | null) => Promise<{ measureId: string; businessFunctionId: string } | null>;
+
+  async function createWithin(tx: Executor, companyId: string, input: Creation, actor: RequestActor | null, extra: { resolveMoves?: ResolveMoves; caller?: repo.TaskRow | null; lateAnswer?: boolean; blockedByTaskIds?: string[]; conversation?: Pick<repo.TaskRow, "conversationAgentId" | "conversationUserId" | "conversationState">; teamBrowserSignIn?: boolean; routineRunId?: string; plannedRoutineId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null };   startsAt?: Date; goalId?: string | null; resultOfWorkProductId?: string; resultOffsetHours?: number; openedWith?: WakeReason; directAssignment?: boolean; assignmentMode?: typeof DELIVERY_MODE; fromPerson?: boolean; noteSourceId?: string; ruleId?: string; waitsForStage?: boolean } = {}): Promise<Task & { reused?: true }> {
     // Spec 2026-11-03: a task has no type. The work product carries the type, the fields and the stage.
     if (input.deliverableTypeId) {
       throw new ValidationError("A task has no deliverable type. Create the deliverable with create_work_product.", { field: "deliverableTypeId" });
@@ -1047,25 +1081,49 @@ export function createTaskService(deps: TaskServiceDeps) {
     // PRD 4.4: a scheduled task starts at its time. The schedule gives the time, so a scheduled task with none is refused.
     if (input.status === "scheduled" && !extra.startsAt) throw new ValidationError(SCHEDULED_NEEDS_START, { field: "status" });
     await validateActor(tx, deps.tenancy, companyId, input.assignee, "assignee");
-    if (input.parentTaskId) await validateParent(tx, companyId, null, input.parentTaskId);
+    // The product stage already waits for its own steps. A companion carries
+    // a distinct return only when the caller asks for one.
+    const stageStep = !!(input.workProductId || extra.workProduct) && !input.delegateResearch;
+    const caller = extra.caller;
+    const pendingChoice = !!caller && !extra.lateAnswer && await hasResponsibilityContract(tx, caller);
+    const relation = resolveDelegation({
+      callerId: caller?.id ?? null, plan: !!caller && isPlanTask(caller), pendingChoice,
+      lateAnswer: !!extra.lateAnswer, stageStep, nextStage: !!extra.waitsForStage,
+    }, input);
+    if ("conflict" in relation) {
+      if (extra.waitsForStage) throw new ValidationError(relation.conflict, { field: "returnMode" });
+      throw new ConflictError(relation.conflict, { field: "returnMode" });
+    }
+    const { parentTaskId, returnMode } = relation;
+    if (input.resultAudience === "recipient" && (!parentTaskId || stageStep || input.delegateResearch))
+      throw new ValidationError("A recipient result needs a coordinating assignment and its own production task.");
+    if (parentTaskId) await lockCompany(tx, companyId);
+    const parent = parentTaskId ? await validateParent(tx, companyId, [], parentTaskId, returnMode === "parent") : null;
+    const detached = pendingChoice && !stageStep && !extra.waitsForStage && returnMode === "record" ? caller : null;
+    if (detached) input = { ...input, businessFunctionId: input.businessFunctionId ?? detached.businessFunctionId };
+    const moves = await extra.resolveMoves?.(tx, parentTaskId, input.businessFunctionId ?? null);
+    if (moves && !input.businessFunctionId) input = { ...input, businessFunctionId: moves.businessFunctionId };
     const joined = !extra.workProduct && input.workProductId ? await workProductOf(tx, companyId, input.workProductId, input.businessFunctionId ?? null) : null;
     const linked = extra.workProduct ?? joined;
     const linkedFunctionId = joined?.businessFunctionId ?? null;
     // A child names no function of its own, so it works for its parent's function. A work product names its own function.
-    const parent = input.parentTaskId ? await repo.findTask(tx, companyId, input.parentTaskId) : null;
     if (input.delegateResearch) {
-      if (!parent?.requiredSource || (input.requiredSource && !isDeepStrictEqual(parent.requiredSource, input.requiredSource)))
+      if (returnMode !== "parent" || !parent?.requiredSource || (input.requiredSource && !isDeepStrictEqual(parent.requiredSource, input.requiredSource)))
         throw new ValidationError("Delegate research from a parent with a required source and keep its question.");
       input = { ...input, requiredSource: parent.requiredSource };
     }
     const declaredFunctionId = input.businessFunctionId ?? linkedFunctionId ?? parent?.businessFunctionId ?? null;
     const assigneeAgentId = input.assignee?.kind === "agent" ? input.assignee.id : null;
-    const assigneeFunctionId = !declaredFunctionId && !linked && !parent && !input.teamId && !extra.mailSubject && assigneeAgentId
+    const assigneeFunctionId = !declaredFunctionId && !linked && !parent && !input.teamId && !extra.conversation && assigneeAgentId
       ? await functionOfAssignee(tx, companyId, assigneeAgentId) : null;
     const work = await workOf(tx, companyId, { businessFunctionId: declaredFunctionId ?? assigneeFunctionId, fields: input.fields ?? {} });
-    const parentTaskId = input.parentTaskId ?? null;
     const assigneeActor: Actor | null = input.assignee;
-    const explicitTeamId = input.teamId ?? parent?.teamId ?? null;
+    const explicitTeamId = input.teamId ?? parent?.teamId ?? detached?.teamId ?? null;
+    if (returnMode === "parent") checkCoordinator(parent, { teamId: explicitTeamId ?? work.teamId, businessFunctionId: work.businessFunctionId });
+    if (pendingChoice && !stageStep && assigneeAgentId && caller?.teamId &&
+        (await findAgent(tx, companyId, assigneeAgentId))?.teamId !== caller.teamId)
+      throw new ConflictError("The specialist must belong to the commissioned team.");
+    if (detached) checkCoordinator(detached, { teamId: explicitTeamId ?? work.teamId, businessFunctionId: work.businessFunctionId });
     let ownerTeam = work.teamId ?? parent?.teamId ?? null;
     if (!ownerTeam && parent?.issuingNamespaceId) {
       const [origin] = await tx.select({ teamId: taskNamespaces.teamId }).from(taskNamespaces)
@@ -1077,12 +1135,14 @@ export function createTaskService(deps: TaskServiceDeps) {
       if (!(await findTeam(tx, companyId, input.teamId))) throw new NotFoundError("Team not found in this organization", { field: "teamId" });
       ownerTeam = input.teamId;
     }
-    if (!ownerTeam && assigneeAgentId && !extra.mailSubject) ownerTeam = (await findAgent(tx, companyId, assigneeAgentId))?.teamId ?? null;
+    // Mail has no implied business function, but its recipient still belongs to a team.
+    if (!ownerTeam && assigneeAgentId) ownerTeam = (await findAgent(tx, companyId, assigneeAgentId))?.teamId ?? null;
     const { identifier, issuingNamespaceId } = await allocateIdentifier(tx, companyId, ownerTeam ?? null);
     const id = newId();
     const assignee = actorPair(assigneeActor);
     if (input.requiredSource && input.status === "done") throw new ValidationError("Start the research task before completing it.");
     const inserted = await repo.insertTask(tx, {
+      ...extra.conversation,
       requiredSource: input.requiredSource ?? null,
       id,
       companyId,
@@ -1097,6 +1157,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       assigneeKind: assignee.kind,
       assigneeId: assignee.id,
       parentTaskId,
+      returnMode,
       dueDate: input.dueDate,
       createdByKind: extra.createdBy?.kind ?? actor?.kind ?? null,
       createdById: extra.createdBy?.id ?? actor?.id ?? null,
@@ -1105,7 +1166,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       routineRunId: extra.routineRunId ?? null,
       businessFunctionId: work.businessFunctionId,
       fields: work.fields,
-      movesMeasureId: extra.movesMeasureId ?? null,
+      movesMeasureId: moves?.measureId ?? extra.movesMeasureId ?? null,
       setupSlotKey: extra.setupSlotKey ?? null,
       setupSlot: extra.setupSlot ?? null,
       setupOptional: extra.setupOptional ?? false,
@@ -1128,9 +1189,15 @@ export function createTaskService(deps: TaskServiceDeps) {
     if (input.documentIds && input.documentIds.length > 0) await attachDocumentsWithin(tx, companyId, id, input.documentIds, extra.routineRunId ? null : toActor(actor?.kind ?? null, actor?.id ?? null));
     await record(tx, companyId, id, actor, {
       kind: "created",
-      data: { identifier, status: input.status, priority: input.priority, assignee: assigneeActor,
+      data: { identifier, status: input.status, priority: input.priority, assignee: assigneeActor, parentTaskId, returnMode,
+        ...((input.resultAudience || pendingChoice) && { resultAudience: input.resultAudience ?? "team" }),
+        ...(detached && { originatingRootId: detached.id, independenceReason: input.independenceReason?.trim() }),
+        ...(deps.issueResponsibilities !== false && extra.directAssignment && extra.assignmentMode === DELIVERY_MODE && { responsibilityVersion: 1 }),
+        ...(actor?.kind === "user" && input.requireAcceptance && { requireAcceptance: true }),
+        ...(extra.assignmentMode && { assignmentMode: extra.assignmentMode }),
+        ...(extra.directAssignment && { directAssignment: true }),
         ...(extra.teamBrowserSignIn ? { teamBrowserSignIn: true } : {}),
-        ...(extra.mailSubject && actor?.kind === "user" ? { mailSubjectHash: createHash("sha256").update(input.title).digest("hex") } : {}),
+        ...(extra.conversation && actor?.kind === "user" ? { mailSubjectHash: createHash("sha256").update(input.title).digest("hex") } : {}),
         ...(extra.plannedRoutineId ? { plannedRoutineId: extra.plannedRoutineId } : {}), ...(linked ? { workProductId: linked.id, workProductStageId: linked.stageId } : {}) },
     });
     for (const blockerId of new Set(extra.blockedByTaskIds)) {
@@ -1171,6 +1238,26 @@ export function createTaskService(deps: TaskServiceDeps) {
     },
 
     createWithin,
+
+    // Direct chat has one thread per person and agent. Inbox subjects have
+    // their own origin key and wake only when a message needs an answer.
+    async createConversationWithin(tx: Executor, companyId: string, userId: string, agentId: string, title: string,
+      input: { kind: "chat" } | { kind: "mail"; origin: string; requireAcceptance?: boolean | undefined }
+        | { kind: "introduction"; createdBy: typeof SYSTEM_ACTOR; origin: string; assignmentId: string | null; description: string }) {
+      const chat = input.kind === "chat";
+      const intro = input.kind === "introduction";
+      const task = await createWithin(tx, companyId, {
+        title, description: intro ? input.description : "", status: "in_review", priority: 0,
+        assignee: { kind: "agent", id: agentId }, parentTaskId: null, dueDate: null,
+        ...(input.kind === "mail" && input.requireAcceptance && { requireAcceptance: true }),
+      }, { kind: "user", id: userId }, {
+        silentAssign: !chat, ...(intro && { createdBy: input.createdBy }),
+        conversation: { conversationAgentId: agentId, conversationUserId: chat ? userId : null, conversationState: intro ? "answered" : "waiting" },
+      });
+      if (!chat) await tx.insert(inboxSubjects).values({ companyId, userId, taskId: task.id,
+        origin: input.origin, assignmentId: intro ? input.assignmentId : null });
+      return task;
+    },
     researchInstructions(companyId: string, agentId: string, taskId: string, source: NonNullable<Task["requiredSource"]>) {
       return researchSourceInstructions(deps.db, companyId, agentId, taskId, source, deps.researchPermissions?.current);
     },
@@ -1182,13 +1269,20 @@ export function createTaskService(deps: TaskServiceDeps) {
      * `fromPerson` is true only when the person wrote the task. A task that the server writes for the person, such as
      * a chat, a sign-in or an import, leaves it unset.
      */
-    async create(companyId: string, input: TaskCreateArgs, actor: RequestActor, options: { blockedByTaskIds?: string[]; movesMeasureId?: string; fromPerson?: boolean; mailSubject?: boolean } = {}): Promise<Task & { reused?: true }> {
+    async create(companyId: string, input: Creation, actor: RequestActor, options: { resolveMoves?: ResolveMoves; blockedByTaskIds?: string[]; movesMeasureId?: string; fromPerson?: boolean } = {}): Promise<Task & { reused?: true }> {
       await requireCompany(companyId);
       const { fromPerson, ...rest } = options;
-      const write = (tx: Tx) => createWithin(tx, companyId, input, actor, { ...rest, ...(fromPerson && actor.kind === "user" ? { fromPerson: true } : {}) });
+      const write = async (tx: Tx) => {
+        const origin = await authorizeMutation(tx, actor, { companyId, taskIds: [input.parentTaskId, ...options.blockedByTaskIds ?? []], functionIds: [input.businessFunctionId], productIds: [input.workProductId], lockCompany: true,
+          createTask: { workProductId: input.workProductId, assigneeId: input.assignee?.id } });
+        // Authority locks the requested IDs and the run task, the only possible implicit parent.
+        const caller = origin?.taskId ? await repo.lockTask(tx, companyId, origin.taskId) : null;
+        return createWithin(tx, companyId, input, actor, { ...rest, caller,
+          lateAnswer: origin?.kind === "run" && origin.lateAnswer, ...(fromPerson && actor.kind === "user" ? { fromPerson: true } : {}) });
+      };
       const task = options.blockedByTaskIds?.length
         ? await retryOnLockConflict(() => db.transaction(write, { isolationLevel: "serializable" }))
-        : await db.transaction(write);
+        : await retryOnLockConflict(() => db.transaction(write));
       if (fromPerson && actor.kind === "user") {
         if (deps.notes) void deps.notes.route({ companyId, sourceId: `brief:${task.id}` });
       }
@@ -1217,14 +1311,25 @@ export function createTaskService(deps: TaskServiceDeps) {
         const refused = Object.keys(patch).filter((key) => !AGENT_PATCH_FIELDS.has(key));
         if (refused.length > 0) throw new ForbiddenError(`An agent cannot change ${refused.join(", ")} on a task.`, { fields: refused });
       }
-      let cancelled = false;
       let held: TaskHold | null = null;
       let askedOwner: string | null = null;
+      const requested = patch;
       const write = async (tx: Tx) => {
-        // Re-parenting is serialized per company so two concurrent moves cannot close a cycle; other edits need no lock.
-        if (patch.parentTaskId !== undefined && !(await lockCompany(tx, companyId))) throw new NotFoundError("Organization not found", { companyId });
-        const asked = options.transaction || patch.status === "done" || patch.requiredSource !== undefined ? await repo.lockTask(tx, companyId, id) : await load(tx, companyId, id);
+        // A lock retry starts from the request, never a prior attempt's adjusted status or hold.
+        let patch = requested;
+        held = null;
+        askedOwner = null;
+        await authorizeMutation(tx, actor, { companyId, taskIds: [id, patch.parentTaskId], standing: true, lockCompany: changingParent });
+        const asked = await repo.findTask(tx, companyId, id);
         if (!asked) throw new NotFoundError("Task not found", { companyId, taskId: id });
+        const reopening = isClosed(asked.status) && patch.status !== undefined && !isClosed(patch.status);
+        if (reopening && patch.returnMode === undefined && patch.parentTaskId === undefined) await prepareReopen(tx, asked, actor);
+        // A parallel reviewer can have read "done" before another review
+        // reopened this task. Never demote the writer that has since started.
+        if (actor.kind === "agent" && actor.runId && patch.status === "todo" && !patch.assignee && asked.status === "in_progress") {
+          const running = await findRunningRunForTask(tx, companyId, id);
+          if (running && running.id !== actor.runId) patch = { ...patch, status: asked.status };
+        }
         const sourceChanged = patch.requiredSource !== undefined || (asked.requiredSource && (patch.assignee !== undefined || patch.businessFunctionId !== undefined));
         if (sourceChanged) {
           if (patch.requiredSource !== undefined && actor.kind !== "user" && (!patch.requiredSource || (asked.requiredSource && !isDeepStrictEqual(asked.requiredSource, patch.requiredSource))))
@@ -1251,34 +1356,16 @@ export function createTaskService(deps: TaskServiceDeps) {
         if (actor.kind === "agent" && patch.status === "in_review" && asked.status !== "in_review" && !options.reviewRequest) {
           throw new ConflictError(IN_REVIEW_BY_HAND, { code: "in_review_by_hand", taskId: id });
         }
+        let checksPassed = false;
         if (patch.status === "done" && asked.status !== "done") {
-          await requireResearchRead(tx, { ...asked, requiredSource: patch.requiredSource === undefined ? asked.requiredSource : patch.requiredSource }, deps.researchPermissions?.current);
-          const [pending] = await tx.select({ id: workProductLookbacks.workProductId }).from(workProductLookbacks)
-            .where(and(eq(workProductLookbacks.companyId, companyId), eq(workProductLookbacks.leadTaskId, id), isNull(workProductLookbacks.disposition)));
-          if (pending) throw new ConflictError(actor.kind === "agent" ? "Use complete_lookback to finish the review." : "The assigned lead must finish this review. You can cancel it to skip the lookback.", { code: "lookback_pending", taskId: id });
-        }
-        // A done needs its handed-over file. This comes before any hold.
-        if (patch.status === "done" && asked.status !== "done") {
-          const noFile = await fileRefusal(tx, asked, actor);
-          if (noFile) throw new ConflictError(noFile, { code: "nothing_handed_over", taskId: id });
-        }
-        // The task of the next stage comes before the done. This is before any hold, so a person is asked only when that task exists.
-        if (patch.status === "done" && asked.status !== "done") {
-          const noNext = await nextTaskRefusal(tx, asked);
-          if (noNext && (actor.kind === "agent" || !noNext.owned)) throw new ConflictError(noNext.sentence, { code: "next_task_not_written", taskId: id, workProductId: noNext.workProductId, stageKey: noNext.stageKey, stageName: noNext.stageName });
-          // A person gets no dialog. The task stays open, and the server asks its agent for the task of the next stage.
-          if (noNext) {
-            askedOwner = await deps.moves.askForNextTaskOfTaskWithin(tx, asked, actor);
+          const close = await prepareCloseWithin(tx, current, actor, { kind:"patch", patch });
+          if (close.kind === "next") {
+            askedOwner = close.message;
             patch = { ...patch, status: asked.status };
+          } else {
+            checksPassed = close.checksPassed;
+            held = close.held;
           }
-        }
-        // Part 3: a step whose checkpoint the boss has not answered is not done. This comes before any hold, so the boss
-        // is never asked to approve a done that would then fail.
-        if (patch.status === "done" && asked.status !== "done") await refuseUnansweredCheckpoint(tx, companyId, asked, actor);
-        // Plan Part F: a reviewer's done needs a passed answer for each check, and no done moves on a version that failed one.
-        const checksPassed = patch.status === "done" && asked.status !== "done" ? await assertDoneAllowed(tx, companyId, asked, actor) : false;
-        if (patch.status === "done" && asked.status !== "done" && deps.holds) {
-          held = await deps.holds.guardTaskWithin(tx, companyId, current, actor, patch.reviewOffer);
           if (held?.preparation) {
             if (actor.kind === "agent") await deps.wakes.enqueue(tx, { companyId, agentId: actor.id, taskId: id, reason: "continuation",
               detail: `prepare-review:${held.ruleId}:${held.preparation.revisionId ?? "first"}`, requestedBy: actor,
@@ -1301,7 +1388,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         if (actor.kind === "agent" && !cancelsOwnConnect && patch.status !== undefined && isClosed(patch.status) && !isClosed(asked.status) && (await personOwesOnTask(tx, companyId, id))) {
           throw new ConflictError("This task waits on the boss. You cannot close it.", { code: "waits_on_person", taskId: id });
         }
-        if (actor.kind === "agent" && patch.status === "done" && !isClosed(asked.status) && await taskRequiresReview(tx, companyId, id)) {
+        if (actor.kind === "agent" && patch.status === "done" && !isClosed(asked.status) && (await userRequiresAcceptance(tx, companyId, id) || await taskRequiresReview(tx, companyId, id))) {
           throw new ConflictError("This work still requires explicit approval. Request review when the version is ready.", { code: "waits_on_person", taskId: id });
         }
         if (agentCancels && !cancelsOwn) throw new ForbiddenError(CANCEL_WITH_THE_TOOL, { code: "cancel_not_allowed", taskId: id });
@@ -1331,13 +1418,10 @@ export function createTaskService(deps: TaskServiceDeps) {
           events.push({ kind: "priority_changed", data: { before: current.priority, after: patch.priority } });
         }
         if (patch.assignee !== undefined) {
-          const before = toActor(current.assigneeKind, current.assigneeId);
-          if (!sameActor(before, patch.assignee)) {
-            await validateActor(tx, deps.tenancy, companyId, patch.assignee, "assignee");
-            const assignee = actorPair(patch.assignee);
-            changes.assigneeKind = assignee.kind;
-            changes.assigneeId = assignee.id;
-            events.push({ kind: "assigned", data: { before, after: patch.assignee } });
+          const assignment = await assignmentChange(tx, current, patch.assignee);
+          if (assignment) {
+            Object.assign(changes, assignment);
+            events.push({ kind: "assigned", data: { before: toActor(current.assigneeKind, current.assigneeId), after: patch.assignee } });
           }
         }
         if (patch.deliverableTypeId !== undefined && patch.deliverableTypeId !== null) {
@@ -1378,10 +1462,25 @@ export function createTaskService(deps: TaskServiceDeps) {
           changes.waitingSince = null;
         }
         if (patch.resolution !== undefined && patch.resolution !== asked.resolution) changes.resolution = patch.resolution;
-        if (patch.parentTaskId !== undefined && patch.parentTaskId !== current.parentTaskId) {
-          if (patch.parentTaskId !== null) await validateParent(tx, companyId, id, patch.parentTaskId);
-          changes.parentTaskId = patch.parentTaskId;
-          events.push({ kind: "parent_changed", data: { before: current.parentTaskId, after: patch.parentTaskId } });
+        if (patch.parentTaskId !== undefined || patch.returnMode !== undefined) {
+          const relation = resolveDelegation({ current }, {
+            ...(patch.parentTaskId !== undefined && { parentTaskId: patch.parentTaskId }),
+            ...(patch.returnMode && { returnMode: patch.returnMode }),
+          });
+          if ("conflict" in relation) throw new ConflictError(relation.conflict);
+          const { parentTaskId: after, returnMode } = relation;
+          const parent = after ? await validateParent(tx, companyId, [id], after, returnMode === "parent") : null;
+          if (returnMode === "parent" && (!parent || !isClosed(statusAfter))) checkCoordinator(parent, { ...current, ...changes });
+          if (after !== current.parentTaskId || returnMode !== current.returnMode || reopening) {
+            changes.parentTaskId = after;
+            changes.returnMode = returnMode;
+            events.push({ kind: "parent_changed", data: { before: current.parentTaskId, after, returnMode, reason: "Operator changed return destination" } });
+          }
+        }
+        if (changes.businessFunctionId !== undefined && !isClosed(statusAfter)) {
+          const next = { ...current, ...changes };
+          if (next.returnMode === "parent" && next.parentTaskId) checkCoordinator(await repo.lockTask(tx, companyId, next.parentTaskId), next);
+          for (const child of await repo.lockChildren(tx, companyId, id, "returns")) checkCoordinator(next, child);
         }
         if (patch.documentIds !== undefined) {
           const filerOrHolder = (current.createdByKind === "agent" && current.createdById === actor.id) || (current.assigneeKind === "agent" && current.assigneeId === actor.id);
@@ -1392,6 +1491,11 @@ export function createTaskService(deps: TaskServiceDeps) {
         if (Object.keys(changes).length === 0) return current;
         const updated = await repo.updateTask(tx, companyId, id, changes);
         if (!updated) throw new NotFoundError("Task not found", { companyId, taskId: id });
+        let amendment: string | undefined;
+        if ((changes.title !== undefined || changes.description !== undefined) && await usesDelivery(tx,companyId,id)) {
+          if (actor.kind === "agent") throw new ForbiddenError("Only the requester can change the assignment brief.");
+          amendment = await record(tx,companyId,id,actor,{kind:"assignment_direction",data:{assignmentEffect:"amend"}});
+        }
         if (sourceChanged && updated.requiredSource) await validateResearchSource(tx, companyId, id, updated.requiredSource, deps.researchPermissions?.current);
         if (changes.status !== undefined || changes.assigneeKind !== undefined) await clearInapplicableCapacityWait(tx, updated, changes.assigneeKind !== undefined);
         let statusActivityId: string | null = null;
@@ -1409,6 +1513,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         // Wake triggers, after the writes so the gates read the new state.
         // A re-save of the same assignee changes nothing, so it wakes nobody.
         const assigneeChanged = changes.assigneeKind !== undefined && !(current.assigneeKind === updated.assigneeKind && current.assigneeId === updated.assigneeId);
+        if (assigneeChanged && !isClosed(updated.status)) await revokeTaskRuns(tx, companyId, id);
         if (assigneeChanged && updated.assigneeKind === "agent" && updated.assigneeId && !isClosed(updated.status) && updated.status !== "scheduled") {
           const previousAgent = current.assigneeKind === "agent" ? current.assigneeId : null;
           await deps.wakes.enqueue(tx, {
@@ -1428,15 +1533,17 @@ export function createTaskService(deps: TaskServiceDeps) {
           // PRD 4.4: a person starts a scheduled task before its time. Its agent wakes as at the start.
           const wakeId = updated.assigneeKind === "agent" ? updated.assigneeId : null;
           if (wakeId) await deps.wakes.enqueue(tx, { companyId, agentId: wakeId, taskId: id, reason: "scheduled_start", detail: statusActivityId ?? id, requestedBy: actor, payload: { mutation: "patch" } });
+        } else if (amendment) {
+          await continueAssignment(tx,updated,actor,deps.wakes,{kind:"amend"},amendment);
         }
         if (changes.status !== undefined && isClosed(updated.status)) {
-          cancelled = updated.status === "cancelled";
           await onClosed(tx, companyId, updated, actor, current.status);
         }
         return (await repo.findTask(tx, companyId, id)) ?? updated;
       };
-      const row = options.transaction ? await write(options.transaction) : patch.parentTaskId !== undefined
-        ? await retryOnLockConflict(() => db.transaction(write, { isolationLevel: "serializable" })) : await db.transaction(write);
+      const changingParent = patch.parentTaskId !== undefined || patch.returnMode !== undefined;
+      const row = options.transaction ? await write(options.transaction) :
+        await retryOnLockConflict(() => db.transaction(write, changingParent ? { isolationLevel: "serializable" } : undefined));
       if (held) {
         const hold: TaskHold = held;
         if (hold.preparation) throw new ConflictError(hold.refusal, { code: "review_material_required", ...hold.preparation, taskId: id });
@@ -1444,15 +1551,22 @@ export function createTaskService(deps: TaskServiceDeps) {
       }
       // The comment and the wake are committed, and so is the rest of the patch. The refusal comes after.
       if (askedOwner) throw new ConflictError(askedOwner, { code: "next_task_asked", taskId: id });
-      if (cancelled && deps.onTaskCancelled) await deps.onTaskCancelled(companyId, id);
       return repo.toTask(row);
     },
 
     blockStatus,
     unblockStatus,
-    sendOutWithin,
-    doneWithin,
+    async sendOutWithin(tx: Executor, companyId: string, taskId: string, resolution: string, by: Actor, winningInteractionId?: string) {
+      await closeWithin(tx, companyId, taskId, by, "approved", resolution, winningInteractionId);
+    },
+    doneWithin(tx: Executor, companyId: string, taskId: string, resolution: string, by: Actor, options: { sentBack?: boolean; winningInteractionId?: string } = {}) {
+      return closeWithin(tx, companyId, taskId, by, options.sentBack ? "sendBack" : "internal", resolution, options.winningInteractionId);
+    },
     cancelWithin,
+    async checkoutWithin(tx: Executor, task: repo.TaskRow, agentId: string, runId: string) {
+      const agent = { kind: "agent" as const, id: agentId };
+      await assignWithin(tx, task, agent, { ...agent, runId }, { status: "in_progress" });
+    },
     startWrittenWithin,
     reassignWithin,
     reworkWithin,
@@ -1461,6 +1575,50 @@ export function createTaskService(deps: TaskServiceDeps) {
     assertExternalWait,
     assertNoDependencyCycle,
     addBlockerWithin,
+
+    async discussAssignment(tx: Executor, companyId: string, taskId: string, threadId: string, actor: RequestActor, action: "pause" | "resume") {
+      const task = await repo.lockTask(tx, companyId, taskId);
+      if (!task) throw new ConflictError("Work has finished. Refresh to reply with feedback.");
+      const [hold] = await tx.select().from(taskRelations).where(and(eq(taskRelations.companyId, companyId),
+        eq(taskRelations.taskId, threadId), eq(taskRelations.relatedTaskId, taskId), eq(taskRelations.kind, "blocks")));
+      const change = decideDiscussion({status: task.status, blockedReasonCode: task.blockedReasonCode, held: !!hold}, {action});
+      if (change.kind === "deny") throw new ConflictError(change.reason);
+      if (change.kind === "replay") return false;
+      if (action === "pause") {
+        await addBlockerWithin(tx, companyId, threadId, taskId, actor);
+        await revokeTaskRuns(tx, companyId, taskId);
+        await deps.blockers.block(tx, { companyId, taskId, cause: "dependency", params: { blocker: "your conversation with the lead" } });
+        await blockStatus(tx, companyId, taskId, actor);
+      } else {
+        await removeRelationWithin(tx, companyId, hold!.id, actor);
+        await restateDependency(tx, companyId, taskId, actor, "discussion:" + hold!.id, "resume");
+      }
+      return true;
+    },
+
+    /** The caller locks the company and authenticates the active coordinating run in this transaction. */
+    async transferDelegationWithin(tx: Executor, companyId: string, successorId: string, input: DelegationTransfer, actor: RequestActor) {
+      const before = input.expectedParentTaskId;
+      if (before === successorId) throw new ConflictError("Select a separate coordinating task.");
+      const source = await repo.lockTask(tx, companyId, before);
+      if (!source || isClosed(source.status) || source.assigneeKind !== actor.kind || source.assigneeId !== actor.id) {
+        throw new ForbiddenError("Only the active coordinator can transfer its returns.");
+      }
+      const children = await repo.lockChildren(tx, companyId, before, "returns");
+      const outstandingTaskIds = children.map(child => child.id);
+      if (!children.length || !isDeepStrictEqual([...input.childTaskIds].sort(), outstandingTaskIds)) {
+        throw new ConflictError("Transfer all outstanding returns together.", { outstandingTaskIds });
+      }
+      const target = await validateParent(tx, companyId, outstandingTaskIds, successorId, true);
+      checkCoordinator(target, source);
+      for (const child of children) {
+        checkCoordinator(target, child);
+        await repo.updateTask(tx, companyId, child.id, { parentTaskId: successorId, returnMode: "parent" });
+        await record(tx, companyId, child.id, actor, { kind: "parent_changed",
+          data: { before, after: successorId, returnMode: "parent", reason: input.reason } });
+      }
+      return { childTaskIds: outstandingTaskIds };
+    },
 
     /** A review can release only the author task its own open task directly blocks. */
     async requestChangesWithin(tx: Executor, companyId: string, reviewId: string, authorId: string, instructions: string, actor: { kind: "agent"; id: string; runId: string }): Promise<{ task: Task; failedRuleKeys: string[] }> {
@@ -1546,24 +1704,8 @@ export function createTaskService(deps: TaskServiceDeps) {
         if (!(await repo.findTask(tx, companyId, input.relatedTaskId))) {
           throw new NotFoundError("Related task not found in this organization", { field: "relatedTaskId", relatedTaskId: input.relatedTaskId });
         }
-        if (input.kind === "blocks") await assertNoDependencyCycle(tx, companyId, taskId, input.relatedTaskId);
-        const ends = normalizeRelation(taskId, input.relatedTaskId, input.kind);
-        let inserted: relations.TaskRelationRow;
-        try {
-          inserted = await relations.insertRelation(tx, { id: newId(), companyId, taskId: ends.taskId, relatedTaskId: ends.relatedTaskId, kind: input.kind });
-        } catch (err) {
-          if (isUniqueViolation(err)) throw new ConflictError("These tasks are already related this way", { kind: input.kind, relatedTaskId: input.relatedTaskId });
-          throw err;
-        }
-        // Written on both ends so each task's thread is complete without a join.
-        const event: ActivityEvent = { kind: "relation_added", data: { relationId: inserted.id, kind: inserted.kind, taskId: inserted.taskId, relatedTaskId: inserted.relatedTaskId } };
-        await record(tx, companyId, inserted.taskId, actor, event);
-        await record(tx, companyId, inserted.relatedTaskId, actor, event);
-        /*
-         * The speed check of 2026-11-02, F2. An agent adds the blockers of a new task one at a time. Admission can
-         * refuse the task between two of them, and its sentence then names only the blockers it saw. Nothing restated
-         * the sentence, so the card said "After SPEEDC-4" for a task that waited on 4, 5 and 6.
-         */
+        const inserted = await linkWithin(tx, companyId, taskId, input.relatedTaskId, input.kind, actor);
+        // Refresh the complete dependency list even if admission already refused the task.
         if (inserted.kind === "blocks") await restateDependency(tx, companyId, inserted.relatedTaskId, actor, `relation:${inserted.id}`);
         return inserted;
       }, { isolationLevel: "serializable" }));
@@ -1574,7 +1716,10 @@ export function createTaskService(deps: TaskServiceDeps) {
 
     /** Replace or extend the incoming edges as one edit. A rejected edge rolls back the entire batch. */
     async changeDependencies(companyId: string, taskId: string, blockerIds: string[], actor: RequestActor, mode: "add" | "replace"): Promise<void> {
-      await retryOnLockConflict(() => db.transaction(tx => changeDependenciesWithin(tx, companyId, taskId, blockerIds, actor, mode), { isolationLevel: "serializable" }));
+      await retryOnLockConflict(() => db.transaction(async tx => {
+        await authorizeMutation(tx, actor, { companyId, taskIds: [taskId, ...blockerIds] });
+        return changeDependenciesWithin(tx, companyId, taskId, blockerIds, actor, mode);
+      }, { isolationLevel: "serializable" }));
     },
 
     async removeRelation(companyId: string, relationId: string, actor: RequestActor): Promise<void> {
@@ -1588,7 +1733,10 @@ export function createTaskService(deps: TaskServiceDeps) {
     /** `silent: true` writes no wake trigger (the executor's stranded comment, the queued-comment delivery). */
     async addComment(companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor, options: AddCommentOptions = {}): Promise<TaskComment> {
       await requireCompany(companyId);
-      const comment = await db.transaction((tx) => addCommentInTx(tx, companyId, taskId, input, actor, options));
+      const comment = await retryOnLockConflict(() => db.transaction(async tx => {
+        await authorizeMutation(tx, actor, { companyId, taskIds: [taskId], standing: true });
+        return addCommentInTx(tx, companyId, taskId, input, actor, options);
+      }));
       // A quarantined comment is not the person's words, so the router does not get it.
       if (actor.kind === "user" && !options.sourceTrust && deps.notes) void deps.notes.route({ companyId, sourceId: `comment:${comment.id}` });
       /**
@@ -1628,7 +1776,10 @@ export function createTaskService(deps: TaskServiceDeps) {
      */
     async editComment(companyId: string, commentId: string, input: TaskCommentPatch): Promise<TaskComment> {
       await requireCompany(companyId);
-      const row = await comments.updateCommentBody(db, companyId, commentId, input.body);
+      const row = await db.transaction(async tx => {
+        await guardTurnSource(tx,companyId,commentId);
+        return comments.updateCommentBody(tx,companyId,commentId,input.body);
+      });
       if (!row) throw new NotFoundError("Comment not found", { companyId, commentId });
       return comments.toTaskComment(row);
     },
@@ -1636,7 +1787,10 @@ export function createTaskService(deps: TaskServiceDeps) {
     /** The comment goes; its `commented` activity row stays (append-only, spec §5). */
     async removeComment(companyId: string, commentId: string): Promise<void> {
       await requireCompany(companyId);
-      if (!(await comments.deleteComment(db, companyId, commentId))) throw new NotFoundError("Comment not found", { companyId, commentId });
+      await db.transaction(async tx => {
+        await guardTurnSource(tx,companyId,commentId);
+        if (!(await comments.deleteComment(tx, companyId, commentId))) throw new NotFoundError("Comment not found", { companyId, commentId });
+      });
     },
 
     async thread(companyId: string, taskId: string): Promise<TaskThread> {
@@ -1661,7 +1815,9 @@ export function createTaskService(deps: TaskServiceDeps) {
     async remove(companyId: string, id: string, actor: RequestActor): Promise<void> {
       await requireCompany(companyId);
       await db.transaction(async (tx) => {
-        const gone = await load(tx, companyId, id);
+        const gone = await repo.lockTask(tx, companyId, id);
+        if (!gone) throw new NotFoundError("Task not found", { companyId, taskId: id });
+        await retireReturns(tx, companyId, id, actor, true);
         for (const relation of await relations.listRelationsForTask(tx, companyId, id)) {
           const survivor = relation.taskId === id ? relation.relatedTaskId : relation.taskId;
           await record(tx, companyId, survivor, actor, {
@@ -1669,6 +1825,9 @@ export function createTaskService(deps: TaskServiceDeps) {
             data: { relationId: relation.id, kind: relation.kind, taskId: relation.taskId, relatedTaskId: relation.relatedTaskId },
           });
         }
+        const [binding] = await tx.select({ key: resultBindings.resultKey }).from(resultBindings)
+          .where(and(eq(resultBindings.companyId, companyId), eq(resultBindings.taskId, id))).limit(1);
+        if (binding) throw new ConflictError("Keep the task to preserve its result history.");
         await deleteDocumentsByOwner(tx, companyId, "task", id);
         if (!(await repo.deleteTask(tx, companyId, id))) throw new NotFoundError("Task not found", { companyId, taskId: id });
         // A deleted setup task owes nothing. Its request went with it, so the function may start.

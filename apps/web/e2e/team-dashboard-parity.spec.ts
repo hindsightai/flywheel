@@ -9,22 +9,19 @@ import {
   type FunctionProgress,
   type ProgressMeasure,
 } from "@hindsightai/shared";
-import { agent, company, ids, me, overview, profile } from "../test/support/fixtures";
+import { company, ids, me, overview, profile } from "../test/support/fixtures";
 import {
   businessFunction,
-  deliverable,
   deliverableType,
   functionIds,
   kpiIds,
   measureIds,
-  routine,
   teamRoutes,
   videoArtifact,
-  workProduct,
 } from "../src/components/teams/test-fixtures";
 import { publishedOutcome, workProductItem } from "../src/components/work-products/test-fixtures";
 
-// Reference screenshots captured from develop at 3319212d, before the dashboard renderer changed.
+// Reference screenshots captured from develop at a6d1e405, before publication reconciliation.
 const packageRoot = path.resolve(__dirname, "../../../packages/skills-catalog/entries/hindsight/run-a-youtube-channel");
 const manifest = parse(readFileSync(path.join(packageRoot, "catalog-entry.yaml"), "utf8"));
 const packagedDashboard = Solution.parse(parse(readFileSync(path.join(packageRoot, manifest.definition), "utf8"))).dashboard;
@@ -33,6 +30,7 @@ const functionUrl = `${base}/business-functions/${functionIds.shorts}`;
 const date = (day: number) => `2026-11-${String(day).padStart(2, "0")}`;
 const points = Array.from({ length: 30 }, (_, i) => ({ day: date(i + 1), value: i === 27 ? null : 130 + i * 7, readings: i === 27 ? 0 : 1 }));
 const daily: ProgressMeasure = {
+  better: "higher",
   measureId: measureIds.views,
   key: "channel-daily-views",
   name: "Daily channel views",
@@ -109,12 +107,6 @@ async function openChannel(page: Page, empty = false, report: FunctionProgress =
     }),
   );
   if (draft) items.unshift(draft);
-  // The pinned dashboard validates these nullable fields before rendering the team.
-  const referenceRows = test.info().project.metadata.historicalDashboard ? {
-    tasks: [deliverable(), workProduct()].map(task => ({ ...task, projectId: null })),
-    agents: [{ ...agent(), hiredForProjectId: null }],
-    routines: [{ ...routine(), projectId: null, projectName: null }],
-  } : {};
   const routes = [
     { path: "/api/v1/companies/by-slug/acme", body: company() },
     { path: "/api/v1/companies", body: { items: [company()] } },
@@ -124,7 +116,6 @@ async function openChannel(page: Page, empty = false, report: FunctionProgress =
     { path: `${base}/runs/live`, body: { items: [] } },
     { path: `${base}/artifacts/${artifact.id}`, body: artifact },
     ...teamRoutes({
-      ...referenceRows,
       functions: [businessFunction({ deliverableTypes: [deliverableType({ deliverableMedia: "video" })] })],
       workProducts: items,
     }),

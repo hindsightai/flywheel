@@ -1,12 +1,10 @@
-import { Hono } from "hono";
-import type { AppEnv } from "../../src/env";
-import { fenceAgentWrites } from "../../src/auth/current-actor";
+import { authorizeMutation } from "../../src/auth/run-authority";
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { agentApiKeys } from "@hindsightai/db";
 import { findRunById } from "../../src/repos/runs";
 import { assertDistributedUpgradeDrained, recoverExpiredRun, startDistributedScheduler } from "../../src/runtime/distributed";
-import { asCurrentOwner, asRunOwner, bindRunCredential, claimQueuedRun, renewClaim } from "../../src/runtime/run-leases";
+import { asCurrentOwner, asRunOwner, launchAsCurrentOwner, bindRunCredential, claimQueuedRun, renewClaim } from "../../src/runtime/run-leases";
 import { aStdioConnection, createCompany, createTask, hireAgent } from "../support/fixtures";
 import { createTestContext, silentLog } from "../support/harness";
 
@@ -78,6 +76,34 @@ describe("distributed run ownership", () => {
     } finally { await ctx.close(); }
   }, 60_000);
 
+  it("refuses a revoked run between principal resolution and write admission even with a live lease", async () => {
+    const ctx = await createTestContext({ processRole: "api" }, { runtime: "manual" });
+    try {
+      await ctx.reset();
+      const companyId = (await createCompany(ctx)).id;
+      const agentId = (await hireAgent(ctx, companyId, { name: "Analyst", title: "Analyst", harness: { kind: "fake", config: {} } })).id;
+      const task = await createTask(ctx, companyId, { title: "Forecast", assignee: { kind: "agent", id: agentId }, status: "todo" });
+      await ctx.runtime.tick();
+      const claim = (await claimQueuedRun(ctx.db, randomUUID(), 30_000))!;
+      const { runId } = claim;
+      await asRunOwner(claim, () => asCurrentOwner(ctx.db, runId, () => ctx.runtime.runs.start(runId)));
+      const key = await ctx.services.keys.issueForAgent(companyId, agentId, `run ${runId}`, "run");
+      await asRunOwner(claim, () => bindRunCredential(ctx.db, key.id));
+      const caller = { kind: "agent" as const, agentId, companyId, keyId: key.id, perRunKey: true, claims: ["*"], runId, taskId: task.id };
+      const write = () => ctx.db.transaction(tx => authorizeMutation(tx, caller, { companyId }));
+      await expect(write()).resolves.toMatchObject({ runId });
+      await expect(ctx.db.transaction(tx => authorizeMutation(tx, { ...caller, perRunKey: false }, { companyId }))).rejects.toThrow(/active/i);
+      await ctx.db.execute(sql`update flywheel.run_worker_leases set expires_at = now() - interval '1 second' where run_id = ${runId}`);
+      await expect(ctx.services.agentApi.scheduleWake(caller, task.id, 60, "expired")).rejects.toThrow(/active/i);
+      await ctx.db.execute(sql`update flywheel.run_worker_leases set expires_at = now() + interval '1 minute' where run_id = ${runId}`);
+      await ctx.db.execute(sql`update flywheel.runs set cancel_requested_at = now() where id = ${runId}`);
+      await expect(write()).rejects.toThrow(/active/i);
+      const dispatch = vi.fn(async () => "sent");
+      await expect(asRunOwner(claim, () => launchAsCurrentOwner(ctx.db, runId, dispatch))).rejects.toThrow(/cancelled/);
+      expect(dispatch).not.toHaveBeenCalled();
+    } finally { await ctx.close(); }
+  }, 60_000);
+
   it("elects one claimant, rejects a stale owner and preserves uncertain effects for review", async () => {
     const ctx = await createTestContext({ processRole: "api" }, { runtime: "manual" });
     try {
@@ -110,10 +136,12 @@ describe("distributed run ownership", () => {
       let release!: () => void;
       const admitted = new Promise<void>(resolve => { started = resolve; });
       const acknowledged = new Promise<void>(resolve => { release = resolve; });
-      const surface = new Hono<AppEnv>();
-      surface.use("*", fenceAgentWrites(ctx.db, ctx.services.principal));
-      surface.post("/", async c => { started(); await acknowledged; return c.text("accepted"); });
-      const active = surface.request("/", { method: "POST", headers: { authorization: `Bearer ${key.token}`, "x-flywheel-run-id": second.runId } });
+      const active = ctx.db.transaction(async tx => {
+        await authorizeMutation(tx, { kind: "agent", companyId, agentId, keyId: key.id, runId: second.runId,
+          perRunKey: true, claims: ["*"], taskId: task.id }, { companyId });
+        started();
+        await acknowledged;
+      });
       await admitted;
       await expire();
       try {

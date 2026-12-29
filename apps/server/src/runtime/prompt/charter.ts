@@ -1,3 +1,4 @@
+import { DELIVERY_OWNER, DELIVERY_REVIEWER } from "./execution";
 import { CHARTER_MAX_CHARS } from "@hindsightai/shared";
 import { safeBody } from "./safe-text";
 import type { PromptInput } from "./types";
@@ -16,5 +17,10 @@ export function charterBody(body: string): string {
  */
 export function systemPrompt(input: PromptInput): string {
   const charter = charterBody(input.agent.charter);
-  return [`You are ${input.agent.name}, ${input.agent.title} at ${input.company.name}.`, charter ? `\n${charter}` : ""].join("\n").trim();
+  const identity = [`You are ${input.agent.name}, ${input.agent.title} at ${input.company.name}.`, charter ? `\n${charter}` : ""].join("\n").trim();
+  if (input.execution?.kind === "lookback") return identity +
+    "\nReview only the assigned case. Use the supplied evidence and scoped learning tools. Finish with complete_lookback and stop.";
+  if (input.execution?.kind !== "delivery") return identity;
+  const instructions = input.execution.phase === "owner" ? DELIVERY_OWNER : DELIVERY_REVIEWER;
+  return identity + "\n\n# Instructions for this run\n" + instructions;
 }

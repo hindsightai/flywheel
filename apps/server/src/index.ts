@@ -80,9 +80,7 @@ export async function main() {
   }
   // Built once: the fake harness exists outside production (and whenever FLYWHEEL_FAKE_ADAPTER=1 asks for it).
   const registry = createAdapterRegistry({ includeFake: config.fakeAdapter || process.env.NODE_ENV !== "production", preferFake: config.fakeAdapter });
-  const guard = role === "api" ? createDb(config.databaseUrl, { maxConnections: 3 }) : undefined;
   const deps = {
-    runGuardDb: guard ? createDatabase(guard.sql) : undefined,
     log,
     db: database,
     sql: db.sql,
@@ -207,7 +205,6 @@ export async function main() {
       await services.organizationEvents.stop();
       await app.runtime.bus.stop().catch(() => undefined);
       await new Promise<void>((resolve) => server.close(() => resolve()));
-      await guard?.close();
       await db.close();
     } catch (err) {
       log.error("Shutdown failed", { error: describeError(err) });

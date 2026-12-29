@@ -140,7 +140,7 @@ export function RailSwitcher({
             )}
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-64">
+        <DropdownMenuContent align="start" collisionPadding={8} className="w-64 max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto overscroll-contain">
           {work.length > 0 ? <DropdownMenuLabel>{t("teams")}</DropdownMenuLabel> : null}
           {work.map((entry) => {
             const entryWorking = teamIsWorking(entry, working);

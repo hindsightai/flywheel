@@ -233,3 +233,25 @@ describe("CatalogPage", () => {
     expect(await screen.findByText("The catalog has no entry yet")).toBeInTheDocument();
   });
 });
+
+it("withholds desktop and mobile counts until the catalog responds", async () => {
+  render();
+  expect(screen.getByTestId("catalog-skeleton")).toBeInTheDocument();
+  expect(screen.queryByText("0")).toBeNull();
+  expect(screen.queryByText("All teams (0)")).toBeNull();
+  expect(await screen.findByText("All teams (2)")).toBeInTheDocument();
+});
+
+it("finds a card by its displayed measure and keeps setup outside the category filters", async () => {
+  render({ summaries: [summary({ name: "Follow up", measures: ["Invoices settled"] })] });
+  const card = await cardNamed("Follow up");
+  expect(within(card).getByText("Invoices settled")).toBeInTheDocument();
+  await userEvent.type(screen.getByRole("searchbox"), "invoice");
+  expect(screen.getByRole("heading", { name: "Follow up" })).toBeInTheDocument();
+  await userEvent.type(screen.getByRole("searchbox"), "s");
+  expect(screen.getByRole("heading", { name: "Follow up" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Copy setup prompt" }).closest("aside")).toBeNull();
+  await userEvent.type(screen.getByRole("searchbox"), " unseen");
+  expect(screen.getByRole("button", { name: "Clear search" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "See every entry" })).toBeNull();
+});

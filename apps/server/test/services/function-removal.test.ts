@@ -3,7 +3,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { agents, businessFunctions, connectorScopeTeams, hypotheses, newId, connectorScopes, deliverableTypes, documents, facts, kpis, measures, pipelines, routines, rules, runs, taskInteractions, tasks, teams, workProductActivity, workProducts } from "@hindsightai/db";
 import { HindsightError } from "@hindsightai/hindsight-client";
 import type { Actor, SolutionInstantiated } from "@hindsightai/shared";
-import { aConnection, aWorkProduct, createCompany, createTeam, hireAgent, startRun } from "../support/fixtures";
+import { aConnection, aWorkProduct, createCompany, createTask, createTeam, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -71,15 +71,19 @@ describe("delete one business function", () => {
   });
 
   it("cancels its open tasks and closes their pending requests, and keeps its closed tasks with no function", async () => {
-    // The plan task holds no request. Close it, and leave the connect request pending.
-    const asked = new Set((await ctx.db.select().from(taskInteractions).where(inArray(taskInteractions.taskId, made.taskIds))).map((row) => row.taskId));
-    const closed = made.taskIds.find((id) => !asked.has(id));
-    await ctx.db.transaction((tx) => ctx.services.tasks.doneWithin(tx, companyId, closed!, "Done by hand.", actor));
+    // Keep the assignment open for review and close an independent task in the same function.
+    const { id: closed } = await createTask(ctx, companyId, { title: "Check sources", businessFunctionId: made.businessFunctionId });
+    await ctx.db.transaction((tx) => ctx.services.tasks.doneWithin(tx, companyId, closed, "Checked.", actor));
+    await ctx.db.insert(taskInteractions).values({
+      id: newId(), companyId, taskId: made.taskIds[0]!, kind: "questions", title: "Which audience?",
+      payload: { questions: [{ id: "q", prompt: "Which audience?", options: [{ id: "one", label: "Staff" }] }] },
+    });
     const pendingBefore = await ctx.db.select().from(taskInteractions).where(and(inArray(taskInteractions.taskId, made.taskIds), eq(taskInteractions.status, "pending")));
     expect(pendingBefore.length).toBeGreaterThan(0);
     await remove();
-    const rows = await tasksOf();
-    expect(rows).toHaveLength(made.taskIds.length);
+    const ids = [...made.taskIds, closed];
+    const rows = await ctx.db.select().from(tasks).where(inArray(tasks.id, ids));
+    expect(rows).toHaveLength(ids.length);
     for (const row of rows) expect(row.businessFunctionId).toBeNull();
     expect(rows.find((row) => row.id === closed)?.status).toBe("done");
     for (const row of rows.filter((r) => r.id !== closed)) expect(row.status).toBe("cancelled");

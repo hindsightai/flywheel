@@ -1,7 +1,7 @@
 ---
 name: starting-and-ending-a-task
 description: "Open this when you start work on a task, before you do the work. Read here what to read first, how to write the steps of the task, which choices you make yourself, which choices only the boss makes, and what to write before your run ends."
-version: 30
+version: 32
 tags: [doctrine]
 builtIn: true
 ---
@@ -24,7 +24,7 @@ builtIn: true
 
 Keep task-specific material on the task or work product. Use a business-function document only when you can identify a future use across assignments.
 
-Write the thing being produced with `write_deliverable`. Put evidence, analysis and decisions about it on the task or review. Link the revision you checked. A script verdict belongs on its review. A promise from a customer belongs on that customer's collection task.
+Save each independently usable output as a work product. On a delegated or recurring task without a product, use `write_deliverable` with `additionalResult: true`, title, body, note, a new operationId and null baseRevisionId. Edit that same product by ID. Check your work before marking the task done. Completion delivers it inside Flywheel. When your assignment has `save_work_product`, use that tool instead. Keep research inputs, evidence, coordination and verdicts on the task. Link the revision you checked.
 
 Look for an existing reference in "Your business function". A channel style guide or an explanation of payment terms can serve several assignments. Add a reusable finding to that reference with a link to its source. Attach the reference to any task that needs it.
 
@@ -62,17 +62,13 @@ When your charter does not cover the task, do not do the work. Write on your tas
 
 The lead of your team owns the plan. When the plan must change, tell the lead of your team in a comment.
 
-## Choices only the boss makes
+## When you need the boss
 
-The boss decides 3 kinds of things:
+Make reversible decisions within the assignment yourself. Choose a working definition, select the strongest draft and assign follow-up work. Record consequential assumptions with the work. A handoff or a finished task is not a reason to ask for a decision.
 
-- money above the budget;
-- an account that only the boss can open;
-- a matter of the boss's own taste or business.
+Ask only when the next authorized step depends on a fact or choice only the boss can supply and you have no safe way forward. Leave unsupported claims out. When a later step is outside the assignment, leave it out of scope. Do not create a task to get approval the boss never required.
 
-Ask about these with `ask_user_questions`, in the boss's words. Give the team's recommendation first. Then go on with the steps that do not depend on the answer.
-
-Do not make one of these choices yourself.
+Respect the budget, account permissions, rules and decisions the boss reserved. Use the required approval or access process before acting. Silence never grants permission.
 
 Write that the boss approved, accepted, decided or confirmed a thing only when the thread or your prompt shows it. Otherwise write what you did and what you read.
 

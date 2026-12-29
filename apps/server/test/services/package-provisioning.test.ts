@@ -233,7 +233,7 @@ it("retrieves a paid remote result after restart, rechecks grants on each execut
     expect(await authorizedBinding(ctx.db, who)).toBe(false);
     const run = await startRun(ctx, company.id, agent.id, task!.id);
     const caller = { companyId: company.id, agentId: agent.id, runId: run.id, taskId: task!.id };
-    const bytes = Buffer.from("retrievable scene output");
+    const bytes = await readFile(new URL("../../../web/e2e/fixtures/cover.png", import.meta.url));
     const digest = createHash("sha256").update(bytes).digest("hex");
     const files = new Set<string>();
     const keys = new Set<string>();

@@ -88,6 +88,8 @@
      is the Experience-series chart color — different token. */
   --hs-success: #00BC7D;
   --hs-warning: #F59E0B;
+  --reader-hit-background: #ffe294;
+  --reader-hit-foreground: #241c09;
   --hs-danger: #D4183D;
   --hs-info: #0074D9;
   --hs-neutral: #6C7586;
@@ -169,16 +171,16 @@
 
   /* P9 identity palettes: ten gradient pairs an agent is assigned by a stable hash of its id. Chosen for
      contrast against both themes with white marks on top; the brand pair is one of the ten, not the only one. */
-  --identity-1a: #FF7A59; --identity-1b: #FF3D81;
-  --identity-2a: #7C5CE6; --identity-2b: #4F8CFF;
-  --identity-3a: #00B894; --identity-3b: #00CEC9;
-  --identity-4a: #F5A623; --identity-4b: #FF6B6B;
-  --identity-5a: #2D9CDB; --identity-5b: #56CCF2;
-  --identity-6a: #9B51E0; --identity-6b: #EB5757;
-  --identity-7a: #27AE60; --identity-7b: #B8C93A;
-  --identity-8a: #FF8A00; --identity-8b: #E52E71;
-  --identity-9a: #0074D9; --identity-9b: #009296;
-  --identity-10a: #6C5CE7; --identity-10b: #00CEC9;
+  --identity-1a: #B85840; --identity-1b: #D4336B;
+  --identity-2a: #7B5BE4; --identity-2b: #4071CF;
+  --identity-3a: #00846B; --identity-3b: #00827F;
+  --identity-4a: #9D6A16; --identity-4b: #BF5050;
+  --identity-5a: #247BAD; --identity-5b: #347C94;
+  --identity-6a: #984FDC; --identity-6b: #C54949;
+  --identity-7a: #1E8449; --identity-7b: #6E7923;
+  --identity-8a: #B05F00; --identity-8b: #D72B6A;
+  --identity-9a: #0074D9; --identity-9b: #008084;
+  --identity-10a: #6C5CE7; --identity-10b: #00827F;
 }
 
 .dark {
@@ -445,6 +447,11 @@ code, pre {
 /* Gradient utilities */
 .bg-primary-gradient {
   background: var(--primary-gradient);
+}
+
+/* White initials need 4.5:1 even at the light end of the brand gradient. */
+.bg-primary-gradient[role="img"] {
+  --primary-gradient: linear-gradient(135deg, var(--identity-9a), var(--identity-9b));
 }
 
 /* Switch primitive states. Tailwind `data-[state=...]` variants don't reach

@@ -1,12 +1,14 @@
+import type { StageMoves } from "./stage-moves";
 import type { AssignedRead } from "./settle-assigned-access-read";
 import type { TaskService, TaskHoldSeam } from "./tasks";
 import { claimDeliveryCall, recordDeliveryBlocker, resolveDeliveryExecutionTask, verifyDeliveryResult } from "./delivery-calls";
 import { and, eq } from "drizzle-orm";
-import { toolConnections, newId, type Database, type Executor } from "@hindsightai/db";
+import { toolInvocations, toolConnections, newId, type Database, type Executor } from "@hindsightai/db";
 import type { AgentTool, PermissionSource, AgentToolResult, ToolAuditEvent, ToolInvocationDetail, ToolInvocationSummary, ToolEffect, ToolPermission, ToolPolicyDecision, ToolRiskLevel } from "@hindsightai/shared";
 import { explainHoldInstruction, toolEffect } from "@hindsightai/shared";
 import { canonicalArgumentsHash } from "../crypto/tool-hashes";
-import { ConflictError, NotFoundError } from "../errors";
+import { authorizeMutation } from "../auth/run-authority";
+import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { ResourceAccessDenied } from "../mcp/resource-access-denied";
 import type { McpSession } from "../mcp/client";
@@ -36,6 +38,7 @@ import { sentences } from "./sentences";
  * action-request service because the invocation path is the only caller and this is the shape it already holds.
  */
 export interface OpenApprovalInput {
+  runId?: string | null;
   companyId: string;
   invocationId: string;
   agentId: string;
@@ -76,6 +79,7 @@ export interface ToolApprovalSeam {
 }
 
 export interface ToolInvocationsDeps {
+  applyOutcome: StageMoves["applyOutcomeWithin"];
   tasks?: Pick<TaskService, "createWithin">;
   holds?: TaskHoldSeam;
   db: Database;
@@ -267,13 +271,40 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
         CALL_TIMEOUT_MS,
       );
       try {
-        if (t.riskLevel !== "read" || t.upstreamToolName === "browser_deliver_revision") {
+        // Session setup can wait on a connector. Re-evaluate the tool after that
+        // wait, then claim this exact payload once. No lock crosses the call.
+        const agentId = t.agentId;
+        if (!agentId) throw new ForbiddenError("The calling agent is no longer available.");
+        const entry = await findEntryByNameWithApplication(db, t.companyId, t.name);
+        if (!entry?.connectionEnabled || entry.row.status !== "active" || entry.row.connectionId !== t.connectionId)
+          throw new ForbiddenError("The connection or tool is no longer available.");
+        const scope = await scopeOfCall(db, t.companyId, { agentId, taskId: t.taskId });
+        const { verdict } = await assess({ companyId: t.companyId, agentId, arguments: args }, entry, scope, new Date(), { kind: "preview" });
+        claim = await db.transaction(async tx => {
+          await authorizeMutation(tx, { kind: "agent", id: agentId, runId: t.runId ?? undefined },
+            { companyId: t.companyId, taskIds: [t.taskId], standing: true });
+          const [call] = await tx.select().from(toolInvocations).where(and(eq(toolInvocations.companyId, t.companyId),
+            eq(toolInvocations.id, t.invocationId))).for("update");
+          if (call && call.status !== "pending" && call.status !== "awaiting_approval")
+            throw new ConflictError("This invocation was already dispatched.", { dispatched: true });
+          if (!call || call.agentId !== agentId || call.runId !== t.runId || call.catalogEntryId !== entry.row.id ||
+              call.catalogVersionHash !== entry.row.versionHash || call.argumentsHash !== canonicalArgumentsHash(args))
+            throw new ConflictError("The call changed before dispatch.");
+          if (verdict.decision === "deny" || (verdict.decision === "require_approval" &&
+              (call.status !== "awaiting_approval" || call.reason !== verdict.reason || !isDeepStrictEqual(call.policyIds, verdict.policyIds))))
+            throw new ForbiddenError("Permission for this tool call changed.");
           const names = toolNamesAnAllowMustMatch(t.applicationKey, t.upstreamToolName, args);
           const publishes = names.some(name => toolEffect({ name, composioSlug: t.applicationKey === "composio" }) === "publish");
-          claim = await db.transaction(tx => claimDeliveryCall(tx, t, args, deps.holds, publishes));
-        }
+          const deliveryClaim = t.riskLevel !== "read" || t.upstreamToolName === "browser_deliver_revision"
+            ? await claimDeliveryCall(tx, t, args, deps.holds, publishes) : null;
+          if (!deliveryClaim || deliveryClaim.dispatch)
+            await updateInvocation(tx, t.companyId, t.invocationId, { status: "executing", startedAt });
+          return deliveryClaim;
+        });
       } catch (error) {
-        if (!(error instanceof ConflictError)) throw error;
+        if (!(error instanceof ConflictError || error instanceof ForbiddenError)) throw error;
+        if (error.details?.dispatched)
+          return { status: "waiting", message: error.message, result: null, invocationId: t.invocationId, retryAt: null };
         if (error.details?.deliveryAccess) await db.transaction(tx => recordDeliveryBlocker(tx, t, error.message));
         await finish({ status: "denied", errorCode: error.code });
         await step("denied", { reason: error.message });
@@ -297,14 +328,13 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
             }
           }
           const proof = claim.proof;
-          if (found) reconciled = await db.transaction(tx => verifyDeliveryResult(tx, proof, found, true));
+          if (found) reconciled = await db.transaction(tx => verifyDeliveryResult(tx, deps.applyOutcome, proof, found, true));
         }
         const status = reconciled ? "ok" : "waiting";
         if (claim.invocationId !== t.invocationId) await finish({ status: reconciled ? "succeeded" : "failed", reason: "prior_delivery" });
         return { status, message: reconciled ? "This revision already reached the destination." : "Verify the previous delivery at the destination before retrying.",
           result: { revisionId: claim.revisionId, invocationId: claim.invocationId }, invocationId: claim.invocationId, retryAt: null };
       }
-      await updateInvocation(db, t.companyId, t.invocationId, { status: "executing", startedAt });
       delivery = claim?.dispatch === true;
       if (claim?.dispatch && claim.browserDelivery && !session.deliverRevision) throw new ConflictError("The configured browser delivery adapter is unavailable.");
       const call = claim?.dispatch && claim.browserDelivery ? session.deliverRevision!(claim.browserDelivery, false) :
@@ -349,7 +379,7 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
     }
     if (claim?.dispatch && claim.proof) {
       const proof = claim.proof;
-      const verified = await db.transaction(tx => verifyDeliveryResult(tx, proof, result));
+      const verified = await db.transaction(tx => verifyDeliveryResult(tx, deps.applyOutcome, proof, result));
       if (!verified) {
         await finish({ status: "failed", errorCode: "delivery_uncertain", resultBytes, latencyMs });
         await step("failed", { errorCode: "delivery_uncertain", latencyMs });
@@ -567,8 +597,12 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
       const now = new Date();
       if (input.deliveryWorkProductId) {
         const productId = input.deliveryWorkProductId;
-        const taskId = await db.transaction(tx => resolveDeliveryExecutionTask(tx, input.companyId, input.agentId, productId,
-          deps.tasks ? { tasks: deps.tasks, name: input.name } : undefined));
+        const taskId = await db.transaction(async tx => {
+          await authorizeMutation(tx, { kind: "agent", id: input.agentId, runId: input.runId ?? undefined },
+            { companyId: input.companyId, taskIds: [input.taskId], productIds: [productId], standing: true });
+          return resolveDeliveryExecutionTask(tx, input.companyId, input.agentId, productId,
+            deps.tasks ? { tasks: deps.tasks, name: input.name } : undefined);
+        });
         input = { ...input, taskId };
       }
       const argumentsHash = canonicalArgumentsHash(input.arguments);
@@ -670,6 +704,7 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
         // Part E1: a call that takes a place in a sample and is never asked about gives its place back.
         const giveBack = () => (rule ? giveBackPlace(db, input.companyId, rule.ruleId, rule.samplePlace) : Promise.resolve());
         const opened = await deps.approvals.open({
+          runId: input.runId,
           companyId: input.companyId,
           invocationId: invocation.id,
           agentId: input.agentId,

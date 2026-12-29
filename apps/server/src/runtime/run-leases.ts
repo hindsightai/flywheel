@@ -61,10 +61,14 @@ export const asRunOwner = <T>(claim: RunClaim, work: () => T) => execution.run({
  * original context and check ownership individually. */
 export async function launchAsCurrentOwner<T>(db: Database, runId: string, work: () => Promise<T>): Promise<T> {
   const ctx = execution.getStore();
-  if (!ctx) return work();
-  const { completion } = await asCurrentOwner(db, runId, async () => ({
-    completion: execution.run(ctx, work),
-  }));
+  const { completion } = await asCurrentOwner(db, runId, async () => {
+    // Accounting and cleanup can still run after cancellation. Starting a
+    // harness or a provider job is a separate, irreversible dispatch.
+    const active = await db.execute(sql`select 1 from flywheel.runs
+      where id = ${runId} and status = 'running' and cancel_requested_at is null`);
+    if (!active.length) throw new Error("Run cancelled before dispatch");
+    return { completion: ctx ? execution.run(ctx, work) : work() };
+  });
   return completion;
 }
 

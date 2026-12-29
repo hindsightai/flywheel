@@ -3,7 +3,8 @@ import { refreshWorkMemoryWithin } from "../services/work-product-memory";
 import { WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsightai/shared";
 import { supersedeReviewsForRevision } from "./request-reviews";
 import { and, asc, count, desc, eq, getTableColumns, max, sql } from "drizzle-orm";
-import { documentRevisions, documents, type Executor } from "@hindsightai/db";
+import { ConflictError } from "../errors";
+import { documentRevisions, documents, taskResults, workProductRevisionSources, workProducts, type Executor } from "@hindsightai/db";
 import type { Document, DocumentListItem, DocumentOwnerKind, DocumentRevision, DocumentRevisionSummary, SourceTrust } from "@hindsightai/shared";
 import { toActor } from "../db/actors";
 
@@ -138,19 +139,36 @@ export async function updateDocumentTitle(db: Executor, companyId: string, id: s
   return row ?? null;
 }
 
+// Let PostgreSQL enforce the pin atomically. Older databases have no such FK.
+// PostgreSQL truncates the generated constraint name to 63 bytes.
+function deletionFailure(error: unknown): never {
+  const cause = error instanceof Error ? error.cause : undefined;
+  if (cause instanceof Error && "code" in cause && cause.code === "23503"
+    && "constraint_name" in cause && cause.constraint_name === "work_products_first_delivered_revision_id_document_revisions_id") {
+    throw new ConflictError("This document preserves the first delivered version of a work product.");
+  }
+  throw error;
+}
+
 /** Revisions go with the document through the FK cascade. */
 export async function deleteDocument(db: Executor, companyId: string, id: string): Promise<boolean> {
+  const [pin] = await db.select({ id: documentRevisions.id }).from(documentRevisions)
+    .where(and(eq(documentRevisions.companyId, companyId), eq(documentRevisions.documentId, id),
+      sql`(exists (select 1 from ${workProductRevisionSources} e where e.source_revision_id=${documentRevisions.id})
+        or exists (select 1 from ${taskResults} b where b.referenced_revision_id=${documentRevisions.id})
+        or exists (select 1 from ${workProducts} w where w.approved_revision_id=${documentRevisions.id}))`)).limit(1);
+  if (pin) throw new ConflictError("A revision supporting a result cannot be deleted.");
   const rows = await db
     .delete(documents)
     .where(and(eq(documents.companyId, companyId), eq(documents.id, id)))
-    .returning({ id: documents.id, ownerKind: documents.ownerKind, ownerId: documents.ownerId });
+    .returning({ id: documents.id, ownerKind: documents.ownerKind, ownerId: documents.ownerId }).catch(deletionFailure);
   if (rows[0]?.ownerKind === "work_product") await refreshWorkMemoryWithin(db, rows[0].ownerId);
   return rows.length > 0;
 }
 
 /** Removes every document an entity owns. The delete of the owner calls it. */
 export async function deleteDocumentsByOwner(tx: Executor, companyId: string, ownerKind: DocumentOwnerKind, ownerId: string): Promise<void> {
-  await tx.delete(documents).where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, ownerKind), eq(documents.ownerId, ownerId)));
+  await tx.delete(documents).where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, ownerKind), eq(documents.ownerId, ownerId))).catch(deletionFailure);
   if (ownerKind === "work_product") await refreshWorkMemoryWithin(tx, ownerId);
 }
 

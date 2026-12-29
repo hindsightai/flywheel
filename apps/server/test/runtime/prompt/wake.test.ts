@@ -21,6 +21,12 @@ describe("why the run started", () => {
 describe("the other texts of a wake", () => {
   const run = (over: Partial<Parameters<typeof buildRunPrompt>[0]>) => buildRunPrompt({ ...base, ...over }).prompt;
 
+  it("identifies only the private turn that explicitly requires approval", () => {
+    const prompt = run({ privateTurns: [{ id: "first", body: "Prepare it.", requireAcceptance: true }, { id: "second", body: "When?" }] });
+    expect(prompt).toContain("Use request_review with a draft for turnId first");
+    expect(prompt).not.toContain("Use request_review with a draft for turnId second");
+  });
+
   it("identifies the original approval on a capacity retry", () => {
     const section = sectionNamed(run({ wakeReason: "continuation", wakePayload: { capacityFunctionId: "function", commitmentApprovalId: "original-approval" } }), "## Why you run");
     expect(section).toContain("finished-work capacity");
@@ -41,8 +47,12 @@ describe("the other texts of a wake", () => {
     expect(sectionNamed(run({ wakeReason: "question_answered", wakePayload: { accessRequestId: "r-1" } }), "## Why you run").split("\n")[1]).toBe("A request of yours for an account has an answer.");
   });
 
-  it("a filed task that closed is 1 fact", () => {
-    expect(sectionNamed(run({ wakePayload: { filedTask: { identifier: "ACME-8", title: "Check the prices", status: "done" } } }), "## Why you run").split("\n")[1]).toBe('A task you filed is done: ACME-8 "Check the prices".');
+  it("shows the late answer to a requester who does not own the finished task", () => {
+    const section = sectionNamed(run({ wakeReason: "question_answered", wakePayload: {
+      feedbackTaskId: "t-1", feedbackBody: "Use the early schedule.",
+    } }), "## Why you run");
+    expect(section).toContain("t-1");
+    expect(section).toContain("Use the early schedule.");
   });
 
   it("a change that the boss asked for gives the tool that asks again, as a label", () => {
@@ -161,12 +171,11 @@ describe("the page to a lead", () => {
   });
 });
 
-describe("a task the agent filed closed", () => {
-  it("gives the task that closed, and no sentence about a subtask that does not exist", () => {
-    const prompt = buildRunPrompt({ ...base, task: null, wakeReason: "children_completed", wakeComments: [], wakePayload: { filedTask: { id: "t9", identifier: "ACME-9", title: "Topic list", status: "done" } } }).prompt;
-    expect(prompt).toContain('## Why you run\nA task you filed is done: ACME-9 "Topic list".');
-    expect(prompt).not.toContain("Every subtask of this task is finished.");
-    const cancelled = buildRunPrompt({ ...base, task: null, wakeReason: "cancelled", wakeComments: [], wakePayload: { filedTask: { id: "t9", identifier: "ACME-9", title: "Topic list", status: "cancelled" } } }).prompt;
-    expect(cancelled).toContain('A task you filed was cancelled: ACME-9 "Topic list".');
-  });
+it("keeps attribution honest in the opening of a private reply and preserves the collection window", () => {
+  const input = { ...base, privateTurns: [{ id: "t1", body: "Did the new route reduce delays?" }] };
+  const { prompt } = buildRunPrompt(input);
+  expect(prompt).toContain("including the first sentence");
+  expect(prompt).toContain("observed difference");
+  expect(prompt).toContain("shorter window");
+  expect(buildRunPrompt(base).prompt).not.toContain("including the first sentence");
 });

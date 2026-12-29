@@ -71,13 +71,14 @@ describe("what the team did for a note", () => {
   it("lists each change made on the lead's task and on a task under it, oldest first", async () => {
     const { sourceId, noted } = await aNote("Note one.", "general", 0.93);
     const leadTask = await aTask("Decide what this note changes: Note one.", lead.id, { openedWith: "setup_change", noteSourceId: sourceId });
-    const leadKey = boundAgent(lead.apiKey.token, (await startRun(ctx, companyId, lead.id, leadTask.id)).id);
+    const leadRun = await startRun(ctx, companyId, lead.id, leadTask.id);
+    const leadKey = boundAgent(lead.apiKey.token, leadRun.id);
 
     const wrote = await ctx.request("POST", "/api/v1/agents/me/skills", { slug: "writing-a-draft", files: [{ path: "SKILL.md", body: skillMd("# One", "Text one.", "## Two", "New text two.", "## Three", "Text three.") }], reason: "The note asks for part three." }, leadKey);
     expect(wrote.status, await wrote.clone().text()).toBe(201);
     const staged = await ctx.request("PATCH", "/api/v1/agents/me/stages", { stageKey: "draft", description: "Write the draft with part three.", ownerAgentId: lead.id }, leadKey);
     expect(staged.status, await staged.clone().text()).toBe(200);
-    await ctx.services.documents.create(companyId, { ownerKind: "company", ownerId: companyId, key: "style-guide", title: "Style guide", body: "Text of the guide.", summary: "The note asks for a guide." }, { kind: "agent", id: lead.id }, { taskId: leadTask.id });
+    await ctx.services.documents.create(companyId, { ownerKind: "company", ownerId: companyId, key: "style-guide", title: "Style guide", body: "Text of the guide.", summary: "The note asks for a guide." }, { kind: "agent", id: lead.id, runId: leadRun.id }, { taskId: leadTask.id });
     const kept = await ctx.services.rules.propose(companyId, { businessFunctionId: functionId, text: "Rule that the person accepts.", reason: "The note says it." }, { kind: "agent", id: lead.id }, leadTask.id);
     const refused = await ctx.services.rules.propose(companyId, { businessFunctionId: functionId, text: "Rule that the person drops.", reason: "The note says it." }, { kind: "agent", id: lead.id }, leadTask.id);
     await ctx.services.rules.propose(companyId, { businessFunctionId: functionId, text: "Rule that waits.", reason: "The note says it." }, { kind: "agent", id: lead.id }, leadTask.id);

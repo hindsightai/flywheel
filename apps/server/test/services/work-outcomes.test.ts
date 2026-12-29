@@ -47,6 +47,18 @@ it.each(["completed transfer task", "sealed copy"])("confirms a custom team's ha
   }
   const handed = await t.ctx.services.workProducts.get(t.companyId, workProduct.id);
   expect(handed.outcome).toMatchObject({ status: "handed_over", completedAt: null, canConfirmPublication: true });
+  expect((await t.ctx.services.workProducts.list(t.companyId, { library: true, limit: 500 })).items.map(row => row.id)).not.toContain(workProduct.id);
+  const publicationRows = async () => {
+    const mailbox = await (await t.ctx.request("GET", `/api/v1/companies/${t.companyId}/mailbox`)).json();
+    return mailbox.rows.filter((row: { key: string }) => row.key === `publication:${workProduct.id}`);
+  };
+  expect(await publicationRows()).toMatchObject([{ view: "required", source: { kind: "publication", workProductId: workProduct.id, revisionId: input.revisionId, title: "Update" } }]);
+  const role = vi.spyOn(t.ctx.slots.TENANCY, "role").mockResolvedValue("operator");
+  try {
+    expect(await publicationRows()).toEqual([]);
+  } finally {
+    role.mockRestore();
+  }
   const count = counterFor({ capability: "publications_confirmed" })!;
   expect(await count(t.ctx.db, t.companyId, t.functionId)).toBe(0);
   expect((await t.ctx.services.workProducts.list(t.companyId, { open: true, limit: 1 })).items.map(item => item.id)).toEqual([workProduct.id]);
@@ -55,6 +67,7 @@ it.each(["completed transfer task", "sealed copy"])("confirms a custom team's ha
   expect((await t.ctx.request("POST", path, { ...input, revisionId: newId() })).status).toBe(409);
   const first = await t.ctx.request("POST", path, input);
   expect(first.status, await first.clone().text()).toBe(200);
+  expect(await publicationRows()).toEqual([]);
   const repeated = await t.ctx.request("POST", path, input);
   expect(repeated.status).toBe(200);
   const result = await repeated.json();

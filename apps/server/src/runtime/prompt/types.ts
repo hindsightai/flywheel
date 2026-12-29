@@ -1,3 +1,4 @@
+import type { RunPolicy } from "../execution-policy";
 import type { ActKind, AgentAbilities, GoalReading, GoalWarning, HypothesisStatus, InteractionKind, MeasureUnit, ReachedConnection, RuleEffect, RuleSource, RuleTool, TaskStatus, WakeReason } from "@hindsightai/shared";
 import type { TaskStage, TeamOpenTask } from "../../repos/function-of-task";
 import type { StageInFull } from "../../repos/stage-definitions";
@@ -20,6 +21,7 @@ export type TaskDone =
 
 /** The work product a task is one step of, as the prompt names it. */
 export interface TaskWorkProduct {
+  ownerHandoff?: boolean;
   ownerDecisions?: { id: string; threadId: string; scope: string; approved: string }[];
   definitionVersion?:number;
   definitionReason?:string;
@@ -79,7 +81,10 @@ export interface TaskResults {
 }
 
 export interface PromptInput {
-  privateTurns?: { id: string; body: string }[];
+  execution?: RunPolicy;
+  assignmentConversation?: boolean;
+  assignmentComments?: string[];
+  privateTurns?: { id: string; body: string; requireAcceptance?: boolean }[];
   agent: { name: string; slug: string; title: string; charter: string };
   company: { name: string };
   task: {
@@ -89,7 +94,7 @@ export interface PromptInput {
     status: TaskStatus;
     priority: number;
     parent: { identifier: string; title: string } | null;
-    children: { identifier: string; title: string; status: TaskStatus }[];
+    children: { identifier: string; title: string; status: TaskStatus; returnMode?: "parent" | "record" }[];
     /** Who wrote the task and when. `by` is null for a task that the server wrote. */
     writtenBy?: { by: string | null; at: string } | undefined;
     /** The work product this task is one step of. Its type, fields, stages and what done does ride with it. */
@@ -118,6 +123,7 @@ export interface PromptInput {
   documents: PromptDocument[];
   /** Each document of the run's function except the plan. The function section gives each one 1 line, with no body. */
   functionDocuments?: readonly FunctionDocumentLine[] | undefined;
+  methodChanges?: readonly string[];
   /** Each attached document that is no document of the run's function. The documents section gives each one 1 line, with no body. */
   attachedDocuments?: readonly FunctionDocumentLine[] | undefined;
   /**
@@ -380,6 +386,7 @@ export interface OutcomeOfRun {
 
 /** The plan as a run reads it. */
 export interface PlanOfRun {
+  optionalPlanning?: boolean;
   body: string;
   businessFunctionId: string;
   /** The name of the function whose plan this is. A team can run two functions, so the prompt names the one. */

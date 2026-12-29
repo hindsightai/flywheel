@@ -1,3 +1,4 @@
+import { RequestSubject } from "@/components/tasks/request-subject";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { BusinessFunctionPlan, DocumentDetail, DocumentRevision, TaskInteraction } from "@hindsightai/shared";
 import { agent, api, company, documentRow, ids, interaction, me, task, taskDetail } from "@test/fixtures";
@@ -319,6 +320,20 @@ describe("PlanPage", () => {
     expect(screen.getByLabelText("What should change in the plan")).toBeInTheDocument();
   });
 
+  it("does not imply a pending plan or approval for an optional strategy", async () => {
+    mockFetch(withTeam(planRoutes({ plan: { optionalPlanning: true, document: null, acceptedAt: null, acceptedRevisionNumber: null } }).routes));
+    renderWithProviders(<PlanPage functionSlug="example-channel" />, { company: company() });
+    expect(await screen.findByText("No operating plan yet")).toBeInTheDocument();
+    expect(screen.queryByText(/writing the plan/)).toBeNull();
+  });
+
+  it("shows revision history without an approval status for a working plan", async () => {
+    mockFetch(withTeam(planRoutes({ plan: { optionalPlanning: true, acceptedAt: null, acceptedRevisionNumber: null } }).routes));
+    renderWithProviders(<PlanPage functionSlug="example-channel" />, { company: company() });
+    expect(await screen.findByTestId("plan-history")).toBeInTheDocument();
+    expect(screen.queryByTestId("plan-state")).toBeNull();
+  });
+
   it("says the lead is writing the plan when there is none", async () => {
     mockFetch(withTeam([{ path: api("/me"), body: me() }]));
     renderWithProviders(<PlanPage functionSlug="example-channel" />, { company: company() });
@@ -467,11 +482,23 @@ describe("The plan request", () => {
 });
 
 describe("The plan on the team pages", () => {
+  it.each([true, false])("links the operating plan without adding a review step (active assignment %s)", async active => {
+    const lifecycle = {
+      ...lifecycleFixture(),
+      plan: { documentId: planId, taskIdentifier: null, status: "optional", acceptedAt: null },
+      ...(active && { delivery: { identifier: "ACME-1", title: "Field guide", phase: "working", outputs: [] } }),
+    };
+    mockFetch([{ path: api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/dashboard-lifecycle`), body: lifecycle }, ...withTeam(planRoutes().routes)]);
+    renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
+    expect(await screen.findByRole("link", { name: "Read the plan" })).toHaveAttribute("href", "/c/acme/f/example-channel/plan");
+    expect(screen.queryByText(/waiting for your approval/i)).toBeNull();
+  });
+
   /** The owner's layout of 2026-11-07: the team page names the function and links its plan. The summary is on the function page. */
   it("links each function's plan from the team page, beside the function's name", async () => {
     mockFetch([{path: api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/dashboard-lifecycle`), body: {...lifecycleFixture(), phase:"kickoff", plan:{...lifecycleFixture().plan, documentId:planId}}}, ...withTeam(planRoutes().routes)]);
     renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
-    const heading = await screen.findByRole("region", { name: /plan/i });
+    const heading = await screen.findByRole("region", { name: "Example channel" });
     expect(await within(heading).findByRole("link", { name: "Read the plan" })).toHaveAttribute("href", "/c/acme/f/example-channel/plan");
     expect(screen.queryByText("Grow the channel to 100,000 views a day. Measured by the views of the last 7 days.")).toBeNull();
   });
@@ -504,4 +531,16 @@ describe("The plan on the team pages", () => {
     // Each settings part is its own page, so the rules are not on this one.
     expect(screen.queryByTestId("team-rules")).toBeNull();
   });
+});
+
+it("opens the first decision on the proposed work, with the agreed goal after it", () => {
+  const subject = { kind: "plan" as const, businessFunctionId: functionIds.shorts, documentId: planId, revisionNumber: 1, title: "Plan",
+    body: "Review the first payroll on Friday.\n\n## Checks\nA second reviewer reconciles all payments.",
+    previousBody: null, previousRevisionNumber: null, hires: [],
+    northStar: { statement: "Pay employees on time", body: null, measures: [{ key: "late", name: "Late payments" }] } };
+  renderWithProviders(<RequestSubject inReader subject={subject} tests={false} />, { company: company() });
+  const opening = screen.getByText("Review the first payroll on Friday.");
+  expect(opening.compareDocumentPosition(screen.getByText("Pay employees on time")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.queryByTestId("plan-subject-tests")).toBeNull();
+  expect(screen.queryByTestId("approval-act")).toBeNull();
 });

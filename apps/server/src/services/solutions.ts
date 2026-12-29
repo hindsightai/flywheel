@@ -1,6 +1,8 @@
+import { DELIVERY_MODE } from "../repos/assignment-origin";
+import { supportsAssignmentDelivery } from "./single-owner";
 import { createPackageUpgradeService } from "./package-upgrades";
 import { compilePackage, SolutionInstantiate as parsePick, type PackageApplyRequest, type PackagePreviewRequest, type EffectiveDefinition } from "@hindsightai/shared";
-import { packageCatalogSkill, shippedPackage, shippedPackages } from "@hindsightai/skills-catalog";
+import { assignmentPackage, shippedPackage, shippedPackages } from "@hindsightai/skills-catalog";
 import { packageApplyReceipts } from "@hindsightai/db";
 import { activePackage, recordInstallation, resolvePackageRelease } from "./package-installations";
 import { packageDigest, planPackage, previewPackage, readPlanContext } from "./package-plans";
@@ -12,10 +14,10 @@ import {createHash} from "node:crypto";
 import { insertComment } from "../repos/task-comments";
 import catalogue from "@hindsightai/shared/connectors/catalogue.json" with { type: "json" };
 import { and, eq, inArray, isNull, ne } from "drizzle-orm";
-import { inboxSubjects,catalogStartReceipts,tasks as taskRows, newId, agents as agentRows, businessFunctions as functionRows, deliverableTypes as typeRows, pipelineStages, routines as routineRows, teams as teamRows, users as userRows, type Database, type Executor } from "@hindsightai/db";
+import { catalogStartReceipts,tasks as taskRows, newId, agents as agentRows, businessFunctions as functionRows, deliverableTypes as typeRows, pipelineStages, routines as routineRows, teams as teamRows, users as userRows, type Database, type Executor } from "@hindsightai/db";
 import {
   stableStringify,Slug,
-  composeRoleCharter,
+  initialRoleCharter,
   fillVariables,
   ANSWERS_DOCUMENT,
   askIsShown,
@@ -36,6 +38,7 @@ import {
   type SetupAsk,
   type SolutionAsk,
   type SolutionConnection,
+  SolutionTeamChoice,
   type SolutionInstantiate,
   type SolutionInstantiated,
   type SolutionRole,
@@ -84,10 +87,11 @@ export interface HarnessModels {
 }
 
 export interface SolutionServiceDeps {
+  singleOwner: boolean;
   db: Database;
   log: Logger;
   teams: Pick<TeamService, "createWithin" | "setRosterWithin" | "addMembersWithin">;
-  businessFunctions: Pick<BusinessFunctionService, "createWithin" | "addTypeWithin">;
+  businessFunctions: Pick<BusinessFunctionService, "createWithin" | "addTypeWithin" | "stagesForDeclaredType">;
   pipelines: Pick<PipelineService, "createPipelineWithin" | "putTransitionsWithin" | "setPipelineFunctionWithin">;
   /** Part 3: the lead's first getting-started steps, opened at install when the function asks the person nothing. */
   gettingStarted: Pick<GettingStartedService, "openReadyWithin">;
@@ -95,7 +99,7 @@ export interface SolutionServiceDeps {
   interactions: Pick<InteractionService, "raiseSetupWithin">;
   agents: Pick<AgentService, "hireWithin">;
   /** The setup tasks. */
-  tasks: Pick<TaskService, "createWithin" | "openTriggered" | "cancelWithin">;
+  tasks: Pick<TaskService, "createConversationWithin" | "createWithin" | "openTriggered" | "cancelWithin">;
   routines: Pick<RoutineService, "createWithin">;
   documents: Pick<DocumentService, "createWithin" | "upsertWithin">;
   /** P2.5: the sign-in beside a connect task, which is what opens the browser at the sign-in page. */
@@ -103,8 +107,7 @@ export interface SolutionServiceDeps {
   /** P3: the measures a REPORTS line becomes, and the KPI that reads each one. */
   facts: Pick<FactService, "defineWithin">;
   kpis: Pick<KpiService, "defineWithin">;
-  /** P4.1: the SKILLS lines. `entryFor` reads the general catalog and then the solution's own skills. */
-  skills: Pick<SkillService, "installForAgentsWithin" | "entryFor" | "giveRoleSkillsWithin">;
+  skills: Pick<SkillService, "reconcileRoleSkillsWithin" | "giveRoleSkillsWithin">;
   /** The rules a team starts with: the standard guardrails, then the entry's own rules. */
   rules: Pick<RuleService, "createWithin">;
   /** The harness a hire gets. The solution's model and effort ride on its config. */
@@ -165,6 +168,23 @@ function answerLine(ask: SolutionAsk, answer: string | undefined): string {
 /** What the answers document says under a question the form showed and the boss skipped. */
 const LEFT_EMPTY = "The boss left this empty.";
 
+/** The catalog form sends an empty want when it only offers the instructions box.
+ * Prefer the explicit assignment when present. Never concatenate notes or connection answers. */
+function welcomeWork(input: Pick<PickInput, "want" | "additionalInstructions">, functionName: string): string {
+  const brief = input.want?.trim() || input.additionalInstructions?.trim();
+  if (!brief) return `I’ll put together a plan for your ${functionName}.`;
+  return `I’ll start with your brief: “${briefExcerpt(brief)}”\n\nI’ll research what’s involved and draft a plan.`;
+}
+
+function briefExcerpt(brief: string) {
+  const assignment = brief.replace(/\s+/gu, " ");
+  const chars = Array.from(assignment);
+  const excerpt = chars.length <= 240 ? assignment : chars.slice(0, 239).join("").replace(/\s+\S*$/u, "") + "…";
+  // This appears in a Markdown message attributed to the lead. Keep user-supplied links and formatting literal.
+  const quote = excerpt.replace(/[\\`*_{}[\]()<>~|]/gu, "\\$&");
+  return quote;
+}
+
 /** The heading of the entry the boss picked, in "What the boss told the team". */
 const CHOSEN_HEADING = "What the boss chose";
 
@@ -173,12 +193,12 @@ const WANT_HEADING = "What the boss wants";
 
 /**
  * The sections the install writes in "What the boss told the team": the entry the boss chose, the boss's own words
- * when there are any, then each start question the form showed, with what the lead does with the answer.
+ * when there are any, then the answers. Only configured workflows prescribe how to use each answer.
  *
  * An entry that asks what the team should do is refused without the words. An answer to a question the entry does
  * not ask, or to one the form did not show, is refused, so a stale form cannot write it.
  */
-export function startSectionsOf(solution: Pick<Solution, "identity" | "startingWork">, input: Pick<PickInput, "want" | "answers" | "additionalInstructions">): string[] {
+export function startSectionsOf(solution: Pick<Solution, "identity" | "startingWork">, input: Pick<PickInput, "want" | "answers" | "additionalInstructions">, mode: "direct" | "configured" = "configured"): string[] {
   const { asks, asksWhatToDo } = solution.startingWork;
   const answers = input.answers ?? {};
   for (const key of Object.keys(answers)) {
@@ -194,7 +214,10 @@ export function startSectionsOf(solution: Pick<Solution, "identity" | "startingW
   const instructions = input.additionalInstructions?.trim();
   if (instructions) sections.push(`## Additional instructions from the boss\n${instructions}`);
   for (const ask of asks) {
-    if (askIsShown(ask, answers)) sections.push(`## ${ask.title}\n${answerLine(ask, answers[ask.key])}\n\nWhat the lead does with the answer: ${ask.leadDoes}`);
+    if (!askIsShown(ask, answers)) continue;
+    if (mode === "direct" && answers[ask.key] == null) continue;
+    const guidance = mode === "configured" ? `\n\nWhat the lead does with the answer: ${ask.leadDoes}` : "";
+    sections.push(`## ${ask.title}\n${answerLine(ask, answers[ask.key])}${guidance}`);
   }
   return sections;
 }
@@ -351,8 +374,7 @@ export function teamSlugFor(functionSlug: string): string {
  * What it writes, in order:
  *
  * 1. The team, with no members yet. A function needs a team and a hire needs no team.
- * 2. The lead, on the model and effort the solution declares. Task 9.4: the lead hires the rest after the person
- *    accepts the plan, with hire_agent and the role key.
+ * 2. The lead, on the model and effort the solution declares. Reviewed assignments begin with one owner.
  * 3. The team's lead and its membership, now that the ids exist, and the lead's skills. Every SKILLS line is
  *    installed; a role's agent gets its skills when the lead hires it.
  * 4. The pipeline, its lead's stages owned by the lead, and the transitions between them. A stage of another role
@@ -361,9 +383,7 @@ export function teamSlugFor(functionSlug: string): string {
  * 6. The pipeline's own link back to the function.
  * 7. The standard guardrails and the organization guardrails, which the function writes, then the entry's own rules.
  * 8. One measure per REPORTS line, and one KPI that reads each measure. No facts: something has to read one.
- * 9. The routines, one per repeating piece of work. The lead owns its own. A routine of another role has no
- *    owner until the lead hires that role, and no routine runs before the plan is accepted. A routine that
- *    reads numbers names their keys and the page they are read on, so its task says what to post.
+ * 9. Routines with their declared owners. Assignment installs leave catalog schedules off until enabled.
  * 10. The documents, owned by the pipeline, each with the template the solution ships. No plan: the lead writes it.
  * 11. One task per setup question and per connection. Each carries a request, so a person owes it.
  */
@@ -375,7 +395,6 @@ export function teamSlugFor(functionSlug: string): string {
 export interface CatalogRoleHire {
   businessFunctionId: string;
   /** The function's name, which the install filled into the role's texts and the routines' names. */
-  functionName: string;
   pipelineId: string | null;
   solutionKey: string;
   roleKey: string;
@@ -420,8 +439,13 @@ export function roleHarnessOf(role: SolutionRole, kind: string, granted: boolean
 export function createSolutionService(deps: SolutionServiceDeps) {
   const { db, log } = deps;
 
+  const defaultPackage = (key: string) => deps.singleOwner ? assignmentPackage(key) : shippedPackage(key);
+  function installReleaseId(key: string) {
+    return key.includes("@") ? key : defaultPackage(key)?.manifest.id ?? key;
+  }
+
   function solutionOr404(key: string): Solution {
-    const release = shippedPackage(key);
+    const release = defaultPackage(key);
     const solution = release ? compilePackage(release).solution : findSolution(key);
     if (!solution) throw new NotFoundError("No solution with that key", { solutionKey: key });
     return solution;
@@ -475,8 +499,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
    * Only a job that blocks holds the start. A connect task never does: the team does the work that needs no
    * account first, and the lead asks for the account when a task needs it.
    *
-   * Part 9, Task 9.4: the install gives no agent a task. The work starts when the plan is accepted, and the
-   * lead files the first task of each process, written for its subject.
+   * A direct install opens the assignment once prerequisites are clear. Other installs run the declared path.
    */
   function startingWork(solution: Solution, values: Record<string, string>): StartingItem[] {
     const { jobs, connections } = solution.startingWork;
@@ -510,18 +533,19 @@ export function createSolutionService(deps: SolutionServiceDeps) {
    * Functional teams, Task 8: the team the function goes into.
    *
    * The person picks an existing team or names a new one. With no choice, the entry joins the team that has its
-   * category's name, or makes that team. "Build your own" always makes a new "New team". A new team takes its slug
+   * category's name, or makes that team. "Build your own" always creates a separate team. A new team takes its slug
    * from its own name, and the next free number when another team holds it.
    */
-  async function teamOfPick(tx: Executor, companyId: string, solution: Solution, choice: SolutionInstantiate["team"]): Promise<{ id: string; slug: string; leadAgentId: string | null; made: boolean }> {
+  async function teamOfPick(tx: Executor, companyId: string, solution: Solution, choice: SolutionInstantiate["team"]): Promise<{ id: string; name: string; slug: string; leadAgentId: string | null; made: boolean }> {
     const found = await existingTeamOfPick(tx, companyId, solution, choice);
-    if (found) return { id: found.id, slug: found.slug, leadAgentId: found.leadAgentId, made: false };
+    if (found) return { id: found.id, name: found.name, slug: found.slug, leadAgentId: found.leadAgentId, made: false };
     const category = solution.identity.category;
     const name = choice?.kind === "new" ? choice.name : defaultTeamName(category);
     // The name takes the slug's number, so a second "New team" is "New team 2". An old slug of a team is taken too.
     const { slug, ordinal } = freeSlug(slugFor(name, solution.key), await teamSlugsTaken(tx, companyId));
-    const id = await deps.teams.createWithin(tx, companyId, { name: ordinal === 1 ? name : `${name} ${ordinal}`, slug, taskKey: choice?.kind === "new" ? choice.taskKey : undefined, leadAgentId: null, agentIds: [] });
-    return { id, slug, leadAgentId: null, made: true };
+    const teamName = ordinal === 1 ? name : `${name} ${ordinal}`;
+    const id = await deps.teams.createWithin(tx, companyId, { name: teamName, slug, taskKey: choice?.kind === "new" ? choice.taskKey : undefined, leadAgentId: null, agentIds: [] });
+    return { id, name: teamName, slug, leadAgentId: null, made: true };
   }
 
   /**
@@ -592,20 +616,33 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     const taken = await functionSlugsTaken(tx, companyId);
     const { slug, ordinal } = freeSlug(slugFor(base, solution.key), taken);
     const name = ordinal === 1 ? base : `${base} ${ordinal}`;
-    /*
-     * Task 2.1: the two holes the server can fill. Both take the function's `name`. The entries write "the
-     * {{team_name}} team", so the team's own name, such as "Marketing team", would read "the Marketing team team".
-     *
-     * Every other fact comes from the person, after the pick, in a setup answer. So no entry declares a third
-     * hole, and an installed text never shows "{{".
-     */
     // The zone a routine or a number uses when the entry names none: the browser's, else the zone of the person who installs.
     const zone = knownZone(input.timezone) ?? (await zoneOfInstaller(tx, actor));
-    const values = { ...input.variables, function_name: input.variables.function_name ?? name, team_name: input.variables.team_name ?? name, timezone: zone };
-    // What the boss chose and each answer of the Start form, checked before anything is written.
-    const told = startSectionsOf(solution, input);
+    // Process and HTTP adapters cannot call the delivery review tools.
+    const supportsReview = harness.kind === "claude_local" || harness.kind === "codex_local" || harness.kind === "fake";
+    const direct = deps.singleOwner && actor.kind === "user" && supportsReview && supportsAssignmentDelivery(solution);
+    const mode = direct ? "direct" : "configured";
+    const told = startSectionsOf(solution, input, mode);
+    const declaredTypes = typesOf(solution);
+    const separateDelivery = direct && (declaredTypes.length > 0 || solution.steps.length > 0);
+    const declaredKeys = new Set(declaredTypes.map(type => type.key));
+    let resultKey = "result";
+    for (let suffix = 1; declaredKeys.has(resultKey); suffix++) resultKey = "assignment-result-" + suffix;
+    const resultType: DeliverableTypeCreate = {
+      key: resultKey,
+      label: "Result", fields: [], completedBy: "internal_assignment", isDeliverable: true,
+      deliverableMedia: solution.assignmentMedia ?? null, maxBytes: null, resultAfterHours: null,
+    };
 
-    const team = await teamOfPick(tx, companyId, solution, input.team ?? null);
+    let choice = input.team ?? null;
+    const requestedName = input.variables.team_name?.trim();
+    if (!choice && solution.identity.category === ANY_WORK_CATEGORY && requestedName) {
+      const parsed = SolutionTeamChoice.safeParse({ kind: "new", name: requestedName });
+      if (!parsed.success) throw new ValidationError("Give a team name of at most 120 characters", { field: "variables.team_name" });
+      choice = parsed.data;
+    }
+    const team = await teamOfPick(tx, companyId, solution, choice);
+    const values = { ...input.variables, function_name: input.variables.function_name ?? name, team_name: team.name, timezone: zone };
     const teamId = team.id;
 
     /*
@@ -630,7 +667,10 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     // Every instance of a role, because a skill goes to all of them. Both Editors write a video.
     const agentsOfRole = new Map<string, string[]>();
     let leadAgentId: string | null = null;
-    for (const hire of installHiresOf(solution, values)) {
+    for (const preset of installHiresOf(solution, values)) {
+      // Keep harness subagents disabled. Flywheel delegation follows the declared role and trust rules.
+      const hire = direct ? { ...preset, role: { ...preset.role,
+        toolsDenied: [...new Set([...preset.role.toolsDenied, "Agent"])] } } : preset;
       const agent = await deps.agents.hireWithin(
         tx,
         companyId,
@@ -642,7 +682,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
            */
           name: fillVariables(hire.role.name, values),
           title: fillVariables(hire.role.title, values),
-          charter: composeRoleCharter({ roleTitle: fillVariables(hire.role.title, values), roleCharter: fillVariables(hire.role.charter, values), job: fillVariables(hire.role.job, values) }),
+          charter: initialRoleCharter(hire.role, values, mode),
           status: "active",
           // The entry's lead reports to the lead of the team it joins. In a new team it reports to nobody.
           reportsToAgentId: hire.role.lead ? team.leadAgentId : leadAgentId,
@@ -665,18 +705,13 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         { waits: false, nameTeamId: teamId },
       );
       agentIds.push(agent.id);
-      /*
-       * A role that may not use the harness's "Agent" tool never delegates. It may not call create_task,
-       * reassign_task or hire_agent either, so its agent page shows "Can assign tasks: Off" until a person turns it on.
-       */
-      if (hire.role.toolsDenied.includes("Agent")) {
+      // A harness-only restriction added during install must not revoke Flywheel task permissions.
+      // Direct leads inherit the trust preset. Keep explicit catalog denials and legacy staffing grants.
+      const denied = preset.role.toolsDenied.includes("Agent");
+      const grant = !direct && preset.role.canHire;
+      if (denied || grant) {
         const permissions = (await findAgent(tx, companyId, agent.id))?.permissions ?? { ...DEFAULT_AGENT_PERMISSIONS };
-        await setAgentPermissions(tx, companyId, agent.id, { ...permissions, ...withDelegation(permissions, false) });
-      }
-      // Part 6: a role that must grow the team keeps the claim that hires, whatever the trust preset grants.
-      if (hire.role.canHire) {
-        const permissions = (await findAgent(tx, companyId, agent.id))?.permissions ?? { ...DEFAULT_AGENT_PERMISSIONS };
-        await setAgentPermissions(tx, companyId, agent.id, { ...permissions, ...withDelegation(permissions, true) });
+        await setAgentPermissions(tx, companyId, agent.id, { ...permissions, ...withDelegation(permissions, grant) });
       }
       if (hire.role.lead) leadAgentId = agent.id;
       // The first instance of a role owns that role's step and its routines. The second Editor does the same
@@ -704,25 +739,24 @@ export function createSolutionService(deps: SolutionServiceDeps) {
      * neither holds stops the pick, naming the slug: a role that was promised eleven skills and hired with
      * ten is an agent that cannot do its job, and the person pressed one button.
      */
-    const skillIds: string[] = [];
-    const skillIdOf = new Map<string, string>();
-    for (const declared of solution.skills) {
-      const source = packageDefinition?.skills[declared.slug];
-      const entry = source ? packageCatalogSkill(source) : deps.skills.entryFor(declared.slug, solution.key);
-      if (!entry) throw new NotFoundError(`${solution.identity.name} declares a skill called ${declared.slug}, and nothing ships one`, { field: "skills", slug: declared.slug });
-      const holders = declared.roles.flatMap((role) => agentsOfRole.get(role) ?? []);
-      const skillId = await deps.skills.installForAgentsWithin(tx, companyId, teamId, entry, holders, actor);
-      skillIds.push(skillId);
-      skillIdOf.set(declared.slug, skillId);
-    }
+    const { ids: skillIdOf } = await deps.skills.reconcileRoleSkillsWithin(
+      tx, companyId, teamId, { solution, skills: packageDefinition?.skills ?? {} }, mode,
+      roles => roles.flatMap(role => agentsOfRole.get(role) ?? []), { kind: "install", actor },
+    );
+    const skillIds = [...skillIdOf.values()];
 
     const pipeline = await deps.pipelines.createPipelineWithin(
       tx,
       companyId,
-      { key: slug, name, description: fillVariables(solution.identity.oneLine, values), intakeForm: [], stages: stagesOf(solution, agentOfRole, values, skillIdOf) },
+      { key: slug, name, description: fillVariables(solution.identity.oneLine, values), intakeForm: [], stages: direct && !separateDelivery ? [
+        { key: "in-progress", name: "In progress", position: 0, description: "", ownerAgentId: leadAgentId, isTerminal: false, slaMinutes: null, skillId: null },
+        { key: "done", name: "Done", position: 1, description: "", ownerAgentId: null, isTerminal: true, slaMinutes: null, skillId: null },
+      ] : stagesOf(solution, agentOfRole, values, skillIdOf) },
       actor,
     );
-    await deps.pipelines.putTransitionsWithin(tx, companyId, pipeline.id, transitionsOf(solution, pipeline.stageIds));
+    await deps.pipelines.putTransitionsWithin(tx, companyId, pipeline.id, direct && !separateDelivery
+      ? [{ fromStageId: pipeline.stageIds.get("in-progress")!, toStageId: pipeline.stageIds.get("done")! }]
+      : transitionsOf(solution, pipeline.stageIds));
 
     const { id: businessFunctionId, guardrailIds } = await deps.businessFunctions.createWithin(tx, companyId, {
       teamId,
@@ -734,11 +768,12 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       status: "setting_up",
       pipelineId: pipeline.id,
       traits: traitsOfPreset(solution.behavesLike),
-      deliverableTypes: typesOf(solution),
+      ...(direct && { kickoffPath: [] }),
+      deliverableTypes: direct && !separateDelivery ? [resultType] : declaredTypes,
       // The entry gives the times and the cap. A promise that names no zone takes the zone of the person who installs.
       commitment: solution.promises ? { ...solution.promises, timezone: solution.promises.timezone ?? zone } : null,
       // An entry with no promise has no commitment, so the kept routines get the zone here.
-    }, actor, { awaitsPlan: true, leadAgentId, timeZone: solution.promises?.timezone ?? zone });
+    }, actor, { planning: direct ? "optional" : "required", leadAgentId, timeZone: solution.promises?.timezone ?? zone });
     // PRD 4.12 and 8: the entry's settings, where its kind of work differs from the defaults. The person can change each one.
     // Media parity, Task B2: the grant. Each later hire of one of these roles gets code access from it.
     await tx.update(functionRows).set({ codeAccessRoles: codeAccessRolesOf(solution) }).where(and(eq(functionRows.companyId, companyId), eq(functionRows.id, businessFunctionId)));
@@ -747,7 +782,12 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     if (agentIds.length > 0) await tx.update(agentRows).set({ businessFunctionId }).where(and(eq(agentRows.companyId, companyId), inArray(agentRows.id, agentIds)));
     await deps.pipelines.setPipelineFunctionWithin(tx, companyId, pipeline.id, businessFunctionId);
     // The lifecycle type moves through the steps. A type declared later gets its own stages, Open and Done.
-    const lifecycleKey = lifecycleTypeKeyOf(solution);
+    // Publishing and evidence policies stay on their declared types. Internal work gets its own two stages.
+    if (separateDelivery) {
+      const typeId = await deps.businessFunctions.addTypeWithin(tx, companyId, businessFunctionId, resultType, actor);
+      await deps.businessFunctions.stagesForDeclaredType(tx, companyId, businessFunctionId, typeId, resultType, actor);
+    }
+    const lifecycleKey = direct && !separateDelivery ? resultType.key : lifecycleTypeKeyOf(solution);
     if (lifecycleKey) await tx.update(typeRows).set({ pipelineId: pipeline.id }).where(and(eq(typeRows.companyId, companyId), eq(typeRows.businessFunctionId, businessFunctionId), eq(typeRows.key, lifecycleKey)));
 
     for (const setting of solution.finalEvidence ?? []) {
@@ -775,7 +815,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
      */
     // An entry that declares no type may declare a deliverable later. An entry whose types all stay inside sends nothing out.
     const sendsOut = typesOf(solution).some((type) => type.isDeliverable) || (solution.tracks === null && solution.produces.length === 0);
-    if (sendsOut && !solution.rules.some((declared) => declared.act === "send_out_deliverable")) {
+    if ((!direct || separateDelivery) && sendsOut && !solution.rules.some((declared) => declared.act === "send_out_deliverable")) {
       const rule = await deps.rules.createWithin(tx, companyId, { businessFunctionId, text: DEFAULT_DELIVERABLE_HOLD, reason: null, act: "send_out_deliverable", setting: null, effect: "hold", tool: null, source: "entry", status: "active" }, actor);
       ruleIds.push(rule.id);
     }
@@ -819,10 +859,12 @@ export function createSolutionService(deps: SolutionServiceDeps) {
           skipWhenQuiet: false,
           // The skills step above installed the solution's skills on the team, so each slug resolves.
           skills: routine.skills,
-          trigger: { kind: "schedule", schedule: { kind: "cron", expression: routine.cron, timeZone: routine.timezone ?? zone }, enabled: runs },
+          // A one-off request permits manual runs. Recurrence needs an explicit schedule.
+          trigger: { kind: "schedule", schedule: { kind: "cron", expression: routine.cron, timeZone: routine.timezone ?? zone }, enabled: runs && !direct },
         },
         // B16: the catalog entry wrote the routine, so the product signs it. The progress route leaves it out.
         SYSTEM_ACTOR,
+        { ownerRole: routine.ownerRole },
       );
       routineIds.push(created.id);
     }
@@ -870,9 +912,12 @@ export function createSolutionService(deps: SolutionServiceDeps) {
      * the function, so it is in the prompt of every run.
      */
 
+    let assignmentId: string | undefined;
+    let assignmentIdentifier: string | undefined;
     const taskIds: string[] = [];
-    const work = startingWork(solution, values);
-    // Part 1: only what blocks is owed. A recommended tool and an ask that does not block are asked, and hold nothing.
+    // Direct owners can request optional access when the work actually needs it.
+    // Keep blocking prerequisites and the declared workflow's onboarding unchanged.
+    const work = startingWork(solution, values).filter(item => !direct || !item.optional);
     const owesThePerson = work.some((item) => !item.optional);
     taskIds.push(...await writeStartingItems(tx,companyId,businessFunctionId,work,actor));
 
@@ -880,54 +925,61 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     // starts on the getting-started steps now.
     if (!owesThePerson) {
       await updateFunction(tx, companyId, businessFunctionId, { status: "running", updatedAt: new Date() });
-      await catchUpRoutines(tx, companyId, businessFunctionId);
-      const task = await deps.gettingStarted.openReadyWithin(tx, companyId, businessFunctionId);
-      if (task) taskIds.push(task.id);
+      if (direct && leadAgentId) {
+        const task = await deps.tasks.createWithin(tx, companyId, {
+          title: input.name?.trim() || (solution.startingWork.asksWhatToDo ? input.want?.trim().split("\n")[0]?.slice(0, 160) : null) || name,
+          description: [
+            input.want?.trim(), input.additionalInstructions?.trim(),
+            ...solution.startingWork.asks.filter(ask => askIsShown(ask, input.answers ?? {}) && input.answers?.[ask.key] != null)
+              .map(ask => ask.title + " — " + answerLine(ask, input.answers?.[ask.key])),
+            !solution.startingWork.asksWhatToDo && `Catalog context\n${solution.identity.oneLine}`,
+          ].filter(Boolean).join("\n\n"),
+          businessFunctionId, teamId, status: "todo", priority: 0, assignee: { kind: "agent", id: leadAgentId },
+          parentTaskId: null, dueDate: null,
+        }, actor, { directAssignment: true, fromPerson: true, assignmentMode: DELIVERY_MODE });
+        assignmentId = task.id;
+        assignmentIdentifier = task.identifier;
+        taskIds.push(task.id);
+      } else {
+        await catchUpRoutines(tx, companyId, businessFunctionId);
+        const task = await deps.gettingStarted.openReadyWithin(tx, companyId, businessFunctionId);
+        if (task) taskIds.push(task.id);
+      }
     }
 
     // Part 1: the first milestone. Its write never fails the install.
     await reach(tx, log, companyId, businessFunctionId, "installed", { solutionKey: solution.key });
     log.info("solution instantiated", { companyId, solutionKey: solution.key, businessFunctionId, teamId, agents: agentIds.length, routines: routineIds.length, tasks: taskIds.length, measures: measureIds.length, skills: skillIds.length, rules: ruleIds.length });
     let introductionTaskId: string | null = null;
-    const introductionLeadId = team.leadAgentId ?? leadAgentId;
+    const introductionLeadId = assignmentId ? leadAgentId : team.leadAgentId ?? leadAgentId;
     if (actor.kind === "user" && introductionLeadId) {
-      const teamName = (await findTeam(tx, companyId, teamId))!.name;
-      const subject = await deps.tasks.createWithin(
-        tx,
-        companyId,
-        {
-          title: "Getting started with " + teamName,
-          description: "",
-          status: "in_review",
-          priority: 0,
-          assignee: { kind: "agent", id: introductionLeadId },
-          parentTaskId: null,
-          dueDate: null,
-        },
-        actor,
-        { mailSubject: true, silentAssign: true, createdBy: SYSTEM_ACTOR },
-      );
+      const unnamed = team.made && !choice && solution.identity.category === ANY_WORK_CATEGORY;
+      const teamName = unnamed ? null : team.name;
+      const subject = await deps.tasks.createConversationWithin(tx, companyId, actor.id, introductionLeadId,
+        assignmentId ? name.slice(0, 160) : teamName ? "Getting started with " + teamName : "Getting started", {
+          kind: "introduction", createdBy: SYSTEM_ACTOR, origin: assignmentId ?? businessFunctionId, assignmentId: assignmentId ?? null,
+          description: assignmentId ? `Private conversation about assignment ${assignmentIdentifier}. Discuss the request here. Respect the assignment’s pause state. Handle feedback on the delivered revisions here without repeating the delivery or asking for approval.` : "",
+        });
       introductionTaskId = subject.id;
-      await tx.insert(inboxSubjects).values({ taskId: subject.id, companyId, userId: actor.id, origin: businessFunctionId });
-      await tx.update(taskRows).set({ conversationAgentId: introductionLeadId, conversationState: "answered" }).where(eq(taskRows.id, subject.id));
-      const intendedWork = solution.key === "run-a-youtube-channel" ? "a plan for your YouTube channel" : "a plan for " + name;
       await insertComment(tx, {
         id: newId(),
         companyId,
         taskId: subject.id,
         authorKind: "agent",
         authorId: introductionLeadId,
-        body: [
-          `Hi boss, I’m your team lead for ${teamName}.`,
-          `I’m going to start working on ${intendedWork}.`,
-          "I’ll send you a message when I need your feedback.",
-          `If you want to see what I’m working on, you can visit my [agent profile](/c/${organization.slug}/agents/${introductionLeadId}).`,
-          "If you have any questions, you can always send me a message or reply to this one.",
+        body: assignmentId ? [
+          "I’m your team lead. I’ll get started and handle the details.",
+          "> " + briefExcerpt((input.want?.trim() || input.additionalInstructions?.trim() || solution.identity.oneLine).split(/(?<=[.!?])\s/u)[0]!),
+          "I’ll send the work here and ask before publishing anything outside Flywheel.",
+          "Want to talk first? Reply here to pause the work.",
+        ].join("\n\n") : [
+          welcomeWork(input, solution.identity.functionName),
+          "You don’t need to reply now. I’ll send a message to your inbox when I need your input.",
         ].join("\n\n"),
       });
     }
     const teamTaskKey = (await teamTaskKeys(tx, companyId, [teamId])).get(teamId);
-    return { introductionTaskId, teamTaskKey, teamId, businessFunctionId, organizationSlug: organization.slug, teamSlug: team.slug, businessFunctionSlug: slug, pipelineId: pipeline.id, agentIds, skillIds, routineIds, documentIds, taskIds, measureIds, kpiIds, ruleIds };
+    return { ...(assignmentIdentifier && { assignmentIdentifier }), introductionTaskId, teamTaskKey, teamId, businessFunctionId, organizationSlug: organization.slug, teamSlug: team.slug, businessFunctionSlug: slug, pipelineId: pipeline.id, agentIds, skillIds, routineIds, documentIds, taskIds, measureIds, kpiIds, ruleIds };
   }
 
   /**
@@ -963,7 +1015,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     const functionId = hirer ? await functionOfAgent(db, companyId, hirer) : null;
     if (!hirer || (!functionId && !hirer.teamId)) throw new ValidationError("Give roleKey only for a role of your team's catalog entry. You are on no team.", { field: "roleKey" });
     const fns = await db
-      .select({ id: functionRows.id, name: functionRows.name, solutionKey: functionRows.solutionKey, codeAccessRoles: functionRows.codeAccessRoles, pipelineId: functionRows.pipelineId, leadAgentId: functionRows.leadAgentId, teamLeadAgentId: teamRows.leadAgentId })
+      .select({ id: functionRows.id, name: functionRows.name, solutionKey: functionRows.solutionKey, codeAccessRoles: functionRows.codeAccessRoles, pipelineId: functionRows.pipelineId, leadAgentId: functionRows.leadAgentId, teamName: teamRows.name, teamLeadAgentId: teamRows.leadAgentId })
       .from(functionRows)
       .leftJoin(teamRows, eq(teamRows.id, functionRows.teamId))
       .where(and(eq(functionRows.companyId, companyId), functionId ? eq(functionRows.id, functionId) : eq(functionRows.teamId, hirer.teamId!)));
@@ -975,7 +1027,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       const role = solution.roles.find((candidate) => candidate.key === roleKey);
       if (!role) continue;
       if (role.lead) throw new ValidationError("The lead is already hired. Give the roleKey of another role.", { field: "roleKey" });
-      const values = { function_name: fn.name, team_name: fn.name };
+      const values = { function_name: fn.name, team_name: fn.teamName ?? fn.name };
       // The instance this hire is, so the second Editor runs the second Editor's model.
       const same = await db
         .select({ id: agentRows.id })
@@ -998,14 +1050,13 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       const title = fillVariables(role.title, values);
       return {
         businessFunctionId: fn.id,
-        functionName: fn.name,
         pipelineId: fn.pipelineId,
         solutionKey: solution.key,
         roleKey,
         role: role.role,
         name: fillVariables(role.name, values),
         title,
-        charter: composeRoleCharter({ roleTitle: title, roleCharter: fillVariables(role.charter, values), job: fillVariables(role.job, values) }),
+        charter: initialRoleCharter(role, values, "configured"),
         harness: { kind: base.kind, config: { ...config, ...(model ? { model } : {}), effort: role.effort, ...roleHarnessOf(role, base.kind, fn.codeAccessRoles?.includes(roleKey) ?? false) } },
       };
     }
@@ -1020,7 +1071,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     if (!solution || !role) return;
     // The hire takes the copies of its team. An agent with no team takes no catalog skill.
     const [hired] = await tx.select({ teamId: agentRows.teamId }).from(agentRows).where(and(eq(agentRows.companyId, companyId), eq(agentRows.id, agentId))).limit(1);
-    if (hired?.teamId) await deps.skills.giveRoleSkillsWithin(tx, companyId, hired.teamId, solution, role.key, agentId, installed?.definition.skills);
+    if (hired?.teamId) await deps.skills.giveRoleSkillsWithin(tx, companyId, hired.teamId, solution, role.key, agentId, installed?.definition.skills, prepared.businessFunctionId);
     // The stages of the role that nobody owns yet. A stage the person or the lead gave to somebody stays theirs.
     const steps = solution.steps.filter((step) => step.ownerRole === role.key).map((step) => step.key);
     if (prepared.pipelineId && steps.length > 0) {
@@ -1029,24 +1080,20 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         .set({ ownerAgentId: agentId, updatedAt: new Date() })
         .where(and(eq(pipelineStages.companyId, companyId), eq(pipelineStages.pipelineId, prepared.pipelineId), inArray(pipelineStages.key, steps), isNull(pipelineStages.ownerAgentId)));
     }
-    // The routines the install wrote for this role, found by name, that nobody owns yet.
-    const values = { function_name: prepared.functionName, team_name: prepared.functionName };
-    const names = solution.routines.filter((routine) => routine.ownerRole === role.key).map((routine) => fillVariables(routine.name, values));
-    if (names.length > 0) {
-      await tx
-        .update(routineRows)
-        .set({ agentId, updatedAt: new Date() })
-        .where(and(eq(routineRows.companyId, companyId), eq(routineRows.businessFunctionId, prepared.businessFunctionId), inArray(routineRows.name, names), isNull(routineRows.agentId)));
-    }
+    const assigned = await tx.update(routineRows)
+      .set({ agentId, updatedAt: new Date() })
+      .where(and(eq(routineRows.companyId, companyId), eq(routineRows.businessFunctionId, prepared.businessFunctionId),
+        eq(routineRows.ownerRole, role.key), isNull(routineRows.agentId)))
+      .returning({ id: routineRows.id });
     if (role.toolsDenied.includes("Agent") || role.canHire) {
       const permissions = (await findAgent(tx, companyId, agentId))?.permissions ?? { ...DEFAULT_AGENT_PERMISSIONS };
       await setAgentPermissions(tx, companyId, agentId, { ...permissions, ...withDelegation(permissions, !role.toolsDenied.includes("Agent")) });
     }
-    log.info("a hire took its role from the entry", { companyId, agentId, businessFunctionId: prepared.businessFunctionId, roleKey: role.key, steps: steps.length, routines: names.length });
+    log.info("a hire took its role from the entry", { companyId, agentId, businessFunctionId: prepared.businessFunctionId, roleKey: role.key, steps: steps.length, routines: assigned.length });
   }
 
   async function installDefaultWithin(tx: Executor, companyId: string, key: string, solution: Solution, input: PickInput, actor: RequestActor, prepared: PreparedPick) {
-    const release = shippedPackage(key);
+    const release = defaultPackage(key);
     if (!release) return instantiateWithin(tx, companyId, solution, input, actor, prepared.harness, prepared.known);
     const context = await readPlanContext(tx, { releaseId:key, companyId });
     const plan = planPackage(context, release);
@@ -1083,22 +1130,25 @@ export function createSolutionService(deps: SolutionServiceDeps) {
 
     /** The catalog. One entry in P2. */
     list(): SolutionSummary[] {
+      const represented = new Set<string>();
       const entries = solutionSummaries().map(entry => {
-        const release = shippedPackage(entry.key);
+        const release = defaultPackage(entry.key);
+        if (release) represented.add(release.manifest.id);
         return release ? solutionSummary(compilePackage(release).solution) : entry;
       });
       for (const release of shippedPackages()) {
         if (release.manifest.id === "hindsight/" + release.definition.key && findSolution(release.definition.key)) continue;
-        if (shippedPackage(release.manifest.id)?.digest === release.digest) {
+        if (!represented.has(release.manifest.id) && shippedPackage(release.manifest.id)?.digest === release.digest) {
           entries.push({ ...solutionSummary(compilePackage(release).solution), catalogPackageId: release.manifest.id });
         }
       }
-      return entries;
+      // Keep the general-purpose choice after all publisher-provided entries.
+      return entries.sort((a, b) => Number(a.category === ANY_WORK_CATEGORY) - Number(b.category === ANY_WORK_CATEGORY));
     },
 
     get(key: string): Solution {
       const solution = solutionOr404(key);
-      const release = shippedPackage(key);
+      const release = defaultPackage(key);
       return release ? { ...solution, catalogPackageId:release.manifest.id } : solution;
     },
 
@@ -1108,6 +1158,11 @@ export function createSolutionService(deps: SolutionServiceDeps) {
      */
     async instantiate(organization: string | ((tx:Executor) => Promise<string>), solutionKey: string, input: PickInput, actor: RequestActor): Promise<SolutionInstantiated> {
       const solution = solutionOr404(solutionKey);
+      // A form opened before the catalog switched may have offered only an instructions box.
+      if (solution.startingWork.asksWhatToDo && !input.want?.trim() && input.additionalInstructions?.trim()
+          && shippedPackage(solutionKey)?.definition.startingWork.asksWhatToDo === false) {
+        input = { ...input, want: input.additionalInstructions, additionalInstructions: undefined };
+      }
       // Read before the transaction opens: a probe inside it would hold the company lock while it ran.
       const prepared = await prepare(input);
       let replay = false;
@@ -1146,7 +1201,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     },
 
     async previewPackage(input: PackagePreviewRequest) {
-      return previewPackage(await readPlanContext(db,input),await resolvePackageRelease(db,input.releaseId),input.selection,input.targets);
+      return previewPackage(await readPlanContext(db,input),await resolvePackageRelease(db,installReleaseId(input.releaseId)),input.selection,input.targets);
     },
 
     async applyPackage(request: PackageApplyRequest, actor: RequestActor, companyWithin: (tx: Executor) => Promise<{id:string;created:boolean}>) {
@@ -1166,7 +1221,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
           if (receipt.actorId !== actor.id || receipt.inputDigest !== inputDigest) throw new ConflictError("This request key was used for a different installation");
           return {result:receipt.result};
         }
-        const release = await resolvePackageRelease(tx,choices.releaseId);
+        const release = await resolvePackageRelease(tx,installReleaseId(choices.releaseId));
         const context = await readPlanContext(tx,{...choices,companyId});
         const plan = planPackage({...context,companyId:created ? undefined : companyId},release,choices.selection,choices.targets);
         if (plan.preview.digest !== previewDigest) throw new ConflictError("The installation preview has changed. Refresh the preview.");

@@ -1,0 +1,1 @@
+ALTER TABLE "flywheel"."assets" ADD COLUMN "inspection" jsonb;

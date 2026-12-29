@@ -1,3 +1,4 @@
+import { requestedInteraction, seedApproval } from "../support/decisions";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { ConfirmationPayload } from "@hindsightai/shared";
 import { agentWakeupRequests, newId, requestThreads, supervisorActions, requestThreadSources, taskActivity, taskInteractions, tasks, users } from "@hindsightai/db";
@@ -17,7 +18,7 @@ it("bootstraps independent pending decisions from tasks and interactions, skippi
   const company = await createCompany(ctx);
   const agent = await hireAgent(ctx, company.id, { role: "engineer", name: "Producer" });
   const task = await createTask(ctx, company.id, { title: "Pilot", assignee: { kind: "agent", id: agent.id } });
-  const old = await ctx.services.interactions.requestFromAgent(company.id, agent.id, task.id, null, { title: "Closed approval" });
+  const old = await ctx.services.interactions.requestFromAgent(company.id, agent.id, task.id, null, { title: "Closed approval" }).then(requestedInteraction);
   await ctx.db.update(taskInteractions).set({ status: "accepted", resolvedAt: new Date() }).where(eq(taskInteractions.id, old.id));
   const ask = (title: string) => ctx.services.interactions.ask(company.id, agent.id, task.id, null, {
     kind: "questions", title,
@@ -209,7 +210,7 @@ it("opens one new turn if a task is assigned back to its previous recipient", as
   await ctx.db.transaction(async (tx) => {
     await tx.execute(sql`select now()`);
     expect((await assign(otherUser)).status).toBe(200);
-    expect(await detail()).toMatchObject({ currentAttemptId: null, unread: false });
+    expect(await detail()).toMatchObject({ currentAttemptId: null, unread: false, inactiveTaskNotice: true });
     const other = await ctx.services.mailboxConversations.list({ ...actor, userId: otherUser });
     expect(other.aliases?.[`task:${task.id}`]).toEqual(expect.any(String));
     expect(other.aliases?.[`task:${task.id}`]).not.toBe(threadId);
@@ -242,9 +243,14 @@ it("resumes a review handoff after an acknowledgment and task completion without
   const agent = await hireAgent(ctx, company.id, { role: "engineer", name: "Researcher" });
   const task = await createTask(ctx, company.id, { title: "Review the proposal", assignee: { kind: "agent", id: agent.id } });
   const revisionId = newId();
-  const request = await ctx.services.interactions.requestFromAgent(company.id, agent.id, task.id, null, {
-    title: "Approve the proposal", decisionKey: "proposal", revisionId,
-  }, { draft: { subject: "Review the proposal", body: "Is this acceptable?", deliveryKey: newId() } });
+  const request = await ctx.db.transaction(async tx => {
+    const legacy = await seedApproval(ctx, tx, company.id, task.id, {
+      title: "Approve the proposal", decisionKey: "proposal", revisionId,
+    }, { kind: "agent", id: agent.id });
+    return ctx.services.interactions.publishExistingReviewWithin(tx, company.id, agent.id, legacy, {
+      subject: "Review the proposal", body: "Is this acceptable?", deliveryKey: newId(),
+    }, {});
+  });
   const threadId = request.requestThreadId!;
   const path = `/api/v1/companies/${company.id}/mailbox/conversations/${threadId}`;
   const detail = async () => (await ctx.request("GET", path)).json();

@@ -13,7 +13,7 @@ import type { WorkProductRow } from "../repos/work-products";
 
 interface DeliveryPolicy { policyId: string; definition: EvidenceDefinition; evidenceType: string }
 
-async function resolveScope(db: Executor, companyId: string, teamId: string, planRevisionId: string, policy: DeliveryPolicy): Promise<DeliveryScope | null> {
+async function resolveScope(db: Executor, companyId: string, teamId: string, planRevisionId: string | null, policy: DeliveryPolicy): Promise<DeliveryScope | null> {
   const declaration = policy.definition.delivery;
   if (!declaration && !verifiesAfterHandoff(policy.definition)) return null;
   const operation = declaration?.operation ?? "manual_handoff";
@@ -63,7 +63,7 @@ async function resolveScope(db: Executor, companyId: string, teamId: string, pla
 
 async function latestPolicies(db: Executor, companyId: string, functionId: string, typeId?: string) {
   return db.selectDistinctOn([finalStagePolicies.typeId, finalStagePolicies.stageId], {
-    policyId: finalStagePolicies.id, stageId: finalStagePolicies.stageId, definition: evidenceTypeVersions.definition, evidenceType: evidenceTypes.key,
+    policyId: finalStagePolicies.id, stageId: finalStagePolicies.stageId, typeKey: deliverableTypes.key, definition: evidenceTypeVersions.definition, evidenceType: evidenceTypes.key,
   }).from(finalStagePolicies).innerJoin(deliverableTypes, eq(deliverableTypes.id, finalStagePolicies.typeId))
     .innerJoin(evidenceTypeVersions, eq(evidenceTypeVersions.id, finalStagePolicies.evidenceVersionId))
     .innerJoin(evidenceTypes, eq(evidenceTypes.id, evidenceTypeVersions.evidenceTypeId))
@@ -71,19 +71,50 @@ async function latestPolicies(db: Executor, companyId: string, functionId: strin
     .orderBy(finalStagePolicies.typeId, finalStagePolicies.stageId, desc(finalStagePolicies.version));
 }
 
+export async function ownerHandoffsByStage(db: Executor, fn: typeof businessFunctions.$inferSelect) {
+  const result = new Map<string, string[]>();
+  if (!fn.planAcceptedRevisionId) return result;
+  const manual = new Set(fn.planDeliveryScopes?.filter(scope => scope.planRevisionId === fn.planAcceptedRevisionId &&
+    scope.operation === "manual_handoff" && scope.actor === "owner").map(scope => scope.policyId));
+  if (!manual.size) return result;
+  for (const policy of await latestPolicies(db, fn.companyId, fn.id)) {
+    if (!policy.stageId || !manual.has(policy.policyId)) continue;
+    result.set(policy.stageId, [...(result.get(policy.stageId) ?? []), policy.typeKey]);
+  }
+  return result;
+}
+
 export async function resolvePlanDelivery(db: Executor, fn: typeof businessFunctions.$inferSelect, planRevisionId: string) {
   const scopes = await Promise.all((await latestPolicies(db, fn.companyId, fn.id)).map(policy => resolveScope(db, fn.companyId, fn.teamId, planRevisionId, policy)));
   return scopes.filter((scope): scope is DeliveryScope => !!scope);
 }
 
-export async function deliveryScopeForProduct(db: Executor, work: WorkProductRow): Promise<DeliveryScope | null> {
-  const [fn] = await db.select().from(businessFunctions).where(and(eq(businessFunctions.companyId, work.companyId), eq(businessFunctions.id, work.businessFunctionId))).for("share");
+async function deliveryPolicyForProduct(db: Executor, work: WorkProductRow) {
   let policy = await policyFor(db, work.companyId, work);
   if (!policy) {
     const policies = await latestPolicies(db, work.companyId, work.businessFunctionId, work.typeId);
     if (policies.length === 1) policy = policies[0]!;
   }
+  return policy;
+}
+
+/** Read the accepted handoff for context only. Authorization still resolves the live scope at delivery. */
+export async function hasOwnerHandoff(db: Executor, work: WorkProductRow): Promise<boolean> {
+  const policy = await deliveryPolicyForProduct(db, work);
+  if (!policy) return false;
+  const [plan] = await db.select({ revision: businessFunctions.planAcceptedRevisionId, scopes: businessFunctions.planDeliveryScopes })
+    .from(businessFunctions).where(and(eq(businessFunctions.companyId, work.companyId), eq(businessFunctions.id, work.businessFunctionId)));
+  return !!plan?.revision && !!plan.scopes?.some(scope => scope.planRevisionId === plan.revision &&
+    scope.policyId === policy.policyId && scope.operation === "manual_handoff" && scope.actor === "owner");
+}
+
+export async function deliveryScopeForProduct(db: Executor, work: WorkProductRow): Promise<DeliveryScope | null> {
+  const [fn] = await db.select().from(businessFunctions).where(and(eq(businessFunctions.companyId, work.companyId), eq(businessFunctions.id, work.businessFunctionId))).for("share");
+  const policy = await deliveryPolicyForProduct(db, work);
   if (!policy || !fn) return null;
+  if (fn.optionalPlanning && policy.definition.delivery) {
+    return resolveScope(db, work.companyId, fn.teamId, null, policy);
+  }
   if (policy.definition.delivery && !fn.planAcceptedRevisionId) throw new ConflictError("Accept the delivery plan before authorizing this operation.");
   if (!fn.planAcceptedRevisionId || (!policy.definition.delivery && !fn.planDeliveryScopes?.some(s => s.policyId === policy!.policyId))) return null;
   return resolveScope(db, work.companyId, fn.teamId, fn.planAcceptedRevisionId, policy);
@@ -122,6 +153,7 @@ export async function assertDeliveryMaterial(db: Executor, work: WorkProductRow,
 /** A policy may grant the exact operation accepted with the plan. Changed scope needs a new owner decision. */
 export async function requiresScopedDeliveryReceipt(db: Executor, work: WorkProductRow, scope: DeliveryScope) {
   if (scope.operation === "manual_handoff") return false;
+  if (scope.planRevisionId === null) return true;
   const [row] = await db.select({ definition: evidenceTypeVersions.definition, accepted: businessFunctions.planDeliveryScopes })
     .from(finalStagePolicies).innerJoin(evidenceTypeVersions, eq(evidenceTypeVersions.id, finalStagePolicies.evidenceVersionId))
     .innerJoin(businessFunctions, eq(businessFunctions.id, work.businessFunctionId))

@@ -20,7 +20,7 @@ import { identityResolver } from "../../src/auth/current-user";
 import { defaultSlots } from "../../src/slots/defaults";
 import { loadSlots } from "../../src/slots/loader";
 import type { Slots } from "@hindsightai/shared";
-import type { Config } from "../../src/config";
+import { loadConfig, type Config } from "../../src/config";
 import type { Logger } from "../../src/log";
 import { findOperator } from "../../src/repos/users";
 import type { Runtime } from "../../src/runtime";
@@ -199,43 +199,36 @@ export interface TestContextOptions {
   slotEnv?: Record<string, string>;
 }
 
-export async function createTestContext(configOverrides: Partial<Config> = {}, options: TestContextOptions = {}): Promise<TestContext> {
+type TestConfig = Omit<Partial<Config>, "singleOwner">;
+
+export function createTestContext(overrides: TestConfig = {}, options: TestContextOptions = {}) {
+  return buildTestContext(overrides, options);
+}
+
+/** Only for tests of installations that still use plan-first onboarding. */
+export function createLegacyWorkflowContext(overrides: TestConfig = {}, options: TestContextOptions = {}) {
+  return buildTestContext({ ...overrides, singleOwner: false }, options);
+}
+
+async function buildTestContext(configOverrides: Partial<Config>, options: TestContextOptions): Promise<TestContext> {
   const t = await createTestDatabase(
     options.databaseSuffix === undefined ? {} : { suffix: options.databaseSuffix, ...(options.freshDatabase ? { fresh: true } : {}) },
   );
   const config: Config = {
+    // Use the production parser with an isolated environment. Stub external I/O and drive the clock manually.
+    ...loadConfig({
+      FLYWHEEL_DATABASE_URL: "postgresql://unused",
+      FLYWHEEL_HINDSIGHT_URL: "http://hs.test",
+      FLYWHEEL_HINDSIGHT_MODE: "fake",
+      FLYWHEEL_LOG_LEVEL: "error",
+      FLYWHEEL_RUNTIME: "off",
+      FLYWHEEL_FAKE_ADAPTER: "1",
+      FLYWHEEL_PUBLIC_URL: "http://flywheel.test",
+      FLYWHEEL_WEB_URL: "http://web.flywheel.test",
+      FLYWHEEL_DECIDE_URL: "http://decide.test",
+    }),
     serverPort: 0,
-    serverHost: "127.0.0.1",
-    databaseUrl: "postgresql://unused",
-    hindsightUrl: "http://hs.test",
-    hindsightApiKey: undefined,
-    accessToken: undefined,
-    hindsightMode: "fake",
-    // A key is configured, so secret writes work; it is this suite's own, never an instance's.
     secretsKey: "b".repeat(64),
-    logLevel: "error",
-    runLogMaxBytes: 8_388_608,
-    runtime: "off",
-    runtimeTickMs: 30_000,
-    fakeAdapter: true,
-    // The in-process stub connector belongs to the Playwright flow; a server test hands in its own `deps.mcp`.
-    stubMcp: false,
-    chromiumNoSandbox: false,
-    publicUrl: "http://flywheel.test",
-    webUrl: "http://web.flywheel.test",
-    agentMcpBin: undefined,
-    instanceDir: undefined,
-    secretsKeyFile: undefined,
-    browserRelayUrl: undefined,
-    browserRelayToken: undefined,
-    version: "development",
-    releaseFile: undefined,
-    releaseNotesFile: undefined,
-    // The decision model answers from the fake's map. `sortNotesOntoTheirTask` gives the map its answer for D1.
-    decideUrl: "http://decide.test",
-    decideApiKey: undefined,
-    decideMode: "fake",
-    decideThresholdsFile: undefined,
     ...configOverrides,
     agentApiUrl: configOverrides?.agentApiUrl ?? configOverrides?.publicUrl ?? "http://flywheel.test",
   };

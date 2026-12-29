@@ -216,7 +216,7 @@ describe("Streamable HTTP custom setup", () => {
     const agent = await hireAgent(actual, org, { role: "researcher", name: "Bank researcher " + protocol });
     const trust = await actual.request("PATCH", `/api/v1/companies/${org}/agents/${agent.id}/trust`, { extraClaims: ["tools:read", "tools:use"] });
     expect(trust.status).toBe(200);
-    const task = await createTask(actual, org, { title: "Look up prior decisions", assigneeKind: "agent", assigneeId: agent.id });
+    const task = await createTask(actual, org, { title: "Look up prior decisions", assignee: {kind:"agent",id:agent.id} });
     const run = await startRun(actual, org, agent.id, task.id);
     const [entry] = await actual.services.toolConnections.listCatalog(org, connectionId);
     const research = await actual.request("POST", `/api/v1/agents/me/tools/${entry!.name}/call`, { arguments: { query: "What decisions did we make?" } }, boundAgent(agent.apiKey.token, run.id));

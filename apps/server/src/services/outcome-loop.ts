@@ -1,7 +1,9 @@
-import { functionDefinition } from "../repos/function-definition";
+import { authorizeMutation } from "../auth/run-authority";
+import { PLAN_ROUTINE_KEY } from "./kept-routines";
+import { improvesWhenHigher } from "./measure-value";
 import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, max, notInArray, or } from "drizzle-orm";
 import { businessFunctions, deliverableTypes, facts, goals, measures, northStarDays, routineRuns, routines, runs, tasks, workProducts, type Database, type Executor } from "@hindsightai/db";
-import { betterOf, pacingOf, type Goal, type GoalStatus, type PacingSettings, type PlanNeeds, type TaskStatus } from "@hindsightai/shared";
+import { pacingOf, type Goal, type GoalStatus, type PacingSettings, type PlanNeeds, type TaskStatus } from "@hindsightai/shared";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction, findFunctionForUpdate, type BusinessFunctionRow } from "../repos/business-functions";
@@ -52,8 +54,6 @@ export type PlanReason =
   | { kind: "goal-ended"; goalId: string; status: "declined" | "dropped"; tasks: number; inBacklog?: true }
   | { kind: "more-results"; goalId: null; count: number };
 
-/** The key of the routine "Plan the schedule" that the server keeps for each business function. */
-export const PLAN_ROUTINE_KEY = "plan-the-schedule";
 /** The refusal of `read_plan_needs` for an agent that may not read the reasons. */
 export const ONLY_THE_PLANNER = "Only the lead, or the agent of Plan the schedule, reads why the team needs a plan.";
 
@@ -221,7 +221,8 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
    * open, no other opens, and each check writes the facts of now on the open one. Answers true when a review opened.
    */
   async function reviewStrategy(tx: Executor, companyId: string, fn: BusinessFunctionRow, leadId: string, now: Date): Promise<boolean> {
-    if (fn.status !== "running" || !fn.planAcceptedAt) return false;
+    const start = fn.optionalPlanning ? fn.createdAt : fn.planAcceptedAt;
+    if (fn.status !== "running" || !start) return false;
     const northStar = await activeNorthStarOf(tx, companyId, fn.id);
     if (!northStar) return false;
     const [latest, earlier] = await tx
@@ -233,14 +234,14 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
     const open = latest && !CLOSED.includes(latest.status) ? latest : null;
     // The facts of an open review start at the review before it.
     const last = open ? earlier : latest;
-    const since = last?.createdAt ?? fn.planAcceptedAt;
+    const since = last?.createdAt ?? start;
     const ended = await tx
       .select({ id: goals.id, status: goals.status })
       .from(goals)
       .where(and(eq(goals.companyId, companyId), eq(goals.businessFunctionId, fn.id), inArray(goals.status, ["met", "missed"]), gt(goals.updatedAt, since)))
       .orderBy(goals.updatedAt, goals.id);
     const [day] = await tx.select({ trend: northStarDays.trend }).from(northStarDays).where(eq(northStarDays.northStarId, northStar.id)).orderBy(desc(northStarDays.day)).limit(1);
-    const noMove = metDidNotMove(betterOf(await functionDefinition(tx, fn.id, fn.solutionKey), northStar.measureKey) === "higher", ended, day?.trend ?? null);
+    const noMove = metDidNotMove(await improvesWhenHigher(tx, companyId, fn.id, northStar.measureKey), ended, day?.trend ?? null);
     const settings = pacingOf(fn.pacing, (await findCompanyById(tx, companyId))?.pacing);
     if (!open && !noMove && !ended.some((goal) => goal.status === "missed") && !reviewIsDue(since, now, settings)) return false;
 
@@ -253,7 +254,7 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
     const work = await tx.select({ id: workProducts.id, title: workProducts.title, sentOutAt: workProducts.sentOutAt }).from(workProducts).where(sentOut).orderBy(desc(workProducts.sentOutAt), desc(workProducts.id)).limit(WORK_IN_A_REVIEW);
     const more = work.length === WORK_IN_A_REVIEW ? ((await tx.select({ n: count() }).from(workProducts).where(sentOut))[0]?.n ?? 0) - work.length : 0;
     const facts: Fact[] = [
-      ["Last review", last ? dayIn(zone, last.createdAt) : `none yet. The plan was accepted on ${dayIn(zone, fn.planAcceptedAt)}.`],
+      ["Last review", last ? dayIn(zone, last.createdAt) : `none yet. ${fn.optionalPlanning ? "Work began" : "The plan was accepted"} on ${dayIn(zone, start)}.`],
       ["North star", JSON.stringify(northStar.statement)],
       [
         "Numbers of the north star",
@@ -458,7 +459,7 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
      * go on. Answers how many reviews it opened.
      */
     async reviewStrategies(now: Date): Promise<number> {
-      const candidates = await db.select({ id: businessFunctions.id, companyId: businessFunctions.companyId }).from(businessFunctions).where(and(eq(businessFunctions.status, "running"), isNotNull(businessFunctions.planAcceptedAt)));
+      const candidates = await db.select({ id: businessFunctions.id, companyId: businessFunctions.companyId }).from(businessFunctions).where(and(eq(businessFunctions.status, "running"), or(eq(businessFunctions.optionalPlanning, true), isNotNull(businessFunctions.planAcceptedAt))));
       let opened = 0;
       for (const candidate of candidates) {
         try {
@@ -483,6 +484,7 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
     async holdPlan(companyId: string, agentId: string, goalId: string, reason: string): Promise<Goal> {
       const now = clock();
       const held = await db.transaction(async (tx) => {
+        await authorizeMutation(tx, { kind: "agent", id: agentId }, { companyId, standing: true });
         const found = await findGoal(tx, companyId, goalId);
         if (!found) throw new NotFoundError("Goal not found", { goalId });
         await requireOnTeam(tx, companyId, found.businessFunctionId, agentId, () => new ForbiddenError(NOT_YOUR_TEAM, { businessFunctionId: found.businessFunctionId, agentId }));

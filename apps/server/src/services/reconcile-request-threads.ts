@@ -1,8 +1,9 @@
+import { deliverableTitleSql } from "../repos/work-product-reads";
 import {
   workProducts, accessRequests, agentWakeupRequests, browserIdentities, budgetIncidents, companySecretProposals, documents, rules,
   taskActivity, taskComments, taskInteractions, tasks, requestThreadMessages, requestThreads, requestThreadSources, newId, type Database, type Executor, type Tx,
 } from "@hindsightai/db";
-import { can, type ApprovePayload, type InboxDecision, type MailboxRow } from "@hindsightai/shared";
+import { can, ApprovePayload, type InboxDecision, type MailboxRow } from "@hindsightai/shared";
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { retryOnLockConflict } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
@@ -21,7 +22,7 @@ import { findTask, toTask, toTaskSummary } from "../repos/tasks";
 import { inboxReason } from "./inbox";
 import type { InteractionService } from "./interactions";
 import type { createMailboxService } from "./mailbox";
-import { publishSystemRequest, republishSystemNotice, requestNotice } from "./request-thread-notices";
+import { planNotice, connectionExplanation, publishSystemRequest, republishSystemNotice, requestNotice } from "./request-thread-notices";
 import { resolveRequestOwner } from "./request-thread-authorship";
 import { isRuleNoticeLive } from "./rule-holds";
 import type { WakeService } from "./wakes";
@@ -53,6 +54,7 @@ async function liveSystemSource(tx: Tx, actor: RequestThreadActor, row: MailboxR
     const [rule] = await tx.select().from(rules).where(and(eq(rules.companyId, companyId), eq(rules.id, source.rule.id))).for("update");
     return !!rule && await isRuleNoticeLive(tx, rule);
   }
+  if (source.kind === "publication") return false; // Derived from work outcomes, never a request to author.
   const decision = source.decision;
   switch (decision.kind) {
     case "access_request":
@@ -130,7 +132,7 @@ export function createRequestThreadReconciler(deps: {
       const revision = revisionId && await currentDeliverableRevisionOfTask(tx, companyId, effect.taskId, { lock: true });
       if (owner && revision && revision.revisionId === revisionId) {
         const notice = requestNotice(row);
-        const [product] = await tx.select({ title: workProducts.title }).from(workProducts)
+        const [product] = await tx.select({ title: deliverableTitleSql() }).from(workProducts)
           .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, revision.workProductId)));
         const subject = product?.title ? `Review ${product.title}` : "Review this version";
         await deps.interactions.publishExistingReviewWithin(tx, companyId, owner.id, interaction, {
@@ -192,9 +194,15 @@ export function createRequestThreadReconciler(deps: {
       const row = accessRow(legacy);
       const alias = row !== legacy ? legacy.key : null;
       const decision = row.source.kind === "decision" ? row.source.decision : null;
+      // The notice already carries the proposal for history and notifications. Only skip
+      // authorship when the Inbox can render the structured decision itself.
+      const proposal = decision?.kind === "question" && decision.interaction.kind === "approve"
+        ? ApprovePayload.safeParse(decision.interaction.payload).data : null;
+      const structuredGoal = (proposal?.effect?.kind === "change_north_star" && proposal.subject?.kind === "north_star") ||
+        (proposal?.effect?.kind === "set_goal" && !!proposal.detail?.trim());
       const authoring = row.source.kind === "task" || row.source.kind === "rule" ||
         decision?.kind === "access_request" || decision?.kind === "promotion" || decision?.kind === "secret_proposal" ||
-        (decision?.kind === "question" && (!!decision.interaction.requestedByAgentId || decision.interaction.payload.setup === true));
+        (decision?.kind === "question" && !structuredGoal && !(proposal && planNotice(proposal)) && !connectionExplanation(decision.interaction.payload) && (!!decision.interaction.requestedByAgentId || decision.interaction.payload.setup === true));
       const source = requestNotice(row).source;
       const authoringKey = authoring && !notificationSince ? `${source.kind}:${source.id}` : null;
       const taskId = assignedTask(row);

@@ -1,13 +1,13 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
-import { finalStagePolicies, evidenceTypes, evidenceTypeVersions, accessRequests, agentSkills, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, skills, taskInteractions, tasks, teams, users, workProducts } from "@hindsightai/db";
+import { inboxSubjects, taskComments, newId, workProductLookbacks, finalStagePolicies, evidenceTypes, evidenceTypeVersions, accessRequests, agentSkills, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, skills, taskInteractions, tasks, teams, users, workProducts } from "@hindsightai/db";
 import { ORDER_TO_CASH, ORGANIZATION_DEFAULT_RULES, ORGANIZATION_GUARDRAILS, RUN_A_YOUTUBE_CHANNEL, STANDARD_GUARDRAILS, Solution, WATCH_COMPETITORS, findSolution, pacingOf, teamSizeOf, type SolutionInstantiate, type SolutionInstantiated } from "@hindsightai/shared";
 import {createMailThreads} from "../../src/services/mail-threads";
 import {createMailFeedback} from "../../src/services/mail-feedback";
 import { listCommentsForTask } from "../../src/repos/task-comments";
 import { expectFactLines } from "../support/fact-lines";
-import { FIRST_TASK, createCompany } from "../support/fixtures";
+import { FIRST_TASK, boundAgent, finishRun, startRun, createCompany, createTask, hireAgent } from "../support/fixtures";
 import { skillOfTask } from "../../src/repos/function-of-task";
-import { createTestContext, silentLog, type TestContext } from "../support/harness";
+import { createTestContext, createLegacyWorkflowContext, silentLog, type TestContext } from "../support/harness";
 import { confirmNorthStar, openThePlan, pilotApproved } from "../support/open-the-plan";
 import { answerSetupRequest, isConnectRequest, settleSetup, setupRequestsOf } from "../support/setup-requests";
 import { instantOf } from "../../src/services/routine-schedule";
@@ -22,7 +22,8 @@ beforeAll(async () => {
   // Its own database: one pick is a single transaction of some forty statements, and it holds the company
   // row lock across every one of them. A suite sharing the database would stall on its own `reset()`
   // truncate while that lock is held, and the failure reads as an unrelated timeout.
-  ctx = await createTestContext({}, { databaseSuffix: "solutions" });
+  // Legacy fixture for plan-first catalog contracts and provisioning.
+  ctx = await createLegacyWorkflowContext({}, { databaseSuffix: "solutions" });
 }, 120_000);
 beforeEach(async () => {
   await ctx.reset();
@@ -503,7 +504,7 @@ describe("picking a solution", () => {
 
   it("fills the holes in the charter, and the charter ends after what the role owns", async () => {
     const [producer] = await ctx.db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.name, "Producer")));
-    expect(producer?.charter).toContain("You are the Producer of the Media Network team.");
+    expect(producer?.charter).toContain("You are the Producer for Marketing team.");
     // The charter points at the document that holds what the boss chose and each answer.
     expect(producer?.charter).toContain('"What the boss told the team" says what the boss chose and holds each answer the boss gave.');
     expect(producer?.charter.split("\n").filter((line) => line.startsWith("## "))).toEqual(["## What you own"]);
@@ -1272,8 +1273,9 @@ describe("the team starts working", () => {
   });
 
   it("writes each answer into the answers document, under the question it answers, and closes its task", () => withEntry(SEO_HELD, async () => {
-    // The job that holds the start is a setup task.
-    const seo = await ctx.services.solutions.instantiate(companyId, "automate-seo-strategy", { name: "", variables: {} }, { kind: "user", id: operatorId });
+    // The synthetic legacy entry has a different skill source from the installed channel.
+    // Give it a separate team so this test reaches the setup question.
+    const seo = await ctx.services.solutions.instantiate(companyId, "automate-seo-strategy", { name: "", variables: {}, team: { kind: "new", name: "Editorial" } }, { kind: "user", id: operatorId });
     const owed = await setupRequestsOf(ctx, companyId, seo.businessFunctionId);
     const question = owed.find(({ task }) => task.title === HOLDING_JOB.title)!;
     await answerSetupRequest(ctx, companyId, question.request, "https://example.com");
@@ -1680,8 +1682,12 @@ describe("the team a pick goes into", () => {
 
   it("puts the function in the existing team the boss picked", async () => {
     const sales = await install("book-qualified-meetings");
-    const made = await install("automate-seo-strategy", { team: { kind: "existing", teamId: sales.teamId } });
+    const made = await install("automate-seo-strategy", {
+      team: { kind: "existing", teamId: sales.teamId }, variables: { team_name: "Ignored" },
+    });
     expect(made.teamId).toBe(sales.teamId);
+    const [lead] = await ctx.db.select().from(agents).where(eq(agents.id, (await fnOf(made.businessFunctionId)).leadAgentId!));
+    expect(lead!.charter).toContain("Editor for Sales team.");
   });
 
   it("makes the entry's lead the lead of an existing team that has no lead, and keeps its members", async () => {
@@ -1701,6 +1707,34 @@ describe("the team a pick goes into", () => {
     const before = await counts();
     await expect(install("automate-seo-strategy", { team: { kind: "existing", teamId: theirs.teamId } })).rejects.toMatchObject({ details: { field: "team" } });
     expect(await counts()).toEqual(before);
+  });
+
+  it("uses the requested custom name and its collision suffix in the lead charter", async () => {
+    const input = { name: "Maintain beds", want: "Plan planting.", variables: { team_name: " Gardening " } };
+    for (const name of ["Gardening", "Gardening 2"]) {
+      const made = await install("start-from-nothing", input);
+      const team = await teamOf(made.teamId);
+      expect(team.name).toBe(name);
+      expect(team.slug).toBe(name.toLowerCase().replace(" ", "-"));
+      const [lead] = await ctx.db.select().from(agents).where(eq(agents.id, team.leadAgentId!));
+      expect(lead!.charter).toContain(`You lead ${name}.`);
+      const messages = await listCommentsForTask(ctx.db, companyId, made.introductionTaskId!);
+      const [subject] = await ctx.db.select().from(tasks).where(eq(tasks.id, made.introductionTaskId!));
+      expect(subject!.title).toBe(`Getting started with ${name}`);
+      expect(messages[0]?.body).toContain(input.want);
+    }
+  });
+
+  it("uses the chosen team for both the lead and subsequent catalog hires", async () => {
+    const made = await install("automate-seo-strategy", {
+      name: "Search", variables: { team_name: "Ignored" }, team: { kind: "new", name: "Growth team" },
+    });
+    const team = await teamOf(made.teamId);
+    const [lead] = await ctx.db.select().from(agents).where(eq(agents.id, team.leadAgentId!));
+    expect(lead!.charter).toContain("Editor for Growth team.");
+    const writer = await ctx.services.solutions.roleHires.prepare(companyId, lead!.id, "writer");
+    expect(writer.charter).toContain("Writer for Growth team.");
+    expect(writer.businessFunctionId).toBe(made.businessFunctionId);
   });
 
   it("makes a new team for each Build your own", async () => {
@@ -1853,13 +1887,81 @@ describe("code access a catalog role declares", () => {
   });
 });
 
+it("welcomes a custom team with the actual assignment before the lead starts", async () => {
+  const want = "Create and maintain competitive sales battlecards for Hindsight, the agent memory product from Vectorize, against Mem0, Zep and Letta. Help our sales team answer buyer questions with current, verifiable evidence.";
+  const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", {
+    name: "", team: { kind: "new", name: "Competitive intelligence" }, variables: {}, want,
+    additionalInstructions: "Keep the work internal. Use public research. Do not contact anyone or publish externally.",
+  }, { kind: "user", id: operatorId });
+  const messages = await listCommentsForTask(ctx.db, companyId, made.introductionTaskId!);
+  expect(messages).toHaveLength(1);
+  const intro = messages[0]!.body;
+  const [subject] = await ctx.db.select().from(tasks).where(eq(tasks.id, made.introductionTaskId!));
+  expect(subject!.title).toContain("Competitive intelligence");
+  expect(intro).not.toContain("Competitive intelligence");
+  expect(intro).toContain("competitive sales battlecards for Hindsight");
+  expect(intro).toContain("Mem0, Zep and Letta");
+  expect(intro).not.toContain("New team");
+  expect(intro).not.toContain("Keep the work internal");
+  expect(intro).toContain("plan");
+});
+
+it("keeps a long multi-line assignment brief and treats its Markdown as text", async () => {
+  const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", {
+    name: "", variables: {}, team: { kind: "new", name: "Operations" },
+    want: "  Review the purchase orders\n![image](https://example.org/img) " + "pending review ".repeat(90),
+  }, { kind: "user", id: operatorId });
+  const [message] = await listCommentsForTask(ctx.db, companyId, made.introductionTaskId!);
+  expect(message!.body).toContain("Review the purchase orders");
+  expect(message!.body).not.toContain("![image](");
+  expect(message!.body.length).toBeLessThan(700);
+  expect(message!.body).not.toContain("[agent profile]");
+});
+
+it("omits the temporary team name from the introduction when no name was chosen", async () => {
+  const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", {
+    name: "", variables: {}, want: "Review customer feedback every Friday.",
+  }, { kind: "user", id: operatorId });
+  const [subject] = await ctx.db.select().from(tasks).where(eq(tasks.id, made.introductionTaskId!));
+  const [message] = await listCommentsForTask(ctx.db, companyId, made.introductionTaskId!);
+  expect(subject!.title).toBe("Getting started");
+  expect(message!.body).not.toContain("New team");
+  expect(message!.body).toContain("Review customer feedback every Friday.");
+});
+
+it.each([
+  ["watch-competitors", "Generate competitive battlecards for the Hindsight sales team to help them win competitive deals against mem0, zep, and letta."],
+  ["run-a-youtube-channel", "Help first-time gardeners grow vegetables on a balcony."],
+])("uses the submitted brief in the %s welcome and Inbox preview when the form sends an empty want", async (key, additionalInstructions) => {
+  const made = await ctx.services.solutions.instantiate(companyId, key, {
+    name: "", variables: {}, want: "", answers: {}, additionalInstructions,
+  }, { kind: "user", id: operatorId });
+  const base = `/api/v1/companies/${companyId}/mailbox/threads`;
+  const page = await (await ctx.request("GET", base)).json();
+  const intro = page.items.find((item: { id: string }) => item.id === made.introductionTaskId);
+  expect(intro.preview.indexOf(additionalInstructions.slice(0, 40))).toBeLessThan(30);
+  expect(intro.preview).toContain(additionalInstructions.slice(0, 40));
+  const thread = await (await ctx.request("GET", base + "/" + made.introductionTaskId)).json();
+  expect(thread.items).toHaveLength(1);
+  expect(thread.items[0].body).toContain(additionalInstructions);
+  expect(thread.items[0].body).toContain("plan");
+});
+
+it("uses the catalog function when the user did not provide an assignment", async () => {
+  const made = await pick();
+  const [message] = await listCommentsForTask(ctx.db, companyId, made.introductionTaskId!);
+  expect(message!.body).toContain("your YouTube channel");
+});
+
 it("introduces the lead in a replyable inbox subject before any run", async () => {
   const made = await pick();
   expect(made.introductionTaskId).toBeTruthy();
   const messages = await listCommentsForTask(ctx.db, companyId, made.introductionTaskId!);
-  expect(messages[0]?.body).toContain("Hi boss, I’m your team lead");
+  expect(messages[0]?.body).toContain("You don’t need to reply now");
+  expect(messages[0]?.body).not.toContain("Hi boss");
+  expect(messages[0]?.body).toContain("inbox");
   expect(messages[0]?.authorKind).toBe("agent");
-  expect(messages[0]?.body).toContain(`[agent profile](/c/${made.organizationSlug}/agents/${messages[0]?.authorId})`);
+  expect(messages[0]?.body).not.toContain(`[agent profile](/c/${made.organizationSlug}/agents/${messages[0]?.authorId})`);
 });
 
 it("keeps subjects separate and delivers a retried boss reply only once", async () => {
@@ -1945,4 +2047,324 @@ it("returns the original catalog introduction after a retried start", async () =
   const [first, second] = await Promise.all([start(), start()]);
   expect(second).toEqual(first);
   expect(await listCommentsForTask(ctx.db, companyId, first.introductionTaskId!)).toHaveLength(1);
+});
+
+it("checks single-owner eligibility by declarations, including the number of lead instances", async () => {
+  const { supportsAssignmentDelivery } = await import("../../src/services/single-owner");
+  const blank = findSolution("start-from-nothing")!;
+  const custom = { ...blank, key: "internal-brief" };
+  expect(supportsAssignmentDelivery(custom)).toBe(true);
+  const lead = custom.roles[0]!;
+  expect(supportsAssignmentDelivery({ ...custom, roles: [{ ...lead, count: 2, models: [...lead.models, ...lead.models] }] })).toBe(false);
+});
+
+it("saves separate inbox results on the team without dispatching more production tasks", async () => {
+  const { mkdir, writeFile, realpath, rm, symlink, mkdtemp } = await import("node:fs/promises");
+  const { agentWorkDir } = await import("../../src/runtime/workdir");
+  const root = await mkdtemp((await import("node:os")).tmpdir() + "/inbox-results-");
+  const instanceDir = root + "/alias";
+  await mkdir(root + "/actual");
+  await symlink(root + "/actual", instanceDir);
+  const lab = await createTestContext({ instanceDir }, { databaseSuffix: "inboxresults" });
+  try {
+    const company = await createCompany(lab);
+    const made = await lab.services.solutions.instantiate(
+      company.id,
+      "start-from-nothing",
+      {
+        want: "Prepare a field kit for new technicians.",
+        name: "Field onboarding",
+        variables: {},
+      },
+      { kind: "user", id: lab.operator.id },
+    );
+    const agentId = made.agentIds[0]!;
+    const { id: taskId } = await lab.services.mail.compose(company.id, lab.operator.id, {
+      agentId,
+      subject: "Extra references",
+      body: "Save a checklist and a printable map.",
+      deliveryKey: newId(),
+    });
+    const [mail] = await lab.db.select().from(tasks).where(eq(tasks.id, taskId));
+    const [initial] = await lab.db.select().from(tasks).where(eq(tasks.id, made.taskIds[0]!));
+    expect.soft(mail!.issuingNamespaceId).toBe(initial!.issuingNamespaceId);
+    expect(mail!.workProductId).toBeNull();
+    const key = await lab.services.keys.issueForAgent(company.id, agentId, "test", "standing");
+    const headers = boundAgent(key.token, (await startRun(lab, company.id, agentId, taskId)).id);
+    const extra = {
+      additionalResult: true,
+      title: "Safety checklist",
+      body: "Bring boots.",
+      note: "Ready",
+      operationId: newId(),
+      baseRevisionId: null,
+    };
+    const write = () => lab.request("PUT", "/api/v1/agents/me/deliverable", extra, headers);
+    const response = await write();
+    expect.soft(response.status, await response.clone().text()).toBe(200);
+    const created = await lab.request(
+      "POST",
+      "/api/v1/agents/me/work-products",
+      {
+        functionId: made.businessFunctionId,
+        title: "Site map",
+        fields: {},
+      },
+      headers,
+    );
+    expect(created.status, await created.clone().text()).toBe(201);
+    const workProductId = (await created.json()).id;
+    const other = await lab.services.mail.compose(company.id, lab.operator.id, {
+      agentId, subject: "Other thread", body: "Prepare a separate checklist.", deliveryKey: newId(),
+    });
+    const outsider = boundAgent(key.token, (await startRun(lab, company.id, agentId, other.id)).id);
+    const path = "/api/v1/agents/me/deliverable?workProductId=" + (await response.json()).workProductId;
+    expect((await lab.request("GET", path, undefined, headers)).status).toBe(200);
+    expect.soft((await lab.request("GET", path, undefined, outsider)).status).toBe(404);
+    const productPath = "/api/v1/agents/me/work-products/" + workProductId;
+    expect.soft((await lab.request("GET", productPath, undefined, outsider)).status).toBe(404);
+    expect.soft((await lab.request("PATCH", productPath, { title: "Wrong thread" }, outsider)).status).toBe(404);
+    const foreignWrite = await lab.request("PUT", "/api/v1/agents/me/deliverable",
+      { workProductId, body: "Wrong thread", note: "Draft", operationId: newId(), baseRevisionId: null }, outsider);
+    expect(foreignWrite.status).toBe(404);
+    const dir = agentWorkDir({ instanceDir, companyId: company.id, taskId });
+    await mkdir(dir, { recursive: true });
+    try {
+      await writeFile(dir + "/map.html", "<!doctype html><h1>Site map</h1>");
+      const upload = await lab.request(
+        "POST",
+        "/api/v1/agents/me/artifacts",
+        {
+          title: "Site map",
+          workProductId,
+          deliverable: true,
+          path: await realpath(dir + "/map.html"),
+          baseRevisionId: null,
+          operationId: newId(),
+          text: "Printable site map",
+        },
+        headers,
+      );
+      expect(upload.status, await upload.clone().text()).toBe(201);
+      const { asset } = await upload.json();
+      const download = await lab.app.request("/api/v1/assets/" + asset.id + "/content");
+      expect(download.headers.get("content-disposition")).toContain("attachment");
+      expect(await download.text()).toBe("<!doctype html><h1>Site map</h1>");
+      expect(asset).toMatchObject({ filename: "map.html", contentType: "application/octet-stream" });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+    expect((await write()).status).toBe(200);
+    const results = await lab.db.select().from(workProducts).where(eq(workProducts.createdByTaskId, taskId));
+    expect(results).toHaveLength(2);
+    const library = await lab.services.workProducts.list(company.id, { library: true, functionId: made.businessFunctionId, limit: 20 });
+    expect(library.items.map((item) => item.id).sort()).toEqual(results.map((r) => r.id).sort());
+    for (const result of results) {
+      expect(await lab.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.workProductId, result.id))).toMatchObject([
+        { terminalOutcome: "completed" },
+      ]);
+    }
+    for (const result of results)
+      expect(result).toMatchObject({ closedAt: expect.any(Date), approvedRevisionId: expect.any(String), sentOutAt: null });
+    expect(
+      (await lab.db.select().from(tasks).where(eq(tasks.companyId, company.id))).filter(
+        (t) => results.some((w) => w.id === t.workProductId) && t.workProductStageId,
+      ),
+    ).toHaveLength(0);
+  } finally {
+    await lab.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("a specialist saves independent results on a delegated task and completion pins the revisions", async () => {
+  const lab = await createTestContext({}, { databaseSuffix: "delegatedresults" });
+  try {
+    const company = await createCompany(lab);
+    const actor = { kind: "user" as const, id: lab.operator.id };
+    const made = await lab.services.solutions.instantiate(company.id, "start-from-nothing",
+      { want: "Prepare a field kit for new technicians.", name: "Field onboarding", variables: {} }, actor);
+    const author = await hireAgent(lab, company.id, { name: "Technician", title: "Technician", teamId: made.teamId });
+    await lab.db.update(agents).set({ teamId: made.teamId }).where(eq(agents.id, author.id));
+    const job = await createTask(lab, company.id, { title: "Field kit", status: "in_progress", resultAudience: "recipient",
+      parentTaskId: made.taskIds[0], businessFunctionId: made.businessFunctionId, assignee: { kind: "agent", id: author.id } });
+    const reassign = (id: string) => lab.services.tasks.patch(company.id, job.id, { assignee: { kind: "agent", id } }, actor);
+    await reassign(made.agentIds[0]!);
+    await reassign(author.id);
+    const headers = boundAgent(author.apiKey.token, (await startRun(lab, company.id, author.id, job.id)).id);
+    const search = () => lab.request("POST", "/api/v1/agents/me/similar-work", { description: "field safety training" }, headers);
+    expect((await search()).status).toBe(403);
+    await lab.db.update(tasks).set({ createdByKind: "agent", createdById: made.agentIds[0]! }).where(eq(tasks.id, job.id));
+    const matches = await search();
+    expect(matches.status, await matches.clone().text()).toBe(200);
+    const read = () => lab.db.select().from(workProducts).where(eq(workProducts.createdByTaskId, job.id));
+    for (const title of ["Site map", "Safety checklist"]) {
+      const input = { additionalResult: true, title, body: "Check the gate.", note: "Draft", operationId: newId(), baseRevisionId: null };
+      const write = () => lab.request("PUT", "/api/v1/agents/me/deliverable", input, headers);
+      const result = await write();
+      expect(result.status, await result.clone().text()).toBe(200);
+      expect((await write()).status).toBe(200);
+      const implicit = await lab.request("GET", "/api/v1/agents/me/deliverable", undefined, headers);
+      const results = await read();
+      if (results.length === 1) {
+        expect(implicit.status).toBe(200);
+        expect(await implicit.json()).toMatchObject({ workProductId: results[0]!.id, producerTaskId: job.id });
+      } else {
+        expect(implicit.status).toBe(400);
+      }
+    }
+    expect(await read()).toHaveLength(2);
+    expect((await read()).every(x => !x.closedAt)).toBe(true);
+    const memory = (id: string) => lab.request("GET", "/api/v1/agents/me/similar-work/" + id + "/context", undefined, headers);
+    const own = await memory((await read())[0]!.id);
+    expect(own.status, await own.clone().text()).toBe(200);
+    expect((await memory(newId())).status).toBe(403);
+    const { readDashboardLifecycle } = await import("../../src/services/function-dashboard");
+    await lab.db.update(tasks).set({ status: "blocked", blockedReasonCode: "dependency" }).where(eq(tasks.id, made.taskIds[0]!));
+    const dashboard = () => readDashboardLifecycle(lab.db, company.id, made.businessFunctionId);
+    expect((await dashboard()).delivery).toMatchObject({ phase: "working", outputs: [
+      { title: "Site map" }, { title: "Safety checklist" },
+    ] });
+    const board = await lab.services.workProducts.list(company.id, { functionId: made.businessFunctionId, limit: 20 });
+    expect(board.items.map(item => item.workingNow?.agent.id)).toEqual([author.id, author.id]);
+    await lab.db.update(tasks).set({ blockedReasonCode: "deferred" }).where(eq(tasks.id, made.taskIds[0]!));
+    expect((await dashboard()).delivery?.phase).toBe("blocked");
+    await lab.services.tasks.patch(company.id, job.id, { status: "done" }, actor);
+    const saved = await read();
+    expect(saved.every(x => x.closedAt && !x.sentOutAt && x.approvedRevisionId)).toBe(true);
+    expect(saved.every(x => !x.firstDeliveredAt)).toBe(true);
+    expect(await lab.db.select().from(workProductLookbacks).where(inArray(workProductLookbacks.workProductId, saved.map(x => x.id)))).toHaveLength(0);
+    expect((await lab.services.workProducts.list(company.id, { library: true, limit: 10 })).items).toHaveLength(0);
+    const lead = made.agentIds[0]!, parentId = made.taskIds[0]!;
+    const leadKey = await lab.services.keys.issueForAgent(company.id, lead, "test", "standing");
+    await lab.db.update(tasks).set({status:"in_progress",blockedReasonCode:null}).where(eq(tasks.id,parentId));
+    const session = async (agent = lead, taskId = parentId, token = leadKey.token) => {
+      const run = await startRun(lab, company.id, agent, taskId);
+      return {
+        end: () => finishRun(lab, run.id),
+        send: async (body: Record<string, unknown>, status = 200) => {
+          const res = await lab.request("POST", "/api/v1/agents/me/assignment-delivery", body, boundAgent(token, run.id));
+          expect(res.status, await res.clone().text()).toBe(status);
+          return res.json();
+        }
+      };
+    };
+    const missing = await createTask(lab, company.id, {title:"Supply manifest", parentTaskId:parentId,
+      resultAudience:"recipient", returnMode:"record", businessFunctionId:made.businessFunctionId});
+    const owner = await session();
+    const spec = { version: 1, responsibility: {kind:"bounded" as const}, outcome: "Equip technicians", recipient: "Technicians", intendedUse: "Field safety",
+      agentIds: [author.id], outputs: [] };
+    await owner.send({ action:"set_delivery_spec", spec, operationId:newId(),baseRevisionId:null,reason:"Field kit" });
+    await expect(lab.services.tasks.patch(company.id, parentId, { assignee: { kind: "agent", id: author.id } }, actor))
+      .rejects.toThrow(/worker/);
+    const request = { action: "request_delivery_review" };
+    await owner.send(request,409);
+    await lab.services.tasks.patch(company.id, missing.id, {status:"cancelled"}, actor);
+    await owner.send(request);
+    await owner.end();
+    const reviewer = await session();
+    const accept = { action:"record_delivery_review", reviewedKind:"bounded", decision:"accept", requirements:["outputs","team"], assessment:"Read both kit items." };
+    const home = await (await import("../../src/services/function-dashboard")).readDashboardLifecycle(lab.db,company.id,made.businessFunctionId);
+    expect(home.delivery?.outputs.map(o=>o.workProductId).sort()).toEqual(saved.map(w=>w.id).sort());
+    const {items} = await reviewer.send({action:"read_delivery"});
+    expect(items).toHaveLength(2);
+    for (const item of items) {
+      expect(item.reference).toBe(true);
+      await reviewer.send(accept,409);
+      await reviewer.send({action:"read_delivery",key:item.key});
+    }
+    await reviewer.send(accept);
+    await reviewer.end();
+    const first = saved[0]!;
+    const correction = { workProductId: first.id, title: "Two entrances", baseRevisionId: first.approvedRevisionId,
+      operationId: newId(), body: "Check both gates.", note: "Include the second entrance." };
+    const revise = (key: Record<string, string>) => lab.request("PUT", "/api/v1/agents/me/deliverable", correction, key);
+    const rejected = await revise(headers);
+    expect(rejected.status).toBe(403);
+    expect(await rejected.json()).toMatchObject({ error: { code: "run_not_active" } });
+    await lab.services.tasks.patch(company.id, job.id, { status: "todo" }, actor);
+    await lab.services.tasks.patch(company.id, job.id, { status: "in_progress" }, actor);
+    const correctionHeaders = boundAgent(author.apiKey.token, (await startRun(lab, company.id, author.id, job.id)).id);
+    const corrected = await revise(correctionHeaders);
+    expect(corrected.status, await corrected.clone().text()).toBe(200);
+    const updatedResult = await corrected.json();
+    expect(updatedResult).toMatchObject({ workProductTitle: correction.title, deliverable: { title: correction.title } });
+    const version = updatedResult.bodyRevisionId;
+    expect(version).not.toBe(first.approvedRevisionId);
+    expect((await revise(correctionHeaders)).status).toBe(200);
+    const reader = await startRun(lab, company.id, lead, parentId);
+    const pinned = (suffix = "") => lab.request("GET", "/api/v1/agents/me/deliverable?workProductId=" + first.id + suffix,
+      undefined, boundAgent(leadKey.token, reader.id));
+    expect.soft(await (await pinned()).json()).toMatchObject({
+      bodyRevisionId: first.approvedRevisionId,
+      deliverable: { body: "Check the gate.", revisions: [{ id: first.approvedRevisionId }] },
+    });
+    const detail = await lab.request("GET", "/api/v1/agents/me/work-products/" + first.id,
+      undefined, boundAgent(leadKey.token, reader.id));
+    expect.soft((await detail.json()).deliverable.body).toBe("Check the gate.");
+    expect((await pinned("&revision=2")).status).toBe(404);
+    await finishRun(lab, reader.id);
+    expect((await read()).find(w => w.id === first.id)?.approvedRevisionId).toBe(first.approvedRevisionId);
+    await lab.services.tasks.patch(company.id, job.id, { status: "done" }, actor);
+    expect(await read()).toHaveLength(2);
+    expect((await read()).find(w => w.id === first.id)).toMatchObject({ approvedRevisionId: version, sentOutAt: null });
+    const { workProductMemoryCases: cases } = await import("@hindsightai/db");
+    const { isWorkMemoryCurrent } = await import("../../src/services/work-product-memory");
+    const accounts = await lab.db.select().from(cases).where(eq(cases.workProductId, first.id));
+    expect(accounts.length).toBeGreaterThan(0);
+    for (const account of accounts) expect(await isWorkMemoryCurrent(lab.db, account)).toBe(true);
+    const { captureLookbackWithin } = await import("../../src/services/work-product-lookbacks");
+    expect(await lab.db.transaction(tx => captureLookbackWithin(tx, first))).toBe(false);
+    const finish = () => lab.db.transaction(tx => lab.services.tasks.doneWithin(tx, company.id, parentId, "Ready", {kind:"agent",id:lead}));
+    await expect(finish()).rejects.toThrow(/changed/i);
+    const resubmit = await session();
+    await resubmit.send(request);
+    await resubmit.end();
+    const check = await session();
+    for (const item of items) await check.send({action:"read_delivery",key:item.key});
+    await check.send(accept);
+    await check.end();
+    await finish();
+    const receipts = await lab.db.select().from(workProductLookbacks).where(inArray(workProductLookbacks.workProductId, saved.map(x => x.id)));
+    expect(receipts).toHaveLength(2);
+    const { lookbackEvidence } = await import("../../src/services/work-product-lookbacks");
+    expect((await lookbackEvidence(lab.db, receipts[0]!)).sourceRefs).toContain("task:" + job.id);
+    expect((await read()).find(w => w.id === first.id)?.firstDeliveredRevisionId).toBe(version);
+    const [thread] = await lab.db.select().from(inboxSubjects).where(eq(inboxSubjects.assignmentId, parentId));
+    const receiptsForThread = async () => (await lab.db.select().from(taskComments).where(eq(taskComments.taskId, thread!.taskId)))
+      .flatMap(row => row.deliveredWork ? [row.deliveredWork] : []);
+    const links = await receiptsForThread();
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveLength(2);
+    expect(links[0]).toContainEqual(expect.objectContaining({ workProductId: first.id, revisionId: version, title: correction.title }));
+    await lab.services.tasks.patch(company.id, job.id, {status:"todo", parentTaskId:null, returnMode:"record"}, actor);
+    await lab.services.tasks.patch(company.id, job.id, {status:"in_progress"}, actor);
+    expect((await dashboard()).delivery?.identifier).toBe(job.identifier);
+    await expect(reassign(lead)).rejects.toThrow(/worker/);
+    const specialist = () => session(author.id, job.id, author.apiKey.token);
+    const edit = await specialist();
+    // Detaching a specialist task does not turn it into a new commission.
+    const detached = await edit.send({action:"read_delivery"});
+    expect(detached.responsibilityVersion).toBeNull();
+    const children = detached.items;
+    const outputs = children.map((i: {key:string; title:string}) => ({key:i.key,title:i.title,purpose:"Field use",completionCriteria:["Both exits"]}));
+    const key = children.find((i: {workProductId:string}) => i.workProductId === first.id).key;
+    const retitled = "North and south exits";
+    outputs.find((o: { key: string }) => o.key === key).title = retitled;
+    await edit.send({action:"save_work_product",key,title:retitled,baseRevisionId:version,operationId:newId(),
+      initialSpec:{version:1,outcome:spec.outcome,recipient:spec.recipient,intendedUse:spec.intendedUse,outputs},body:"Use the north and south exits.",note:"Name exits."});
+    await edit.send(request);
+    await edit.end();
+    expect(await receiptsForThread()).toEqual(links);
+    const verify = await specialist();
+    for (const item of children) await verify.send({action:"read_delivery",key:item.key});
+    await verify.send({action:"record_delivery_review",decision:"accept",assessment:accept.assessment,requirements:["outputs"]});
+    await verify.end();
+    await lab.services.tasks.patch(company.id,job.id,{status:"done"},actor);
+    const updatedLinks = await receiptsForThread();
+    expect(updatedLinks).toHaveLength(2);
+    expect(updatedLinks).toContainEqual(links[0]);
+    expect(updatedLinks).toContainEqual([expect.objectContaining({workProductId:first.id,title:retitled,revisionId:expect.not.stringMatching(version)})]);
+    expect((await lab.services.tasks.get(company.id,parentId)).status).toBe("done");
+  } finally { await lab.close(); }
 });

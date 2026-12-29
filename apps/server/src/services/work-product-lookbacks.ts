@@ -1,3 +1,5 @@
+
+import { productDecisionRefs } from "./feedback-decisions";
 import { completedOutcome, workOutcomeSql } from "../repos/work-outcomes";
 import { currentAccount } from "./terminal-work-account";
 import {
@@ -73,9 +75,13 @@ export async function captureLookbackWithin(tx: Executor, product: Pick<WorkProd
   if (!fn || !lookbacksEnabledFor(fn)) return false;
   const priorQuery = tx.select().from(workProductLookbacks).where(and(eq(workProductLookbacks.workProductId, work.id), eq(workProductLookbacks.companyId, work.companyId)));
   const [prior] = apply ? await priorQuery.for("update") : await priorQuery;
-  const evidenceKey = JSON.stringify([terminalOutcome, closedAt.toISOString(), result.revisionId, row.observationId, result.confirmedAt]);
+  const evidenceKey = JSON.stringify([terminalOutcome, closedAt.toISOString(), work.firstDeliveredRevisionId ?? result.revisionId, row.observationId, result.confirmedAt]);
   if (prior) {
     if (prior.teamId !== fn.teamId || prior.businessFunctionId !== work.businessFunctionId || prior.retiredReason === "team_transferred") return false;
+    // A first delivery occurs once. Older reports used the specialist closure time.
+    // Reconciliation must retain that historical report even if the recipient got a later revision.
+    if (work.firstDeliveredAt && !work.finalPolicyId && terminalOutcome === "completed" &&
+        prior.terminalOutcome === "completed" && !prior.retiredReason) return false;
     const reviewed = await reviewedClosure(tx, prior);
     const previous = reviewed?.closure ?? prior;
     const previousOutcome = previous.terminalOutcome === "sent_out" ? "handed_over"
@@ -274,6 +280,11 @@ export async function dispatchPendingLookbacks(db: Database, service: DispatchTa
             await service.reassignWithin(savepoint, receipt.companyId, taskId, { kind: "agent", id: context.lead }, "lookback_lead_changed");
           } else {
             const { facts } = await lookbackEvidence(savepoint, receipt);
+            const decisions = await productDecisionRefs(savepoint, receipt);
+            if (decisions.length) facts.push(["Feedback on this work", [
+              "Use read_feedback_decision to compare the change with observed results. Identify missing evidence. Count each change once.",
+              ...decisions,
+            ]]);
             const account = await currentAccount(savepoint, receipt.companyId, receipt.workProductId, receipt.teamId);
             facts.push(["Current finished-work account", JSON.stringify(account)]);
             const task = await service.openTriggered(savepoint, {

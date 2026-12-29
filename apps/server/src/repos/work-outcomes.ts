@@ -1,3 +1,4 @@
+import { assignmentResultFor } from "./task-results";
 import { workProducts, type Executor } from "@hindsightai/db";
 import type { WorkOutcome } from "@hindsightai/shared";
 import { and, eq, sql, type SQLWrapper } from "drizzle-orm";
@@ -20,14 +21,15 @@ export function workOutcomeSql(workId: SQLWrapper = sql`"flywheel"."work_product
       'revisionId', w.approved_revision_id,
       'handedOverAt', ${utc(sql`facts.handed_at`)},
       'scheduledFor', case when result.status = 'scheduled' then facts.schedule end,
-      'completedAt', ${utc(sql`(case when result.status = 'published' then coalesce(e.observed_at,legacy.published_at)
+      'completedAt', ${utc(sql`(case when result.status = 'published' then coalesce(ir.created_at,e.observed_at,legacy.published_at)
         when result.status = 'draft_uploaded' and not facts.publication then (attempt.delivery_verification->>'verifiedAt')::timestamptz
+        when result.status = 'completed' and facts.assignment then w.first_delivered_at
         when result.status = 'completed' then coalesce(e.observed_at,w.closed_at,w.sent_out_at)
         when result.status = 'handed_over' and not facts.publication then facts.handed_at end)`)},
       'publicationTimePrecision', case when result.status = 'published'
         then coalesce(e.source_record->>'publicationTimePrecision', 'instant') end,
-      'confirmedAt', case when result.status in ('published','completed') then ${utc(sql`coalesce(e.recorded_at,legacy.recorded_at)`)} end,
-      'confirmedBy', case when result.status in ('published','completed') then coalesce(e.actor_id,legacy.author_id) end,
+      'confirmedAt', case when result.status in ('published','completed') then ${utc(sql`coalesce(ir.created_at,e.recorded_at,legacy.recorded_at)`)} end,
+      'confirmedBy', case when result.status in ('published','completed') then coalesce(ir.released_by,e.actor_id,legacy.author_id) end,
       'externalReference', case when result.status = 'draft_uploaded' then attempt.delivery_verification->>'remoteReference'
         when result.status in ('published','scheduled')
         then coalesce(e.values->>'externalReference',e.target->>(v.definition#>>'{publicLink,identityField}'),
@@ -38,6 +40,8 @@ export function workOutcomeSql(workId: SQLWrapper = sql`"flywheel"."work_product
     )
     from flywheel.work_products w
     join flywheel.deliverable_types t on t.id = w.type_id and t.company_id = w.company_id
+    left join flywheel.work_product_internal_releases ir on ir.revision_id=w.approved_revision_id
+      and ir.company_id=w.company_id and ir.work_product_id=w.id and w.stage_id is null and w.final_policy_id is null
     left join flywheel.final_stage_policies p on p.id = w.final_policy_id
       and p.company_id = w.company_id and p.type_id = t.id
     left join flywheel.evidence_type_versions v on v.id = p.evidence_version_id
@@ -71,7 +75,9 @@ export function workOutcomeSql(workId: SQLWrapper = sql`"flywheel"."work_product
             and m->>'outcome' = 'published' and m->>'evidence' = 'approved_summary')
     ) legacy on true
     cross join lateral (select
-      coalesce(t.completed_by = 'publish',false)
+      coalesce(t.completed_by = 'internal_assignment' and w.final_policy_id is null and
+        ${assignmentResultFor({ companyId: sql`w.company_id`, id: sql`w.id`, createdByTaskId: sql`w.created_by_task_id` })},false) as assignment,
+      ir.revision_id is not null or coalesce(t.completed_by = 'publish',false)
         or exists (select 1 from jsonb_array_elements(t.work_memory_policy->'terminals') m
           where t.work_memory_policy->>'mode' <> 'disabled' and m->>'stageId' = w.stage_id::text and m->>'outcome' = 'published')
         or coalesce(v.definition#>>'{receipt,kind}' = 'publication',false) as publication,
@@ -90,7 +96,7 @@ export function workOutcomeSql(workId: SQLWrapper = sql`"flywheel"."work_product
     ) facts
     cross join lateral (select case
       when w.stop_reason is not null then 'unverified'
-      when legacy.published_at is not null or (facts.publication and facts.delivered_revision and facts.accepted
+      when ir.revision_id is not null or legacy.published_at is not null or (facts.publication and facts.delivered_revision and facts.accepted
         and binding.scope->>'operation' is distinct from 'upload_draft') then 'published'
       when binding.scope->>'operation' = 'upload_draft' and attempt.delivery_verification->>'remoteReference' is not null then 'draft_uploaded'
       when attempt.id is not null and attempt.delivery_verification is null then 'uncertain'
@@ -102,6 +108,7 @@ export function workOutcomeSql(workId: SQLWrapper = sql`"flywheel"."work_product
       when binding.scope->>'operation' in ('upload_draft','publish') then 'authorized'
       when facts.handed_at is not null then 'handed_over'
       when binding.scope is not null then 'authorized'
+      when facts.assignment and w.first_delivered_at is null then 'unverified'
       when w.closed_at is not null and not facts.publication and p.id is null then 'completed'
       else 'unverified' end as status
     ) result

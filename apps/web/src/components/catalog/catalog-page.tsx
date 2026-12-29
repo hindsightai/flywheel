@@ -37,6 +37,7 @@ export function CatalogPage({ organizationSlug }: { organizationSlug: string }) 
   const organization = organizations.data?.find((row) => row.slug === organizationSlug) ?? null;
 
   const items: SolutionSummary[] = solutions.data?.items ?? [];
+  const showCounts = solutions.data !== undefined;
   const groups = [...SOLUTION_CATEGORIES, ANY_WORK_CATEGORY].map((key) => ({
     key,
     label: key === ANY_WORK_CATEGORY ? t("buildYourOwn") : t(`category.${key}`),
@@ -80,7 +81,7 @@ export function CatalogPage({ organizationSlug }: { organizationSlug: string }) 
                 {t("clearSearch")}
               </Button>
             ) : null}
-            <Button
+            {selected.key !== "all" && <Button
               variant="outline"
               className="h-11 sm:h-9"
               onClick={() => {
@@ -89,7 +90,7 @@ export function CatalogPage({ organizationSlug }: { organizationSlug: string }) 
               }}
             >
               {t("seeEvery")}
-            </Button>
+            </Button>}
           </div>
         </div>
       );
@@ -144,7 +145,7 @@ export function CatalogPage({ organizationSlug }: { organizationSlug: string }) 
                 aria-current={key === selected.key ? "page" : undefined}
                 className={cn("flex min-h-10 items-center justify-between gap-2 rounded-md px-3 text-sm hover:bg-accent focus-visible:outline-ring",
                   key === selected.key && "bg-accent font-semibold", key === "featured" && "mb-3")}>
-                {label}<span className="text-xs text-muted-foreground tabular-nums">{rows.length}</span>
+                {label}{showCounts && <span className="text-xs text-muted-foreground tabular-nums">{rows.length}</span>}
               </Link>
             ))}
           </nav>
@@ -152,14 +153,14 @@ export function CatalogPage({ organizationSlug }: { organizationSlug: string }) 
             <select aria-label={t("filterByCategory")} value={selected.key}
               onChange={(event) => router.push(catalogLink(organizationSlug, event.target.value, query), { scroll: false })}
               className="h-11 appearance-none rounded-md border border-input bg-card pr-9 pl-3 text-sm">
-              {visibleFilters.map(({ key, label, rows }) => <option key={key} value={key}>{label} ({rows.length})</option>)}
+              {visibleFilters.map(({ key, label, rows }) => <option key={key} value={key}>{showCounts ? `${label} (${rows.length})` : label}</option>)}
             </select>
             <ChevronDown aria-hidden="true" className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2" />
           </div>
-          <div className="md:mt-3 md:border-t md:border-border md:pt-3"><CopySetupPrompt quiet /></div>
         </aside>
         <div className="min-w-0">{body()}</div>
       </div>
+      <footer className="mt-8 border-t border-border pt-4"><CopySetupPrompt quiet /></footer>
     </div>
   );
 }

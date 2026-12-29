@@ -178,8 +178,8 @@ export async function archiveInboxTask(db: Executor, row: { companyId: string; t
   await db.insert(taskInboxArchives).values(row).onConflictDoNothing();
 }
 
-export async function unarchiveInboxTask(db: Executor, taskId: string, userId: string): Promise<void> {
-  await db.delete(taskInboxArchives).where(and(eq(taskInboxArchives.taskId, taskId), eq(taskInboxArchives.userId, userId)));
+export async function unarchiveInboxTask(db: Executor, companyId: string, taskId: string, userId: string): Promise<void> {
+  await db.delete(taskInboxArchives).where(and(eq(taskInboxArchives.companyId, companyId), eq(taskInboxArchives.taskId, taskId), eq(taskInboxArchives.userId, userId)));
 }
 
 /** The archived ones, for the view that shows what somebody has put away. */

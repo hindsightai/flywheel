@@ -1,6 +1,9 @@
+import { deliveryCandidate } from "../repos/assignment-origin";
+import { authorizeMutation } from "../auth/run-authority";
+import { isNewTeamName } from "@hindsightai/shared";
 import { retryOnLockConflict } from "../db/errors";
 import { and, asc, eq, notInArray } from "drizzle-orm";
-import { businessFunctions, functionPathSteps, goals, newId, requestThreadSources, routines, tasks, teams, type Database, type Executor, type Tx } from "@hindsightai/db";
+import { businessFunctions, functionPathSteps, goals, newId, requestThreadSources, routines, taskActivity, tasks, teams, type Database, type Executor, type Tx } from "@hindsightai/db";
 import {
   ApprovePayload,
   BusinessFunctionCreate,
@@ -35,7 +38,7 @@ import {
   type TeamCreateByAgent,
   type TestingChange,
 } from "@hindsightai/shared";
-import { appendRequestAttempt, appendRequestMessage, closeRequestAttemptForSource, findRequestThreadBySource } from "../repos/request-threads";
+import { appendRequestAttempt, appendRequestMessage, closeRequestAttemptForSource } from "../repos/request-threads";
 import { interactionRequestActions } from "./request-thread-authorship";
 import { replyEffectForRun, recordReplyEffect } from "./request-reply-effects";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
@@ -123,7 +126,7 @@ const testingNow = (tests: boolean) => (tests ? "Testing is on now. No rule hold
 const testingAlready = (tests: boolean) => (tests ? "Testing is on already. Nothing changed." : "Testing is off already. Nothing changed.");
 
 /** What the agent reads when a rule holds its act. */
-const heldSentence = (act: string, rule: { text: string }) => `${act} waits for the boss. ${RULE_SAYS}${rule.text} You are woken when the boss decides. Do not block your task for it. Go on with your other work.`;
+const heldSentence = (act: string, rule: { text: string }, next = "Go on with your other work.") => `${act} waits for the boss. ${RULE_SAYS}${rule.text} You are woken when the boss decides. Do not block your task for it. ${next}`;
 
 /**
  * The rule that holds this act in these functions now, or null. It is the strictest active rule of the act.
@@ -191,6 +194,7 @@ export async function setPacingWithin(tx: Executor, companyId: string, businessF
  */
 export async function withOpenRequestAndFunction<T>(
   db: Database,
+  agent: ActingAgent,
   companyId: string,
   businessFunctionId: string,
   effectKind: RequestEffect["kind"],
@@ -200,9 +204,10 @@ export async function withOpenRequestAndFunction<T>(
   const AGAIN = Symbol("again");
   for (let attempt = 0; attempt < TRIES; attempt++) {
     const result = await db.transaction(async (tx) => {
+      await authorizeMutation(tx, { kind: "agent", id: agent.agentId, runId: agent.runId }, { companyId, functionIds: [businessFunctionId] });
       const seen = await findOpenApproveForEffect(tx, companyId, effectKind, key.field, key.value);
-      if (seen) await lockInteraction(tx, companyId, seen.id);
       const fn = await findFunctionForUpdate(tx, companyId, businessFunctionId);
+      if (seen) await lockInteraction(tx, companyId, seen.id);
       if (!fn) throw new NotFoundError("Business function not found", { businessFunctionId });
       const open = await findOpenApproveForEffect(tx, companyId, effectKind, key.field, key.value);
       if ((open?.id ?? null) !== (seen?.id ?? null)) return AGAIN;
@@ -305,17 +310,29 @@ const fieldsInWords = (fields: GoalFields | null, unit: MeasureUnit) => {
 };
 
 /** The detail of a held goal: the goal, each ask that waits with the agent's name and the reason, and the warnings. The card says what each answer does. */
-async function goalAsksInWords(tx: Executor, companyId: string, goal: GoalRow, asks: ReadonlyArray<{ agentId: string; change: GoalFields | null; reason: string }>, warnings: readonly GoalWarning[]): Promise<string> {
+async function goalAsksInWords(tx: Executor, companyId: string, goal: GoalRow, asks: ReadonlyArray<{ agentId: string; change: GoalFields | null; reason: string }>, warnings: readonly GoalWarning[], change: GoalFields | null = null) {
   const names = await askerNames(tx, companyId, asks);
   const measure = await measureInWords(tx, goal.businessFunctionId, goal.measureKey);
-  const lines = asks.map((ask) => {
-    const change = fieldsInWords(ask.change, measure?.unit ?? "count");
-    return `- ${names.get(ask.agentId)} asks to ${change ? `change ${change}` : "set this goal"}. The reason: ${ask.reason}`;
-  });
-  const lead = goal.status === "proposed" ? "Agents of the team ask to set a goal." : "Agents of the team ask to change an active goal.";
-  const warned = warnings.includes("ends-before-results") ? [`Warning: ${ENDS_BEFORE_RESULTS}`] : [];
-  // A blank line between the parts, so the card shows each part as its own paragraph.
-  return [lead, await goalInWords(tx, companyId, goal, measure), ...warned, lines.join("\n")].join("\n\n").slice(0, REQUEST_DETAIL_MAX);
+  const unit = measure?.unit ?? "count";
+  const title = `${measure?.name ?? goal.measureKey} · ${valueWords(change?.target ?? goal.target, unit)} by ${change?.endOn ?? goal.endOn}`;
+  const hypothesis = await findHypothesis(tx, companyId, goal.hypothesisId);
+  const detail = [
+    goal.status === "proposed" ? "Please approve this target." : "Please approve the revised target.",
+    title,
+    warnings.includes("ends-before-results") && `Warning: ${ENDS_BEFORE_RESULTS}`,
+    change?.approach ?? goal.approach,
+    `Starting point: ${valueWords(goal.startValue, unit)} on ${goal.startOn}.`,
+    change && `Previous target: ${valueWords(goal.target, unit)} by ${goal.endOn}.`,
+    change?.approach && `Previous approach: ${goal.approach}`,
+    hasCompoundLine(goal) && "The team expects a change of the same percent each day.",
+    hypothesis && `Hypothesis: ${hypothesis.title}`,
+    await goalScheduleInWords(tx, companyId, goal.id),
+    asks.map(ask => {
+      const fields = fieldsInWords(ask.change, unit);
+      return `- ${names.get(ask.agentId)}${fields ? ` proposed changing ${fields}` : ""}: ${ask.reason}`;
+    }).join("\n"),
+  ].filter(Boolean).join("\n\n").slice(0, REQUEST_DETAIL_MAX);
+  return { title, detail };
 }
 
 /** The detail of a held end of a goal: each ask that waits, with the agent's name, the end and the reason. The card says what each answer does. */
@@ -390,8 +407,9 @@ export async function retireAskerLeads(db: Executor, companyId: string, target: 
  */
 async function workToHandOn(db: Executor, companyId: string, agentId: string): Promise<string | null> {
   const open = await db
-    .select({ title: tasks.title })
+    .select({ title: tasks.title, protected: deliveryCandidate })
     .from(tasks)
+    .leftJoin(taskActivity, and(eq(taskActivity.companyId, companyId), eq(taskActivity.taskId, tasks.id), eq(taskActivity.kind, "created")))
     .where(and(eq(tasks.companyId, companyId), eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, agentId), notInArray(tasks.status, ["done", "cancelled"])))
     .orderBy(asc(tasks.createdAt));
   const on = await db
@@ -399,6 +417,8 @@ async function workToHandOn(db: Executor, companyId: string, agentId: string): P
     .from(routines)
     .where(and(eq(routines.companyId, companyId), eq(routines.agentId, agentId), eq(routines.enabled, true)))
     .orderBy(asc(routines.name));
+  const fixed = open.filter(row => row.protected);
+  if (fixed.length) return `Finish or cancel ${fixed.map(row => `"${row.title}"`).join(", ")} before retiring this agent.`;
   const names = [...open.map((row) => `the task "${row.title}"`), ...on.map((row) => `the routine "${row.name}"`)];
   return names.length === 0 ? null : `Hand these on first: ${names.join(", ")}.`;
 }
@@ -469,7 +489,7 @@ interface HeldActServiceDeps {
   db: Database;
   log: Logger;
   tasks: Pick<TaskService, "patch" | "cancelWithin" | "createWithin">;
-  requests: Pick<InteractionService, "requestApprovalWithin" | "requestOnNewTaskWithin" | "refreshApprovalWithin" | "reopenWithin">;
+  requests: Pick<InteractionService, "governWithin">;
   /** An item on the schedule with a type creates its work product. A cancel of the item stops it. */
   workProducts: Pick<WorkProductService, "createWithin" | "openWithIdentity" | "checkNew">;
   moves: Pick<StageMoves, "stopWithin">;
@@ -507,14 +527,9 @@ export function createHeldActService(deps: HeldActServiceDeps) {
   async function openWithin(tx: Executor, agent: ActingAgent, input: { title: string; detail: string; businessFunctionId: string | null; effect: HeldActEffect; rule: HoldingRule; subject?: ApprovePayload["subject"] }, open: InteractionRow | null, priorTaskId?: string): Promise<TaskInteraction> {
     const { companyId, agentId } = agent;
     const payload: ApprovePayload = { title: input.title.slice(0, 200), detail: `${input.detail}\n\n${RULE_SAYS}${input.rule.text}`, effect: input.effect, ruleId: input.rule.id, ...(input.rule.act && input.rule.act !== input.effect.kind ? { ruleAct: input.rule.act } : {}), ...(input.rule.samplePlace !== null ? { samplePlace: input.rule.samplePlace } : {}), ...(input.subject ? { subject: input.subject } : {}) };
-    // The boss sent the request back with a note. The next ask is the change made, so the request waits on the boss again.
-    if (open?.status === "change_requested") return deps.requests.reopenWithin(tx, companyId, open.id, { title: payload.title, payload: { ...payload, closesTask: true } });
-    if (open) {
-      await deps.requests.refreshApprovalWithin(tx, companyId, open.id, { ...payload, closesTask: true });
-      return toTaskInteraction((await findInteraction(tx, companyId, open.id))!);
-    }
-    if (priorTaskId) return deps.requests.requestApprovalWithin(tx, companyId, priorTaskId, { ...payload, closesTask: true }, { kind: "agent", id: agentId }, agent.runId);
-    return deps.requests.requestOnNewTaskWithin(tx, companyId, { title: payload.title, description: payload.detail ?? "", businessFunctionId: input.businessFunctionId }, payload, { kind: "agent", id: agentId }, agent.runId);
+    const result = await deps.requests.governWithin(tx, companyId, { kind: "held_act", businessFunctionId: input.businessFunctionId,
+      payload, open, priorTaskId, actor: { kind: "agent", id: agentId }, runId: agent.runId });
+    return result.interaction;
   }
 
   /**
@@ -538,9 +553,10 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           const goal = await findGoal(tx, companyId, goalId);
           if (!open || !effect || !payload || !goal) return;
           const warnings = await goalWarningsOf(tx, companyId, { id: goal.id, endOn: effect.change?.endOn ?? goal.endOn });
-          const detail = await goalAsksInWords(tx, companyId, goal, effect.asks, warnings);
+          const { detail } = await goalAsksInWords(tx, companyId, goal, effect.asks, warnings, effect.change);
           const at = payload.detail?.lastIndexOf(`\n\n${RULE_SAYS}`) ?? -1;
-          await deps.requests.refreshApprovalWithin(tx, companyId, open.id, { ...payload, detail: `${detail}${at >= 0 ? payload.detail!.slice(at) : ""}` });
+          await deps.requests.governWithin(tx, companyId, { kind: "held_act", open, businessFunctionId: goal.businessFunctionId,
+            payload: { ...payload, detail: `${detail}${at >= 0 ? payload.detail!.slice(at) : ""}` }, actor: null, runId: null });
         });
       } catch (err) {
         log.warn("the request of a goal did not take its scheduled work", { companyId, goalId, reason: err instanceof Error ? err.message : String(err) });
@@ -603,6 +619,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
     const place = newActForEveryTry();
     const attempt = (ready?: PreparedPick) =>
       db.transaction(async (tx) => {
+        await authorizeMutation(tx, { kind: "agent", id: agentId, runId: agent.runId }, { companyId });
         // The lock comes first, so a rule change waits for this check and its act.
         if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Organization not found", { companyId });
         await ensureOrganizationGuardrailsWithin(deps.rules, tx, companyId, SYSTEM_ACTOR);
@@ -628,7 +645,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
   }
 
   /** Part C5b: the read before the deciding transaction for each held act that needs one. Null for the others. */
-  async function prepareHeld(companyId: string, effect: RequestEffect): Promise<PreparedAct | null> {
+  async function prepareHeld(effect: RequestEffect): Promise<PreparedAct | null> {
     try {
       if (effect.kind === "create_function" && effect.create.what === "install") return { kind: "install", ready: await solutionsOrThrow().prepareInstall(SolutionInstantiate.parse(effect.create.pick)) };
       return null;
@@ -699,8 +716,14 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       const functionId = await functionIdOfTask(db, companyId, task);
       if (!functionId || (await leadOfFunction(db, companyId, functionId)) !== agentId) throw new ForbiddenError(ONLY_THE_LEAD_CANCELS, { code: "forbidden", taskId });
       const request = await db.transaction(async (tx) => {
+        await authorizeMutation(tx, { kind: "agent", id: agentId, runId: agent.runId }, { companyId, taskIds: [taskId], functionIds: [functionId] });
+        const current = await lockTask(tx, companyId, taskId);
+        if (!current || current.status === "done" || current.status === "cancelled")
+          throw new ConflictError(TASK_CLOSED, { code: "task_closed", taskId });
+        if (await functionIdOfTask(tx, companyId, current) !== functionId || await leadOfFunction(tx, companyId, functionId) !== agentId)
+          throw new ForbiddenError(ONLY_THE_LEAD_CANCELS, { code: "forbidden", taskId });
         const open = await findOpenApproveForEffect(tx, companyId, "cancel_task", "taskId", taskId);
-        const rule = await cancelHold(tx, companyId, task, agentId, placeOf(open));
+        const rule = await cancelHold(tx, companyId, current, agentId, placeOf(open));
         if (!rule) {
           if (await personOwesOnTask(tx, companyId, taskId)) throw new ConflictError(WAITS_ON_PERSON, { code: "waits_on_person", taskId });
           if (!(await deps.tasks.cancelWithin(tx, companyId, taskId, { kind: "agent", id: agentId }, reason))) throw new ConflictError(TASK_CLOSED, { code: "task_closed", taskId });
@@ -712,12 +735,12 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           agent,
           {
             // The boss reads what stops, not a task number (2 Dec 2026, MYORGA-440).
-            title: `Stop the work "${task.title.length > 150 ? `${task.title.slice(0, 149)}…` : task.title}"`,
-            detail: `The lead asks to cancel ${task.identifier} "${task.title}". The reason: ${reason}`,
+            title: `Stop the work "${current.title.length > 150 ? `${current.title.slice(0, 149)}…` : current.title}"`,
+            detail: `The lead asks to cancel ${current.identifier} "${current.title}". The reason: ${reason}`,
             businessFunctionId: functionId,
             effect: { kind: "cancel_task", taskId, agentId, reason },
             rule,
-            subject: { kind: "task_action", action, taskIdentifier: task.identifier, taskTitle: task.title, taskId },
+            subject: { kind: "task_action", action, taskIdentifier: current.identifier, taskTitle: current.title, taskId },
           },
           open,
         ).then((made) => ({ made, rule }));
@@ -741,6 +764,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       const fn = await findFunction(db, companyId, input.businessFunctionId);
       if (!fn) throw new NotFoundError("Business function not found", { businessFunctionId: input.businessFunctionId });
       const outcome = await db.transaction(async (tx) => {
+        await authorizeMutation(tx, { kind: "agent", id: agentId, runId: agent.runId }, { companyId, functionIds: [fn.id] });
         const open = await findOpenApproveForEffect(tx, companyId, "change_testing", "businessFunctionId", fn.id);
         if (!open && fn.hasArms === input.tests && fn.testsAsked === null) return { kind: "same" as const };
         const rule = await actHold(tx, companyId, fn.id, "change_testing", placeOf(open));
@@ -774,7 +798,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       if (!found) throw new NotFoundError("Business function not found", { businessFunctionId });
       await requireOnTeam(db, companyId, found.id, agentId, () => new ForbiddenError(NOT_YOUR_TEAM, { businessFunctionId: found.id, agentId }));
       const organization = await findCompanyById(db, companyId);
-      const outcome = await withOpenRequestAndFunction(db, companyId, found.id, "change_pacing", async (tx, fn, open) => {
+      const outcome = await withOpenRequestAndFunction(db, agent, companyId, found.id, "change_pacing", async (tx, fn, open) => {
         const now = pacingOf(fn.pacing, organization?.pacing) as Record<string, number>;
         if (!open && Object.entries(change).every(([key, value]) => now[key] === value)) return { kind: "same" as const };
         const rule = await actHold(tx, companyId, fn.id, "change_pacing", placeOf(open));
@@ -812,7 +836,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       if (!found) throw new NotFoundError("Business function not found", { businessFunctionId: input.businessFunctionId });
       await requireOnTeam(db, companyId, found.id, agentId, () => new ForbiddenError(NOT_YOUR_TEAM, { businessFunctionId: found.id, agentId }));
       await requireDeclaredMeasures(db, companyId, found.id, change.measureKeys);
-      const outcome = await withOpenRequestAndFunction(db, companyId, found.id, "change_north_star", async (tx, fn, open) => {
+      const outcome = await withOpenRequestAndFunction(db, agent, companyId, found.id, "change_north_star", async (tx, fn, open) => {
         const reply = await replyEffectForRun(tx, companyId, agent.runId, fn, "change_north_star");
         if (reply?.handled) {
           const prior = reply.interactionId ? await findInteraction(tx, companyId, reply.interactionId) : null;
@@ -838,9 +862,12 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         const asks = [...(waiting?.asks ?? []), { agentId, change, reason }];
         const current = await activeNorthStarOf(tx, companyId, fn.id);
         const subject = { kind: "north_star" as const, businessFunctionId: fn.id, proposed: await northStarShown(tx, fn.id, change), current: current ? await northStarShown(tx, fn.id, current) : null };
-        const made = await openWithin(tx, agent, { title: `${current ? "Change" : "Set"} the north star: ${fn.name}`, detail: northStarProposalWords(fn, !current), businessFunctionId: fn.id, effect: { kind: "change_north_star", businessFunctionId: fn.id, change, agentId, reason, asks }, rule, subject }, open, reply?.proposal?.taskId);
+        // Before the first plan, a provisional function name can conceal the team the operator chose.
+        const team = !fn.planAcceptedAt && isNewTeamName(fn.name) ? await findTeam(tx, companyId, fn.teamId) : null;
+        const name = team && !isNewTeamName(team.name) ? team.name : fn.name;
+        const made = await openWithin(tx, agent, { title: `${current ? "Change the north star:" : "Review the North Star for"} ${name}`, detail: northStarProposalWords({ name }, !current), businessFunctionId: fn.id, effect: { kind: "change_north_star", businessFunctionId: fn.id, change, agentId, reason, asks }, rule, subject }, open, reply?.proposal?.taskId);
         const source = { kind: "interaction", id: made.id };
-        const threadId = open ? (await findRequestThreadBySource(tx, companyId, source))?.id : reply?.proposal && reply.threadId;
+        const threadId = !open && reply?.proposal && reply.threadId;
         if (threadId) {
           await tx.insert(requestThreadSources).values({ companyId, threadId, sourceKind: source.kind, sourceId: source.id }).onConflictDoNothing();
           await closeRequestAttemptForSource(tx, companyId, source, "superseded", "replaced");
@@ -861,7 +888,9 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         return { held: false, request: null, message: NORTH_STAR_CHANGED };
       }
       log.info("a rule held a change of the north star", { companyId, businessFunctionId: found.id, agentId, ruleId: outcome.rule.id, requestId: outcome.made.id });
-      return { held: true, request: outcome.made, message: heldSentence(outcome.first ? "The first north star" : "The change of the north star", outcome.rule) };
+      return { held: true, request: outcome.made, message: outcome.first
+        ? heldSentence("The first north star", outcome.rule, "This approval is the next decision. Continue independent research if useful. Leave optional questions and connection suggestions for the step that actually needs them.")
+        : heldSentence("The change of the north star", outcome.rule) };
     },
 
     /**
@@ -880,6 +909,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       const today = dayOf(new Date());
       const outcome = await withOpenRequestAndFunction(
         db,
+        agent,
         companyId,
         found.businessFunctionId,
         "decide_hypothesis",
@@ -926,6 +956,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       const goalId = newId();
       const outcome = await withOpenRequestAndFunction(
         db,
+        agent,
         companyId,
         found.id,
         "set_goal",
@@ -941,7 +972,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           const warnings = await goalWarningsOf(tx, companyId, row!);
           if (!rule) return { kind: "done" as const, written: await applyGoalWithin(tx, companyId, goalId, null), warnings };
           const asks = [{ agentId, change: null, reason }];
-          const made = await openWithin(tx, agent, { title: `Set a goal: ${fn.name}`, detail: await goalAsksInWords(tx, companyId, row!, asks, warnings), businessFunctionId: fn.id, effect: { kind: "set_goal", businessFunctionId: fn.id, goalId, change: null, agentId, reason, asks }, rule }, open);
+          const made = await openWithin(tx, agent, { ...await goalAsksInWords(tx, companyId, row!, asks, warnings), businessFunctionId: fn.id, effect: { kind: "set_goal", businessFunctionId: fn.id, goalId, change: null, agentId, reason, asks }, rule }, open);
           return { kind: "held" as const, made, rule, goal: toGoal(row!), warnings };
         },
         { field: "goalId", value: goalId },
@@ -968,6 +999,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       requireEndAfterStart(found, fields);
       const outcome = await withOpenRequestAndFunction(
         db,
+        agent,
         companyId,
         found.businessFunctionId,
         "set_goal",
@@ -982,7 +1014,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           const asks = [...(waiting?.asks ?? []), { agentId, change: fields, reason }];
           const change = mergeFields(waiting ? waiting.change : null, fields);
           const warnings = await goalWarningsOf(tx, companyId, { id: row.id, endOn: change?.endOn ?? row.endOn });
-          const made = await openWithin(tx, agent, { title: `${row.status === "proposed" ? "Set" : "Change"} a goal: ${fn.name}`, detail: await goalAsksInWords(tx, companyId, row, asks, warnings), businessFunctionId: fn.id, effect: { kind: "set_goal", businessFunctionId: fn.id, goalId, change, agentId, reason, asks }, rule }, open);
+          const made = await openWithin(tx, agent, { ...await goalAsksInWords(tx, companyId, row, asks, warnings, change), businessFunctionId: fn.id, effect: { kind: "set_goal", businessFunctionId: fn.id, goalId, change, agentId, reason, asks }, rule }, open);
           return { kind: "held" as const, made, rule, goal: toGoal(row), warnings };
         },
         { field: "goalId", value: goalId },
@@ -1009,6 +1041,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       await requireOnTeam(db, companyId, found.businessFunctionId, agentId, () => new ForbiddenError(NOT_YOUR_TEAM, { businessFunctionId: found.businessFunctionId, agentId }));
       const outcome = await withOpenRequestAndFunction(
         db,
+        agent,
         companyId,
         found.businessFunctionId,
         "decide_goal",
@@ -1046,7 +1079,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       await requireOnTeam(db, companyId, found.id, agentId, () => new ForbiddenError(NOT_YOUR_TEAM, { businessFunctionId: found.id, agentId }));
       // Part 3: the plan's pace starts after the pilot. Until the boss approves it, nothing goes on the schedule.
       await refuseScheduleBeforePilotWithin(db, companyId, found.id);
-      const outcome = await retryOnLockConflict(() => withOpenRequestAndFunction(db, companyId, found.id, "schedule_work", async (tx, fn, open) => {
+      const outcome = await retryOnLockConflict(() => withOpenRequestAndFunction(db, agent, companyId, found.id, "schedule_work", async (tx, fn, open) => {
         const items = await checkItems(tx, companyId, fn, input.items, new Date(), deps.workProducts);
         const rule = await actHold(tx, companyId, fn.id, "schedule_work", placeOf(open));
         if (!rule) return { kind: "done" as const, made: await scheduleWithin(tx, deps, companyId, fn, items, agentId, { kind: "agent", id: agentId }) };
@@ -1078,7 +1111,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       await requireOnTeam(db, companyId, functionId, agentId, () => new ForbiddenError(NOT_YOUR_TEAM, { businessFunctionId: functionId, agentId }));
       if (input.startsAt !== undefined) requireFuture(input.startsAt, new Date(), "startsAt");
       const startsAt = input.cancel ? null : input.startsAt!;
-      const outcome = await withOpenRequestAndFunction(db, companyId, functionId, "schedule_work", async (tx, fn, open) => {
+      const outcome = await withOpenRequestAndFunction(db, agent, companyId, functionId, "schedule_work", async (tx, fn, open) => {
         // The lock order of a yes: the request, the function, then the task.
         await requireScheduled(tx, companyId, taskId);
         const rule = await actHold(tx, companyId, fn.id, "schedule_work", placeOf(open));
@@ -1127,6 +1160,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       const work = await workToHandOn(db, companyId, targetId);
       if (work) throw new ConflictError(work, { code: "work_to_hand_on", agentId: targetId });
       const outcome = await db.transaction(async (tx) => {
+        await authorizeMutation(tx, { kind: "agent", id: agentId, runId: agent.runId }, { companyId, functionIds: scope.functionIds });
         const open = await findOpenApproveForEffect(tx, companyId, "retire_agent", "retireAgentId", targetId);
         const rule = await actHold(tx, companyId, scope.functionIds, "retire_agent", placeOf(open));
         if (!rule) {

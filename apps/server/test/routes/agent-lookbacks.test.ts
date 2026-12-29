@@ -26,7 +26,7 @@ async function review(title: string, observation?: string, existingStages?: Awai
   const agent = t.writer as { id: string; apiKey: { token: string } };
   const headers = boundAgent(agent.apiKey.token, run.id);
   const server = createAgentMcpServer({
-    apiUrl: "http://flywheel.test", apiKey: agent.apiKey.token, companyId: t.companyId, agentId: agent.id, runId: run.id, taskId,
+    lookback: true, apiUrl: "http://flywheel.test", apiKey: agent.apiKey.token, companyId: t.companyId, agentId: agent.id, runId: run.id, taskId,
   }, async (input, init) => t.ctx.app.request(String(input), init));
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await server.connect(serverSide);
@@ -36,11 +36,37 @@ async function review(title: string, observation?: string, existingStages?: Awai
   return { client, headers, workProduct, openedTask, stages, taskId, team: team! };
 }
 
+it("opens an older finding beyond the recent preview through the assigned work reader", async () => {
+  const active = await review("New assignment");
+  try {
+    const lesson = "Reconcile returns before inventory counts.";
+    let earlier = "";
+    for (let i = 0; i < 4; i++) {
+      const prior = await review("Report " + i, "Checked evidence", active.stages);
+      try {
+        const result = await prior.client.callTool({ name: "flywheel_complete_lookback", arguments: {
+          disposition: "finding", findings: [{ report: i ? "Other findings" : "Background. ".repeat(160) + lesson,
+            sourceRefs: ["task:" + prior.openedTask!.id], stageIds: [] }],
+        } });
+        expect(result.isError).toBeFalsy();
+        await t.ctx.services.workMemoryDelivery.deliverPending();
+        if (!i) earlier = prior.workProduct.id;
+      } finally { await prior.client.close(); }
+    }
+    const { priorFindings } = await import("../../src/services/assignment-delivery");
+    expect(JSON.stringify(await priorFindings(t.ctx.db, t.companyId, t.functionId))).not.toContain(lesson);
+    const found = await active.client.callTool({ name: "flywheel_find_similar_work", arguments: { description: "Inventory reconciliation" } });
+    expect(JSON.stringify(found.content)).toContain(earlier);
+    const opened = await active.client.callTool({ name: "flywheel_read_similar_work", arguments: { workProductId: earlier } });
+    expect(JSON.stringify(opened.content)).toContain(lesson);
+  } finally { await active.client.close(); }
+});
+
 it("requires all selected stages and keeps the function and team scope when the lead widens the search", async () => {
   const { client, stages, team, headers } = await review("Conflicting approvals");
   try {
-    const leadSkills = await t.ctx.services.skills.forAgent(t.companyId, t.writer.id);
-    expect(leadSkills.map(skill => skill.slug)).toEqual(expect.arrayContaining(["reviewing-a-completed-work-product", "changing-how-the-team-works"]));
+    const leadSkills = await t.ctx.services.skills.forAgent(t.companyId, t.writer.id, { skillMode: "lookback" });
+    expect(leadSkills.map(skill => skill.slug)).toEqual(["reviewing-a-completed-work-product"]);
     const script = stages.get("draft")!, build = stages.get("review")!;
     const scope = ["kind:lookback", `team:${team.id}`, `business_function:${t.functionId}`];
     async function deliverFinding(report: string, stageIds: string[]) {
@@ -97,7 +123,7 @@ it("closes a clean screening locally when memory is unavailable, without sending
   const { client, headers, taskId } = await review("Stock exchange fact sheet", "The sources supported three of the six required steps. The team stopped before drafting.");
   try {
     const bypass = await t.ctx.request("PATCH", `/api/v1/companies/${t.companyId}/tasks/${taskId}`, { status: "done", resolution: "Reviewed" }, headers);
-    expect(bypass.status).toBe(409);
+    expect(bypass.status).toBe(403);
     expect(await bypass.text()).toContain("complete_lookback");
     t.ctx.hindsight.setUnreachable("offline");
     const result = await client.callTool({ name: "flywheel_complete_lookback", arguments: { disposition: "no_finding" } });
@@ -233,7 +259,7 @@ it("reads original messages and attempts only for the assigned product's public 
     expect((await saved.json()).content.files).toEqual([{ path: "SKILL.md", body: "Compare the story the viewer hears." }]);
 
     await client.callTool({ name: "flywheel_complete_lookback", arguments: { disposition: "no_finding" } });
-    expect((await read(`thread:${threadId}`)).status).toBe(409);
+    expect((await read(`thread:${threadId}`)).status).toBe(403);
   } finally {
     await client.close();
   }
@@ -262,9 +288,11 @@ it("traces the reviewer version, anchored request, agent reply and acceptance to
   const { client, headers, openedTask } = await review("Review evidence");
   const taskId = openedTask!.id, companyId = t.companyId;
   try {
+    const producer = await createTask(t.ctx, companyId, { title: "Draft", status: "in_progress", assignee: { kind: "agent", id: t.writer.id } });
+    const run = await startRun(t.ctx, companyId, t.writer.id, producer.id);
     const write = (body: string, agent: boolean) => t.ctx.db.transaction(tx => t.ctx.services.documents.upsertWithin(tx, companyId,
       { ownerKind: "task", ownerId: taskId, key: "brief", title: "Brief", body },
-      agent ? { kind: "agent", id: t.writer.id } : t.by(), { taskId }));
+      agent ? { kind: "agent", id: t.writer.id, runId: run.id } : t.by(), { taskId }));
     const original = await write("One.", true);
     const reviewer = await write("Might help.", false);
     const followup = await write("Might help. Source added.", true);
@@ -303,4 +331,29 @@ it("traces the reviewer version, anchored request, agent reply and acceptance to
     expect((await t.ctx.request("GET", path + "/" + annotationId)).status).toBe(404);
     expect((await t.ctx.request("GET", "/api/v1/agents/me/lookback/source?sourceRef=annotation:" + annotationId, undefined, headers)).status).toBe(404);
   } finally { await client.close(); }
+});
+
+it("isolates the same lead's review credentials from production and seals the tool session on completion", async () => {
+  const { client, headers, openedTask, workProduct } = await review("Learning boundary");
+  try {
+    const menu = (await client.listTools()).tools.map(t => t.name);
+    expect(menu).toContain("flywheel_complete_lookback");
+    expect(menu).not.toContain("flywheel_update_task");
+    expect(menu).not.toContain("flywheel_save_work_product");
+    const response = await t.ctx.request("PATCH", `/api/v1/companies/${t.companyId}/tasks/${openedTask!.id}`,
+      { status: "todo" }, headers);
+    expect(response.status).toBe(403);
+    const source = `/api/v1/agents/me/lookback/source?sourceRef=work_product:${workProduct.id}`;
+    expect((await t.ctx.request("GET", source, undefined, headers)).status).toBe(200);
+    const input = { disposition: "no_finding" };
+    const result = await client.callTool({ name: "flywheel_complete_lookback", arguments: input });
+    expect(result.isError).toBeFalsy();
+    expect((await client.callTool({ name: "flywheel_reflect_on_lookbacks",
+      arguments: { question: "What happened?", stageIds: [] } })).isError).toBe(true);
+    expect((await t.ctx.request("GET", source, undefined, headers)).status).toBe(403);
+    const retry = await t.ctx.request("POST", "/api/v1/agents/me/lookback/complete", input, headers);
+    expect(retry.status, await retry.clone().text()).toBe(200);
+  } finally {
+    await client.close();
+  }
 });

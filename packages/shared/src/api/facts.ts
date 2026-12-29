@@ -4,7 +4,7 @@ import { Id, Slug } from "../domain/slug";
 import { Actor } from "./actors";
 import { ClockTime } from "./business-functions";
 import { DAYS_MAX } from "./pacing";
-import { MeasureUnit, ReportSource } from "./solutions";
+import { MeasureBetter, MeasureUnit, ReportSource } from "./solutions";
 
 /**
  * A measure and a fact: one number the function reports, and one reading of it.
@@ -25,6 +25,7 @@ export const Measure = z
     /** Stable, unique inside the function. A KPI and a routine both name a measure by this. */
     key: Slug,
     name: z.string(),
+    better: MeasureBetter,
     unit: MeasureUnit,
     /** What reads it: a connector, a count over our own rows, an agent's word, or a page in the browser. */
     source: ReportSource,
@@ -55,6 +56,7 @@ export const MeasureDefine = z
   .object({
     key: Slug,
     name: z.string().trim().min(1).max(120),
+    better: MeasureBetter.optional(),
     unit: MeasureUnit.default("count"),
     source: ReportSource,
     meaning: MeasureMeaning.nullable().optional(),

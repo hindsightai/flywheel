@@ -6,7 +6,7 @@ import { toolDefinitionChars } from "@hindsightai/agent-mcp";
 import { MeasureDefine, TaskCreate, findSolution, isNeedsYou } from "@hindsightai/shared";
 import { aGrantedCatalog, aWorkProduct, asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, finishRun, hireAgent, stagesForType, startRun, wakesFor } from "../support/fixtures";
 import { openThePlan } from "../support/open-the-plan";
-import { createTestContext, type TestContext } from "../support/harness";
+import { createTestContext, createLegacyWorkflowContext, type TestContext } from "../support/harness";
 import { MAX_CARRY_ONS, SESSION_MAX_CONTEXT_TOKENS } from "../../src/runtime/executor";
 import { sectionNamed } from "./prompt/base";
 import { companySharedDir } from "../../src/runtime/workdir";
@@ -15,7 +15,8 @@ let ctx: TestContext;
 let companyId: string;
 let agentId: string;
 beforeAll(async () => {
-  ctx = await createTestContext({}, { runtime: "manual" });
+  // Legacy fixture for catalog role and stage skills provisioned on install.
+  ctx = await createLegacyWorkflowContext({}, { runtime: "manual" });
 });
 beforeEach(async () => {
   await ctx.reset();
@@ -29,9 +30,9 @@ const me = () => ({ kind: "agent" as const, id: agentId });
  * Part 9, Task 9.4: an installed YouTube team, opened. The person answers setup with these words and accepts the
  * plan. The lead hires the roles. Then the Editor has one task of the function.
  */
-async function anOpenedTeam(words: string) {
+async function anOpenedTeam(words: string, additionalInstructions = "") {
   const actor = { kind: "user" as const, id: ctx.operator.id };
-  const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "Example channel", variables: {}, harness: { kind: "fake", model: null } }, actor);
+  const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "Example channel", additionalInstructions, variables: {}, harness: { kind: "fake", model: null } }, actor);
   await openThePlan(ctx, companyId, made, "run-a-youtube-channel", words);
   const [editor] = await ctx.db.select().from(agents).where(and(eq(agents.teamId, made.teamId), eq(agents.solutionRoleKey, "editor")));
   const begun = await ctx.services.tasks.create(companyId, TaskCreate.parse({ title: "Script the next video", businessFunctionId: made.businessFunctionId, assignee: { kind: "agent", id: editor!.id } }), actor);
@@ -46,6 +47,26 @@ const latestRun = async (taskId: string) => (await (await ctx.request("GET", `/a
 const task = async (id: string) => (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${id}`)).json();
 
 describe("the size of each part of the prompt on the run", () => {
+  it("sends the reduced skill set to the harness for a direct assignment before its first work product", async () => {
+    const lab = await createTestContext({}, { runtime: "manual", databaseSuffix: "direct_prompt" });
+    try {
+      const company = await createCompany(lab);
+      const made = await lab.services.solutions.instantiate(company.id, "start-from-nothing", {
+        name: "Field handoff", want: "Write a checklist for the next shift.", variables: {}, harness: { kind: "fake", model: null },
+      }, { kind: "user", id: lab.operator.id });
+      const [assignment] = await lab.db.select().from(tasks).where(eq(tasks.businessFunctionId, made.businessFunctionId));
+      expect(assignment!.workProductId).toBeNull();
+      expect((await lab.services.skills.forAgent(company.id, made.agentIds[0]!)).some(skill => skill.slug === "writing-for-a-reader")).toBe(false);
+      await lab.runtime.tick();
+      await lab.runtime.drain();
+      const call = lab.fakeAdapter.calls.find(c => c.env.FLYWHEEL_TASK_ID === assignment!.id)!;
+      expect(call.prompt).toContain("Write a checklist for the next shift.");
+      expect(call.prompt).not.toContain("writing-for-a-reader");
+    } finally {
+      await lab.close();
+    }
+  }, 60000);
+
   it("the event of the built prompt holds the characters of each section and of the tool definitions", async () => {
     const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
     await run();
@@ -422,6 +443,24 @@ describe("result contract", () => {
     await run();
     expect(ctx.fakeAdapter.calls.at(-1)?.session).toBeNull();
   });
+  it("starts fresh only after assigned skill instructions change", async () => {
+    const task = await createTask(ctx, companyId, { title: "Training", assignee: me(), status: "todo" });
+    ctx.fakeAdapter.behave({ sessionId: "original" });
+    const wake = () => ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agentId}/wakeup`, { taskId: task.id });
+    await run();
+    const actor = { kind: "user" as const, id: ctx.operator.id };
+    const method = await ctx.services.skills.create(companyId, {
+      files: [{ path: "SKILL.md", body: "---\nname: field-notes\ndescription: Record field notes.\n---\nWrite the date." }],
+    }, actor);
+    await wake();
+    await run();
+    expect(ctx.fakeAdapter.calls.at(-1)?.session?.id).toBe("original");
+    await ctx.services.skills.putAgents(companyId, method.id, [agentId], null);
+    await wake();
+    await run();
+    expect(ctx.fakeAdapter.calls.at(-1)?.session).toBeNull();
+    expect(ctx.fakeAdapter.calls.at(-1)?.prompt).toContain("field-notes: Record field notes.");
+  }, 20000);
   /** Run six, fault 5: the Writer's charter changed, and its next run resumed a session that held the old one. */
   it("tells a resumed session that the charter changed, once, after a change since the session last saw it", async () => {
     await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agentId}`, { charter: "Be kind." });
@@ -477,13 +516,13 @@ describe("result contract", () => {
     await run();
     expect(ctx.fakeAdapter.calls.at(-1)?.session).toMatchObject({ id: "sess-2" });
   });
-  it("a session whose last run recorded nothing about what it holds is not resumed", async () => {
+  it.each([false, true])("starts fresh for a pre-policy session (held prompt recorded=%s)", async held => {
     const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
     ctx.fakeAdapter.behave({ sessionId: "sess-1" });
     await run();
-    // A run from before the record: it has the charter's hash and nothing else.
+    // Both generations predate the execution record. The later one knows what the session holds.
     const [last] = await ctx.db.select().from(runRows).where(eq(runRows.taskId, t.id));
-    await ctx.db.update(runRows).set({ result: { systemPromptHash: (last!.result as Record<string, unknown>).systemPromptHash } }).where(eq(runRows.id, last!.id));
+    await ctx.db.update(runRows).set({ result: { ...(held ? { promptHeld: [] } : {}), systemPromptHash: (last!.result as Record<string, unknown>).systemPromptHash } }).where(eq(runRows.id, last!.id));
     ctx.fakeAdapter.behave({ sessionId: "sess-2" });
     await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agentId}/wakeup`, { taskId: t.id });
     await run();
@@ -568,7 +607,9 @@ describe("result contract", () => {
   it("the next run's system prompt has the charter the agent wrote with change_charter", async () => {
     const editor = await hireAgent(ctx, companyId, { name: "Editor", title: "E", charter: "Edit hard.", harness: { kind: "fake", config: {} } });
     const first = await startRun(ctx, companyId, editor.id, null);
-    const res = await ctx.request("POST", "/api/v1/agents/me/charter", { body: "Edit hard. Cut every draft by a third.", reason: "Shorter drafts got more replies." }, boundAgent(editor.apiKey.token, first.id));
+    const charter = (await ctx.services.documents.list(companyId, "agent", editor.id)).find(doc => doc.key === "charter")!;
+    const baseRevisionId = (await ctx.services.documents.get(companyId, charter.id)).currentRevision.id;
+    const res = await ctx.request("POST", "/api/v1/agents/me/charter", { baseRevisionId, body: "Edit hard. Cut every draft by a third.", reason: "Shorter drafts got more replies." }, boundAgent(editor.apiKey.token, first.id));
     expect(res.status, await res.clone().text()).toBe(200);
     await finishRun(ctx, first.id);
     await createTask(ctx, companyId, { title: "Edit the hook", assignee: { kind: "agent", id: editor.id }, status: "todo" });
@@ -577,13 +618,25 @@ describe("result contract", () => {
     expect(call, "a run of the Editor").toBeDefined();
     expect(call!.systemPrompt).toContain("Cut every draft by a third.");
   });
+  it("gives the custom lead the assignment limits and distinguishes them from requests for standing rules", async () => {
+    const limits = "Keep the work internal. Use public research. Do not contact anyone or publish externally.";
+    const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", {
+      name: "", team: { kind: "new", name: "Competitive intelligence" }, variables: {},
+      harness: { kind: "fake", model: null }, want: "Maintain competitive sales battlecards.", additionalInstructions: limits,
+    }, { kind: "user", id: ctx.operator.id });
+    await run();
+    const call = ctx.fakeAdapter.calls.find((c) => made.taskIds.includes(c.env.FLYWHEEL_TASK_ID!));
+    expect(call?.prompt).toContain(limits);
+    expect(call?.systemPrompt).toContain("Do not use propose_rule to repeat or distribute those instructions");
+  });
+
   /**
    * The run of a function's task reads what the person told the team.
    *
    * Before this the answer sat on the closed setup item, and the agent asked the person the question again.
    */
   it("the prompt of a function's task names the function and the boss's answer, and never a case", async () => {
-    const { made, begun } = await anOpenedTeam("One subject, one video each.");
+    const { made, begun } = await anOpenedTeam("One subject, one video each.", "Keep drafts internal.");
     await run();
     const call = ctx.fakeAdapter.calls.find((c) => c.env.FLYWHEEL_TASK_ID === begun.id);
     expect(call, "a run on the Editor's task").toBeDefined();
@@ -591,6 +644,7 @@ describe("result contract", () => {
     expect(call!.prompt).toContain(`businessFunctionId ${made.businessFunctionId}. pipelineId ${made.pipelineId}.`);
     expect(call!.prompt).toMatch(/- Document: "What the boss told the team", key "[a-z-]+", documentId [0-9a-f-]{36}, [\d,]+ characters, changed \d{4}-\d{2}-\d{2}\./);
     expect(call!.prompt).toContain("One subject, one video each.");
+    expect(call!.prompt).toContain("Keep drafts internal.");
     expect(call!.prompt).not.toMatch(/work item|read_case_context|_case\b/);
   });
   /**

@@ -12,21 +12,34 @@ import {
 } from "@hindsightai/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import { listMeasures, listKpis } from "../repos/facts";
+import { activeNorthStarOf } from "./north-stars";
 import { classified } from "./metric-series";
 
 const functionScope = (companyId: string, id: string) => and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, id));
 export async function dashboardBindings(db: Executor, companyId: string, id: string): Promise<DashboardAvailable> {
-  const [measures, kpis, types] = await Promise.all([
+  const [measures, kpis, goal, types] = await Promise.all([
     listMeasures(db, companyId, id),
     listKpis(db, companyId, id),
+    activeNorthStarOf(db, companyId, id),
     db
       .select()
       .from(deliverableTypes)
       .where(and(eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.businessFunctionId, id)))
       .orderBy(asc(deliverableTypes.createdAt), asc(deliverableTypes.id)),
   ]);
-  const primaryMeasure = [...measures].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id))[0];
-  const primaryKpi = kpis.find((k) => k.calculation?.overview) ?? kpis.find((k) => k.measureId === primaryMeasure?.id);
+  const target = measures.find((m) => m.key === goal?.measureKey);
+  // An explicit goal pins its definition. Otherwise follow the default
+  // series through replacements without hiding historical chart bindings.
+  const ordered = [...measures].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
+  const successors = new Map(ordered.flatMap(m => m.predecessorMeasureId ? [[m.predecessorMeasureId, m] as const] : []));
+  const overview = kpis.find(k => k.calculation?.overview && (target ? k.measureId === target.id : !successors.has(k.measureId)));
+  let primaryMeasure = target ?? ordered[0];
+  while (!target && primaryMeasure && successors.has(primaryMeasure.id)) {
+    const id = primaryMeasure.id;
+    primaryMeasure = successors.get(id);
+    successors.delete(id);
+  }
+  const primaryKpi = overview ?? kpis.find(k => k.measureId === primaryMeasure?.id);
   const metrics: DashboardAvailable["metrics"] = [];
   for (const measure of measures) {
     if (kpis.some((k) => k.measureId === measure.id && classified(measure, k))) continue;

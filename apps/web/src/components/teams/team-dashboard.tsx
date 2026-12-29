@@ -10,18 +10,20 @@ import { Link, usePathname, useRouter } from "@/i18n/navigation";
 import { toast } from "sonner";
 import { useRetryTeamPlanLimit } from "@/lib/api/teams";
 import { useAgents } from "@/lib/api/agents";
+import { useMailbox } from "@/lib/api/mailbox";
 import { useLiveRuns } from "@/lib/api/runs";
-import { formatDay } from "@/lib/format";
+import { formatDateTime } from "@/lib/format";
 import { nextScheduledTask, useTeamWork, type TeamWork } from "@/lib/team-work";
 import { PageContainer, PageHeader, READING_COLUMN } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
-import { companyHref, teamHref } from "@/components/nav-items";
+import { companyHref, planHref, teamHref } from "@/components/nav-items";
 import { NextAction, waitingRows } from "@/components/teams/next-action";
 import { teamIsWorking } from "@/components/shell/rail-switcher";
 import { claudePlanWait, whyNothingRuns, WhyNothingRunsBar } from "@/components/teams/why-nothing-runs";
 
+import { AssignmentDelivery, ReviewedDecision } from "./assignment-delivery";
 import { useDashboardLifecycle, useDashboardLayout } from "@/lib/api/business-functions";
 import { TeamOutcome } from "./team-outcome";
 import { DecisionsFromResults } from "./decisions-from-results";
@@ -39,6 +41,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   const retryPlan = useRetryTeamPlanLimit(company.id);
   const agents = useAgents(company.id);
   const live = useLiveRuns(company.id);
+  const publication = useMailbox(company.id).data?.rows.find(row => row.teamSlug === teamSlug && row.source.kind === "publication");
   const team = work.find((candidate) => candidate.team.slug === teamSlug);
   const params = useSearchParams();
   const router = useRouter();
@@ -98,15 +101,36 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   }
 
   // What waits on you, oldest first across every function. The rules an agent proposed count too.
-  const kickoffIds = new Set(lifecycle.data?.phase === "kickoff" ? lifecycle.data.requests.map(r => r.id) : []);
+  const welcome = lifecycle.data?.phase === "kickoff" && lifecycle.data.introductionTaskId;
+  const kickoffIds = new Set(!lifecycle.data?.delivery && lifecycle.data?.phase === "kickoff" ? lifecycle.data.requests.map(r => r.id) : []);
   const requests = waitingRows(team.waiting).filter(r => !kickoffIds.has(r.id));
   const workProductOf = new Map(team.items.flatMap(item => item.workProduct ? [[item.id, item.workProduct] as const] : []));
   const now = Date.now();
   const liveAgentIds = live.data ? new Set(live.data.items.map((item) => item.agent.id)) : undefined;
   // The agents that run now. The rail reads the same set, so the dot, the agent chips and the rail agree.
   const running = new Set((live.data?.items ?? []).filter((item) => item.run.status === "running").map((item) => item.agent.id));
-  const state: TeamState = teamIsWorking(team, running) ? "working" : team.waitingCount > 0 ? "waiting" : "idle";
-  const why = whyNothingRuns(company.slug, team, agents.data ?? [], liveAgentIds);
+  const kickoff = lifecycle.data?.phase === "kickoff" ? lifecycle.data : null;
+  const acceptedKickoff = kickoff?.plan.status === "accepted";
+  const handoff = acceptedKickoff && !kickoff.currentTask && !kickoff.requests.length && !kickoff.steps.length;
+  const leadRunning = !!kickoff?.lead && running.has(kickoff.lead.id);
+  const queued = kickoff?.leadQueued || (kickoff?.lead && liveAgentIds?.has(kickoff.lead.id) && !leadRunning);
+  const why = whyNothingRuns(company.slug, team, agents.data ?? [], liveAgentIds, now, queued ? kickoff?.currentTask?.id : undefined);
+  const state: TeamState = teamIsWorking(team, running) ? "working" : team.waitingCount > 0 || publication ? "waiting" : queued && !why ? "queued" : "idle";
+  const kickoffShowsState = !!kickoff?.assignment || kickoff?.plan.status === "preparing" && !kickoff.requests.length &&
+    !!kickoff.currentTask && !why && (leadRunning || (queued && state === "queued"));
+  const activeRuns = (live.data?.items ?? []).filter(item =>
+    item.run.status === "running" && item.task && team.team.agentIds.includes(item.agent.id));
+  const currentOwner = kickoff?.currentTask && activeRuns.find(item => item.task?.id === kickoff.currentTask?.id)?.agent.name;
+  // Runs can overlap or retry. Give each piece of work one place in the summary.
+  const assignments = new Map<string, { title: string; identifier: string; owner: string }>();
+  if (lifecycle.data?.phase === "ongoing" || handoff) {
+    for (const { agent, task } of activeRuns) {
+      if (!task || (handoff && (task.id === kickoff.setupTaskId || task.identifier === kickoff.plan.taskIdentifier))) continue;
+      const work = workProductOf.get(task.id);
+      const key = work?.id ?? task.id;
+      if (!assignments.has(key)) assignments.set(key, { title: task.title, identifier: task.identifier, owner: agent.name });
+    }
+  }
   const quota = team.items.map(task => claudePlanWait(task, agents.data ?? [], now)).filter(wait => wait !== null)
     .sort((a, b) => (a.retry ?? a.reset!) - (b.retry ?? b.reset!))[0];
   const quotaTime = (at: number) => new Intl.DateTimeFormat(undefined, {
@@ -124,17 +148,40 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
       workProduct={requests[0].kind === "request" ? (workProductOf.get(requests[0].request.taskId) ?? null) : null}
       more={requests.length - 1}
     />
-  ) : quota || kickoffIds.size ? null : (
+  ) : publication || lifecycle.data?.delivery ? null : assignments.size ? (
+    <div className="grid min-w-0 gap-2 text-sm">
+      {Array.from(assignments.entries()).slice(0, 3).map(([id, task]) => (
+        <Link key={id} className="w-fit max-w-full break-words text-info-text hover:underline"
+          href={companyHref(company.slug, `tasks/${task.identifier}`)}>
+          <span className="font-medium text-foreground">{task.owner}</span> · {task.title}
+        </Link>
+      ))}
+      {assignments.size > 3 && (
+        <Link className="w-fit text-info-text hover:underline" href={teamHref(company.slug, teamSlug, "board")}>
+          {t("moreAssignments", { count: assignments.size - 3 })}
+        </Link>
+      )}
+    </div>
+  ) : state === "working" || quota || kickoffIds.size || welcome || kickoffShowsState || acceptedKickoff || nextTask?.startsAt ? null : (
     <p data-testid="nothing-waits" className="text-sm text-muted-foreground">{t("nothingWaiting")}</p>
   );
 
-  const dashboard = !fn ? <EmptyState icon={Workflow} title={t("noFunctions")} description={t("noFunctionsDetail")} />
+  const content = !fn ? <EmptyState icon={Workflow} title={t("noFunctions")} description={t("noFunctionsDetail")} />
     : lifecycle.isError ? <ErrorState error={lifecycle.error} onRetry={lifecycle.refetch} />
     : !lifecycle.data ? <Skeleton aria-busy="true" className="h-48 rounded-xl" />
-    : lifecycle.data.phase === "kickoff" ? <FunctionKickoff fn={fn} dashboard={lifecycle.data} />
+    : lifecycle.data.delivery ? <AssignmentDelivery slug={company.slug} delivery={lifecycle.data.delivery}/>
+    : lifecycle.data.phase === "kickoff" ? <FunctionKickoff receiving={assignments.size > 0} members={(agents.data ?? []).filter(a => team.team.agentIds.includes(a.id) && a.status !== "retired" && a.id !== kickoff?.lead?.id).map(a => a.name)}
+      idleTeam={state === "idle" && !why && !nextTask?.startsAt ? teamSlug : undefined} fn={fn} dashboard={lifecycle.data} currentOwner={currentOwner ?? undefined} leadRunning={leadRunning} showTaskState={!!kickoffShowsState} />
     : layout.isError ? <ErrorState error={layout.error} onRetry={layout.refetch} />
-    : layout.data ? <FunctionDashboardWidgets key={fn.id + "-" + layout.data.revision} fn={fn} layout={layout.data} teamSlug={teamSlug} />
+    : layout.data ? <FunctionDashboardWidgets teamWorking={state === "working"} key={fn.id + "-" + layout.data.revision} fn={fn} layout={layout.data} teamSlug={teamSlug} hasActiveWork={activeRuns.some(({ task }) => task && workProductOf.has(task.id))} />
     : <Skeleton aria-busy="true" className="h-48 rounded-xl" />;
+
+  const dashboard = lifecycle.data?.reviewedDecision ? (
+    <>
+      <ReviewedDecision key={lifecycle.data.reviewedDecision.revisionId} companyId={company.id} decision={lifecycle.data.reviewedDecision} />
+      {content}
+    </>
+  ) : content;
 
   return (
     <PageContainer>
@@ -145,17 +192,18 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
         {/* The breadcrumb names the team, so the body does not repeat its name. DESIGN.md, the vocabulary, rule 3. */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           {/* The band under this row says what waits on you, so the row says it only when the band does not show. */}
-          {state === "waiting" && !why && requests[0] ? null : <TeamStateLine state={state} />}
+          {lifecycle.data?.delivery || (handoff && state === "idle") || kickoffShowsState || kickoffIds.size > 0 || (state === "waiting" && !why && requests[0]) ? null : <TeamStateLine state={state} />}
           {team.team.agentIds.length > 0 && (
             <details className="text-xs text-muted-foreground lg:hidden">
               <summary className="cursor-pointer">{t("agentsLabel")}</summary>
               <TeamAgents slug={company.slug} team={team} agents={agents.data ?? []} working={running} />
             </details>
           )}
-          {nextTask?.startsAt && (
+          {!publication && nextTask?.startsAt && (
             <p className="text-sm text-muted-foreground">
-              <span data-testid="next-work-starts">{t("nextWorkStarts", { day: formatDay(nextTask.startsAt) })}</span>{" "}
-              <Link className="text-info-text hover:underline" href={companyHref(company.slug, `tasks/${nextTask.identifier}`)}>{nextTask.title}</Link>
+              {nextTask.goal?.proposed ? <span>{t("goalApprovalNeeded")}</span> :
+                <span data-testid="next-work-starts">{t("nextWorkStarts", { day: formatDateTime(nextTask.startsAt) })}</span>}{" "}
+              <Link className="text-info-text hover:underline" href={companyHref(company.slug, `tasks/${nextTask.identifier}`)}>{acceptedKickoff && kickoff.firstDelivery === nextTask.title ? t("kickoff.viewTask") : nextTask.title}</Link>
             </p>
           )}
         </div>
@@ -172,6 +220,13 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
           </Button>
         </div>}
 
+        {publication?.source.kind === "publication" && (
+          <Link className="block break-words rounded-lg border border-border bg-card px-4 py-3 text-base font-medium hover:border-primary focus-visible:ring-2"
+            href={companyHref(company.slug, `inbox?${new URLSearchParams({ team: teamSlug, view: "required", item: publication.key })}`)}>
+            {t("pendingPublication", { title: publication.source.title })}
+            <span className="mt-1 block text-sm font-normal text-info-text">{t("openPublication")}</span>
+          </Link>
+        )}
         {(!fn || lifecycle.data || lifecycle.isError) && attention}
         {team.functions.length > 1 && fn ? (
           <Tabs value={fn.id} onValueChange={select} className="min-w-0">
@@ -182,6 +237,12 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
           </Tabs>
         ) : dashboard}
 
+        {fn && lifecycle.data?.plan.status === "optional" && lifecycle.data.plan.documentId &&
+          (lifecycle.data.delivery || lifecycle.data.phase === "ongoing") && (
+            <Link className="self-start text-sm font-medium text-info-text hover:underline" href={planHref(company.slug, fn.slug)}>
+              {t("kickoff.readPlan")}
+            </Link>
+          )}
         {fn && lifecycle.data?.phase === "ongoing" && layout.data?.definition.showStrategy &&
           <details className="border-t border-border pt-3">
             <summary className="cursor-pointer text-sm font-medium text-muted-foreground">{t("strategyDetails")}</summary>
@@ -190,7 +251,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
               <DecisionsFromResults functions={[fn]} />
             </div>
           </details>}
-        {(layout.data?.definition.showStrategy || lifecycle.data?.phase === "kickoff" || !fn) && why?.key !== "capacity" && why?.key !== "stalled" && team.team.leadAgentId && (
+        {state !== "working" && !requests.length && !publication && !welcome && !acceptedKickoff && !kickoffShowsState && !kickoffIds.size && (layout.data?.definition.showStrategy || lifecycle.data?.phase === "kickoff" || !fn) && why?.key !== "capacity" && why?.key !== "stalled" && team.team.leadAgentId && (
           <Link className="self-start text-sm font-medium text-info-text hover:underline"
             href={companyHref(company.slug, `inbox?${new URLSearchParams({ team: team.team.slug, item: "compose", updateFrom: team.team.leadAgentId })}`)}>
             {t("messageTeamLead")}
@@ -207,7 +268,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
 }
 
 /** What the team does now. The rail's dot follows the same rule: green only while an agent of the team runs. */
-type TeamState = "working" | "waiting" | "idle";
+type TeamState = "working" | "waiting" | "idle" | "queued";
 
 /** The team's state in a word, with a dot that repeats it. The words are on the screen, so the dot is decoration. */
 function TeamStateLine({ state }: { state: TeamState }) {

@@ -22,6 +22,7 @@ export interface FakeBehaviour {
   noComment?: boolean;
   /** Reply with a session id so resume paths are exercised. */
   sessionId?: string;
+  summary?: string;
   /** The size the session reports at the end of the run, as the Claude adapter reports it. */
   contextTokens?: number;
   /** Print this variable of the child's environment to the log and to an event, as an agent that prints a secret does. */
@@ -179,7 +180,7 @@ export function createFakeAdapter(
       if (b.sessionId) await ctx.onSession(b.sessionId, "fake-1");
       await ctx.onEvent("assistant", { text: "Done." });
       await ctx.onEvent("usage", { inputTokens: 10, outputTokens: 5 });
-      return { exitCode: 0, signal: null, usage: { inputTokens: 10, outputTokens: 5, cachedInputTokens: 0, cacheWriteTokens: 0, model: "fake-1", provider: "fake" }, costCents: 1, summary: "Done.", sessionId: b.sessionId ?? null, failureCode: null, failureMessage: null, retryNotBefore: null, result: { fake: true, resumeAttempted, ...(b.contextTokens !== undefined ? { contextTokens: b.contextTokens } : {}) } };
+      return { exitCode: 0, signal: null, usage: { inputTokens: 10, outputTokens: 5, cachedInputTokens: 0, cacheWriteTokens: 0, model: "fake-1", provider: "fake" }, costCents: 1, summary: b.summary ?? "Done.", sessionId: b.sessionId ?? null, failureCode: null, failureMessage: null, retryNotBefore: null, result: { fake: true, resumeAttempted, ...(b.contextTokens !== undefined ? { contextTokens: b.contextTokens } : {}) } };
     },
     async testEnvironment() {
       return summarizeChecks("fake", [{ code: "fake_ready", level: "info", message: "The fake harness is always ready." }]);

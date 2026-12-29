@@ -28,28 +28,51 @@ export function isOpenPath(path: string): boolean {
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 
 /**
- * A call from this computer that no proxy carried: the CLI, an agent, the web app's own server. A proxy such as Caddy
- * adds X-Forwarded-For, so a browser's request through it is never this. A request that `app.fetch` sends inside this
- * process has no socket, and it is this too.
+ * A request that `app.fetch` sends inside this process. It has no socket, so nothing outside the process can send it.
+ * A call over a loopback socket is not this: an agent's shell, the agent's browser and any web page that rebinds
+ * its name to 127.0.0.1 all reach the API over a loopback socket.
  */
-export function isDirectLocalCall(incoming: IncomingMessage | undefined, forwardedFor: string | undefined): boolean {
-  if (forwardedFor) return false;
-  if (!incoming) return true;
-  return LOOPBACK.has(incoming.socket?.remoteAddress ?? "");
+export function isInProcessCall(incoming: IncomingMessage | undefined): boolean {
+  return !incoming;
+}
+
+/**
+ * The health check of a process on this computer: the CLI, the container's health check and the Kubernetes probe.
+ * It reads nothing about any organization.
+ */
+export function isLocalHealthCheck(incoming: IncomingMessage | undefined, method: string, path: string, forwardedFor: string | undefined): boolean {
+  return method === "GET" && path === "/api/v1/health" && !forwardedFor && LOOPBACK.has(incoming?.socket?.remoteAddress ?? "");
 }
 
 /**
  * With FLYWHEEL_ACCESS_TOKEN set, a request gets in only with the token: the cookie the web app set, or the header. A
- * bearer on `/api/v1` goes on to the agent key check, which refuses a key it does not know with 401.
+ * bearer on `/api/v1` goes on to the agent key check, which refuses a key it does not know with 401. A call from this
+ * computer needs the token too. The CLI reads it from the instance's .env file and sends the header.
  */
 export function accessGate(token: string | undefined): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     if (!token) return next();
     const path = new URL(c.req.url).pathname;
     if (isOpenPath(path)) return next();
-    if (isDirectLocalCall((c.env as { incoming?: IncomingMessage } | undefined)?.incoming, c.req.header("x-forwarded-for"))) return next();
+    const incoming = (c.env as { incoming?: IncomingMessage } | undefined)?.incoming;
+    if (isInProcessCall(incoming)) return next();
+    if (isLocalHealthCheck(incoming, c.req.method, path, c.req.header("x-forwarded-for"))) return next();
     if (path.startsWith("/api/v1/") && parseBearer(c.req.header("authorization")) !== null) return next();
     if (await carriesAccess(token, { cookie: c.req.header("cookie"), header: c.req.header(ACCESS_HEADER) })) return next();
     return c.json({ error: { code: "access_token_required", message: "Open the link with the access token. Ask the person who runs this Flywheel for it.", requestId: c.get("requestId") } }, 401);
+  };
+}
+
+/**
+ * A browser marks a request that a page on another site sent with `Sec-Fetch-Site: cross-site`. Such a page may not
+ * change anything here. Without this, an instance with no access token takes a form post from any web page. A
+ * client that is not a browser, such as a chat provider or an MCP client, sends no such header.
+ */
+export function crossSiteWriteGuard(): MiddlewareHandler<AppEnv> {
+  return async (c, next) => {
+    const method = c.req.method.toUpperCase();
+    if (method === "GET" || method === "HEAD" || method === "OPTIONS") return next();
+    if (c.req.header("sec-fetch-site") !== "cross-site") return next();
+    return c.json({ error: { code: "cross_site_request", message: "A page on another site cannot change anything in Flywheel.", requestId: c.get("requestId") } }, 403);
   };
 }

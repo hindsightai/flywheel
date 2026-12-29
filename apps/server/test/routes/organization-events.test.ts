@@ -1,3 +1,4 @@
+import { seedApproval } from "../support/decisions";
 import { Hono } from "hono";
 import { eq } from "drizzle-orm";
 import { deliverableTypes, newId, tasks, type Executor } from "@hindsightai/db";
@@ -95,7 +96,7 @@ describe("the organization stream: runs", () => {
   });
 
   it("sends run.ended with the outcome and what the run left for a person", async () => {
-    const task = await aTask();
+    const task = await aTask({ assignee: { kind: "agent", id: agent.id } });
     const run = await startRun(ctx, companyId, agent.id, task.id);
     const stream = await openStream();
     await ctx.services.interactions.ask(companyId, agent.id, task.id, run.id, { kind: "questions", title: "Which tone?", payload: { questions: [{ id: "tone", prompt: "Which tone?", selectionMode: "single", required: true, options: [], allowOther: true }] } });
@@ -106,7 +107,7 @@ describe("the organization stream: runs", () => {
   });
 
   it("counts a question that does not stop the task in what the run left for a person", async () => {
-    const task = await aTask();
+    const task = await aTask({ assignee: { kind: "agent", id: agent.id } });
     const run = await startRun(ctx, companyId, agent.id, task.id);
     const stream = await openStream();
     const options = [{ id: "plain", label: "Plain" }, { id: "warm", label: "Warm" }];
@@ -206,8 +207,7 @@ describe("the organization stream: requests", () => {
     const task = await aTask();
     const stream = await openStream();
     await ctx.db.transaction((tx) =>
-      ctx.services.interactions.requestApprovalWithin(
-        tx,
+      seedApproval(ctx, tx,
         companyId,
         task.id,
         { title: "Hire Ada Park", effect: { kind: "hire_agent", agentId: agent.id }, subject: { kind: "hire", name: "Ada Park", role: "general", title: "Researcher", charter: "" } } as never,
@@ -333,4 +333,16 @@ describe("the keepalive", () => {
     await reader.cancel();
     expect(raw).toBe(": ping\n\n");
   });
+});
+
+it("announces a committed hire before a run ends without creating a task alert", async () => {
+  const stream = await openStream();
+  try {
+    const hired = await hireAgent(ctx, companyId, { name: "Mina Chan", title: "Editor" }) as { id: string };
+    const event = await stream.until("agent.hired", e => e.id === hired.id);
+    expect(event).toMatchObject({ companyId, forYou: true });
+    expect(event).not.toHaveProperty("task");
+  } finally {
+    await stream.close();
+  }
 });

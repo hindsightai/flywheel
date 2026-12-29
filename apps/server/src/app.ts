@@ -54,12 +54,12 @@ import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.
 import type { auth as mcpAuth } from "@modelcontextprotocol/sdk/client/auth.js";
 import { createAdapterRegistry, type AdapterRegistry } from "./adapters/registry";
 import { createProviderRegistry, type ProviderRegistry } from "./environments/registry";
-import { accessGate } from "./auth/access-gate";
+import { accessGate, crossSiteWriteGuard } from "./auth/access-gate";
 import { agentSurfaceGuard } from "./auth/agent-surface";
 import { taskIdentifierResolver } from "./auth/task-identifiers";
 import { agentActionAuditor } from "./auth/agent-audit";
 import { companyCapabilityGuard, registeredCompanyRoutes } from "./auth/capabilities";
-import { companyGuard, createActorResolver, createPrincipalResolver, fenceAgentWrites } from "./auth/current-actor";
+import { companyGuard, createActorResolver, createPrincipalResolver } from "./auth/current-actor";
 import { localOperator, type CurrentUserResolver } from "./auth/current-user";
 import type { SlotProvides, Slots } from "@hindsightai/shared";
 import { createOrganizationBanks } from "./slots/banks";
@@ -190,7 +190,7 @@ import { createFeedbackRouter, type NoteRouter } from "./services/feedback-route
 import { createReviewService } from "./services/reviews";
 import { createHoldNow, type HeldCallCheck } from "./services/rule-release";
 import { createApprovalEffects, type RequestEffectsSeam } from "./services/approval-effects";
-import { createKeptRoutines, keptRoutineOf, type KeptRoutineHook } from "./services/kept-routines";
+import { createKeptRoutines, keptRoutineOf, PLAN_ROUTINE_KEY, type KeptRoutineHook } from "./services/kept-routines";
 import { createRoutineService, type RoutineService } from "./services/routines";
 import { createGitRunner, createSkillGit, type SkillGit } from "./services/skill-git";
 import { allSolutionSkills, shippedSkills, type CatalogSkill } from "@hindsightai/skills-catalog";
@@ -225,7 +225,7 @@ import { createInteractionService, type HeldCallSeam, type SetupAnswerSeam } fro
 import { createPlanService } from "./services/plans";
 import { createHeldActService } from "./services/held-acts";
 import { createScheduleService } from "./services/schedule";
-import { createOutcomeLoop, PLAN_ROUTINE_KEY, reasonWords, type PlanHook } from "./services/outcome-loop";
+import { createOutcomeLoop, reasonWords, type PlanHook } from "./services/outcome-loop";
 import { createNorthStarService } from "./services/north-stars";
 import { createHypothesisService } from "./services/hypotheses";
 import { createGoalService } from "./services/goals";
@@ -279,7 +279,6 @@ export interface RuntimeOptions {
 
 export type AppDeps = HealthDeps & {
   metricSourceFor?: MetricSourceFor | undefined;
-  runGuardDb?: Database | undefined;
   log: Logger;
   db: Database;
   /** The client for the configured Hindsight server and key. The MEMORY slot decides which organizations use it. */
@@ -462,7 +461,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // The setup service is built after the tasks. Until then a cancelled task starts no function.
   const taskSetupRef: TaskSetupSeam = { startFunctionIfNothingOwed: async () => false };
   // The stage moves need the task create path, so they are built after the tasks and fill this seam in.
-  const stageMovesRef: TaskStageMoveSeam = { afterTaskDoneWithin: notBuiltYet, sendBackWithin: notBuiltYet, askForNextTaskOfTaskWithin: notBuiltYet };
+  const stageMovesRef: TaskStageMoveSeam = { applyOutcomeWithin: notBuiltYet, afterTaskDoneWithin: notBuiltYet, sendBackWithin: notBuiltYet, askForNextTaskOfTaskWithin: notBuiltYet };
   // PRD 4.6 and plan 2026-11-24, Task C4: a goal with scheduled work that ends runs the function's routine "Plan the
   // schedule" soon. The routine service needs the task service, so it is built after the tasks. The hook waits for it.
   const routinesRef: { current: Pick<RoutineService, "runSoonWithin"> | null } = { current: null };
@@ -478,7 +477,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Each place where the person writes a note hands it to the router. The router is built later, so the seam is filled in late.
   const noteRouterRef: NoteRouter = { route: async () => {} };
   const researchPermissions: { current?: ResearchPermissions } = {};
-  const tasks = createTaskService({ researchPermissions, db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, moves: stageMovesRef, plan, notes: noteRouterRef });
+  const tasks = createTaskService({ issueResponsibilities: config.outcomeIssuance !== false, openDeliveryFile:async id=>(await attachments.openContent(id)).stream, researchPermissions, db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, moves: stageMovesRef, plan, notes: noteRouterRef });
   // The decisions of a function, each with the move of the north star's measure after it.
   const decisions = createDecisionService({ db: deps.db });
   // Spec §5: the decisions. They read their thresholds once, here. Below a threshold, the caller asks the person.
@@ -492,15 +491,14 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Plan Part F: a review answers each check of the person's rules.
   const reviews = createReviewService({ db: deps.db, log: deps.log, tasks, skillCatalog });
   // An agent sets the skill of its task.
-  const taskSkill = createTaskSkillService({ db: deps.db, log: deps.log, skillCatalog });
   const outcomeLoop = createOutcomeLoop({ db: deps.db, log: deps.log, tasks });
   // Work products carry the stage. A given stage task goes through the task create path.
   // Part 3: the getting-started steps are built further down. A pilot that goes out ends its step through this.
   const gettingStartedRef: { current: GettingStartedService | null } = { current: null };
   const stageMoves = createStageMoves({ log: deps.log, holds: holdsRef, tasks, wakes, runs, gettingStarted: gettingStartedRef });
   const documents = createDocumentService({ db: deps.db, log: deps.log, banks });
-  const workProducts = createWorkProductService({ db: deps.db, log: deps.log, moves: stageMoves, documents, tenancy: slots.TENANCY, webUrl: config.webUrl });
-  Object.assign(stageMovesRef, { afterTaskDoneWithin: stageMoves.afterTaskDoneWithin, sendBackWithin: stageMoves.sendBackWithin, askForNextTaskOfTaskWithin: stageMoves.askForNextTaskOfTaskWithin });
+  const workProducts = createWorkProductService({ db: deps.db, log: deps.log, moves: stageMoves, tasks, documents, tenancy: slots.TENANCY, webUrl: config.webUrl });
+  Object.assign(stageMovesRef, { applyOutcomeWithin: stageMoves.applyOutcomeWithin, afterTaskDoneWithin: stageMoves.afterTaskDoneWithin, sendBackWithin: stageMoves.sendBackWithin, askForNextTaskOfTaskWithin: stageMoves.askForNextTaskOfTaskWithin });
   tasksRef.current = tasks;
   /**
    * Recurring work, and the clock or the webhook that starts it.
@@ -545,7 +543,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   governance.register((tx, companyId, taskId) => budgets.provider(tx, companyId, taskId));
   // Both depend on nothing but the database and the configured directory, and the agent API needs them to take
   // a handover, so they are built here rather than further down.
-  const attachments = createAttachmentService({ db: deps.db, sharedAssetDir: config.sharedAssetDir, dataDir: config.instanceDir ?? join(tmpdir(), "flywheel") });
+  const attachments = createAttachmentService({ db: deps.db, log: deps.log, sharedAssetDir: config.sharedAssetDir, dataDir: config.instanceDir ?? join(tmpdir(), "flywheel") });
   const artifacts = createArtifactService({ db: deps.db });
   const agentApi = createAgentApiService({ holds: holdsRef, db: deps.db, log: deps.log, tasks, runs, wakes, blockers, documents, trust, attachments, artifacts, config, requests: interactions, workProducts, moves: stageMoves, reviews });
   // The connector seam is chosen exactly once, here: everything downstream takes whatever this hands it. The
@@ -676,7 +674,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // the same function the operator's "what would happen" page calls — resolves the credential server-side, calls
   // upstream, redacts, records, and answers. Nothing about a credential reaches an agent's process.
   const settleAssignedRead = (read: AssignedRead): Promise<void> => settleAssignedAccessRead(deps.db, read, accessRequests.verify);
-  const toolInvocations = createToolInvocationsService({ settleAssignedRead, tasks, holds: holdsRef, db: deps.db, log: deps.log, toolPolicies, toolConnections, toolProfiles, secrets, approvals: toolApprovalRef });
+  const toolInvocations = createToolInvocationsService({ applyOutcome: stageMoves.applyOutcomeWithin, settleAssignedRead, tasks, holds: holdsRef, db: deps.db, log: deps.log, toolPolicies, toolConnections, toolProfiles, secrets, approvals: toolApprovalRef });
   researchPermissions.current = toolInvocations;
   // A call the rulebook will not make on its own: it stops, the operator reads the call itself, and approving it
   // runs exactly what they read — verified by a signature over the arguments, which is why the request seals them.
@@ -747,11 +745,11 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // answer, and a second query would let the sidebar's count disagree with the page under it.
   const waiting = createWaitingService({ db: deps.db });
   const legacyMailbox = createMailboxService(deps.db, inbox, waiting, browsers);
-  const mail = createMailThreads(deps.db, tasks, wakes);
+  const mail = createMailThreads(deps.db, tasks, wakes, runs, feedbackRouter);
   const requestThreadReads = createRequestThreadReads(deps.db);
   const requestThreadMutations = createRequestThreadService(deps.db, wakes, interactions, feedbackRouter, accessRequests.reuseVerifiedAccessWithin, teamBanks);
   const reconcileRequests = createRequestThreadReconciler({ db: deps.db, mailbox: legacyMailbox, interactions, wakes, log: deps.log });
-  const mailbox = createMailboxCounts(legacyMailbox, requestThreadReads);
+  const mailbox = createMailboxCounts(deps.db, legacyMailbox, requestThreadReads);
   const slackInboxWorker = createSlackInboxWorker({
     db: deps.db, publicUrl: config.webUrl, channels, tenancy: slots.TENANCY, log: deps.log,
     reconcile: (actor, since) => reconcileRequests.reconcile(actor, 40, since),
@@ -815,12 +813,13 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     log: deps.log,
     git: skillGit,
     secrets,
-    tasks: { doneWithin: tasks.doneWithin, createWithin: tasks.createWithin, remove: (companyId, taskId, actor) => tasks.remove(companyId, taskId, actor) },
+    tasks: { cancelWithin: tasks.cancelWithin, doneWithin: tasks.doneWithin, createWithin: tasks.createWithin, remove: (companyId, taskId, actor) => tasks.remove(companyId, taskId, actor) },
     requests: interactions,
     catalog: skillCatalog,
     solutionCatalog: deps.skillSolutionCatalog ?? allSolutionSkills,
   });
   skillsRef.current = skillsService;
+  const taskSkill = createTaskSkillService({ db: deps.db, log: deps.log, skillCatalog, skills: skillsService });
   // Part C5: the acts a lead asks for. Each waits for a person while a rule of its act holds it.
   // Part C5b: the solution service is built below, so a creation reads it through this reference.
   const heldSolutionsRef: { current: SolutionService | null } = { current: null };
@@ -839,6 +838,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
    * transaction. A pick that stops halfway leaves a team with four of its six agents.
    */
   const solutions = createSolutionService({
+    singleOwner: config.singleOwner ?? true,
     db: deps.db,
     log: deps.log,
     teams: companyTeams,
@@ -1069,6 +1069,15 @@ export function createApp({ config, deps, services = createServices({ config, de
   });
   // Ahead of every route: with an access token, nothing below answers a browser that does not carry it.
   app.use("*", accessGate(config.accessToken));
+  app.use("*", crossSiteWriteGuard());
+  // Only a page of the same origin may frame a page of this server, so a page on another site cannot trick a person
+  // into a click here. A response that sets its own policy, such as a plugin's page, keeps it.
+  app.use("*", async (c, next) => {
+    await next();
+    if (c.res.headers.has("content-security-policy")) return;
+    c.res.headers.set("content-security-policy", "frame-ancestors 'self'");
+    c.res.headers.set("x-frame-options", "SAMEORIGIN");
+  });
 
   // Default deny for an agent key: everything under /api/v1 that the MCP catalog does not call is the operator's,
   // except a channel's inbound door, which is nobody's API and authenticates itself (`auth/agent-surface.ts`).
@@ -1082,7 +1091,6 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.use("/api/v1/*", taskIdentifierResolver(deps.db, principal, async (request) => app.fetch(request)));
   app.use("/api/v1/*", agentActionAuditor(deps.db, principal, deps.log));
   app.use("/api/v1/*", agentSurfaceGuard(principal));
-  if (config.processRole === "api") app.use("/api/v1/*", fenceAgentWrites(deps.runGuardDb ?? deps.db, principal));
   app.use("/api/v1/companies/:companyId/*", companyGuard(principal));
   /**
    * P6b W1: the person-side gate, in front of every company-scoped route rather than inside forty of them.
@@ -1113,7 +1121,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", factRoutes({ facts, currentActor, principal }));
   app.route("/", dashboardLayoutRoutes(deps.db, principal));
   app.route("/", agentWorkDefinitionRoutes({ db: deps.db, principal, tasks, trust, workProducts }));
-  app.route("/", similarWorkRoutes(deps.db, principal, trust, services.documents, services.similarWork, services.workMemorySettings, { tenancy: slots.TENANCY, tasks: services.tasks, stages: services.stageMoves }));
+  app.route("/", similarWorkRoutes(deps.db, principal, trust, services.documents, services.similarWork, services.workMemorySettings, slots.TENANCY, workProducts));
   app.route("/", feedbackDecisionRoutes(principal, trust, services.feedbackDecisions));
   app.route("/", agentLookbackRoutes({ principal, trust, lookbacks: services.lookbackReports, readSource: (p, ref) => readLookbackSource(deps.db, p, ref) }));
   app.route("/", agentReviewRoutes({ principal, trust, reviews: services.reviews, handoff: createDocumentReviewHandoff(deps.db, annotations) }));
@@ -1180,7 +1188,7 @@ export function createApp({ config, deps, services = createServices({ config, de
     }
     return true;
   }));
-  app.route("/", connectorRoutes({ capabilities: { db: deps.db, principal, tenancy: slots.TENANCY }, db: deps.db, connectors, connectorConnect, accessRequests, connectorDirect, connectorApps, connectTasks, currentUser: deps.currentUser }));
+  app.route("/", connectorRoutes({ capabilities: { db: deps.db, principal, tenancy: slots.TENANCY }, connectors, connectorConnect, accessRequests, connectorDirect, connectorApps, connectTasks, currentUser: deps.currentUser }));
   app.route("/", connectorWaysRoutes({ waysToConnect, connectTasks, pendingConnects, currentUser: deps.currentUser }));
   app.route("/", connectionReachRoutes({ connectionReach, inspect: createAgentToolInspection({ db: deps.db, connectionReach, toolInvocations, toolPermissions: toolPermissionSettings }) }));
   app.route("/", secretProposalRoutes({ secretProposals, currentActor }));

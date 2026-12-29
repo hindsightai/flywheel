@@ -9,6 +9,7 @@ import { ensureBrowser } from "../browser-install";
 import { ensureCodexSandbox } from "../codex-sandbox";
 import { ensureMedia } from "../media-install";
 import { readConfig, writeConfig, type InstanceConfig } from "../config";
+import { withAccessToken } from "./access-token";
 import { realExec, type Exec } from "../exec";
 import { currentPaths, type InstancePaths } from "../home";
 import { assertBackupSpace, pruneBackups, restoreBackup, takeBackup, type BackupDeps, type UpgradeBackup } from "../instance-backup";
@@ -26,6 +27,7 @@ import { browserRepositoryOf, compareVersions, MEMORY, memoryReleaseOf, PACKAGE_
 export type ServiceControl = Pick<ServiceManager, "name" | "status" | "start" | "stop"> & { exited?: (() => Promise<string | null>) | undefined };
 
 export interface UpdateDeps {
+  rehearse?: (backup: string, migrations: string) => Promise<void>;
   paths?: InstancePaths | undefined;
   exec?: Exec | undefined;
   say?: ((line: string) => void) | undefined;
@@ -230,7 +232,7 @@ export function upgradeContext(paths: InstancePaths, config: InstanceConfig, dep
     exec,
     say,
     userHome,
-    fetch: deps.fetch ?? ((url, init) => fetch(url, init)),
+    fetch: withAccessToken(paths, deps.fetch ?? ((url, init) => fetch(url, init))),
     clock: deps.clock ?? realClock,
     backup: { userHome, exec, freeBytes: deps.freeBytes, copy: deps.copy, warn: say },
     signals: deps.signals ?? process,
@@ -330,12 +332,26 @@ export async function runUpdate(options: UpdateOptions, given: UpdateDeps = {}):
   const staging = mkdtempSync(join(tmpdir(), "flywheel-update-"));
   let nextBrowser: string | null = null;
   let nextMemory: MemoryRelease | null = null;
+  let preflight: ((backup: UpgradeBackup) => Promise<void>) | undefined;
   try {
     say(tarball ? `Unpacking ${tarball}` : `Downloading ${latest}`);
     const file = tarball ?? (await download(exec, latest, staging));
     if ((await exec("tar", ["-xzf", file], { cwd: staging, timeoutMs: 120_000 })).code !== 0) throw new Error(tarball ? `Could not unpack ${tarball}` : "Could not unpack the download");
     stageManagedCli(paths, { version: latest, packageRoot: join(staging, "package"), installDependencies: deps.installDependencies ?? npmInstallIn });
     const metadata = JSON.parse(readFileSync(join(staging, "package", "package.json"), "utf8"));
+    const floor = metadata.flywheel?.contractSince;
+    if (floor !== undefined && compareVersions(floor, current) > 0) {
+      if (config.database.mode === "external") {
+        say("This release changes database compatibility. Rehearse the migrations on a restored external backup before proceeding.");
+      } else {
+        if (options.skipBackup) throw new Error("This schema change requires a backup and migration rehearsal. Remove --skip-backup.");
+        preflight = async backup => {
+          say("Testing the new migrations on a disposable copy of your backup");
+          const rehearse = deps.rehearse ?? (await import("../migrate")).rehearseMigrations;
+          await rehearse(backup.dir, join(paths.home, "lib", latest, "dist", "migrations"));
+        };
+      }
+    }
     nextMemory = memoryReleaseOf(metadata);
     if (config.browser) nextBrowser = browserImage(latest, browserRepositoryOf(metadata));
   } finally {
@@ -366,9 +382,11 @@ export async function runUpdate(options: UpdateOptions, given: UpdateDeps = {}):
     // `start` runs this instance in a terminal, or nothing runs it. Only its own process can stop it.
     const running = (deps.supervisorRunning ?? (() => readPid(paths) !== null))();
     if (running) {
+      if (preflight) throw new Error("Stop Flywheel before updating so the database can be backed up and tested.");
       say("No backup was taken, because the database runs. To get a backup, stop Flywheel before the update.");
     } else if (!options.skipBackup) {
-      await takeBackup(paths, config, current, { ...ctx.backup, announce: (dir) => say(`Backing up your data to ${dir}`) });
+      const saved = await takeBackup(paths, config, current, { ...ctx.backup, announce: (dir) => say(`Backing up your data to ${dir}`) });
+      await preflight?.(saved);
     }
     // The old version still runs, and the server of the new one has not started yet. So a browser waits for the restart.
     const waitBrowser = running && nextBrowser !== null;
@@ -389,6 +407,7 @@ export async function runUpdate(options: UpdateOptions, given: UpdateDeps = {}):
     wait: options.wait !== false,
     waitMs: (options.waitMinutes ?? 30) * 60_000,
     backup: !options.skipBackup,
+    preflight,
     previousOfFrom: manifest?.previous ?? null,
     configForTo,
     afterHealthy: moveBrowser,
@@ -415,6 +434,7 @@ export async function swapVersion(
     wait: boolean;
     waitMs: number;
     backup: boolean;
+    preflight?: ((backup: UpgradeBackup) => Promise<void>) | undefined;
     /** The `previous` of the manifest before the swap, so a failed swap leaves the manifest as it was. */
     previousOfFrom: string | null;
     /** The `previous` to record for `to`. Not given: `from`. */
@@ -488,6 +508,7 @@ export async function swapVersion(
       await manager.stop();
       await databasesDown(config);
       if (o.backup) backup = await takeBackup(paths, config, o.from, { ...ctx.backup, announce: (dir) => say(`Backing up your data to ${dir}`) });
+      if (backup) await o.preflight?.(backup);
       if (o.restoreTo) {
         await restoreBackup(paths, config, o.restoreTo, ctx.backup);
         // The channel is the person's choice now, whatever the old config.json said.

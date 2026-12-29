@@ -7,6 +7,7 @@ import { writtenTaskRefusal } from "../repos/function-of-task";
 import type { TaskRow } from "../repos/tasks";
 import * as reads from "../repos/work-product-reads";
 import * as repo from "../repos/work-products";
+import { policyFor } from "../repos/completion-evidence";
 
 /** The reads of the stage order: the stages of a type, where a work product is, and where a done task moves it. This file writes no row. */
 
@@ -142,6 +143,13 @@ export async function nextStageOf(tx: Executor, task: Pick<TaskRow, "id" | "comp
   return { name: step.next.name, owner, description: step.next.description.trim() || null };
 }
 
+/** A result can close inside Flywheel even when the function also publishes other types.
+ * Check the destination policy before entry, when it has not yet been pinned to the work. */
+export async function closesInternally(tx: Executor, work: repo.WorkProductRow, type: DeliverableTypeRow, terminal: repo.StageRow) {
+  return type.completedBy === "internal_assignment" && !terminal.ownerAgentId && !work.finalPolicyId &&
+    !(await policyFor(tx, work.companyId, { ...work, stageId: terminal.id }));
+}
+
 /**
  * True when this task's done would move a PRODUCES work product into its terminal stage. The
  * `send_out_deliverable` hold reads it.
@@ -149,5 +157,6 @@ export async function nextStageOf(tx: Executor, task: Pick<TaskRow, "id" | "comp
 export async function wouldSendOut(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId">): Promise<boolean> {
   const step = await afterDone(tx, task);
   if (!step?.type.isDeliverable) return false;
-  return isTerminal(step.graph, step.stage) || (step.forward.length === 1 && isTerminal(step.graph, step.forward[0]!));
+  const target = isTerminal(step.graph, step.stage) ? step.stage : step.forward.length === 1 ? step.forward[0] : null;
+  return !!target && isTerminal(step.graph, target) && !(await closesInternally(tx, step.workProduct, step.type, target));
 }

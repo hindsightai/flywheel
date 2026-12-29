@@ -3,7 +3,7 @@ import { ORGANIZATION_DEFAULT_RULES, ORGANIZATION_GUARDRAILS, PACING_DEFAULTS, S
 import { eq } from "drizzle-orm";
 import { agents, businessFunctions, deliverableTypes, functionPathSteps, newId, pipelineStages, pipelineTransitions, pipelines, rules, taskInteractions, teams } from "@hindsightai/db";
 import { FIRST_TASK, aWorkProduct, asAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, UNKNOWN_ID } from "../support/fixtures";
-import { createTestContext, type TestContext } from "../support/harness";
+import { createLegacyWorkflowContext, createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
 let companyId: string;
@@ -445,7 +445,7 @@ describe("the lead of a team declares a deliverable type", () => {
     const res = await ctx.request("POST", `${base()}/${made.businessFunctionId}/deliverable-types`, summaryType, other);
     expect(res.status).toBe(403);
     expect((await res.json()).error.message).toBe("Only the team lead shapes the team's work.");
-    expect(await ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.businessFunctionId, made.businessFunctionId))).toEqual([]);
+    expect(await ctx.db.select({ key: deliverableTypes.key }).from(deliverableTypes).where(eq(deliverableTypes.businessFunctionId, made.businessFunctionId))).toEqual([{ key: "result" }]);
   });
 
   it("answers 400 for the lead when it gives no reason", async () => {
@@ -487,6 +487,23 @@ describe("the delete of a business function", () => {
 });
 
 describe("GET function dashboard lifecycle", () => {
+  it("links only the viewer's own introduction during plan-first kickoff", async ({ onTestFinished }) => {
+    const ctx = await createLegacyWorkflowContext({}, { databaseSuffix: "legacyintro" });
+    onTestFinished(() => ctx.close());
+    const { id: companyId } = await createCompany(ctx);
+    const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", {
+      name: "", variables: {}, want: "Review weekly supplier risk.",
+    }, { kind: "user", id: ctx.operator.id });
+    const { readDashboardLifecycle } = await import("../../src/services/function-dashboard");
+    const read = (userId: string) => readDashboardLifecycle(ctx.db, companyId, made.businessFunctionId, { userId, role: "owner" });
+    expect(made.introductionTaskId).toBeTruthy();
+    expect(await read(ctx.operator.id)).toMatchObject({ introductionTaskId: made.introductionTaskId, leadQueued: true });
+    expect((await read(newId())).introductionTaskId).toBeUndefined();
+    const { upsertReadState } = await import("../../src/repos/inbox");
+    await upsertReadState(ctx.db, { companyId, userId: ctx.operator.id, taskId: made.introductionTaskId! });
+    expect((await read(ctx.operator.id)).introductionTaskId).toBeUndefined();
+  });
+
   it("shows installed steps, the plan task, sourced findings and only outstanding requests", async () => {
     const kickoffPath = [
       { key: "interview", kind: "discovery", goal: "Find the newsletter audience", enough: "Reader interviews recorded", after: [] },

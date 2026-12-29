@@ -1,15 +1,20 @@
+import { usesDelivery } from "../repos/assignment-origin";
+import { authorizeMutation, mutationTransaction, revokeTaskRuns } from "../auth/run-authority";
+import { correctionText, resolveProducer, validateResultWrite, workProductOfCall } from "./result-writer";
+import { producerOf, sourceIds } from "../repos/task-results";
+import type { DeliveryAction, DelegationTransfer, ResultAudience, TaskReturnMode } from "@hindsightai/shared";
+import { findCompanyById } from "../repos/companies";
+import { applyWithin, assignmentType } from "./assignment-delivery";
 import { productBaselines } from "../repos/owner-decision-baselines";
+import { notifyOrganization } from "../repos/organization-notify";
 import { findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
 import { unverifiedLegacyHandoff } from "../repos/unverified-handoffs";
 import { pinCurrentEvidencePolicy } from "./work-evidence";
 import { deliveryAuthorization } from "./rule-holds";
 import { createHash, randomUUID } from "node:crypto";
-import { alias } from "drizzle-orm/pg-core";
-import { requireIndependentReviewTask, resolveReviewScope } from "./product-review-scope";
-import type { RequiredResearchSource, DirectionAccount, RequestEffect, RequestMessageDraft, ReviewScope } from "@hindsightai/shared";
-import { tasks, taskComments, agentWakeupRequests, artifacts, assets, runs, deliverableTypes, documentWriteOperations, documentRevisions, newId, workProductCommissions, workProducts, type Database, type Executor } from "@hindsightai/db";
-import { checkpointBeforeReview, checkpointOwedWithin } from "./getting-started";
-import { and, asc, eq, inArray, lte, notExists, sql } from "drizzle-orm";
+import type { RequiredResearchSource, DirectionAccount, RequestMessageDraft, ReviewScope } from "@hindsightai/shared";
+import { tasks, agentWakeupRequests, artifacts, assets, runs, deliverableTypes, documentWriteOperations, documentRevisions, newId, workProductCommissions, workProducts, type Database, type Executor } from "@hindsightai/db";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { WORK_PRODUCT_DELIVERABLE_KEY, type AgentDeliverableRead } from "@hindsightai/shared";
 import type { Actor, AgentInbox, AgentMe, Artifact, AttachedCount, TaskAttachment, DocumentDetail, DocumentEdited, DocumentOwnerKind, QueuedComment, QueuedCommentCreate, Task, TaskCheckout, TaskComment, TaskDetail, WakeupResult, WorkProductDetail, WorkProductList } from "@hindsightai/shared";
 import type { AgentPrincipal, RequestActor } from "../auth/current-actor";
@@ -18,13 +23,11 @@ import { retryOnLockConflict } from "../db/errors";
 import { ConflictError, DomainError, ForbiddenError, NotFoundError, UnauthorizedError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
-import { findDeliverableType, findFunctionForUpdate, type DeliverableTypeRow } from "../repos/business-functions";
+import { findDeliverableType, type DeliverableTypeRow } from "../repos/business-functions";
 import { listMeasures } from "../repos/facts";
 import { functionOfTask, functionsOfItsTeam, leadOfFunction, scopeOfCall, teamsLedBy } from "../repos/function-of-task";
-import { priorAuthoredRequest } from "./request-thread-authorship";
 import { findAgentAccessRequestForTask } from "../repos/access-requests";
-import { findOpenApproveForTaskEffect, findPendingForTask, lastReviewAcceptedAt } from "../repos/interactions";
-import { acceptedCheckpoint, reviewForThread } from "../repos/request-reviews";
+import { findPendingForTask } from "../repos/interactions";
 import { deleteCheckout, findCheckout, isStaleCheckout, lockCheckout, toTaskCheckout, tryInsertCheckout, updateCheckoutRun } from "../repos/checkouts";
 import { discardQueued, insertQueuedComment, listQueuedForTask, markDelivered, nextPosition, queuedForDelivery, setPositions, toQueuedComment } from "../repos/queued-comments";
 import { CODEX_UID_MAP_ERROR } from "../runtime/runtime-faults";
@@ -33,7 +36,7 @@ import { insertActivity } from "../repos/task-activity";
 import { taskHasOtherWorkHold } from "../repos/task-work-holds";
 import { findOpenBlocker } from "../repos/task-blockers";
 import { listOpenBlockersForTask, listRelationsForTask, referencedOpenTasks } from "../repos/task-relations";
-import { countOpenChildren, findTask, isAgentCapacityWait, lockTask, listChildren, listAssignedTasksForAgent, toTask, toTaskSummary, updateTask, type TaskChanges, type TaskRow } from "../repos/tasks";
+import { countOpenChildren, findTask, isAgentCapacityWait, lockTask, listAssignedTasksForAgent, toTask, toTaskSummary, updateTask, type TaskChanges, type TaskRow } from "../repos/tasks";
 import { findWorkProduct, insertWorkProductActivity, isTerminal, openTasksOf, stagesOfPipeline as stagesOfType } from "../repos/work-products";
 import type { RunService } from "../runtime/runs";
 import { open, realpath, rm } from "node:fs/promises";
@@ -45,22 +48,19 @@ import { ensureAgentWorkDir, readHandoverBytes, resolveHandoverPath } from "../r
 import type { ArtifactService } from "./artifacts";
 import { CONTENT_TYPE_BY_EXTENSION, MAX_ASSET_BYTES, MAX_DELIVERABLE_BYTES, type AttachmentService } from "./attachments";
 import type { BlockerService } from "./blockers";
-import { CHARTER_HAS_ITS_OWN_TOOL, CHARTER_NOT_YOURS, ensureCharter, isCharter } from "./charter";
+import { CHARTER_HAS_ITS_OWN_TOOL, CHARTER_NOT_YOURS, ensureCharterWithin, isCharter } from "./charter";
 import { assertDeliverableBase, isPlan, type DocumentChange, type DocumentService, type DocumentWriteOptions } from "./documents";
 import type { InteractionService } from "./interactions";
 import { assertFixWritten, assertSendBackAnswered, writeCheckFailedHits, type ReviewService } from "./reviews";
 import { activeNorthStarOf } from "./north-stars";
-import { isPlanTask } from "./setup";
-import { identityFieldOf } from "./deliverable-fields";
+import { identityFieldIn } from "../repos/function-of-task";
 import { type TaskHoldSeam, STARTS_AT_ITS_TIME, type TaskService } from "./tasks";
 import type { TrustService } from "./trust";
 import type { WakeService } from "./wakes";
-import { graphOf, nextStageFor, waitsForStage, waitsForStageRefusal, wouldSendOut } from "./stage-graph";
-import { nextTaskRefusal } from "./stage-refusals";
+import { graphOf, nextStageFor, waitsForStage, waitsForStageRefusal } from "./stage-graph";
 import type { StageMoves, WrittenStageTask } from "./stage-moves";
 import { attachedCountOf } from "./attached-documents";
 import { WorkProductCapacityError, type WorkProductService } from "./work-products";
-import { assertChangedFile, assertVersionMediaWithin } from "./version-media";
 
 /** An agent principal inside a running run: every action route requires it (`requireRun`). */
 export type BoundAgent = AgentPrincipal & { runId: string };
@@ -77,14 +77,14 @@ export interface AgentApiServiceDeps {
   /** A reviewed agent's document is quarantined on the way in, like its comments. */
   trust: TrustService;
   /** Handing over a file: the bytes become an asset, the asset becomes the artifact. */
-  attachments: Pick<AttachmentService, "stageUpload" | "upload" | "attach" | "listAttachments" | "openContent" | "restoreFile">;
-  artifacts: Pick<ArtifactService, "create" | "get">;
+  attachments: Pick<AttachmentService, "stageUpload" | "attachWithin" | "listAttachments" | "openContent" | "restoreFile">;
+  artifacts: Pick<ArtifactService, "create" | "createWithin" | "get">;
   /** `instanceDir` is how a path an agent names is resolved back to the directory its run was given. */
   config: Pick<Config, "instanceDir">;
   /** Task 3.15: a review is a request to approve, and a block that needs the person is a request to answer. */
   requests: Pick<InteractionService, "requestFromAgent" | "ask">;
   /** Spec 2026-11-03: an agent creates, moves, reads and edits work products through its own door. */
-  workProducts: Pick<WorkProductService, "createWithin" | "openWithIdentity" | "list" | "get" | "patch">;
+  workProducts: Pick<WorkProductService, "createWithin" | "finishInboxResultWithin" | "openWithIdentity" | "list" | "get" | "patch">;
   moves: Pick<StageMoves, "moveWithin" | "stopWithin" | "afterStop">;
   /** Plan Part F, Task F2: a failed check of a send-back is counted after the commit. */
   reviews?: Pick<ReviewService, "afterFailures"> | undefined;
@@ -155,6 +155,9 @@ export interface CreateTaskInput {
   assigneeAgentId?: string | undefined;
   /** Omitted: a subtask of the bound task; null: a top-level task. */
   parentTaskId?: string | null | undefined;
+  resultAudience?: ResultAudience | undefined;
+  returnMode?: TaskReturnMode | undefined;
+  independenceReason?: string | undefined;
   priority: number;
   blockedByTaskIds: string[];
   businessFunctionId?: string | undefined;
@@ -202,6 +205,7 @@ interface WritePreconditions {
 
 /** The `PUT /agents/me/deliverable` body (routes/agent-me.ts WriteDeliverableBody). */
 export interface WriteDeliverableInput extends WritePreconditions {
+  additionalResult?: boolean | undefined;
   /** Omitted: the work product of the run's task. */
   workProductId?: string | undefined;
   /** Used on the first write only. Omitted: the work product's title. */
@@ -220,9 +224,9 @@ const DELIVERABLE_HAS_ITS_OWN_TOOLS = "A work product has one document, its deli
 /** The refusal `edit_document` gives for the plan. */
 const PLAN_HAS_ITS_OWN_TOOL = "edit_document does not change the plan. The team lead writes the plan with write_plan.";
 /** The refusal `edit_document` gives for a document whose body the agent may not read. */
-const HIDDEN_TEXT_IS_NOT_CHANGED_IN_PART = "This document is hidden from you until the boss publishes it. You cannot change 1 part of a text that you cannot read.";
 /** The `POST /agents/me/documents` body (routes/agent-me.ts UpsertDocumentBody). */
 export interface UpsertDocumentInput {
+  baseRevisionId?: string | null | undefined;
   ownerKind: DocumentOwnerKind;
   /** Omitted: the bound task, the calling agent, or the company, by ownerKind. */
   ownerId?: string | undefined;
@@ -241,30 +245,13 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
    *
    * The body's function, then the type's, then the parent's, then the agent's one function.
    */
-  async function functionOfNewTask(p: BoundAgent, input: CreateTaskInput, parentTaskId: string | null): Promise<string | null> {
+  async function functionOfNewTask(tx: Executor, p: BoundAgent, input: CreateTaskInput, parentTaskId: string | null): Promise<string | null> {
     if (input.businessFunctionId) return input.businessFunctionId;
-    if (input.workProductId) return (await findWorkProduct(db, p.companyId, input.workProductId))?.businessFunctionId ?? null;
+    if (input.workProductId) return (await findWorkProduct(tx, p.companyId, input.workProductId))?.businessFunctionId ?? null;
     // A routine's child names no function of its own. `functionOfTask` also follows the routine and the team.
-    if (parentTaskId) return (await functionOfTask(db, p.companyId, parentTaskId))?.functionId ?? null;
-    const scope = await scopeOfCall(db, p.companyId, { agentId: p.agentId, taskId: null });
+    if (parentTaskId) return (await functionOfTask(tx, p.companyId, parentTaskId))?.functionId ?? null;
+    const scope = await scopeOfCall(tx, p.companyId, { agentId: p.agentId, taskId: null });
     return scope.businessFunctionId ?? (scope.functionIds.length === 1 ? (scope.functionIds[0] ?? null) : null);
-  }
-
-  /**
-   * UX fixes, Task 2: the parent of a task that names no parent field at all.
-   *
-   * It is the task the run works, unless that task is the lead's plan task. Plan From A Brief 2: the lead filed the
-   * work in its plan run, and PLANFR-4 to PLANFR-12 all hung under "Write the plan".
-   */
-  async function defaultParentOf(p: BoundAgent): Promise<string | null> {
-    if (!p.taskId) return null;
-    const runTask = await findTask(db, p.companyId, p.taskId);
-    return runTask && isPlanTask(runTask) ? null : p.taskId;
-  }
-
-  /** The parent a create gives the new task: the one the agent names, or the default for its kind. */
-  async function parentOfNewTask(p: BoundAgent, input: CreateTaskInput): Promise<string | null> {
-    return input.parentTaskId === undefined ? defaultParentOf(p) : input.parentTaskId;
   }
 
   /**
@@ -276,14 +263,14 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
    * work product and a child need none. A function that reports no number cannot be named, so a task of it needs none.
    * A function with no north star has no number that the boss confirmed, so a task of it needs none.
    */
-  async function movesOf(p: BoundAgent, input: CreateTaskInput, parentTaskId: string | null): Promise<{ measureId: string; businessFunctionId: string } | null> {
+  async function movesOf(tx: Executor, p: BoundAgent, input: CreateTaskInput, parentTaskId: string | null): Promise<{ measureId: string; businessFunctionId: string } | null> {
     const startedOnItsOwn = input.parentTaskId === null || (p.taskId !== null && parentTaskId === null);
     const initiative = startedOnItsOwn && !input.workProductId;
     if (!input.moves && !initiative) return null;
-    const functionId = await functionOfNewTask(p, input, parentTaskId);
-    const measures = functionId ? await listMeasures(db, p.companyId, functionId) : [];
+    const functionId = await functionOfNewTask(tx, p, input, parentTaskId);
+    const measures = functionId ? await listMeasures(tx, p.companyId, functionId) : [];
     if (!input.moves) {
-      if (measures.length === 0 || !functionId || !(await activeNorthStarOf(db, p.companyId, functionId))) return null;
+      if (measures.length === 0 || !functionId || !(await activeNorthStarOf(tx, p.companyId, functionId))) return null;
       throw new ValidationError(`Name the number this moves. ${movesTakes(measures)}`, { field: "moves", measureKeys: measures.map((measure) => measure.key) });
     }
     if (!functionId) throw new ValidationError("This task has no business function, so it moves no number.", { field: "moves" });
@@ -303,7 +290,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
   }
 
   /** The type by id or by key. With neither, the function's one type. A refusal names the types the function has. */
-  async function typeOfNewWorkProduct(p: AgentPrincipal, input: { functionId?: string | undefined; typeId?: string | undefined; typeKey?: string | undefined }): Promise<DeliverableTypeRow> {
+  async function typeOfNewWorkProduct(p: AgentPrincipal, input: { functionId?: string | undefined; typeId?: string | undefined; typeKey?: string | undefined }, preferInternal = false): Promise<DeliverableTypeRow> {
     if (input.typeId) {
       const type = await findDeliverableType(db, p.companyId, input.typeId);
       if (!type) throw new NotFoundError("Work product type not found in this organization", { field: "typeId", typeId: input.typeId });
@@ -313,6 +300,10 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     const functionId = input.functionId ?? (await functionOfRun(p));
     if (!functionId) throw new ValidationError("Name the business function, because you work for more than one.", { field: "functionId" });
     const types = await db.select().from(deliverableTypes).where(and(eq(deliverableTypes.companyId, p.companyId), eq(deliverableTypes.businessFunctionId, functionId))).orderBy(asc(deliverableTypes.key));
+    if (preferInternal && !input.typeKey) {
+      const internal = types.filter(type => type.completedBy === "internal_assignment");
+      if (internal.length === 1 && internal[0]) return internal[0];
+    }
     const wanted = input.typeKey?.trim().toLowerCase();
     const type = wanted ? types.find((candidate) => candidate.key.toLowerCase() === wanted || candidate.label.trim().toLowerCase() === wanted) : types.length === 1 ? types[0] : undefined;
     if (!type) {
@@ -352,25 +343,31 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     throw new ForbiddenError(owner && stage ? `${stage.name} belongs to ${owner}. Only ${owner}, the team lead or an agent with an open task of it ${act}.` : `Only the team lead or an agent with an open task of it ${act}.`, { code: "forbidden", workProductId: workProduct.id });
   }
 
-  const assertMayMove = (p: AgentPrincipal, workProduct: { id: string; businessFunctionId: string; stageId: string | null; typeId: string }) => assertMay(p, workProduct, "moves it");
 
-  /** The work product a deliverable call names, else the work product of the run's task. */
-  async function workProductOfCall(p: AgentPrincipal, workProductId: string | undefined) {
-    const id = workProductId ?? (p.taskId ? ((await findTask(db, p.companyId, p.taskId))?.workProductId ?? null) : null);
-    if (!id) throw new ValidationError("Your task is not part of a work product. Name the work product with workProductId.", { fields: [{ path: "workProductId", message: "required when the task has no work product" }] });
-    const workProduct = await findWorkProduct(db, p.companyId, id);
-    if (!workProduct) throw new NotFoundError("Work product not found", { field: "workProductId", workProductId: id });
-    return workProduct;
+
+  async function visibleProduct(p: AgentPrincipal, id: string, pin: string | null) {
+    const detail = await deps.workProducts.get(p.companyId, id);
+    if (!pin) return detail;
+    const document = detail.deliverable;
+    const selected = document?.revisions.find(revision => revision.id === pin);
+    if (!document || !selected) throw new ConflictError("Referenced revision is missing.");
+    const revision = await deps.documents.revision(p.companyId, document.documentId, selected.number);
+    if (revision.id !== pin) throw new ConflictError("Referenced revision changed.");
+    return { ...detail, deliverable: { ...document, body: revision.body, revisions: [selected] } };
   }
 
   /** What `read_deliverable` and `write_deliverable` answer. A revision number shows that version's body. */
-  async function deliverableOf(p: AgentPrincipal, workProductId: string, revision?: number): Promise<DeliverableRead> {
-    const detail = await deps.workProducts.get(p.companyId, workProductId);
+  async function deliverableOf(p: AgentPrincipal, product: { id: string; createdByTaskId: string | null }, revision?: number, pin: string | null = null): Promise<DeliverableRead> {
+    const workProductId = product.id;
+    const detail = await visibleProduct(p, workProductId, pin);
     const deliverable = detail.deliverable;
+    if (pin && revision !== undefined && revision !== deliverable?.revisions[0]?.number)
+      throw new NotFoundError("Revision not found");
     const currentRevisionId = deliverable?.revisions[0]?.id ?? null;
     const sameTeam = (await functionsOfItsTeam(db, p.companyId, p.agentId)).includes(detail.function.id);
     const decisions = sameTeam ? await productBaselines(db, p.companyId, workProductId) : [];
-    const result = { ...(decisions.length > 0 && { ownerDecisions: decisions }), workProductId, workProductTitle: detail.title, currentRevisionId, bodyRevisionId: currentRevisionId, deliverable };
+    const producerTaskId = sameTeam && detail.assignment && product.createdByTaskId;
+    const result = { ...(producerTaskId && { producerTaskId }), ...(decisions.length > 0 && { ownerDecisions: decisions }), workProductId, workProductTitle: detail.title, currentRevisionId, bodyRevisionId: currentRevisionId, deliverable };
     if (!deliverable || revision === undefined || revision === deliverable.revisions[0]?.number) return result;
     const old = await deps.documents.revision(p.companyId, deliverable.documentId, revision);
     return { ...result, bodyRevisionId: old.id, deliverable: { ...deliverable, body: old.body } };
@@ -380,32 +377,50 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
    * A new revision of the work product's deliverable, on the caller's transaction. The first write creates the
    * document, with the title given, else the work product's title.
    */
-  async function writeDeliverableWithin(tx: Executor, p: BoundAgent, workProduct: { id: string; title: string },
-    input: WritePreconditions & { title?: string | undefined; body?: string | undefined; note: string; sameFile?: boolean | undefined },
+  async function writeDeliverableWithin(tx: Executor, p: BoundAgent, workProduct: { id: string },
+    input: WritePreconditions & { title?: string | undefined; body?: string | undefined; note: string; sameFile?: boolean | undefined; declared?: { key: string; sourceRevisionIds: string[] } },
     handover?: { title: string; taskId: string | null; documentId?: string | undefined;
       file?: { path: string; sha256: string; kind: Artifact["kind"]; commit(tx: Executor): Promise<{ id: string }>; namesHash: boolean } }) {
+    await authorizeMutation(tx, p, { companyId: p.companyId, taskIds: [handover?.taskId], productIds: [workProduct.id] });
     const locked = await findWorkProduct(tx, p.companyId, workProduct.id, { lock: true });
     if (!locked) throw new NotFoundError("Work product not found");
-    if (locked.stopReason) throw new ConflictError("The server wrote no version. That work product is stopped.", { code: "work_product_stopped", workProductId: workProduct.id, stopReason: locked.stopReason });
     await assertItsTeam(p, locked.businessFunctionId, tx);
-    await assertMay(p, locked, "writes its deliverable", tx);
+    const { binding, correction, rename } = await validateResultWrite(tx, p, locked, {
+      key: input.declared?.key, title: input.title?.trim(), textOnly: !!input.body?.trim() && !handover,
+    });
+    if (binding && handover && handover.taskId !== binding.taskId)
+      throw new ConflictError("Hand over this result from its producer task.");
+    if (binding?.mode !== "assignment") await assertMay(p, locked, "writes its deliverable", tx);
+    if (locked.stopReason) throw new ConflictError("The server wrote no version. That work product is stopped.", { code: "work_product_stopped", workProductId: workProduct.id, stopReason: locked.stopReason });
     const doc = await findDocumentByOwnerKey(tx, p.companyId, "work_product", locked.id, WORK_PRODUCT_DELIVERABLE_KEY);
     const currentRevisionId = doc?.currentRevisionId ?? null;
     if (input.baseRevisionId === undefined || !input.operationId)
       throw new DomainError("validation_failed", 428, "Read the deliverable and send its bodyRevisionId as baseRevisionId (null for creation) and a new operationId.", { currentRevisionId });
     const file = handover?.file;
-    const fingerprint = createHash("sha256").update(JSON.stringify([
+    const legacyFingerprint = createHash("sha256").update(JSON.stringify([
       input.baseRevisionId, input.title, input.body, input.note, input.sameFile ?? false,
       handover?.title, handover?.taskId, handover?.documentId, file?.path, file?.sha256,
       ...(input.directionAccounts ? [input.directionAccounts] : []),
     ])).digest("hex");
+    const fingerprint = input.declared
+      ? createHash("sha256").update(JSON.stringify([legacyFingerprint, input.declared.sourceRevisionIds])).digest("hex")
+      : legacyFingerprint;
     const [previous] = doc ? await tx.select().from(documentWriteOperations).where(and(eq(documentWriteOperations.documentId, doc.id),
       eq(documentWriteOperations.agentId, p.agentId), eq(documentWriteOperations.operationId, input.operationId))) : [];
     if (previous) {
-      if (previous.fingerprint !== fingerprint) throw new ConflictError("That operationId was already used for a different write.", { currentRevisionId });
+      // The receipt identifies a revision. Its ordered source edges are immutable,
+      // including for receipts created before evidence was added to the workflow.
+      const legacy = previous.fingerprint === legacyFingerprint && input.declared &&
+        JSON.stringify(input.declared.sourceRevisionIds) === JSON.stringify(await sourceIds(tx, p.companyId, previous.revisionId));
+      if (previous.fingerprint !== fingerprint && !legacy) throw new ConflictError("That operationId was already used for a different write.", { currentRevisionId });
       return previous;
     }
+    if (binding && !correction && (locked.closedAt || locked.sentOutAt || locked.finalPolicyId || locked.deliveryAuthorization))
+      throw new ConflictError("This result requires its original delivery workflow.");
     await assertDeliverableBase(tx, currentRevisionId, input.baseRevisionId);
+    if (correction && (!currentRevisionId ||
+        (await findRevisionById(tx, p.companyId, currentRevisionId))?.mediaArtifactId))
+      throw new ConflictError("Only the current internal text revision can be corrected.");
     if (handover) {
       const type = await findDeliverableType(tx, p.companyId, locked.typeId);
       const graph = type?.isDeliverable && await graphOf(tx, type);
@@ -425,11 +440,42 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     const { row } = await deps.documents.upsertWithin(tx, p.companyId,
       { ownerKind: "work_product", ownerId: locked.id, key: WORK_PRODUCT_DELIVERABLE_KEY, title: input.title?.trim() || locked.title, body, summary: input.note.trim() },
       { kind: "agent", id: p.agentId, runId: p.runId },
-      { taskId: p.taskId, baseRevisionId: input.baseRevisionId, directionAccounts: input.directionAccounts, sourceTrust: stamp ?? undefined, ...(file && artifact ? { mediaArtifactId: artifact.id } : {}), sameFile: input.sameFile });
+      { taskId: p.taskId, sourceRevisionIds: input.declared?.sourceRevisionIds, baseRevisionId: input.baseRevisionId, directionAccounts: input.directionAccounts, sourceTrust: stamp ?? undefined, ...(file && artifact ? { mediaArtifactId: artifact.id } : {}), sameFile: input.sameFile });
+    // Rename only on a new revision. An operation replay returns above without changing the product.
+    if (rename) await tx.update(workProducts).set({ title: rename }).where(eq(workProducts.id, locked.id));
     if (artifact && !file) await tx.insert(artifacts).values({ ...artifact, kind: "document", documentId: row.id });
     const receipt = { documentId: row.id, revisionId: row.currentRevisionId!, agentId: p.agentId, operationId: input.operationId, fingerprint, artifactId };
     await tx.insert(documentWriteOperations).values(receipt);
+    if (!currentRevisionId && binding?.mode === "conversation" && binding.taskId === p.taskId) {
+      await deps.workProducts.finishInboxResultWithin(tx, locked, {kind:"agent", id:p.agentId, runId:p.runId});
+    }
+    await notifyOrganization(tx, { source: "revision", companyId: p.companyId, id: receipt.revisionId });
     return receipt;
+  }
+
+  async function readWorkspaceFile(p: BoundAgent, path: string, attach = false) {
+    const { instanceDir } = deps.config;
+    const full = resolveHandoverPath({ instanceDir, companyId: p.companyId, taskId: p.taskId, path });
+    if (!full) throw new ValidationError(`A file you ${attach ? "attach" : "hand over"} must be in your own working directory or the organization's shared directory`,
+      { fields: [{ path: "path", message: "outside the directories this run may read" }] });
+    const filename = basename(full);
+    const extension = filename.includes(".") ? filename.split(".").pop()!.toLowerCase() : "";
+    const contentType = CONTENT_TYPE_BY_EXTENSION[extension] ?? "application/octet-stream";
+    const as = !attach ? "deliverable" : contentType === "image/svg+xml" ? "attachment" : "task-file";
+    const bytes = await readHandoverBytes(instanceDir, p, full, { maxBytes: as === "attachment" ? MAX_ASSET_BYTES : MAX_DELIVERABLE_BYTES });
+    if (!bytes) throw new NotFoundError("There is no file at that path", { path });
+    return { filename, contentType, as, bytes } as const;
+  }
+
+  async function stageWorkspaceFile(p: BoundAgent, path: string, target?: DeliverableTypeRow | "attachment", signal?: AbortSignal) {
+    const type = target === "attachment" ? null : target;
+    const source = await readWorkspaceFile(p, path, target === "attachment");
+    const { filename, contentType, bytes } = source;
+    const staged = await deps.attachments.stageUpload(p.companyId, {
+      ...source, ...(signal && { signal }), by: { kind: "agent", id: p.agentId }, deliverableTypeId: type?.id ?? null,
+    });
+    return { ...staged, path, filename, kind: artifactKindFor(contentType),
+      namesHash: !!type?.fields.some(f => f.name === "sha256"), asText: () => correctionText(filename, bytes) };
   }
 
   /** Inside a delivery stage hand_over transfers an immutable copy. Earlier handovers supply material for review. */
@@ -443,15 +489,14 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     await assertMay(p, product, "hands over the selected delivery revision");
     let checksum: string | null = null;
     if (input.path) {
-      const file = resolveHandoverPath({ instanceDir: deps.config.instanceDir, companyId: p.companyId, taskId: p.taskId, path: input.path });
-      if (!file) throw new ValidationError("Choose a file in this run's workspace.");
-      const bytes = await readHandoverBytes(deps.config.instanceDir, p, file);
-      if (!bytes) throw new NotFoundError("There is no file at that path");
+      const { bytes } = await readWorkspaceFile(p, input.path);
       checksum = createHash("sha256").update(bytes).digest("hex");
     }
-    const id = await db.transaction(async tx => {
+    const id = await mutationTransaction(db, async tx => {
+      await authorizeMutation(tx, p, { companyId: p.companyId, taskIds: [taskId], productIds: [workProductId] });
       const work = await findWorkProduct(tx, p.companyId, workProductId, { lock: true });
       if (!work || work.stageId !== product.stageId || work.stopReason) throw new ConflictError("The delivery stage changed.");
+      await assertMay(p, work, "hands over the selected delivery revision", tx);
       const task = taskId ? await findTask(tx, p.companyId, taskId) : null;
       const recovery = await unverifiedLegacyHandoff(tx, work);
       if ((!work.sentOutAt || recovery) && task?.workProductId === work.id && deps.holds) {
@@ -496,7 +541,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
    * version carries over unless the call gives new text. On 2026-11-22 a 10 s working clip, attached after the
    * final of Short 6, reached the person for approval (MYORGA-818).
    */
-  async function handOverDeliverableFile(p: BoundAgent, input: HandOverInput, taskId: string | null, workProductId: string | null): Promise<Artifact> {
+  async function handOverDeliverableFile(p: BoundAgent, input: HandOverInput, taskId: string | null, workProductId: string | null, signal?: AbortSignal): Promise<Artifact> {
     if (!input.path || input.documentId !== undefined || input.body !== undefined) {
       throw new ValidationError("A hand-over with deliverable: true gives the file in path, and no documentId or body. Give new text for the version in text.", { fields: [{ path: "path", message: "required with deliverable: true" }] });
     }
@@ -504,25 +549,13 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     const workProduct = await findWorkProduct(db, p.companyId, workProductId);
     if (!workProduct) throw new NotFoundError("Work product not found", { field: "workProductId", workProductId });
     await assertMay(p, workProduct, "hands over the file of its deliverable");
-    const full = resolveHandoverPath({ instanceDir: deps.config.instanceDir, companyId: p.companyId, taskId: p.taskId, path: input.path });
-    if (!full) throw new ValidationError("A file you hand over must be in your own working directory or the organization's shared directory", { fields: [{ path: "path", message: "outside the directories this run may read" }] });
-    const bytes = await readHandoverBytes(deps.config.instanceDir, p, full);
-    if (!bytes) throw new NotFoundError("There is no file at that path", { path: input.path });
-    const filename = basename(full);
-    const extension = filename.includes(".") ? (filename.split(".").pop() ?? "").toLowerCase() : "";
-    const contentType = CONTENT_TYPE_BY_EXTENSION[extension] ?? "application/octet-stream";
-    const kind = artifactKindFor(contentType);
     const type = await findDeliverableType(db, p.companyId, workProduct.typeId);
-    const required = type?.deliverableMedia;
-    if (required && required !== "file" && !contentType.startsWith(`${required}/`)) {
-      throw new ValidationError(`This work product requires a ${required} file.`, { field: "path", contentType });
-    }
-    const staged = await deps.attachments.stageUpload(p.companyId, { filename, contentType, bytes, by: { kind: "agent", id: p.agentId }, as: "deliverable", deliverableTypeId: workProduct.typeId });
+    if (!type) throw new NotFoundError("Deliverable type not found");
+    const staged = await stageWorkspaceFile(p, input.path, type, signal);
     try {
-      const receipt = await db.transaction(tx => writeDeliverableWithin(tx, p, workProduct,
-        { baseRevisionId: input.baseRevisionId, operationId: input.operationId, directionAccounts: input.directionAccounts, body: input.text, note: input.note?.trim() || `Handed over the file ${filename}` },
-        { title: input.title, taskId, file: { path: input.path!, kind, sha256: staged.sha256, commit: staged.commit,
-          namesHash: (type?.fields ?? []).some(field => field.name === "sha256") } }));
+      const receipt = await mutationTransaction(db, tx => writeDeliverableWithin(tx, p, workProduct,
+        { baseRevisionId: input.baseRevisionId, operationId: input.operationId, directionAccounts: input.directionAccounts, body: input.text, note: input.note?.trim() || `Handed over the file ${staged.filename}` },
+        { title: input.title, taskId, file: staged }));
       return await deps.artifacts.get(p.companyId, receipt.artifactId!);
     } finally {
       await staged.discardUnused();
@@ -542,7 +575,78 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     return stamp ? { sourceTrust: stamp } : {};
   }
 
+  async function copyResultFile(p: BoundAgent, assetId: string, filename: string | null, expectedHash?: string) {
+    const dir = ensureAgentWorkDir({ instanceDir: deps.config.instanceDir, companyId: p.companyId, taskId: p.taskId });
+    const canonicalDir = join(await realpath(dirname(dir)), basename(dir));
+    if ((await realpath(dir)) !== canonicalDir) throw new ForbiddenError("The task workspace must be a directory of its own.");
+    const name = basename(filename ?? "file")
+      .replace(/[^a-zA-Z0-9_.-]/g, "_")
+      .slice(-160);
+    const path = join(dir, `handoff-${randomUUID()}-${name}`);
+    const output = await open(path, "wx", 0o600);
+    try {
+      const opened = process.platform === "linux" ? `/proc/self/fd/${output.fd}` : path;
+      if ((await realpath(opened)) !== join(canonicalDir, basename(path)))
+        throw new ForbiddenError("The copy must stay in the current task workspace.");
+      const { stream } = await deps.attachments.openContent(assetId);
+      const hash = createHash("sha256");
+      async function* verifiedBytes() {
+        for await (const bytes of Readable.fromWeb(stream as Parameters<typeof Readable.fromWeb>[0])) {
+          hash.update(bytes);
+          yield bytes;
+        }
+      }
+      await output.writeFile(verifiedBytes());
+      if (expectedHash && hash.digest("hex") !== expectedHash) throw new ConflictError("The saved file changed.");
+    } catch (err) {
+      await rm(path, { force: true });
+      throw err;
+    } finally {
+      await output.close();
+    }
+    return { path };
+  }
+
+  async function assignmentDelivery(p: BoundAgent, input: DeliveryAction, signal?: AbortSignal) {
+    const taskId = p.taskId;
+    if (!taskId || !(await usesDelivery(db, p.companyId, taskId)))
+      throw new ConflictError("This task does not use assignment delivery.");
+    const original = await findTask(db, p.companyId, taskId);
+    if (!original?.businessFunctionId || original.assigneeId !== p.agentId)
+      throw new ForbiddenError("Only the assignment owner can deliver.");
+    const functionId = original.businessFunctionId;
+    const company = await findCompanyById(db, p.companyId);
+    const file = input.action === "save_work_product" && input.path
+      ? await stageWorkspaceFile(p, input.path, await assignmentType(db, p.companyId, functionId), signal) : null;
+    try {
+      return await mutationTransaction(db, async (tx) => {
+        await authorizeMutation(tx, p, { companyId: p.companyId, functionIds: [functionId], taskIds: [taskId] });
+        const task = await lockTask(tx, p.companyId, taskId);
+        if (
+          !task ||
+          task.assigneeKind !== "agent" ||
+          task.assigneeId !== p.agentId ||
+          task.businessFunctionId !== functionId ||
+          task.status !== "in_progress"
+        )
+          throw new ConflictError("Only the active assignment owner can deliver.");
+        await assertItsTeam(p, functionId, tx);
+        return applyWithin(tx, task, p, input, {
+          documents: deps.documents, wakes: deps.wakes,
+          copy: (assetId, filename, sha) => copyResultFile(p, assetId, filename, sha),
+          resolve: (typeId, key, title) => resolveProducer(tx, deps.workProducts, p, taskId, functionId, typeId, key, title),
+          write: (target, value, inline) => writeDeliverableWithin(tx, p, target, value,
+            file && !inline ? { file, title: value.title, taskId } : undefined),
+          file, slug: company!.slug,
+        });
+      });
+    } finally {
+      await file?.discardUnused();
+    }
+  }
+
   return {
+    assignmentDelivery,
     async me(p: AgentPrincipal): Promise<AgentMe> {
       const agent = await findAgent(db, p.companyId, p.agentId);
       if (!agent) throw new NotFoundError("Agent not found", { agentId: p.agentId });
@@ -579,7 +683,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     async checkout(p: AgentPrincipal, taskId: string): Promise<TaskCheckout> {
       if (!p.runId) throw new UnauthorizedError("Checkout needs the run id header (x-flywheel-run-id)");
       const runId = p.runId;
-      return db.transaction(async (tx) => {
+      return mutationTransaction(db, async (tx) => {
+        await authorizeMutation(tx, p, { companyId: p.companyId, taskIds: [taskId], checkout: true });
         const task = await lockTask(tx, p.companyId, taskId);
         if (!task) throw new NotFoundError("Task not found", { taskId });
         assertCapacityWaitEnded(task);
@@ -598,27 +703,16 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         if (existing && existing.agentId === p.agentId) return toTaskCheckout(existing.runId === runId ? existing : ((await updateCheckoutRun(tx, taskId, runId)) ?? existing));
         const row = await tryInsertCheckout(tx, { taskId, companyId: p.companyId, agentId: p.agentId, runId, forced: false });
         if (!row) throw new ConflictError("Task is checked out by another agent", { taskId });
-        const actor = { kind: "agent" as const, id: p.agentId };
         await insertActivity(tx, { id: newId(), companyId: p.companyId, taskId, actorKind: "agent", actorId: p.agentId, kind: "checked_out", data: { runId } });
-        const before = toActor(task.assigneeKind, task.assigneeId);
-        const changes: TaskChanges = {};
-        if (!before || before.kind !== "agent" || before.id !== p.agentId) {
-          changes.assigneeKind = "agent";
-          changes.assigneeId = p.agentId;
-          await insertActivity(tx, { id: newId(), companyId: p.companyId, taskId, actorKind: "agent", actorId: p.agentId, kind: "assigned", data: { before, after: actor, runId } });
-        }
-        if (task.status !== "in_progress") {
-          changes.status = "in_progress";
-          await insertActivity(tx, { id: newId(), companyId: p.companyId, taskId, actorKind: "agent", actorId: p.agentId, kind: "status_changed", data: { before: task.status, after: "in_progress", runId } });
-        }
-        if (Object.keys(changes).length > 0) await updateTask(tx, p.companyId, taskId, changes);
+        await deps.tasks.checkoutWithin(tx, task, p.agentId, runId);
         return toTaskCheckout(row);
       });
     },
 
     /** Release: assignee-only, in_progress → todo, assignee cleared unless terminal. */
     async release(p: AgentPrincipal, taskId: string): Promise<Task> {
-      return db.transaction(async (tx) => {
+      return mutationTransaction(db, async (tx) => {
+        await authorizeMutation(tx, p, { companyId: p.companyId, taskIds: [taskId], standing: true });
         const task = await lockTask(tx, p.companyId, taskId);
         if (!task) throw new NotFoundError("Task not found", { taskId });
         assertCapacityWaitEnded(task);
@@ -631,6 +725,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         const changes: TaskChanges = {};
         if (task.status === "in_progress") changes.status = "todo"; // `blocked` stays blocked: the dependency, not the checkout, holds it
         if (!terminal) {
+          await revokeTaskRuns(tx, p.companyId, taskId);
           changes.assigneeKind = null;
           changes.assigneeId = null;
         }
@@ -643,7 +738,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     /** Operator only: clears the lock without ownership checks; optionally the assignee too. */
     /** `actor` is null when the supervisor releases a stranded task (Task 9); the activity row's actor columns are nullable, as the blocker service's own rows already are. */
     async forceRelease(companyId: string, taskId: string, actor: Actor | null, clearAssignee: boolean): Promise<Task> {
-      const { task, cancelRunId } = await db.transaction(async (tx) => {
+      const { task, cancelRunId } = await mutationTransaction(db, async (tx) => {
         const task = await lockTask(tx, companyId, taskId);
         if (!task) throw new NotFoundError("Task not found", { taskId });
         if (!actor && isAgentCapacityWait(task)) return { task: toTask(task), cancelRunId: null };
@@ -654,6 +749,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
           if (run && (run.status === "queued" || run.status === "running")) cancelRunId = run.id;
         }
         if (clearAssignee && isAgentCapacityWait(task)) await deps.blockers.clear(tx, { companyId, taskId, resolvedBy: "operator" });
+        if (clearAssignee && task.assigneeKind) await revokeTaskRuns(tx, companyId, taskId);
         const updated = clearAssignee && task.assigneeKind ? (await updateTask(tx, companyId, taskId, { assigneeKind: null, assigneeId: null }))! : task;
         await insertActivity(tx, { id: newId(), companyId, taskId, actorKind: actor?.kind ?? null, actorId: actor?.id ?? null, kind: "released", data: { forced: true, previousRunId: previous?.runId ?? null, clearAssignee } });
         if (task.blockedReasonCode === "task_locked" || task.blockedReasonCode === "stranded") await deps.blockers.clear(tx, { companyId, taskId, resolvedBy: "operator" });
@@ -673,11 +769,15 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const task = await findTask(db, companyId, taskId);
       if (!task) throw new NotFoundError("Task not found", { taskId });
       const active = await findRunningRunForTask(db, companyId, taskId);
-      if (!active) {
+      // A queued steer would otherwise be invisible to a concurrent release.
+      // Assignment comments already serialize with close and schedule the next run.
+      if (!active || (actor.kind === "user" && await usesDelivery(db, companyId, taskId))) {
         const comment = await deps.tasks.addComment(companyId, taskId, { body: input.body }, actor);
+        if (active && input.mode === "interrupt")
+          await deps.runs.requestCancel(companyId, active.id, "Interrupted by an assignment comment");
         return { id: comment.id, taskId, author: comment.author, body: comment.body, mode: input.mode, position: 0, status: "delivered", deliveredRunId: null, createdAt: comment.createdAt };
       }
-      const row = await db.transaction(async (tx) => {
+      const row = await mutationTransaction(db, async (tx) => {
         const inserted = await insertQueuedComment(tx, { id: newId(), companyId, taskId, authorKind: actor.kind, authorId: actor.id, body: input.body, mode: input.mode, position: await nextPosition(tx, taskId) });
         await insertActivity(tx, { id: newId(), companyId, taskId, actorKind: actor.kind, actorId: actor.id, kind: "comment_queued", data: { queuedCommentId: inserted.id, mode: input.mode, runId: active.id } });
         return inserted;
@@ -703,22 +803,10 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
 
     // ---- The action routes the MCP tools call (Task 12). Every write carries the run id, so the executor counts it as an effect. ----
 
-    /**
-     * Whether a create adds a step to a work product of the agent's team, for the agent itself or a teammate. The
-     * work product names the work, so the agent hands out no work of its own choice, and the route asks no claim.
-     */
-    async stepOfItsTeam(p: AgentPrincipal, workProductId: string, assigneeAgentId: string | undefined): Promise<boolean> {
-      const workProduct = await findWorkProduct(db, p.companyId, workProductId);
-      if (!workProduct || !(await functionsOfItsTeam(db, p.companyId, p.agentId)).includes(workProduct.businessFunctionId)) return false;
-      if (!assigneeAgentId || assigneeAgentId === p.agentId) return true;
-      const [me, assignee] = await Promise.all([findAgent(db, p.companyId, p.agentId), findAgent(db, p.companyId, assigneeAgentId)]);
-      return Boolean(me?.teamId && assignee?.teamId === me.teamId);
-    },
-
     async createTask(p: BoundAgent, input: CreateTaskInput): Promise<Task> {
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
-      const parentTaskId = await parentOfNewTask(p, input);
-      const moves = await movesOf(p, input, parentTaskId);
+      const resolveMoves = (tx: Executor, parentTaskId: string | null, functionId: string | null) =>
+        movesOf(tx, p, functionId ? { ...input, businessFunctionId: functionId } : input, parentTaskId);
       const assigneeAgentId = input.assigneeAgentId;
       if (input.stageKey !== undefined) {
         const { workProductId, stageKey } = input;
@@ -728,7 +816,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
          * wake. The check and the insert share one transaction, and `nextStageFor` locks the work product in it.
          * The stage's skill goes onto the task when the work product enters the stage.
          */
-        return db.transaction(async (tx) => {
+        return mutationTransaction(db, async (tx) => {
+          await authorizeMutation(tx, p, { companyId: p.companyId, taskIds: [input.parentTaskId, ...input.blockedByTaskIds], productIds: [workProductId], createTask: { workProductId, assigneeId: assigneeAgentId } });
           const next = await nextStageFor(tx, p.companyId, workProductId, stageKey);
           return deps.tasks.createWithin(
             tx,
@@ -739,7 +828,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
               status: "backlog",
               priority: input.priority,
               assignee: { kind: "agent", id: assigneeAgentId ?? next.ownerAgentId },
-              parentTaskId: null,
+              parentTaskId: input.parentTaskId ?? null,
+              ...(input.returnMode && { returnMode: input.returnMode }),
               dueDate: null,
               businessFunctionId: next.workProduct.businessFunctionId,
               documentIds: input.documentIds,
@@ -747,7 +837,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
               ...(input.requiredSource && { requiredSource: input.requiredSource }),
             },
             actor,
-            { workProduct: { id: next.workProduct.id, stageId: next.stage.id }, silentAssign: true, waitsForStage: true, blockedByTaskIds: input.blockedByTaskIds, ...(moves ? { movesMeasureId: moves.measureId } : {}) },
+            { workProduct: { id: next.workProduct.id, stageId: next.stage.id }, silentAssign: true, waitsForStage: true, blockedByTaskIds: input.blockedByTaskIds, resolveMoves },
           );
         });
       }
@@ -757,14 +847,17 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         status: "todo",
         priority: input.priority,
         assignee: assigneeAgentId ? { kind: "agent", id: assigneeAgentId } : null,
-        parentTaskId,
+        ...(input.parentTaskId !== undefined && { parentTaskId: input.parentTaskId }),
+        ...(input.independenceReason && { independenceReason: input.independenceReason }),
+        ...(input.resultAudience && { resultAudience: input.resultAudience }),
+        ...(input.returnMode && { returnMode: input.returnMode }),
         dueDate: null,
-        businessFunctionId: input.businessFunctionId ?? moves?.businessFunctionId ?? null,
+        businessFunctionId: input.businessFunctionId ?? null,
         workProductId: input.workProductId ?? null,
         documentIds: input.documentIds,
         ...(input.delegateResearch && { delegateResearch: true }),
         ...(input.requiredSource && { requiredSource: input.requiredSource }),
-      }, actor, { blockedByTaskIds: input.blockedByTaskIds, ...(moves && { movesMeasureId: moves.measureId }) });
+      }, actor, { blockedByTaskIds: input.blockedByTaskIds, resolveMoves });
     },
     /**
      * The company hands something over: this is the only way an artifact is born from an agent.
@@ -777,10 +870,12 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
      * A `path` is read off disk, so `resolveHandoverPath` is the boundary: the run's own directory and the
      * company's shared one, and nothing else.
      */
-    async handOver(p: BoundAgent, input: HandOverInput): Promise<Artifact> {
+    async handOver(p: BoundAgent, input: HandOverInput, signal?: AbortSignal): Promise<Artifact> {
       const named = [input.path, input.documentId, input.body].filter((v) => v !== undefined && v !== "");
       if (named.length !== 1) throw new ValidationError("Hand over exactly one of a file path, a document, or a piece of text", { fields: [{ path: "path", message: "exactly one of path, documentId or body" }] });
       if (input.deliverable && !input.path) throw new ValidationError("A deliverable file handover requires a path.", { field: "path" });
+      if (p.taskId && await usesDelivery(db,p.companyId,p.taskId))
+        throw new ConflictError("Use save_work_product for results or upsert_document for supporting material.");
       const linkedTask = input.taskId ?? p.taskId ?? null;
       if (linkedTask) await deps.trust.assertInsideBoundary(p, { taskId: linkedTask });
       const linkedWork = input.workProductId ?? (linkedTask && (await findTask(db, p.companyId, linkedTask))?.workProductId);
@@ -792,7 +887,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         const taskId = input.taskId ?? p.taskId ?? null;
         if (taskId) await deps.trust.assertInsideBoundary(p, { taskId });
         const workProductId = input.workProductId ?? (taskId ? ((await findTask(db, p.companyId, taskId))?.workProductId ?? null) : null);
-        return handOverDeliverableFile(p, input, taskId, workProductId);
+        return handOverDeliverableFile(p, input, taskId, workProductId, signal);
       }
       const taskId = input.taskId ?? p.taskId ?? null;
       if (taskId) await deps.trust.assertInsideBoundary(p, { taskId });
@@ -809,7 +904,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const text = input.body !== undefined && input.body !== "" ? input.body : input.documentId !== undefined && input.documentId !== "" ? (await deps.documents.get(p.companyId, input.documentId)).currentRevision.body : null;
       const workProduct = workProductId && text !== null ? await findWorkProduct(db, p.companyId, workProductId) : null;
       if (workProduct && text !== null && (input.operationId || input.baseRevisionId !== undefined || (await mayChange(p, workProduct)).allowed)) {
-        const receipt = await db.transaction(tx => writeDeliverableWithin(tx, p, workProduct,
+        const receipt = await mutationTransaction(db, tx => writeDeliverableWithin(tx, p, workProduct,
           { title: input.title, body: text, note: `Handed over: ${input.title}`, directionAccounts: input.directionAccounts, baseRevisionId: input.baseRevisionId, operationId: input.operationId },
           { title: input.title, taskId, documentId: input.documentId }));
         return deps.artifacts.get(p.companyId, receipt.artifactId!);
@@ -821,16 +916,18 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         return deps.artifacts.create(p.companyId, { kind: "text", title: input.title, assetId: null, documentId: null, body: input.body, taskId, workProductId }, by);
       }
 
-      const full = resolveHandoverPath({ instanceDir: deps.config.instanceDir, companyId: p.companyId, taskId: p.taskId, path: input.path ?? "" });
-      // Its own words, never a server path: the agent learns the rule and not the filesystem.
-      if (!full) throw new ValidationError("A file you hand over must be in your own working directory or the organization's shared directory", { fields: [{ path: "path", message: "outside the directories this run may read" }] });
-      const bytes = await readHandoverBytes(deps.config.instanceDir, p, full);
-      if (!bytes) throw new NotFoundError("There is no file at that path", { path: input.path ?? "" });
-      const filename = basename(full);
-      const extension = filename.includes(".") ? (filename.split(".").pop() ?? "").toLowerCase() : "";
-      const contentType = CONTENT_TYPE_BY_EXTENSION[extension] ?? "application/octet-stream";
-      const asset = await deps.attachments.upload(p.companyId, { filename, contentType, bytes, by: { kind: "agent", id: p.agentId }, as: "deliverable" });
-      return deps.artifacts.create(p.companyId, { kind: artifactKindFor(contentType), title: input.title, assetId: asset.id, documentId: null, body: null, taskId, workProductId }, by);
+      const staged = await stageWorkspaceFile(p, input.path ?? "", undefined, signal);
+      try {
+        const id = await retryOnLockConflict(() => db.transaction(async tx => {
+          await authorizeMutation(tx, p, { companyId: p.companyId, taskIds: [taskId], productIds: [workProductId] });
+          const asset = await staged.commit(tx);
+          return deps.artifacts.createWithin(tx, p.companyId, { kind: staged.kind, title: input.title,
+            assetId: asset.id, documentId: null, body: null, taskId, workProductId }, by);
+        }));
+        return await deps.artifacts.get(p.companyId, id);
+      } finally {
+        await staged.discardUnused();
+      }
     },
 
     /**
@@ -842,28 +939,25 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
      */
     async attachFile(p: BoundAgent, taskId: string, input: { path: string; comment?: string | undefined }): Promise<TaskAttachment> {
       await deps.trust.assertInsideBoundary(p, { taskId });
-      const full = resolveHandoverPath({ instanceDir: deps.config.instanceDir, companyId: p.companyId, taskId: p.taskId, path: input.path });
-      if (!full) throw new ValidationError("A file you attach must be in your own working directory or the organization's shared directory", { fields: [{ path: "path", message: "outside the directories this run may read" }] });
-      const filename = basename(full);
-      const extension = filename.includes(".") ? (filename.split(".").pop() ?? "").toLowerCase() : "";
-      const contentType = CONTENT_TYPE_BY_EXTENSION[extension] ?? "application/octet-stream";
-      const as = contentType === "image/svg+xml" ? "attachment" : "deliverable";
-      const bytes = await readHandoverBytes(deps.config.instanceDir, p, full, { maxBytes: as === "attachment" ? MAX_ASSET_BYTES : MAX_DELIVERABLE_BYTES });
-      if (!bytes) throw new NotFoundError("There is no file at that path", { path: input.path });
-      const asset = await deps.attachments.upload(p.companyId, { filename, contentType, bytes, by: { kind: "agent", id: p.agentId }, as });
-      const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
-      const said = input.comment?.trim() ? await deps.tasks.addComment(p.companyId, taskId, { body: input.comment.trim() }, actor) : null;
-      const attached = await deps.attachments.attach(p.companyId, taskId, asset.id, said?.id ?? null);
-      /*
-       * A video or a picture on a task of a work product is a version of what the work product makes. On 2026-11-21 the
-       * Editor attached drafts 4 to 8 of Short 4 to its build task, and the review page played draft 3, the last file
-       * handed over (MYORGA-658). The file also hangs on the work product, where a person finds it. It stays a working
-       * file: only a hand-over with deliverable: true makes a file the deliverable's file (MYORGA-818).
-       */
-      const kind = artifactKindFor(asset.contentType);
-      const workProductId = kind === "file" ? null : ((await findTask(db, p.companyId, taskId))?.workProductId ?? null);
-      if (workProductId) await deps.artifacts.create(p.companyId, { kind, title: filename, assetId: asset.id, documentId: null, body: null, taskId, workProductId }, { runId: p.runId, agentId: p.agentId });
-      return attached;
+      const staged = await stageWorkspaceFile(p, input.path, "attachment");
+      try {
+        return await retryOnLockConflict(() => db.transaction(async tx => {
+          await authorizeMutation(tx, p, { companyId: p.companyId, taskIds: [taskId] });
+          const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
+          const asset = await staged.commit(tx);
+          const said = input.comment?.trim() ? await deps.tasks.addCommentInTx(tx, p.companyId, taskId, { body: input.comment.trim() }, actor) : null;
+          const attached = await deps.attachments.attachWithin(tx, p.companyId, taskId, asset.id, said?.id ?? null);
+          // Working media also appears on the product, without replacing its canonical file.
+          const kind = artifactKindFor(asset.contentType);
+          const workProductId = kind === "file" ? null : (await findTask(tx, p.companyId, taskId))?.workProductId;
+          if (workProductId) await deps.artifacts.createWithin(tx, p.companyId,
+            { kind, title: staged.filename, assetId: asset.id, documentId: null, body: null, taskId, workProductId },
+            { runId: p.runId, agentId: p.agentId });
+          return attached;
+        }));
+      } finally {
+        await staged.discardUnused();
+      }
     },
 
     async readTaskFile(p: BoundAgent, sourceId: string, attachmentId?: string) {
@@ -887,24 +981,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       if (!attachmentId) return { items };
       const attachment = items.find(item => item.id === attachmentId);
       if (!attachment) throw new NotFoundError("File not attached to that task");
-      const dir = ensureAgentWorkDir({ instanceDir: deps.config.instanceDir, companyId: p.companyId, taskId: p.taskId });
-      const canonicalDir = join(await realpath(dirname(dir)), basename(dir));
-      if (await realpath(dir) !== canonicalDir) throw new ForbiddenError("The task workspace must be a directory of its own.");
-      const name = basename(attachment.asset.filename ?? "file").replace(/[^a-zA-Z0-9_.-]/g, "_").slice(-160);
-      const path = join(dir, `handoff-${randomUUID()}-${name}`);
-      const output = await open(path, "wx", 0o600);
-      try {
-        const opened = process.platform === "linux" ? `/proc/self/fd/${output.fd}` : path;
-        if (await realpath(opened) !== join(canonicalDir, basename(path))) throw new ForbiddenError("The copy must stay in the current task workspace.");
-        const { stream } = await deps.attachments.openContent(attachment.asset.id);
-        await output.writeFile(Readable.fromWeb(stream as Parameters<typeof Readable.fromWeb>[0]));
-      } catch (err) {
-        await rm(path, { force: true });
-        throw err;
-      } finally {
-        await output.close();
-      }
-      return { path };
+      return copyResultFile(p, attachment.asset.id, attachment.asset.filename);
     },
 
     /**
@@ -914,12 +991,15 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
      * The stage names the owner, so the agent hands out no work of its own choice, and the route asks no claim.
      */
     async createWorkProduct(p: BoundAgent, input: CreateWorkProductInput): Promise<{ workProduct: WorkProductDetail; reused: boolean }> {
+      if (p.taskId && await usesDelivery(db,p.companyId,p.taskId))
+        throw new ConflictError("Use save_work_product on this assignment.");
       const type = await typeOfNewWorkProduct(p, input);
       await assertItsTeam(p, type.businessFunctionId);
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
-      const outcome = await db.transaction(async (tx) => {
+      const outcome = await mutationTransaction(db, async (tx) => {
+        await authorizeMutation(tx, p, { companyId: p.companyId, functionIds: [type.businessFunctionId] });
+        await assertItsTeam(p, type.businessFunctionId, tx);
         // Recovery takes the function before the task. The same order also serializes identity lookups.
-        await findFunctionForUpdate(tx, p.companyId, type.businessFunctionId, "no key update");
         const task = p.taskId ? await lockTask(tx, p.companyId, p.taskId) : null;
         const commitmentApprovalId = await approvalForCreate(tx, p, type.businessFunctionId, input.commitmentApprovalId);
         if (isAgentCapacityWait(task) && commitmentApprovalId !== task?.blockedReasonParams?.commitmentApprovalId) assertCapacityWaitEnded(task);
@@ -936,7 +1016,10 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         if (open) return { id: open, reused: true };
         assertCapacityWaitEnded(task);
         try {
-          const created = await deps.workProducts.createWithin(tx, { companyId: p.companyId, functionId: type.businessFunctionId, typeId: type.id, title: input.title, fields: input.fields, source: "agent", by: actor, createdByTaskId: p.taskId, commitmentApprovalId, task: input.task ?? null, scheduled: null });
+          const inbox = !input.task && type.completedBy === "internal_assignment" && task?.conversationAgentId === p.agentId && !task.workProductId;
+          const created = await deps.workProducts.createWithin(tx, {
+            ...(inbox && { resultKey: newId() }),
+            companyId: p.companyId, functionId: type.businessFunctionId, typeId: type.id, title: input.title, fields: input.fields, source: "agent", by: actor, createdByTaskId: p.taskId, commitmentApprovalId, task: input.task ?? null, scheduled: null });
           return { id: created.workProduct.id, reused: false };
         } catch (error) {
           if (!(error instanceof WorkProductCapacityError)) throw error;
@@ -961,10 +1044,15 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const workProduct = await findWorkProduct(db, p.companyId, id);
       if (!workProduct) throw new NotFoundError("Work product not found", { workProductId: id });
       await assertItsTeam(p, workProduct.businessFunctionId);
-      await assertMayMove(p, workProduct);
+      if ((await producerOf(db,p.companyId,workProduct.id))?.mode === "assignment") throw new ConflictError("Complete the reviewed assignment to deliver this result.");
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       const taskId = p.taskId;
-      const { moved, failed } = await db.transaction(async (tx) => {
+      const { moved, failed } = await mutationTransaction(db, async (tx) => {
+        await authorizeMutation(tx, p, { companyId: p.companyId, functionIds: [workProduct.businessFunctionId], productIds: [id] });
+        const current = await findWorkProduct(tx, p.companyId, id);
+        if (!current || current.stageId !== workProduct.stageId) throw new ConflictError("The stage changed.");
+        await assertItsTeam(p, current.businessFunctionId, tx);
+        await assertMay(p, current, "moves it", tx);
         const outcome = await deps.moves.moveWithin(tx, { companyId: p.companyId, workProductId: id, ...(input.stageId ? { toStageId: input.stageId } : {}), ...(input.stageKey ? { toStageKey: input.stageKey } : {}), by: actor, note: input.note ?? null, taskId, task: input.task ?? null });
         // Plan Part F: a move forward of a version that failed a check in a send-back waits for a new version.
         if (!outcome.sentBack) await assertFixWritten(tx, p.companyId, id);
@@ -989,15 +1077,22 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const workProduct = await findWorkProduct(db, p.companyId, id);
       if (!workProduct) throw new NotFoundError("Work product not found", { workProductId: id });
       await assertItsTeam(p, workProduct.businessFunctionId);
-      const type = await findDeliverableType(db, p.companyId, workProduct.typeId);
-      const stage = (type?.pipelineId ? await stagesOfType(db, type.pipelineId) : []).find((candidate) => candidate.id === workProduct.stageId);
-      const lead = await leadOfFunction(db, p.companyId, workProduct.businessFunctionId);
-      if (lead !== p.agentId && stage?.ownerAgentId !== p.agentId) {
-        const owner = stage?.ownerAgentId ? ((await findAgent(db, p.companyId, stage.ownerAgentId))?.name ?? "its owner") : null;
-        throw new ForbiddenError(owner && stage ? `${stage.name} belongs to ${owner}. Only ${owner} or the team lead stops this work product.` : "Only the team lead stops this work product.", { code: "forbidden", workProductId: id });
-      }
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
-      const { closedTaskIds } = await db.transaction((tx) => deps.moves.stopWithin(tx, { companyId: p.companyId, workProductId: id, reason: input.reason, by: actor, taskId: p.taskId }));
+      const { closedTaskIds } = await retryOnLockConflict(() => db.transaction(async tx => {
+        const open = await openTasksOf(tx, p.companyId, id);
+        await authorizeMutation(tx, p, { companyId: p.companyId, functionIds: [workProduct.businessFunctionId], taskIds: open.map(t => t.id), productIds: [id] });
+        const current = await findWorkProduct(tx, p.companyId, id);
+        if (!current || current.stageId !== workProduct.stageId) throw new ConflictError("The stage changed.");
+        await assertItsTeam(p, current.businessFunctionId, tx);
+        const type = await findDeliverableType(tx, p.companyId, current.typeId);
+        const stage = (type?.pipelineId ? await stagesOfType(tx, type.pipelineId) : []).find(candidate => candidate.id === current.stageId);
+        const lead = await leadOfFunction(tx, p.companyId, workProduct.businessFunctionId);
+        if (lead !== p.agentId && stage?.ownerAgentId !== p.agentId) {
+          const owner = stage?.ownerAgentId ? ((await findAgent(tx, p.companyId, stage.ownerAgentId))?.name ?? "its owner") : null;
+          throw new ForbiddenError(owner && stage ? `${stage.name} belongs to ${owner}. Only ${owner} or the team lead stops this work product.` : "Only the team lead stops this work product.", { code: "forbidden", workProductId: id });
+        }
+        return deps.moves.stopWithin(tx, { companyId: p.companyId, workProductId: id, reason: input.reason, by: actor, taskId: p.taskId });
+      }));
       await deps.moves.afterStop(p.companyId, closedTaskIds, actor);
       return deps.workProducts.get(p.companyId, id);
     },
@@ -1014,7 +1109,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     },
 
     async getWorkProduct(p: AgentPrincipal, id: string): Promise<WorkProductDetail> {
-      return deps.workProducts.get(p.companyId, id);
+      const { pin } = await workProductOfCall(db, p, id);
+      return visibleProduct(p, id, pin);
     },
 
     /**
@@ -1022,14 +1118,13 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
      * only what it changes. The identity value names the work product, so it does not change.
      */
     async updateWorkProduct(p: BoundAgent, id: string, input: { title?: string | undefined; fields?: Record<string, unknown> | undefined; expectedVersion?: number | undefined }): Promise<WorkProductDetail> {
-      const workProduct = await findWorkProduct(db, p.companyId, id);
-      if (!workProduct) throw new NotFoundError("Work product not found", { workProductId: id });
+      const { workProduct } = await workProductOfCall(db, p, id);
       await assertItsTeam(p, workProduct.businessFunctionId);
       if (workProduct.sentOutAt || workProduct.closedAt) throw new ConflictError("That work product is finished. Its fields do not change.", { workProductId: id });
       let fields: Record<string, unknown> | undefined;
       if (input.fields) {
         const type = await findDeliverableType(db, p.companyId, workProduct.typeId);
-        const identity = type ? await identityFieldOf(db, p.companyId, type) : undefined;
+        const identity = type ? identityFieldIn(type.fields) : undefined;
         if (identity && identity in input.fields && input.fields[identity] !== workProduct.fields[identity]) throw new ValidationError("The identity field of a work product does not change.", { field: `fields.${identity}` });
         // The server computes the hash of the deliverable's file from its bytes (MYORGA-818).
         if ("sha256" in input.fields && input.fields.sha256 !== workProduct.fields.sha256) throw new ValidationError("The server sets sha256 from the file you hand over with hand_over and deliverable: true. Do not set it.", { field: "fields.sha256" });
@@ -1041,8 +1136,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
 
     /** `read_deliverable`: the work product's deliverable document and its versions, newest first. */
     async readDeliverable(p: AgentPrincipal, input: { workProductId?: string | undefined; revision?: number | undefined }): Promise<DeliverableRead> {
-      const workProduct = await workProductOfCall(p, input.workProductId);
-      return deliverableOf(p, workProduct.id, input.revision);
+      const { workProduct, pin } = await workProductOfCall(db, p, input.workProductId);
+      return deliverableOf(p, workProduct, input.revision, pin);
     },
 
     /**
@@ -1050,11 +1145,33 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
      * stage owner and an agent with an open task of the work product write it. The note says what changed.
      */
     async writeDeliverable(p: BoundAgent, input: WriteDeliverableInput): Promise<DeliverableRead> {
-      const workProduct = await workProductOfCall(p, input.workProductId);
-      const receipt = await db.transaction(tx => writeDeliverableWithin(tx, p, workProduct, input));
+      const { receipt, target } = await mutationTransaction(db, async tx => {
+        await authorizeMutation(tx, p, { companyId: p.companyId, productIds: [input.workProductId] });
+        const task = p.taskId ? await lockTask(tx, p.companyId, p.taskId) : null;
+        if (p.taskId && !task) throw new NotFoundError("Task not found");
+        if (task && await usesDelivery(tx, p.companyId, task.id))
+          throw new ConflictError("Use save_work_product on this assignment.");
+        let target = input.additionalResult ? null : (await workProductOfCall(tx, p, input.workProductId)).workProduct;
+        if (!target) {
+          if (!task || input.workProductId || input.baseRevisionId !== null || !input.title?.trim() || !input.operationId)
+            throw new ValidationError("Create an additional result with a title, a new operationId, null baseRevisionId and no workProductId.");
+          const inbox = !task.workProductId && task.conversationAgentId === p.agentId;
+          const primary = task.workProductId && await findWorkProduct(tx, p.companyId, task.workProductId, { lock: true });
+          const producer = !task.workProductId && !task.conversationAgentId && task.businessFunctionId;
+          if (!inbox && (task.assigneeKind !== "agent" || task.assigneeId !== p.agentId ||
+              task.status !== "in_progress" || (!producer && (!primary || primary.closedAt || primary.sentOutAt ||
+                primary.stopReason || primary.finalPolicyId || task.workProductStageId !== primary.stageId))))
+            throw new ConflictError("Only the active assignment owner can add a result.");
+          const basis = producer ? await assignmentType(tx, p.companyId, producer) :
+            primary ? { businessFunctionId: primary.businessFunctionId, id: primary.typeId } : await typeOfNewWorkProduct(p, {}, true);
+          await assertItsTeam(p, basis.businessFunctionId, tx);
+          target = await resolveProducer(tx, deps.workProducts, p, task.id, basis.businessFunctionId, basis.id, input.operationId, input.title);
+        }
+        return { receipt: await writeDeliverableWithin(tx, p, target, input), target };
+      });
       const version = await findRevisionById(db, p.companyId, receipt.revisionId);
       if (!version) throw new NotFoundError("Written revision not found");
-      return deliverableOf(p, workProduct.id, version.revisionNumber);
+      return deliverableOf(p, target, version.revisionNumber);
     },
 
     async upsertDocument(p: BoundAgent, input: UpsertDocumentInput, write: Pick<DocumentWriteOptions, "reason"> = {}): Promise<DocumentDetail> {
@@ -1064,9 +1181,9 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const ownerId = input.ownerId ?? (input.ownerKind === "task" ? p.taskId : input.ownerKind === "agent" ? p.agentId : input.ownerKind === "company" ? p.companyId : null);
       if (!ownerId) throw new ValidationError("Request validation failed", { fields: [{ path: "ownerId", message: `ownerId is required for a ${input.ownerKind} document${input.ownerKind === "task" ? " when the run has no task" : ""}` }] });
       const options: DocumentWriteOptions = { ...(await trustOfWrite(p, input.ownerKind, ownerId)), ...(write.reason ? { reason: write.reason } : {}) };
-      const existing = (await deps.documents.list(p.companyId, input.ownerKind, ownerId)).find((d) => d.key === input.key);
-      if (existing) return deps.documents.revise(p.companyId, existing.id, { body: input.body, ...(input.summary ? { summary: input.summary } : {}) }, actor, options);
-      return deps.documents.create(p.companyId, { ownerKind: input.ownerKind, ownerId, key: input.key, title: input.title, body: input.body, ...(input.summary ? { summary: input.summary } : {}) }, actor, options);
+      return deps.documents.replace(p.companyId, { ownerKind: input.ownerKind, ownerId, key: input.key,
+        title: input.title, body: input.body, ...(input.summary && { summary: input.summary }) }, actor,
+        { ...options, baseRevisionId: input.baseRevisionId });
     },
 
     /**
@@ -1083,7 +1200,6 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       if (isPlan(doc)) throw new ValidationError(PLAN_HAS_ITS_OWN_TOOL, { fields: [{ path: "documentId", message: "use write_plan" }] });
       if (isCharter(doc)) throw new ValidationError(CHARTER_HAS_ITS_OWN_TOOL, { fields: [{ path: "documentId", message: "use change_charter" }] });
       const options = await trustOfWrite(p, doc.ownerKind, doc.ownerId);
-      if (deps.trust.hiddenFromAgent(doc.sourceTrust, p.agentId)) throw new ForbiddenError(HIDDEN_TEXT_IS_NOT_CHANGED_IN_PART, { code: "forbidden" });
       const { key, title, currentRevision } = await deps.documents.edit(p.companyId, id, change, note, { kind: "agent", id: p.agentId, runId: p.runId }, options);
       return { id, key, title, revisionNumber: currentRevision.revisionNumber, chars: currentRevision.body.length, changedOn: currentRevision.createdAt.slice(0, 10), note };
     },
@@ -1095,26 +1211,37 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
      * on that team. The lead of a function may give the id of an agent that works for that function. A change is new
      * text for 1 place, text that goes under the charter, or a whole new charter.
      */
-    async changeCharter(p: BoundAgent, agentId: string | undefined, change: DocumentChange | { body: string }, reason: string): Promise<DocumentEdited> {
+    async changeCharter(p: BoundAgent, agentId: string | undefined, change: DocumentChange | { body: string; baseRevisionId: string | null | undefined }, reason: string): Promise<DocumentEdited> {
       const ownerId = agentId ?? p.agentId;
-      if (ownerId !== p.agentId) {
-        const owner = await findAgent(db, p.companyId, ownerId);
-        if (!owner) throw new NotFoundError("Agent not found", { companyId: p.companyId, agentId: ownerId });
-        const leadsItsTeam = owner.teamId !== null && (await teamsLedBy(db, p.companyId, p.agentId)).includes(owner.teamId);
-        const leads = leadsItsTeam || (await Promise.all((await functionsOfItsTeam(db, p.companyId, ownerId)).map((id) => leadOfFunction(db, p.companyId, id)))).includes(p.agentId);
-        if (!leads) throw new ForbiddenError(CHARTER_NOT_YOURS, { code: "forbidden" });
-      }
-      const doc = await ensureCharter(db, p.companyId, ownerId);
-      const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       const options = await trustOfWrite(p, "agent", ownerId);
-      // A change of 1 part keeps the text around it. An agent that may not read the charter may not change 1 part of it.
-      if (!("body" in change) && deps.trust.hiddenFromAgent(doc.sourceTrust, p.agentId)) throw new ForbiddenError(HIDDEN_TEXT_IS_NOT_CHANGED_IN_PART, { code: "forbidden" });
-      const { key, title, currentRevision } =
-        "body" in change ? await deps.documents.revise(p.companyId, doc.id, { body: change.body, summary: reason }, actor, options) : await deps.documents.edit(p.companyId, doc.id, change, reason, actor, options);
-      return { id: doc.id, key, title, revisionNumber: currentRevision.revisionNumber, chars: currentRevision.body.length, changedOn: currentRevision.createdAt.slice(0, 10), note: reason };
+      return retryOnLockConflict(() => db.transaction(async tx => {
+        await authorizeMutation(tx, p, { companyId: p.companyId });
+        if (ownerId !== p.agentId) {
+          const owner = await findAgent(tx, p.companyId, ownerId);
+          if (!owner) throw new NotFoundError("Agent not found", { companyId: p.companyId, agentId: ownerId });
+          // A retired agent runs no more, and only the Boss brings one back. Its charter stays as the Boss left it.
+          if (owner.status === "retired") throw new ConflictError("This agent is retired. Only the boss changes the charter of a retired agent.", { agentId: ownerId, status: owner.status });
+          const leadsItsTeam = owner.teamId !== null && (await teamsLedBy(tx, p.companyId, p.agentId)).includes(owner.teamId);
+          const leads = leadsItsTeam || (await Promise.all((await functionsOfItsTeam(tx, p.companyId, ownerId)).map((id) => leadOfFunction(tx, p.companyId, id)))).includes(p.agentId);
+          if (!leads) throw new ForbiddenError(CHARTER_NOT_YOURS, { code: "forbidden" });
+        }
+        const prior = await findDocumentByOwnerKey(tx, p.companyId, "agent", ownerId, "charter");
+        if ("body" in change) {
+          const currentRevisionId = prior?.currentRevisionId ?? null;
+          if (change.baseRevisionId === undefined)
+            throw new DomainError("validation_failed", 428, "Read the charter and send baseRevisionId, or null to create it.", { currentRevisionId });
+          if (change.baseRevisionId !== currentRevisionId)
+            throw new ConflictError("The charter changed. Read its current revision before replacing it.", { currentRevisionId });
+        }
+        const doc = prior ?? await ensureCharterWithin(tx, p.companyId, ownerId);
+        const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
+        const { key, title, currentRevision } = await deps.documents.changeWithin(tx, p.companyId, doc.id, change, reason, actor, options);
+        return { id: doc.id, key, title, revisionNumber: currentRevision.revisionNumber, chars: currentRevision.body.length, changedOn: currentRevision.createdAt.slice(0, 10), note: reason };
+      }));
     },
     async requestTaskChanges(p: BoundAgent, reviewId: string, authorId: string, instructions: string): Promise<Task> {
       const { task, failedRuleKeys } = await retryOnLockConflict(() => db.transaction(async tx => {
+        await authorizeMutation(tx, p, { companyId: p.companyId, taskIds: [reviewId, authorId] });
         if (await deps.trust.sourceTrustFor(tx, p.companyId, p.agentId, p.runId)) {
           throw new ForbiddenError("This agent needs the boss to publish its comments and cannot deliver revision instructions directly.");
         }
@@ -1123,118 +1250,15 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       if (failedRuleKeys.length) deps.reviews?.afterFailures(p.companyId, failedRuleKeys);
       return task;
     },
-    /**
-     * Task 3.15: the work is ready for a person.
-     *
-     * The task moves to in review, the summary is a comment, and a pending `approve` request asks the person to
-     * review it. Their yes marks the task done. A change asked wakes the agent with the note. A second request
-     * after a change puts the same request in front of the person again.
-     */
-    async requestReview(p: BoundAgent, taskId: string, summary: string, draft?: RequestMessageDraft, scope?: ReviewScope): Promise<Task & { requestThreadId?: string; requestAttemptId?: string; receiptId?: string; disposition?: "already_closed" }> {
-      const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
-      /*
-       * Run six: the stale card sweep ran on day one with no card, and asked the person to review an empty report.
-       * A routine's run that filed no work has nothing for the person to decide. It closes on its own. Work is a child
-       * task or a work product the run created.
-       */
-      const sourceId = taskId;
-      if (scope && !draft) throw new ValidationError("Include the inbox draft for this scoped review.");
-      if (scope?.kind === "product_checkpoint" && draft?.revisionId) {
-        const accepted = await acceptedCheckpoint(db, p.companyId, p.agentId, sourceId, scope, draft.revisionId, draft.threadId);
-        if (accepted) return { ...await deps.tasks.getPlain(p.companyId, sourceId), ...accepted, disposition: "already_closed" };
-      }
-      const bound = scope ? await resolveReviewScope(db, p.companyId, p.agentId, sourceId, scope) : null;
-      const verifyScope = async (tx: Executor, expectedEffect?: "complete_task" | "send_out") => {
-        if (!scope || !bound) return;
-        const live = await resolveReviewScope(tx, p.companyId, p.agentId, sourceId, scope);
-        if (live.kind === "task_artifact" && bound.kind === "task_artifact" && live.document?.revisionId !== bound.document?.revisionId) throw new ConflictError("The artifact changed. Read its current revision and request review again.");
-        if (live.kind === "product_checkpoint" && expectedEffect) {
-          const held = await findOpenApproveForTaskEffect(tx, p.companyId, "send_out", live.task.id);
-          const prior = draft?.threadId ? await reviewForThread(tx, p.companyId, draft.threadId) : null;
-          const kind = prior?.taskId === live.task.id ? prior.effectKind : held || await wouldSendOut(tx, live.task) ? "send_out" : "complete_task";
-          if (kind !== expectedEffect) throw new ConflictError("The checkpoint changed. Read the current product stage before requesting review.");
-        }
-        if (live.task.id !== bound.task.id || live.task.assigneeId !== bound.task.assigneeId) throw new ConflictError("The stage assignment changed. Read the current checkpoint and retry.");
-      };
-      if (bound?.kind === "task_artifact" && draft) {
-        const artifact = bound.artifact;
-        const title = clip(`Accept ${artifact.title}`, LABEL_200);
-        if (bound.document && draft.revisionId !== bound.document.revisionId) throw new ConflictError("Supply the current artifact document revision in draft.revisionId.");
-        const snapshot = bound.document ?? (artifact.body ? { title: artifact.title, body: artifact.body } : null);
-        const request = await deps.requests.requestFromAgent(p.companyId, p.agentId, sourceId, p.runId, {
-          title, detail: summary, decisionKey: `asset-${bound.document?.revisionId ?? artifact.id}`, reviewScope: scope, ...(bound.document ? { artifactRevisionId: bound.document.revisionId } : {}), initiatingTaskId: sourceId,
-          subject: { kind: "task_action", action: title, taskIdentifier: bound.task.identifier, taskTitle: bound.task.title, taskId: sourceId },
-          attachments: [{ artifactId: artifact.id, caption: artifact.title.slice(0, 200) }],
-        }, { draft: { ...draft, ...(snapshot ? { document: { title: snapshot.title, body: snapshot.body } } : {}) }, validateScope: verifyScope });
-        await mergeMarks(db, p.runId, { reviewRequested: true });
-        return { ...await deps.tasks.getPlain(p.companyId, sourceId), ...(request.requestThreadId ? { requestThreadId: request.requestThreadId } : {}) };
-      }
-      taskId = bound?.task.id ?? sourceId;
-      const owner = bound?.task.assigneeId ?? p.agentId;
-      const asked = bound?.task ?? await findTask(db, p.companyId, taskId);
-      if (!asked) throw new NotFoundError("Task not found");
-      const held = draft ? await findOpenApproveForTaskEffect(db, p.companyId, "send_out", taskId) : null;
-      const ruleId = held?.payload.ruleId;
-      const priorReview = draft?.threadId ? await reviewForThread(db, p.companyId, draft.threadId) : null;
-      const effectKind = priorReview?.taskId === taskId ? priorReview.effectKind
-        : draft && (held || await wouldSendOut(db, asked)) ? "send_out" : "complete_task";
-      const heldEffect = held?.payload.effect as RequestEffect | undefined;
-      const effect = effectKind === "send_out" && heldEffect?.kind === "send_out" ? heldEffect : { kind: effectKind, taskId };
-      const approval = { title: clip(`Review ${asked.title}`, LABEL_200), detail: summary, effect, ...(scope ? { reviewScope: scope, initiatingTaskId: sourceId, initiatingAgentId: p.agentId } : {}),
-        ...(typeof ruleId === "string" ? { ruleId } : {}) };
-
-      const command = { kind: "review" as const, summary, ...(scope ? { scope, sourceId } : {}) };
-      const prior = draft && !scope ? await db.transaction((tx) => priorAuthoredRequest(tx, { companyId: p.companyId, agentId: p.agentId, taskId }, draft, "interaction", command)) : null;
-      if (prior) return { ...await deps.tasks.getPlain(p.companyId, taskId), requestThreadId: prior.threadId };
-      const filedWork = async (id: string) =>
-        (await listChildren(db, p.companyId, id)).length > 0 ||
-        (await db.select({ id: workProducts.id }).from(workProducts).where(and(eq(workProducts.companyId, p.companyId), eq(workProducts.createdByTaskId, id))).limit(1)).length > 0;
-      if (asked?.routineRunId && !asked.workProductId && !(await filedWork(asked.id))) {
-        throw new ConflictError("This task is a routine's run, and it filed no work. Nothing waits on the boss. Say what you checked in a comment, then mark the task done with update_task.", { code: "nothing_to_review", taskId });
-      }
-      // Before the comment and the move to in review: the newest video must be the file the work names (MYORGA-801).
-      await assertVersionMediaWithin(db, p.companyId, taskId);
-      // After the person asked for a change, the request needs a new file, or a version that says sameFile (MYORGA-801).
-      await assertChangedFile(db, p.companyId, taskId);
-      // The yes of the person moves the work on. The task of the next stage comes before the request.
-      const noNext = asked ? await nextTaskRefusal(db, asked) : null;
-      if (noNext) throw new ConflictError(noNext.sentence, { code: "next_task_not_written", taskId, workProductId: noNext.workProductId, stageKey: noNext.stageKey, stageName: noNext.stageName });
-      // Part 3: the yes of a review marks the task done. A step whose checkpoint is owed asks for the checkpoint instead.
-      const owed = asked ? await checkpointOwedWithin(db, p.companyId, asked) : null;
-      if (owed) throw new ConflictError(checkpointBeforeReview(owed.key, owed.shows), { code: "checkpoint_unanswered", taskId, checkpoint: owed.key });
-      // The person approved this task while this run was going. The run did not see it, and asks for the same yes.
-      const run = await findRunById(db, p.runId);
-      const approvedAt = asked?.status === "done" ? await lastReviewAcceptedAt(db, p.companyId, taskId) : null;
-      const runStart = run?.startedAt ?? run?.createdAt;
-      if (approvedAt && runStart && approvedAt.getTime() >= runStart.getTime()) {
-        throw new ConflictError(`The boss approved this task at ${approvedAt.toISOString().slice(11, 16)} UTC, after your run started, and it is done. Do not ask again. If something changed after the approval, say what in a comment on the task.`, { code: "approved_during_run", taskId });
-      }
-      if (!scope && !(draft?.threadId && priorReview?.taskId === taskId)) {
-        await requireIndependentReviewTask(db, p.companyId, asked);
-      }
-      const review = { status: "in_review" as const };
-      const requested = await deps.requests.requestFromAgent(p.companyId, owner, taskId, p.runId, approval, {
-        draft, command, validateScope: tx => verifyScope(tx, effectKind),
-        after: async (tx, made) => {
-          if (made.status !== "pending") return;
-          await deps.tasks.patch(p.companyId, taskId, review, actor, { reviewRequest: true, transaction: tx });
-          await deps.tasks.addCommentInTx(tx, p.companyId, taskId, { body: summary }, actor, { silent: true });
-          if (draft && asked?.conversationAgentId === p.agentId && taskId === p.taskId && runStart) {
-            // The task lock from addCommentInTx serializes this delivery with a private reply.
-            // Claim only a turn this run could have seen. Ambiguous turns still need addressed replies.
-            const reply = alias(taskComments, "reply");
-            const questions = await tx.select({ id: taskComments.id }).from(taskComments)
-              .where(and(eq(taskComments.taskId, taskId), eq(taskComments.mailKind, "question"), lte(taskComments.createdAt, runStart),
-                notExists(tx.select({ id: reply.id }).from(reply).where(and(eq(reply.replyTo, taskComments.id),
-                  eq(reply.mailKind, "final"), sql`coalesce(${reply.sourceTrust}->>'state','') <> 'quarantined'`))))).limit(2).for("update");
-            if (questions.length === 1) await tx.update(taskComments).set({ mailKind: "reviewed_question" })
-              .where(eq(taskComments.id, questions[0]!.id));
-          }
-        },
-      });
-      await mergeMarks(db, p.runId, { reviewRequested: true });
-      const result = await deps.tasks.getPlain(p.companyId, taskId);
-      return requested.requestThreadId ? { ...result, requestThreadId: requested.requestThreadId } : result;
+    async requestReview(p: BoundAgent, taskId: string, summary: string, draft?: RequestMessageDraft, scope?: ReviewScope) {
+      const outcome = await deps.requests.requestFromAgent(p.companyId, p.agentId, taskId, p.runId,
+        { title: summary.slice(0, LABEL_200), detail: summary },
+        { draft, command: { kind: "review", summary, ...(scope && { scope, sourceId: taskId }) }, originTaskId: p.taskId });
+      const task = await deps.tasks.getPlain(p.companyId, outcome.taskId);
+      if (!("id" in outcome)) return { ...task, disposition: outcome.disposition };
+      const { requestThreadId, requestAttemptId, receiptId, disposition } = outcome;
+      return { ...task, ...(requestThreadId && { requestThreadId }), ...(requestAttemptId && { requestAttemptId }),
+        ...(receiptId && { receiptId }), ...(disposition && { disposition }) };
     },
     /**
      * block_task: status blocked, the reason as a comment, the checkout released.
@@ -1257,6 +1281,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const who = agent?.name ?? "The agent";
       if (blockedByTaskIds.length) {
         const waiting = await retryOnLockConflict(() => db.transaction(async tx => {
+          await authorizeMutation(tx, p, { companyId: p.companyId, taskIds: [taskId, ...blockedByTaskIds] });
           const current = await lockTask(tx, p.companyId, taskId);
           if (!current) throw new NotFoundError("Task not found", { taskId });
           if (current.status === "done" || current.status === "cancelled") throw new ConflictError("This task has closed.", { code: "task_closed", taskId });
@@ -1315,7 +1340,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const blocked = await findTask(db, p.companyId, taskId);
       const leadId = !shellStop && !asks && blocked?.businessFunctionId ? await leadOfFunction(db, p.companyId, blocked.businessFunctionId) : null;
       const lead = leadId && leadId !== p.agentId ? await findAgent(db, p.companyId, leadId) : null;
-      await db.transaction(async (tx) => {
+      await mutationTransaction(db, async (tx) => {
+        await authorizeMutation(tx, p, { companyId: p.companyId, taskIds: [taskId] });
         assertCapacityWaitEnded(await lockTask(tx, p.companyId, taskId));
         await deps.tasks.blockStatus(tx, p.companyId, taskId, actor);
         await deleteCheckout(tx, taskId);
@@ -1345,6 +1371,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const targets = [...new Set([...(waitForTaskIds ?? []), ...mentioned.map(target => target.id)])];
       for (const target of targets) await deps.trust.assertInsideBoundary(p, { taskId: target });
       const outcome = await retryOnLockConflict(() => db.transaction(async tx => {
+        await authorizeMutation(tx, p, { companyId: p.companyId, taskIds: [taskId, ...targets] });
         const task = await lockTask(tx, p.companyId, taskId);
         if (!task) throw new NotFoundError("Task not found", { taskId });
         assertCapacityWaitEnded(task);
@@ -1362,6 +1389,22 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       if (outcome.kind === "coalesced") return { wake: outcome.into, run: null, refused: null };
       return { wake: null, run: null, refused: null };
     },
+    async transferDelegation(p: BoundAgent, successorId: string, input: DelegationTransfer) {
+      if (p.taskId !== input.expectedParentTaskId) throw new ForbiddenError("Only the coordinating run can transfer its returns.");
+      for (const taskId of [p.taskId, successorId, ...input.childTaskIds]) await deps.trust.assertInsideBoundary(p, { taskId });
+      return retryOnLockConflict(() => db.transaction(async tx => {
+        const run = await authorizeMutation(tx, p, {
+          companyId: p.companyId, taskIds: [input.expectedParentTaskId, successorId, ...input.childTaskIds],
+        });
+        if (run?.taskId !== input.expectedParentTaskId) throw new ForbiddenError("This run is no longer the coordinator.");
+        const target = await lockTask(tx, p.companyId, successorId);
+        if (!target) throw new NotFoundError("Successor task not found.");
+        if (target.assigneeKind === "agent" && target.assigneeId && target.assigneeId !== p.agentId)
+          await deps.trust.assertCanAssign(tx, p.companyId, { kind: "agent", id: target.assigneeId });
+        return deps.tasks.transferDelegationWithin(tx, p.companyId, successorId, input, { kind: "agent", id: p.agentId, runId: p.runId });
+      }, { isolationLevel: "serializable" }));
+    },
+
     /** reassign_task: not the bound task, not done/cancelled/in_review; in_progress goes back to todo; the reason is a comment; the new assignee wakes. */
     async reassign(p: BoundAgent, taskId: string, assigneeAgentId: string, reason: string): Promise<Task> {
       if (taskId === p.taskId) throw new ConflictError("Delegate the task you are running on with create_task instead of reassigning it", { code: "reassignment_current_task" });

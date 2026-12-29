@@ -17,6 +17,11 @@ if [[ -d "$FLYWHEEL_BROWSER_DATA_DIR/profiles" ]]; then
 fi
 # PID files from an earlier container refer to a different process namespace.
 rm -f "$instance/run/supervisor.pid" "$instance/run/state.json"
+# After `docker kill` or a crash, each Postgres leaves postmaster.pid on the volume. A process in this container
+# can have the PID in that file, and Postgres then refuses to start. The lock above means that no Postgres
+# runs on this volume, so the files are left over. The control database is at <instance>/postgres. Embedded
+# Hindsight's database is at $HOME/.pg0/instances/<name>/data.
+rm -f "$FLYWHEEL_HOME"/*/postgres/postmaster.pid "$HOME"/.pg0/instances/*/data/postmaster.pid
 if [[ ! -s "$instance/relay-token" ]]; then
   node -e "process.stdout.write(require('crypto').randomBytes(32).toString('base64url'))" > "$instance/relay-token.tmp"
   mv "$instance/relay-token.tmp" "$instance/relay-token"

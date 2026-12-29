@@ -1,7 +1,8 @@
+import { requestedInteraction } from "../support/decisions";
 import { eq } from "drizzle-orm";
 import { accessRequests } from "@hindsightai/db";
 import { asAgent, createCompany, createTask, finishRun, hireAgent, startRun } from "../support/fixtures";
-import { createTestContext, type TestContext } from "../support/harness";
+import { createLegacyWorkflowContext, type TestContext } from "../support/harness";
 import { HOLDING_JOB, holdTheStart, withEntry } from "../support/held-start";
 import { setupRequestsOf } from "../support/setup-requests";
 
@@ -10,11 +11,12 @@ let ctx: TestContext;
 /** Task 3.18: an agent asks the person to approve on a task. The request is an `approve` request. */
 const askToApprove = async (companyId: string, agentId: string, taskId?: string) => {
   const on = taskId ?? ((await createTask(ctx, companyId, { title: "Spend", assignee: { kind: "agent", id: agentId } })) as { id: string }).id;
-  return ctx.services.interactions.requestFromAgent(companyId, agentId, on, null, { title: "Spend $200" });
+  return ctx.services.interactions.requestFromAgent(companyId, agentId, on, null, { title: "Spend $200" }).then(requestedInteraction);
 };
 
 beforeAll(async () => {
-  ctx = await createTestContext();
+  // Legacy fixture for kickoff steps and setup requests created on install.
+  ctx = await createLegacyWorkflowContext();
 });
 afterAll(() => ctx.close());
 beforeEach(() => ctx.reset());

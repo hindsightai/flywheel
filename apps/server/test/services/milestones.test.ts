@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { functionMilestones, tasks } from "@hindsightai/db";
 import type { Actor } from "@hindsightai/shared";
 import { aWorkProduct, asAgent, stagesForType, createBusinessFunction, createCompany, createTeam, hireAgent } from "../support/fixtures";
-import { createTestContext, silentLog, type TestContext } from "../support/harness";
+import { createLegacyWorkflowContext, silentLog, type TestContext } from "../support/harness";
 import { openThePlan } from "../support/open-the-plan";
 import { reach } from "../../src/services/milestones";
 import { PLAN_TASK_TITLE } from "../../src/services/setup";
@@ -18,7 +18,8 @@ let companyId: string;
 let person: Actor;
 
 beforeAll(async () => {
-  ctx = await createTestContext({}, { databaseSuffix: "milestones" });
+  // Legacy fixture for plan documents, roles and acceptance.
+  ctx = await createLegacyWorkflowContext({}, { databaseSuffix: "milestones" });
 }, 120_000);
 beforeEach(async () => {
   await ctx.reset();

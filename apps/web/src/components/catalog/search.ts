@@ -27,9 +27,9 @@ const words = (text: string) =>
  * The second way is for a plural whose stem is shorter than its singular: "opportunities" stems to "opportunit",
  * and "opportunity" starts with it. The floor of four letters keeps "a" and "the" from matching everything.
  */
-export function matches(needle: string, item: { name: string; oneLine: string; category: SolutionCategory }): boolean {
+export function matches(needle: string, item: { name: string; oneLine: string; category: SolutionCategory; measures?: readonly string[] }): boolean {
   const typed = words(needle);
   if (typed.length === 0) return true;
-  const haystack = [...words(item.name), ...words(item.oneLine), stem(item.category)];
+  const haystack = [...words(item.name), ...words(item.oneLine), ...words(item.measures?.[0] ?? ""), stem(item.category)];
   return typed.every((w) => haystack.some((h) => h.startsWith(w) || (h.length >= 4 && w.startsWith(h))));
 }

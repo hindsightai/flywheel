@@ -1,3 +1,4 @@
+import { seedApproval } from "../support/decisions";
 import { and, eq } from "drizzle-orm";
 import { artifacts, businessFunctions, evidenceTypes, evidenceTypeVersions, finalStagePolicies, requestReviewObligations, ruleHits, tasks } from "@hindsightai/db";
 import { manualPublicationEvidence, type Pipeline, type Task, type WorkProductDetail } from "@hindsightai/shared";
@@ -207,6 +208,7 @@ describe("a review answers each check", () => {
     const filed = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Review the draft", assigneeAgentId: analyst.id, workProductId: card.id }, writerKey);
     expect(filed.status, await filed.clone().text()).toBe(201);
     const review = (await filed.json()) as Task;
+    expect(review).toMatchObject({ parentTaskId: drafting.id, returnMode: "record" });
     expect((await ctx.request("PATCH", `${base()}/tasks/${drafting.id}`, { status: "done", resolution: "Drafted." })).status).toBe(200);
     expect((await detailOf(card.id)).stage?.key).toBe("drafted");
 
@@ -281,7 +283,7 @@ describe("a review answers each check", () => {
 
 it("resolves one editable product checkpoint for the stage owner and the chart task, and accepts a chart independently", async () => {
   const { card, review, key } = await aCardInReview();
-  const support = await createTask(ctx, companyId, { title: "Prepare report charts", parentTaskId: review.id, assignee: { kind: "agent", id: writer.id } });
+  const support = await createTask(ctx, companyId, { title: "Prepare report charts", parentTaskId: review.id, returnMode: "record", assignee: { kind: "agent", id: writer.id } });
   const chartKey = await keyOn(writer, support.id);
   const ask = (id: string, headers: Record<string, string>, scope: unknown) =>
     ctx.request("POST", `/api/v1/agents/me/tasks/${id}/request-review`, {
@@ -314,7 +316,10 @@ it("resolves one editable product checkpoint for the stage owner and the chart t
     deliveryKey: crypto.randomUUID(),
   });
   expect(accepted.status, await accepted.clone().text()).toBe(200);
-  const late = await ask(review.id, key, scope);
+  const stale = await ask(review.id, key, scope);
+  expect(stale.status).toBe(403);
+  expect(await stale.json()).toMatchObject({ error: { code: "run_not_active" } });
+  const late = await ask(support.id, chartKey, scope);
   expect(late.status, await late.clone().text()).toBe(200);
   expect(await late.json()).toMatchObject({ requestThreadId: first.requestThreadId, disposition: "already_closed" });
 
@@ -422,7 +427,7 @@ it("binds a legacy pasted report to its own canonical document before returning 
   const { card, review, key } = await aCardInReview();
   const oldBody = "The original report without a revision ID.";
   const threadId = await ctx.db.transaction(async tx => {
-    const legacy = await ctx.services.interactions.requestApprovalWithin(tx, companyId, review.id, {
+    const legacy = await seedApproval(ctx, tx, companyId, review.id, {
       title: "Review the report", subject: { kind: "document", documentId: null, title: card.title, body: oldBody, previousBody: null },
     }, { kind: "agent", id: analyst.id }, null);
     return (await ctx.services.interactions.publishExistingReviewWithin(tx, companyId, analyst.id, legacy, {
@@ -440,8 +445,8 @@ it("binds a legacy pasted report to its own canonical document before returning 
       body: "The shorter report is ready.", deliveryKey: crypto.randomUUID() },
   }, key);
   expect((await returnReport(card.deliverable!.revisions[0]!.id)).status).toBe(409);
-  const baseline = await ctx.services.documents.revise(companyId, card.deliverable!.documentId, { baseRevisionId: card.deliverable!.revisions[0]!.id, body: oldBody }, { kind: "agent", id: analyst.id });
-  const revised = await ctx.services.documents.revise(companyId, card.deliverable!.documentId, { baseRevisionId: baseline.currentRevision.id, body: "The shorter report." }, { kind: "agent", id: analyst.id });
+  const baseline = await ctx.services.documents.revise(companyId, card.deliverable!.documentId, { baseRevisionId: card.deliverable!.revisions[0]!.id, body: oldBody }, { kind: "agent", id: analyst.id, runId: key["x-flywheel-run-id"] });
+  const revised = await ctx.services.documents.revise(companyId, card.deliverable!.documentId, { baseRevisionId: baseline.currentRevision.id, body: "The shorter report." }, { kind: "agent", id: analyst.id, runId: key["x-flywheel-run-id"] });
   const returned = await returnReport(revised.currentRevision.id);
   expect(returned.status, await returned.clone().text()).toBe(200);
   const detail = await json<{messages: Array<{review?: { revisionId: string }}>}>("GET", path);

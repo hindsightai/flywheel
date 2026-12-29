@@ -464,11 +464,17 @@ export const ApprovePayload = z.object({
 });
 export type ApprovePayload = z.infer<typeof ApprovePayload>;
 
+/** The implicit owner is the recipient of a manual handoff, not an external account. */
+export function reviewDestination(scope: Pick<DeliveryScope, "operation" | "actor" | "destination" | "account">): string | undefined {
+  if (scope.operation === "manual_handoff" && scope.actor === "owner" && scope.destination === "Owner" && scope.account === "owner") return undefined;
+  return `${scope.destination} (${scope.account})`;
+}
+
 /** Describe only the consequence the server bound to this decision. */
 export function reviewDecisionLabel(payload: ApprovePayload): string | null {
   if (payload.reviewScope?.kind === "task_artifact") return "Accept artifact";
   if (payload.effect?.kind === "send_out" && payload.effect.scope) {
-    return { manual_handoff: "Approve owner handoff", upload_draft: "Approve draft upload", publish: "Authorize publication" }[payload.effect.scope.operation];
+    return { manual_handoff: "Approve for manual delivery", upload_draft: "Approve draft upload", publish: "Authorize publication" }[payload.effect.scope.operation];
   }
   if (payload.effect?.kind === "complete_task") return "Approve task completion";
   if (payload.effect?.kind === "send_out") return "Approve for sending out";
@@ -597,6 +603,10 @@ export const TaskInteraction = z
   })
   .meta({ id: "TaskInteraction" });
 export type TaskInteraction = z.infer<typeof TaskInteraction>;
+
+export const NoDecisionRequest = z.object({ taskId: Id, disposition: z.enum(["continue", "internal_review"]) });
+export const DecisionResult = z.union([TaskInteraction, NoDecisionRequest]);
+export type DecisionResult = z.infer<typeof DecisionResult>;
 
 /**
  * True when a request holds its task. A question that an agent asked without `stopsTheTask` carries

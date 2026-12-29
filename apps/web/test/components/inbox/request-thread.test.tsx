@@ -10,6 +10,7 @@ import { team } from "@/components/teams/test-fixtures";
 import { Sidebar } from "@/components/shell/sidebar";
 import { ShellProvider } from "@/components/shell/shell-context";
 import { paletteColorForSeed } from "@/components/agent-character/colors";
+import { DocumentReader, SharedDocumentCard } from "@/components/inbox/document-reader";
 import { MailboxPage } from "@/components/inbox/mailbox-page";
 
 jest.mock("react-markdown", () => jest.requireActual("react-markdown/actual"));
@@ -86,11 +87,45 @@ it("shows the original purchasing choice beside a returned approval", async () =
   expect(screen.getByText(answer)).toBeVisible();
 });
 
+it("keeps the bound delivery effect in the reader even when the agent promises publication", async () => {
+  globalThis.__hosTestSearch = `item=${uid(1)}&attempt=${uid(32)}&revision=${uid(72)}`;
+  const message = { ...cut(2, true), body: "I will publish this now." };
+  const thread = { ...review(), messages: [message], interaction: interaction({ kind: "approve", payload: {
+    title: "Ready", effect: { kind: "send_out", taskId: ids.task1, scope: {
+      operation: "manual_handoff", blocker: null, policyId: uid(4), planRevisionId: uid(5), identityId: null,
+      evidenceType: "report", destination: "Owner", account: "owner", actor: "owner", method: "manual", connectionId: null,
+    } },
+  } }) };
+  mockFetch(routes(() => thread));
+  renderWithProviders(<MailboxPage />, { company: company() });
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent("You’ll deliver this version yourself.");
+  const note = within(dialog).getByText(message.body);
+  expect(note).toBeVisible();
+  expect(note.closest("[data-review-body]")).toBeNull();
+  expect(note.closest("header")).toBeNull();
+  expect(note.compareDocumentPosition(within(dialog).getByText("versioned draft")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+it("shows system-authored handoff terms in the linked version reader", async () => {
+  globalThis.__hosTestSearch = `item=${uid(1)}&attempt=${uid(32)}&revision=${uid(72)}`;
+  const thread = review();
+  const message = thread.messages[1]!;
+  message.sender = { ...message.sender, kind: "system", id: null, role: "System" };
+  message.body = "After approval, you deliver this draft yourself.";
+  mockFetch(routes(() => thread));
+  renderWithProviders(<MailboxPage />, { company: company() });
+  expect(await screen.findByRole("dialog")).toHaveTextContent(message.body);
+});
+
 it("opens the document for the exact review linked from an alert", async () => {
   globalThis.__hosTestSearch = `item=${uid(1)}&attempt=${uid(32)}&revision=${uid(72)}`;
   mockFetch(routes(review));
   renderWithProviders(<MailboxPage />, { company: company() });
-  expect(await screen.findByRole("dialog")).toHaveTextContent("versioned draft");
+  const reader = await screen.findByRole("dialog");
+  expect(reader).toHaveTextContent("versioned draft");
+  expect(reader).toHaveTextContent("The revised trailer is ready.");
+  expect(reader).not.toHaveTextContent("The first trailer is ready.");
 });
 
 it.each([[31, 71], [32, 71]])("keeps a stale alert from opening another review", async (attempt, revision) => {
@@ -138,6 +173,9 @@ it("restores a new message draft and sends it to the selected agent with its ass
   expect(option.querySelector("img")).toHaveAttribute("src", image);
   await user.click(option);
   expect(picker.querySelector("img")).toHaveAttribute("src", image);
+  const approval = screen.getByRole("checkbox", { name: "Require my approval to finish this work" });
+  expect(approval).not.toBeChecked();
+  await user.click(approval);
   await user.type(screen.getByLabelText("Subject"), "Publishing schedule");
   await user.type(screen.getByLabelText("Message", { exact: true }), "When does it go live?");
   await user.click(screen.getByRole("button", { name: "Close" }));
@@ -150,10 +188,11 @@ it("restores a new message draft and sends it to the selected agent with its ass
   globalThis.__hosTestSearch += "&item=compose";
   second.rerender(<MailboxPage />);
   expect(screen.getByLabelText("Subject")).toHaveValue("Publishing schedule");
+  expect(screen.getByRole("checkbox", { name: "Require my approval to finish this work" })).toBeChecked();
   expect(screen.getByLabelText("Message", { exact: true })).toHaveValue("When does it go live?");
   await user.click(screen.getByRole("button", { name: "Send message" }));
   await waitFor(() => expect(calls.find(call => call.method === "POST" && call.url.endsWith("/threads"))?.body).toMatchObject({
-    agentId: recipient.id, subject: "Publishing schedule", body: "When does it go live?", deliveryKey: expect.any(String),
+    agentId: recipient.id, requireAcceptance: true, subject: "Publishing schedule", body: "When does it go live?", deliveryKey: expect.any(String),
   }));
   await waitFor(() => expect(screen.queryByText("Draft saved in this tab")).toBeNull());
 });
@@ -365,6 +404,7 @@ it("keeps an expired question in Resolved and takes its old All link there", asy
   await waitFor(() => expect(useRouter().replace).toHaveBeenCalledWith(
     `/c/acme/inbox?view=resolved&team=video&item=${thread.id}`, { scroll: false }));
   expect(await screen.findByText("Feedback window closed. No answer is needed.")).toBeVisible();
+  expect(screen.queryByText(/Ask an administrator if you need to reply/)).toBeNull();
   expect(screen.queryByRole("button", { name: /Review the Gopher trailer/ })).toBeNull();
   globalThis.__hosTestSearch = "view=resolved&team=video";
   rerender(<MailboxPage />);
@@ -437,6 +477,25 @@ it("offers publication for the current article and keeps its earlier version rea
   expect(current.getByText("Revised planting dates.")).toBeVisible();
   expect(current.getByRole("link", { name: "Open preview" })).toHaveAttribute("href", previewUrl);
   expect(current.getByRole("button", { name: "Approve for publishing" })).toBeEnabled();
+});
+
+it("shows the actual plan including checks and responsibilities alongside the decision", () => {
+  const commitment = "The first payroll audit is due Friday. We will check it weekly and send the report to you until Finance connects the ledger.";
+  renderWithProviders(<DocumentReader title="Plan" body={commitment + "\n\n## Staffing\nTwo reviewers.\n\n## Checks\nReconcile totals."}
+    inlinePlan slug="acme" open={false} onOpenChange={() => {}} footer={null} />, { company: company() });
+  expect(screen.getByText(commitment)).toBeVisible();
+  expect(screen.getByText("Two reviewers.")).toBeVisible();
+  expect(screen.getByText("Reconcile totals.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Open plan" })).toBeVisible();
+  expect(screen.queryByText("Staffing · Checks")).toBeNull();
+});
+
+it("previews an outline without splicing section headings into the text", async () => {
+  const document = { title: "Policy", body: "# Policy\n\nLast revised Monday\n\n## Scope\nApplies to all staff.\n\n## Exceptions\nAsk your manager." };
+  renderWithProviders(<SharedDocumentCard document={document} slug="acme" />, { company: company() });
+  expect(screen.getByText("Scope · Exceptions")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Read full document" }));
+  expect(within(screen.getByRole("dialog")).getByText("Ask your manager.")).toBeVisible();
 });
 
 it("opens a shared reference separately from the work being approved", async () => {
@@ -775,6 +834,7 @@ it.each(["verifying", "replyReceived"] as const)("keeps a pending account with %
 });
 
 it.each([
+  ["manual_handoff", "Approve for manual delivery"],
   ["upload_draft", "Approve draft upload"],
   ["publish", "Authorize publication"],
   ["task_artifact", "Accept artifact"],
@@ -783,8 +843,10 @@ it.each([
   const request = interaction({ kind: "approve", payload: {
     title: "Please say yes", ...(operation === "task_artifact"
       ? { reviewScope: { kind: "task_artifact", artifactId: uid(6) } }
-      : { effect: { kind: "send_out", taskId: ids.task1, scope: { operation, destination: "Client Portal", account: "Acme",
-        actor: "stage_owner", method: "connector", blocker: null, policyId: uid(4), planRevisionId: uid(5), connectionId: uid(6), identityId: null, evidenceType: "report" } } }),
+      : { effect: { kind: "send_out", taskId: ids.task1, scope: { operation, blocker: null, policyId: uid(4), planRevisionId: uid(5), identityId: null, evidenceType: "report",
+        ...(operation === "manual_handoff"
+          ? { destination: "Owner", account: "owner", actor: "owner", method: "manual", connectionId: null }
+          : { destination: "Client Portal", account: "Acme", actor: "stage_owner", method: "connector", connectionId: uid(6) }) } } }),
   } });
   const message: RequestThreadMessage = { ...cut(2, true), body: "Release all files now.", review: null, attachments: [] };
   const thread = { ...review(), interaction: request, subject: "Approve everything", messages: [message] };
@@ -793,6 +855,8 @@ it.each([
   expect(await screen.findByRole("button", { name: label })).toBeVisible();
   expect(screen.getByRole("heading", { name: new RegExp(label) })).toBeVisible();
   expect(screen.getByText("Release all files now.")).toBeVisible();
+  if (operation === "manual_handoff") expect(screen.getByRole("heading", { name: label })).toBeVisible();
+  else if (operation !== "task_artifact") expect(screen.getByRole("heading", { name: new RegExp(label) })).toHaveTextContent("Client Portal (Acme)");
 });
 
 it("sends one revision-bound note beside the playable cut and keeps production notes collapsed", async () => {
@@ -805,9 +869,13 @@ it("sends one revision-bound note beside the playable cut and keeps production n
   }]));
   globalThis.__hosTestSearch = `item=${thread.id}`;
   renderWithProviders(<MailboxPage />, { company: company() });
+  const reply = await screen.findByRole("button", { name: "Reply to Producer" });
+  expect(screen.queryByRole("textbox", { name: "Feedback for the Producer" })).toBeNull();
+  await userEvent.setup().click(reply);
   const field = await screen.findByRole("textbox", { name: "Feedback for the Producer" });
+  expect(field).toHaveFocus();
   expect(screen.getByLabelText("Trailer cut 2")).toHaveAttribute("controls");
-  expect(screen.getAllByRole("button", { name: "Approve cut for upload" })).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: "Approve cut for upload" })).toBeNull();
   const notes = screen.getByText("Evidence and working notes").closest("details")!;
   expect(notes.open).toBe(false);
   const user = userEvent.setup();
@@ -816,8 +884,9 @@ it("sends one revision-bound note beside the playable cut and keeps production n
   await user.click(within(notes).getByRole("button", { name: "Review version 2" }));
   const reader = within(screen.getByRole("dialog"));
   expect(reader.getByRole("textbox", { name: "Feedback for the Producer" })).toHaveValue("Fill the frame. Which shot did you use?");
-  expect(reader.getAllByRole("button", { name: "Approve cut for upload" })).toHaveLength(1);
-  await user.click(reader.getByRole("button", { name: "Send" }));
+  expect(reader.queryByRole("button", { name: "Approve cut for upload" })).toBeNull();
+  await user.click(reader.getByRole("button", { name: "Send feedback" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(calls.filter(call => call.url.endsWith("/reply")).map(call => call.body)).toEqual([expect.objectContaining({
     intent: "feedback", body: "Fill the frame. Which shot did you use?", shownRevisionId: uid(72), expectedAttemptId: uid(32),
   })]);
@@ -838,6 +907,7 @@ it("shows the custom buyer's pinned quote and purchase terms alongside one decis
   expect(await screen.findByRole("button", { name: "Authorize purchase from North up to $400" })).toBeEnabled();
   expect(screen.getByText("North quoted $380.")).toBeVisible();
   expect(screen.getByText("Operations")).toBeVisible();
+  await userEvent.setup().click(screen.getByRole("button", { name: "Reply to Buyer" }));
   expect(screen.getByRole("textbox", { name: "Feedback for the Buyer" })).toBeVisible();
 });
 
@@ -852,7 +922,13 @@ it("retains feedback across replacement, permission loss and changing users, and
   const user = userEvent.setup();
   const { client } = renderWithProviders(<MailboxPage />, { company: company() });
   const field = () => screen.findByRole("textbox", { name: "Feedback for the Publisher" });
-  const send = () => screen.getByRole("button", { name: "Send" });
+  const send = () => screen.getByRole("button", { name: "Send feedback" });
+  await user.click(await screen.findByRole("button", { name: "Reply to Publisher" }));
+  await user.type(await field(), "Discard me");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("textbox", { name: "Feedback for the Publisher" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Reply to Publisher" }));
+  expect(await field()).toHaveValue("");
   await user.type(await field(), "  Tighten the ending.  ");
   const replacement = cut(3, true);
   thread = { ...thread, messages: [cut(2, false), replacement], currentAttemptId: replacement.attempt!.id };
@@ -865,6 +941,8 @@ it("retains feedback across replacement, permission loss and changing users, and
   await waitFor(() => expect(screen.queryByRole("textbox", { name: /Feedback for/ })).toBeNull());
   viewer = { ...original, user: { ...original.user, id: uid(90) } };
   await act(async () => { await client.invalidateQueries(); });
+  expect(screen.queryByRole("textbox", { name: "Feedback for the Publisher" })).toBeNull();
+  await user.click(await screen.findByRole("button", { name: "Reply to Publisher" }));
   expect(await field()).toHaveValue("");
   viewer = original;
   await act(async () => { await client.invalidateQueries(); });
@@ -887,7 +965,7 @@ it("brings an unsent pre-upgrade reply to the new feedback box with its original
   globalThis.__hosTestSearch = `item=${thread.id}`;
   renderWithProviders(<MailboxPage />, { company: company() });
   expect(await screen.findByRole("textbox", { name: "Feedback for the Publisher" })).toHaveValue("Keep the opening.");
-  expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Send feedback" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Use feedback for this version" })).toBeVisible();
 });
 
@@ -922,4 +1000,292 @@ it.each([true, false])("shows the owner's question and change note once beside a
   expect(screen.queryByText(passage, { exact: true })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Review version 2" }));
   expect(within(screen.getByRole("dialog")).getByText(passage)).toBeVisible();
+});
+
+it.each([["agent", false], ["system", false], ["system", true]] as const)("separates the %s goal decision from its original message (replacement %s)", async (kind, replacing) => {
+  globalThis.__hosTestSearch = `item=${uid(1)}`;
+  const title = "Set the north star: Publishing";
+  const change = { statement: "Reach returning readers", body: "Publish weekly.", measureKeys: ["readers"] };
+  const ask = { agentId: ids.writer, change, reason: "Keep readers engaged." };
+  const approval = interaction({ kind: "approve", requestedByAgentId: ids.writer, title, payload: {
+    title, detail: "Confirm this goal.", ruleId: uid(91),
+    effect: { kind: "change_north_star", businessFunctionId: ids.functionId, ...ask, asks: [ask] },
+    subject: { kind: "north_star", businessFunctionId: ids.functionId, current: replacing ? { statement: "Reach new readers", body: null, measures: [{ key: "readers", name: "Readers" }] } : null,
+      proposed: { statement: change.statement, body: change.body, measures: [{ key: "readers", name: "Readers" }] } },
+  } });
+  const message = (n: number, current: boolean): RequestThreadMessage => ({
+    id: uid(n + 20), createdAt, attachments: [], attempt: cut(n, current).attempt,
+    sender: kind === "agent" ? sender : { kind, id: null, role: "System", team: sender.team },
+    body: current ? "Original proposal and context." : "Earlier proposal.",
+  });
+  const thread = { ...review(), ...(kind === "system" ? { sender: message(2,true).sender, viaOwner: true } : {}), originTaskIdentifier: "PUB-15", subject: title, interaction: approval, messages: [message(1, false), message(2, true)],
+    actions: [{ key: "approve", label: "Approve", capability: "decisions:answer" }, { key: "refuse", label: "Decline", capability: "decisions:answer" }] } satisfies RequestThreadDetail;
+  mockFetch(routes(() => thread));
+  renderWithProviders(<MailboxPage />, { company: company() });
+  const subject = await screen.findByTestId("north-star-proposed");
+  if (kind === "system") {
+    expect(screen.getByText("Publisher via Flywheel")).toBeVisible();
+    expect(screen.getByRole("button", { name: /Publisher via Flywheel.*Set the north star/ })).toBeVisible();
+  }
+  expect(screen.getByRole("link", { name: /PUB-15/ })).toHaveAttribute("href", expect.stringContaining("/tasks/PUB-15"));
+  expect(subject).toHaveTextContent(change.statement);
+  expect(subject).toHaveTextContent(change.body);
+  expect(subject).toHaveTextContent("Readers");
+  expect(screen.getByText(replacing ? /replace the current North Star/ : /before the team writes its plan/)).toBeVisible();
+  expect(screen.getByRole("button", { name: replacing ? "Replace North Star" : "Approve North Star" })).toBeEnabled();
+  expect(screen.getByText("Earlier proposal.")).toBeVisible();
+  expect(screen.queryByText("Original proposal and context.")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Message details" })).toBeNull();
+  expect(screen.getByRole("textbox", { name: "Reply to Publisher" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
+});
+
+it("keeps the accepted proposal readable after the active interaction disappears", async () => {
+  globalThis.__hosTestSearch = `item=${uid(1)}`;
+  const thread: RequestThreadDetail = { ...review(), currentAttemptId: null, hasOpenAttempt: false, needsAction: false, actions: [],
+    messages: [{ id: uid(22), sender: { kind: "system", id: null, role: "System", team: sender.team }, createdAt,
+      body: "Original rule notice", attachments: [], attempt: { id: uid(32), status: "accepted", outcome: "accepted" },
+      acceptedSubject: { kind: "north_star", businessFunctionId: ids.functionId, current: null,
+        proposed: { statement: "Grow subscriptions", body: "Focus on local readers.", measures: [{ key: "readers", name: "Readers" }] } } }, { id: uid(23), sender: { kind: "user", id: uid(812), role: "Boss", team: null }, createdAt,
+      body: "North Star approved.", attachments: [], attempt: null,
+      receipt: { kind: "approval", attemptId: uid(32), revisionId: null, selections: [] } }] };
+  mockFetch(routes(() => thread));
+  renderWithProviders(<MailboxPage />, { company: company() });
+  expect(await screen.findByTestId("north-star-proposed")).toHaveTextContent("Grow subscriptions");
+  expect(screen.getByText("Readers")).toBeVisible();
+  expect(screen.queryByText("Original rule notice")).toBeNull();
+  expect(screen.getByRole("heading", { name: "North Star approved." })).toBeVisible();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Reply to Publisher" }));
+  expect(screen.getByRole("textbox", { name: "Reply to Publisher" })).toHaveFocus();
+  expect(screen.queryByRole("button", { name: "Approve North Star" })).toBeNull();
+});
+
+it.each([["Request changes", "request_changes"], ["Ask a question", "question"]])("sends %s from one inline field with the current attempt", async (label, intent) => {
+  globalThis.__hosTestSearch = `item=${uid(1)}`;
+  const thread: RequestThreadDetail = { ...review(), subject: "Purchasing policy",
+    interaction: interaction({ kind: "approve", payload: { title: "Approve purchasing policy" } }),
+    actions: [{ key: "approve", label: "Approve policy", capability: "decisions:answer" }, { key: "refuse", label: "Decline", capability: "decisions:answer" }],
+    messages: [{ id: uid(22), sender, createdAt, body: "Please confirm the new limit.", attachments: [], attempt: cut(2, true).attempt }] };
+  const calls = mockFetch(routes(() => thread, [{ path: path(thread.id) + "/reply", method: "POST", body: { messageId: uid(44), attemptId: uid(32), status: "superseded" } }]));
+  renderWithProviders(<MailboxPage />, { company: company() });
+  const user = userEvent.setup();
+  expect(await screen.findByRole("button", { name: "Record agreement" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Decline" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
+  expect(screen.queryByRole("button", { name: label })).toBeNull();
+  const field = screen.getByRole("textbox", { name: "Reply to Publisher" });
+  await user.type(field, "Keep the existing limit?");
+  expect(field).toHaveFocus();
+  expect(screen.queryByRole("button", { name: "Record agreement" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Decline" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: label }));
+  await waitFor(() => expect(calls.find(c => c.url.endsWith("/reply"))?.body).toMatchObject({ expectedAttemptId: uid(32), intent }));
+});
+
+it.each([false, true])("shows the returned document separately only when the reviewed copy changed (edited %s)", async edited => {
+  const current = cut(2, true);
+  const text = "Our opening paragraph.";
+  const original = { ...current, attachments: [], viaOwner: true as const,
+    sender: { kind: "system" as const, id: null, role: "System", team: sender.team }, attempt: { ...current.attempt!, status: "accepted" as const, outcome: "approved" },
+    review: { ...current.review!, markdown: text, assetId: null, mediaArtifactId: null, previewUrl: null, title: "Report" } };
+  const receipt: RequestThreadMessage = {
+    id: uid(810), sender: { kind: "user", id: uid(812), role: "Boss", team: null }, body: "Approved.", createdAt,
+    attachments: [], attempt: null, review: null,
+    receipt: { kind: "approval", attemptId: original.attempt.id, revisionId: current.review!.revisionId, selections: [] },
+    document: { title: "Report", body: edited ? "An edited introduction." : text, previousBody: text, revisionId: edited ? uid(811) : current.review!.revisionId },
+  };
+  const thread = { ...review(), currentAttemptId: null, needsAction: false, hasOpenAttempt: false, actions: [], messages: [original, receipt] };
+  mockFetch(routes(() => thread));
+  globalThis.__hosTestSearch = `item=${thread.id}`;
+  renderWithProviders(<MailboxPage />, { company: company() });
+  expect(await screen.findByText("Approved.")).toBeVisible();
+  expect(screen.getByText("Publisher via Flywheel")).toBeVisible();
+  expect(screen.getAllByRole("button", { name: "Read full document" })).toHaveLength(edited ? 2 : 1);
+});
+
+it("routes a pending publication to the approved work without reopening approval", async () => {
+  const key = `publication:${uid(45)}`;
+  globalThis.__hosTestSearch = `view=required&item=${key}`;
+  mockFetch(routes(review, [{ path: root, body: { needsActionCount: 1, rows: [{
+    key, teamSlug: "video", view: "required", access: null, since: createdAt,
+    source: { kind: "publication", title: "Release notes", workProductId: uid(45), revisionId: uid(46) },
+  }] } }]));
+  renderWithProviders(<MailboxPage />, { company: company() });
+  expect(await screen.findByRole("link", { name: "Open approved work" })).toHaveAttribute("href", expect.stringContaining(`/work/${uid(45)}?revision=${uid(46)}`));
+  expect(screen.queryByRole("button", { name: /Approve for/ })).toBeNull();
+});
+
+it.each([[1280, 1, true], [390, 1, false], [1280, 2, false]] as const)(
+  "opens a sole actionable conversation on explicit filter navigation (width %i, count %i)", async (width, count, preview) => {
+    const original = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+    try {
+      globalThis.__hosTestSearch = "view=resolved&team=video";
+      const calls = mockFetch(routes(review, [{ path: root + "/conversations", body: { items: [review(), ...(count === 2 ? [settings] : [])], aliases: {} } }]));
+      renderWithProviders(<MailboxPage />, { company: company() });
+      const action = await screen.findByRole("button", { name: "Needs action · " + count });
+      expect(calls.some(c => c.url.endsWith("/read"))).toBe(false);
+      await userEvent.click(action);
+      expect(useRouter().push).toHaveBeenLastCalledWith("/c/acme/inbox?view=required&team=video" + (preview ? "&item=" + uid(1) : ""), { scroll: false });
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: original });
+    }
+  },
+);
+
+it("keeps the approved work and timing visible without repeating the permission question", async () => {
+  globalThis.__hosTestSearch = `item=${uid(1)}`;
+  const body = "Reconcile payroll.\n\n## Delivery\nFirst audit on Friday.";
+  const thread: RequestThreadDetail = { ...review(), currentAttemptId: null, hasOpenAttempt: false, needsAction: false, actions: [],
+    messages: [{ id: uid(22), sender: { kind: "system", id: null, role: "System", team: sender.team }, createdAt,
+      body: "Can I start?", attachments: [], attempt: { id: uid(32), status: "accepted", outcome: "accepted" },
+      document: { title: "Plan", body, previousBody: null },
+      acceptedSubject: { kind: "plan", businessFunctionId: ids.functionId, documentId: uid(48), title: "Plan",
+        body, previousBody: null, previousRevisionNumber: null, revisionNumber: 1, hires: [], northStar: null } },
+      {id:uid(23), sender: {kind:"user", id:uid(812), role:"Boss", team:null}, createdAt, body:"Plan approved (revision 1).", attachments: [], attempt:null,
+        receipt:{kind:"approval",attemptId:uid(32),revisionId:null,selections:[]}}] };
+  mockFetch(routes(() => thread));
+  renderWithProviders(<MailboxPage />, { company: company() });
+  await waitFor(() => expect(screen.getByText("First audit on Friday.")).toBeVisible());
+  expect(screen.getByRole("button", { name: "Open plan" })).toBeVisible();
+  expect(screen.queryByText("Can I start?")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Approve plan" })).toBeNull();
+  expect(screen.getAllByText("Reconcile payroll.")).toHaveLength(1);
+});
+
+it.each([72,71])("only links the exact accepted document from a resolved review (%s)", async revision => {
+  globalThis.__hosTestSearch = `item=${uid(1)}&attempt=${uid(32)}&revision=${uid(72)}`;
+  const thread = review();
+  const turn = thread.messages[1]!;
+  turn.attempt = { id: uid(32), status: "accepted", outcome: "accepted" };
+  turn.review!.ownerView = { primary: "document" };
+  turn.review!.title = "Safety guide";
+  thread.messages.push({ id: uid(90), body: "Approved for delivery", sender, createdAt, attachments: [], review: null, attempt: null,
+    receipt: { kind: "approval", attemptId: uid(32), revisionId: uid(revision), selections: [] } });
+  mockFetch(routes(() => ({ ...thread, actions: [], needsAction: false, hasOpenAttempt: false, currentAttemptId: null })));
+  renderWithProviders(<MailboxPage />, { company: company() });
+  if (revision === 72) {
+    expect(await screen.findByRole("link", {name:"Open approved version 2"})).toHaveAttribute("href", expect.stringContaining(uid(3)+"?revision="+uid(72)));
+  } else {
+    expect(await screen.findByText("Open current conversation")).toBeInTheDocument();
+    expect(screen.queryByText(/Open approved version/)).toBeNull();
+  }
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("offers the opening argument in the Inbox and reserves approval for the document", async () => {
+  const current = cut(2, true);
+  const thread = { ...review(), supportsReviewFeedback: true, messages: [{
+    ...current, body: "The inspection is complete.", attachments: [], review: { ...current.review!, assetId: null, mediaArtifactId: null, previewUrl: null,
+      ownerView: { primary: "document" as const }, title: "Maintenance guide",
+      markdown: "## Scope\n\nReplace the seal before starting the pump.\n\n## Procedure\n\nInspect the inlet." },
+  }] };
+  globalThis.__hosTestSearch = `item=${thread.id}`;
+  mockFetch(routes(() => thread));
+  const user = userEvent.setup();
+  renderWithProviders(<MailboxPage />, { company: company() });
+  const open = await screen.findByRole("button", { name: "Review version 2" });
+  expect(open.compareDocumentPosition(screen.getByText("The inspection is complete.")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByText("Replace the seal before starting the pump.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Approve for publishing" })).toBeNull();
+  await user.click(open);
+  expect(within(await screen.findByRole("dialog")).getByRole("button", { name: "Approve for publishing" })).toBeEnabled();
+});
+
+it("shows the recorded decision in the list without repeating a past instruction", async () => {
+  const thread = {...review(), hasOpenAttempt:false, needsAction:false, currentAttemptId:null, actions:[],
+    subject:"Review the maintenance plan", preview:"Plan approved (revision 2).", decisionRecorded:true };
+  mockFetch(routes(() => thread));
+  globalThis.__hosTestSearch = "view=all";
+  renderWithProviders(<MailboxPage />, { company: company() });
+  const row = await screen.findByRole("button", { name:/Plan approved/ });
+  expect(row).not.toHaveTextContent("Review the maintenance plan");
+});
+
+it("uses the team member name when a generic job title would obscure the sender", async () => {
+  globalThis.__hosTestSearch = `item=${uid(1)}`;
+  const specialist = agent({ id: ids.writer, name: "Evidence reviewer", role: "qa", title: "QA Engineer" });
+  const thread = review();
+  thread.ownerRole = specialist.title;
+  thread.sender = { ...sender, role: specialist.title };
+  thread.messages = thread.messages.map(m => ({...m, sender: thread.sender}));
+  mockFetch(routes(() => thread, [{ path: `/api/v1/companies/${ids.company}/agents`, body: { items: [specialist] } }]));
+  renderWithProviders(<MailboxPage />, {company: company()});
+  expect(await screen.findByText("Evidence reviewer · Video team")).toBeVisible();
+  expect(screen.getAllByText("Evidence reviewer").length).toBeGreaterThan(0);
+});
+
+it("reuses a failed private reply only for the same body and discussion action", async () => {
+  const thread = {
+    kind: "private", id: uid(7), introductionFor: null, subject: "Field notes", preview: "",
+    agentId: ids.writer, role: "Surveyor", team: "Operations", teamSlug: "ops", updatedAt: createdAt,
+    unread: false, discussionAction: "pause",
+  };
+  const calls = mockFetch(routes(review, [
+    { path: root + "/conversations", body: { items: [thread] } },
+    { path: path(thread.id), body: { ...thread, messages: [] } },
+    { path: root + "/threads/" + thread.id, method: "POST", status: 503, body: apiError("unavailable", "Try again") },
+  ]));
+  globalThis.__hosTestSearch = `view=all&item=${thread.id}`;
+  const mount = () => renderWithProviders(<MailboxPage />, { company: company() });
+  const page = mount();
+  const user = userEvent.setup();
+  const send = async () => {
+    const button = await screen.findByRole("button", { name: "Send reply" });
+    await waitFor(() => expect(button).toBeEnabled());
+    await user.click(button);
+    await waitFor(() => expect(button).toBeEnabled());
+    return calls.filter(call => call.method === "POST").at(-1)?.body as { deliveryKey: string };
+  };
+  await user.click(await screen.findByRole("button", { name: "Reply" }));
+  await user.type(screen.getByRole("textbox", { name: "Reply" }), "Check the gate");
+  const pause = await send();
+  expect(pause).toMatchObject({ assignmentAction: "pause", deliveryKey: expect.any(String) });
+  page.unmount();
+  mount();
+  expect(await send()).toEqual(pause);
+  await user.click(screen.getByRole("checkbox", { name: /pause/i }));
+  const plain = await send();
+  expect(plain.deliveryKey).not.toBe(pause.deliveryKey);
+  expect(plain).not.toHaveProperty("assignmentAction");
+  await user.type(screen.getByRole("textbox", { name: "Reply" }), " again");
+  const edited = await send();
+  expect(edited.deliveryKey).not.toBe(plain.deliveryKey);
+  expect(await send()).toEqual(edited);
+});
+
+it("addresses the current team's lead and identifies each team's lead in the picker", async () => {
+  globalThis.__hosTestSearch = "team=video&item=compose";
+  const editor = agent({ id: ids.writer, title: "Editor" });
+  const producer = agent({ id: uid(92), title: "Producer" });
+  const manager = agent({ id: uid(93), title: "Manager" });
+  const calls = mockFetch(routes(review, [
+    { path: root + "/threads", method: "POST", body: { id: uid(61) } },
+    { path: `/api/v1/companies/${ids.company}/agents`, body: { items: [editor, manager, producer] } },
+    { path: `/api/v1/companies/${ids.company}/teams`, body: { items: [
+      team({ id: uid(98), slug: "support", name: "Support", agentIds: [manager.id], leadAgentId: manager.id }),
+      team({ slug: "video", name: "Video team", agentIds: [editor.id, producer.id], leadAgentId: producer.id }),
+    ] } },
+  ]));
+  const user = userEvent.setup();
+  const view = renderWithProviders(<MailboxPage />, { company: company() });
+  const picker = await screen.findByRole("combobox", { name: "To" });
+  await waitFor(() => expect(picker).toHaveTextContent("Producer · Video team"));
+  await user.click(picker);
+  expect(screen.getByRole("option", { name: /Producer Lead/ })).toBeInTheDocument();
+  expect(screen.getByRole("option", { name: /Manager Lead/ })).toBeInTheDocument();
+  await user.click(screen.getByRole("option", { name: "Editor" }));
+  expect(picker).toHaveTextContent("Editor · Video team");
+  globalThis.__hosTestSearch = "team=support&item=compose";
+  view.rerender(<MailboxPage />);
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "To" })).toHaveTextContent("Manager · Support"));
+  await user.type(screen.getByLabelText("Subject"), "Status");
+  await user.type(screen.getByLabelText("Message", { exact: true }), "What is open?");
+  await user.click(screen.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(calls.find(call => call.method === "POST" && call.url.endsWith("/threads"))?.body)
+    .toMatchObject({ agentId: manager.id }));
+  globalThis.__hosTestSearch = `team=video&item=compose&toAgent=${editor.id}`;
+  view.rerender(<MailboxPage />);
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "To" })).toHaveTextContent("Editor · Video team"));
 });

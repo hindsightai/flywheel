@@ -1,4 +1,6 @@
 "use client";
+import { agentLabel } from "./agent-label";
+import { useAgents } from "@/lib/api/agents";
 import { MailOpen, SquarePen, UsersRound } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useTeams } from "@/lib/api/teams";
@@ -108,7 +110,6 @@ export function MailboxPage() {
   const company = useCompany(),
     router = useRouter(),
     params = useSearchParams();
-  const draft = useNewMessageDraft(company.id, params.get("item") === "compose" ? params.get("updateFrom") : null);
   const mailbox = useMailbox(company.id);
   const conversations = useConversations(company.id);
   const feedback = useQuery({
@@ -127,6 +128,8 @@ export function MailboxPage() {
   });
   const teams = useTeams(company.id);
   const rows = mailbox.data?.rows ?? [];
+  const agents = useAgents(company.id);
+  const byId = new Map(agents.data?.map(agent => [agent.id, agent]));
   const items = conversations.data?.items ?? [];
   const aliases = conversations.data?.aliases ?? {};
   const selected = rawItem && (aliases[rawItem] ?? rows.find((row) => rawItem === "access_request:" + row.access?.id)?.key ?? rawItem);
@@ -141,6 +144,8 @@ export function MailboxPage() {
   const defaultTeam = rawItem && rawItem !== "compose" ? linkedItem?.teamSlug : currentTeam?.slug;
   const requestedTeam = params.get("team");
   const team = requestedTeam === "" ? "" : availableTeams.find((entry) => entry.slug === requestedTeam)?.slug ?? defaultTeam ?? "";
+  const composeTeam = availableTeams.find(entry => entry.slug === team) ?? currentTeam;
+  const draft = useNewMessageDraft(company.id, composeTeam, rawItem === "compose" ? params.get("updateFrom") : null, rawItem === "compose" ? params.get("toAgent") : null);
   const { setInboxTeam } = useShell();
   useEffect(() => {
     setInboxTeam(team);
@@ -190,15 +195,24 @@ export function MailboxPage() {
   };
   const legacy = teamRows.filter((row) => !mapped(row));
   const needsActionCount = required.size;
+  const selectView = (next: View) => {
+    // Only a deliberate filter click may open a request. Incoming mail must
+    // never change the reader, and a phone needs the list for navigation.
+    if (window.innerWidth >= 768 && !linkedAttempt && selected !== "compose") {
+      if (selectedThread && teamItems.includes(selectedThread) && matches(selectedThread, next)) return go(next, selectedThread.id);
+      if (next === "required" && required.size === 1) return go(next, [...required][0]);
+    }
+    go(next);
+  };
   const unreadCount = teamItems.filter((item) => item.unread).length;
   const waitingLabel = (thread: RequestThreadSummary | undefined) => thread?.waitingReason
     ? t(thread.waitingReason === "feedback" ? "feedbackDelivered" : thread.waitingReason === "request_changes" ? "waitingForChanges" : "waitingForReply", { role: thread.ownerRole || t("agentSender") })
     : null;
   const list = teamItems.map((item) => ({
     id: item.id,
-    subject: item.subject,
-    by: waitingLabel(item.kind === "request" ? item : item.decisions?.find(d => d.waitingReason)) ?? (item.kind === "private" ? [item.role, item.team].filter(Boolean).join(" · ") : [item.sender.role, item.sender.team].filter(Boolean).join(" · ")),
-    preview: item.kind === "request" && item.expiredFeedback ? feedback.data?.items.find(invite => aliases[invite.id] === item.id)?.outcome ?? t("feedbackEnded") : messagePreview(item.preview),
+    subject: item.kind === "request" && item.decisionRecorded && !item.hasOpenAttempt ? messagePreview(item.preview) || item.subject : item.subject,
+    by: waitingLabel(item.kind === "request" ? item : item.decisions?.find(d => d.waitingReason)) ?? (item.kind === "private" ? [agentLabel(byId.get(item.agentId), item.role), item.team].filter(Boolean).join(" · ") : [item.viaOwner && item.ownerRole ? t("viaFlywheel", { role: item.ownerRole }) : item.sender.kind === "agent" ? agentLabel(byId.get(item.sender.id), item.sender.role) : item.sender.role, item.sender.team].filter(Boolean).join(" · ")),
+    preview: item.kind === "request" && item.inactiveTaskNotice ? t("taskNoticeEnded") : item.kind === "request" && item.decisionRecorded && !item.hasOpenAttempt ? "" : item.kind === "request" && item.expiredFeedback ? feedback.data?.items.find(invite => aliases[invite.id] === item.id)?.outcome ?? t("feedbackEnded") : messagePreview(item.preview),
     time: item.updatedAt,
     unread: item.unread,
     visible: matches(item),
@@ -224,7 +238,7 @@ export function MailboxPage() {
     list.push({
       id: row.key, subject: rowTitle(row),
       by: row.sender || (row.access ? t("browserSignIn") : t("teamRequest")),
-      preview: row.access?.purpose ?? (row.source.kind === "task" ? row.source.item.task.description ?? "" : ""),
+      preview: row.source.kind === "publication" ? t("manualPublication") : row.access?.purpose ?? (row.source.kind === "task" ? row.source.item.task.description ?? "" : ""),
       time: row.since, unread: false, visible, detail: <MailDecision row={row} />,
     });
   }
@@ -268,14 +282,14 @@ export function MailboxPage() {
     }
   }, [fetching, selected]);
   return (
-    <PageContainer className="inbox-layout min-h-0 flex-1">
-      <PageHeader title={t("inbox")} actions={
+    <PageContainer className="inbox-layout min-h-0 flex-1 max-sm:px-2 max-sm:py-2">
+      <PageHeader className="max-sm:-mx-2 max-sm:-mt-2 max-sm:px-2" title={t("inbox")} actions={
         <Button size="sm" onClick={() => go(view, "compose")}><SquarePen aria-hidden className="size-4" />{t("newMessage")}</Button>
       } />
       <div className={cn("flex shrink-0 items-center justify-between gap-x-3 border-b border-border", selected && "hidden md:flex")}>
         <nav className="flex min-w-0 gap-4 overflow-x-auto md:gap-6" aria-label={t("inboxViews")}>
           {Object.entries(views).map(([key, label]) => (
-            <button type="button" key={key} aria-pressed={view === key} onClick={() => go(key as View)}
+            <button type="button" key={key} aria-pressed={view === key} onClick={() => selectView(key as View)}
               className={cn("flex shrink-0 items-center gap-1.5 border-b-2 border-transparent px-1 py-3 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-offset-[-3px]",
                 view === key && "border-foreground text-foreground")}>
               {t(label)}
@@ -348,8 +362,9 @@ export function MailboxPage() {
             )}
           </aside>
           <article
+            data-inbox-pane=""
             aria-label={t("readingPane")}
-            className={cn("relative mx-auto grid w-full min-w-0 max-w-[50rem] content-start overflow-y-auto overscroll-contain gap-5 p-3 sm:p-5 lg:px-10 lg:py-8", !selected && "hidden md:grid")}
+            className={cn("relative mx-auto grid w-full min-w-0 max-w-[50rem] content-start overflow-y-auto overscroll-contain gap-3 p-3 sm:gap-5 sm:p-5 lg:px-10 lg:py-8", !selected && "hidden md:grid")}
             key={selected ?? active?.id}
           >
             <div ref={heading} tabIndex={-1} className="sr-only">{active?.subject ?? t(compose ? "newMessage" : "readingPane")}</div>
@@ -360,13 +375,13 @@ export function MailboxPage() {
               {t("backToInbox")}
             </Button>}
             {compose ? (
-              <NewMessage companyId={company.id} draft={draft} teamSlug={team} onClose={() => go(view)} onSent={(id) => router.push(href(view, id, team ? null : ""), { scroll: false })} />
+              <NewMessage companyId={company.id} draft={draft} teamSlug={composeTeam?.slug ?? ""} onClose={() => go(view)} onSent={(id) => router.push(href(view, id, team ? null : ""), { scroll: false })} />
             ) : rawItem && linkedAttempt ? (
               <RequestThread id={rawItem} pinned={{ attempt: linkedAttempt, revision: params.get("revision") }} rows={rows} access={accessByThread.get(rawItem)} returnTo={href("all", selected ?? rawItem)} />
             ) : active ? (
               <>
-                {selectedThread?.kind !== "private" && (
-                  <h2 className="text-balance text-2xl font-semibold leading-tight tracking-tight">{active.subject}</h2>
+                {!selectedThread && (
+                  <h2 className="text-balance text-xl font-semibold leading-tight tracking-tight sm:text-2xl">{active.subject}</h2>
                 )}
                 {active.detail}
               </>

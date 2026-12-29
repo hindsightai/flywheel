@@ -1,3 +1,5 @@
+import { authorizeMutation } from "../auth/run-authority";
+import { notifyOrganization } from "../repos/organization-notify";
 import { eq } from "drizzle-orm";
 import { agents, newId, type Database, type Executor } from "@hindsightai/db";
 import { parseHeartbeatPolicy } from "../runtime/policy";
@@ -324,6 +326,7 @@ export function createAgentService(deps: AgentServiceDeps) {
     await charterDocumentWithin(tx, companyId, row.id, row.charter, actor, null);
     // Issued silently and shown once in the 201 (standing rule 2: hire asks for nothing new).
     const apiKey = await deps.keys.issue(tx, companyId, id, "default");
+    if (row.status === "active") await notifyOrganization(tx, { source: "hire", companyId, id });
     log.info("agent hired", { companyId, agentId: row.id, slug: row.slug, role: row.role, by: actor });
     const presented = await present(tx, row);
     if (ownHold && seam) {
@@ -457,7 +460,10 @@ export function createAgentService(deps: AgentServiceDeps) {
      * Fernwood three tasks sat that way for seven minutes after the Boss approved all three hires, and the only
      * way out was its own timer. The Boss answered the question the product asked him; the work has to move.
      */
-    if (to === "active") await askAdmissionAgain(tx, companyId, updated);
+    if (to === "active") {
+      await askAdmissionAgain(tx, companyId, updated);
+      await notifyOrganization(tx, { source: "hire", companyId, id });
+    }
     log.info(to === "active" ? "agent hire approved" : "agent hire declined", { companyId, agentId: id, hiredByAgentId: current.hiredByAgentId });
     return updated;
   }
@@ -664,6 +670,7 @@ export function createAgentService(deps: AgentServiceDeps) {
       if (input.roleKey && !seam) throw new ValidationError("This server cannot hire by role key.", { field: "roleKey" });
       const fromPlan = input.roleKey && seam ? await seam.prepare(companyId, requester.id, input.roleKey) : null;
       return db.transaction(async (tx) => {
+        await authorizeMutation(tx, { kind: "agent", id: requester.id, runId: requester.runId ?? undefined }, { companyId, standing: true });
         // PRD 4.11: the hire can name the hypothesis, goal or test of its reason.
         const reason = await reasonColumnsOf(tx, companyId, linkOf(input));
         const rule = deps.hireHolds?.current ? await deps.hireHolds.current.ruleFor(tx, companyId, { agentId: requester.id, taskId: input.taskId }) : null;

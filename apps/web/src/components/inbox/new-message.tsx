@@ -1,5 +1,6 @@
 "use client";
 
+import { agentLabel } from "./agent-label";
 import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
@@ -11,38 +12,42 @@ import { useAgents } from "@/lib/api/agents";
 import { useTeams } from "@/lib/api/teams";
 import { useMe } from "@/lib/api/me";
 
-const blank = { agent: "", subject: "", body: "" };
+const blank = { agent: "", subject: "", body: "", requireAcceptance: false };
 type Fields = typeof blank;
 
-export function useNewMessageDraft(companyId: string, updateFrom: string | null = null) {
+export function useNewMessageDraft(companyId: string, team: { id: string; leadAgentId: string | null } | undefined, updateFrom: string | null = null, toAgent: string | null = null) {
   const t = useTranslations("mailbox");
   const subject = updateFrom ? t("updateSubject") : "";
   const body = updateFrom ? t("updateBody") : "";
   const user = useMe().data?.user.id;
-  const key = user ? `inbox-draft:${user}:${companyId}:compose${updateFrom ? ":update:" + updateFrom : ""}` : "";
+  const key = user ? `inbox-draft:${user}:${companyId}:compose${updateFrom ? ":update:" + updateFrom : toAgent ? ":to:" + toAgent : team ? ":team:" + team.id : ""}` : "";
   const [saved, setSaved] = useState({ key: "", fields: blank });
   useEffect(() => {
     if (!key) return;
     setSaved({ key, fields: {
-      agent: sessionStorage.getItem(key + ":agent") ?? updateFrom ?? "",
+      agent: sessionStorage.getItem(key + ":agent") ?? updateFrom ?? toAgent ?? "",
       subject: sessionStorage.getItem(key + ":subject") ?? subject,
       body: sessionStorage.getItem(key) ?? body,
+      requireAcceptance: sessionStorage.getItem(key + ":requireAcceptance") === "true",
     } });
-  }, [key, updateFrom, subject, body]);
+  }, [key, updateFrom, toAgent, subject, body]);
   const ready = !!key && saved.key === key;
   const fields = ready ? saved.fields : blank;
-  function update(field: keyof Fields, value: string) {
+  const recipientId = fields.agent || team?.leadAgentId || "";
+  function update<K extends keyof Fields>(field: K, value: Fields[K]) {
     if (!ready) return;
     sessionStorage.removeItem(key + ":delivery");
-    sessionStorage.setItem(field === "body" ? key : key + ":" + field, value);
-    setSaved(previous => ({ key, fields: { ...previous.fields, [field]: value } }));
+    sessionStorage.setItem(field === "body" ? key : key + ":" + field, String(value));
+    // Pin the recipient once a draft is edited, even if the team's lead changes later.
+    if (!fields.agent && recipientId && field !== "agent") sessionStorage.setItem(key + ":agent", recipientId);
+    setSaved(previous => ({ key, fields: { ...previous.fields, agent: recipientId, [field]: value } }));
   }
   function clear(deliveryKey: string) {
     if (sessionStorage.getItem(key + ":delivery") !== deliveryKey) return;
-    for (const suffix of ["", ":subject", ":agent", ":delivery"]) sessionStorage.removeItem(key + suffix);
+    for (const suffix of ["", ":subject", ":agent", ":requireAcceptance", ":delivery"]) sessionStorage.removeItem(key + suffix);
     setSaved(previous => previous.key === key ? { key, fields: blank } : previous);
   }
-  return { key, ready, fields, update, clear, hasContent: !!(fields.agent || fields.subject || fields.body) };
+  return { key, ready, fields: { ...fields, agent: recipientId }, update, clear, hasContent: !!((fields.agent && fields.agent !== toAgent) || fields.subject || fields.body || fields.requireAcceptance) };
 }
 
 export function NewMessage({ companyId, teamSlug, draft, onClose, onSent }: {
@@ -50,24 +55,25 @@ export function NewMessage({ companyId, teamSlug, draft, onClose, onSent }: {
   onClose: () => void; onSent: (id: string) => void;
 }) {
   const t = useTranslations("mailbox");
+  const agentText = useTranslations("agents");
   const client = useQueryClient();
   const agents = useAgents(companyId);
   const teams = useTeams(companyId);
   const members = (agents.data ?? []).filter(agent => agent.status !== "retired");
   const orderedTeams = [...(teams.data?.items ?? [])].sort((a, b) => Number(b.slug === teamSlug) - Number(a.slug === teamSlug));
-  const groups = orderedTeams.map(team => ({ id: team.id, name: team.name, members: members.filter(agent => team.agentIds.includes(agent.id)) }));
+  const groups = orderedTeams.map(team => ({ id: team.id, name: team.name, leadAgentId: team.leadAgentId, members: members.filter(agent => team.agentIds.includes(agent.id)) }));
   const unassigned = members.filter(agent => !orderedTeams.some(team => team.agentIds.includes(agent.id)));
-  if (unassigned.length) groups.push({ id: "unassigned", name: t("withoutTeam"), members: unassigned });
-  const { agent, subject, body } = draft.fields;
+  if (unassigned.length) groups.push({ id: "unassigned", leadAgentId: null, name: t("withoutTeam"), members: unassigned });
+  const { agent, subject, body, requireAcceptance } = draft.fields;
   const recipient = members.find(member => member.id === agent);
   const recipientTeam = orderedTeams.find(team => team.agentIds.includes(agent));
-  const role = recipient && (recipient.title || recipient.role);
+  const role = recipient && agentLabel(recipient, recipient.title || recipient.role);
   const send = useMutation({
     mutationFn: async () => {
       const deliveryKey = sessionStorage.getItem(draft.key + ":delivery") ?? crypto.randomUUID();
       sessionStorage.setItem(draft.key + ":delivery", deliveryKey);
       const result = await apiFetch("/companies/" + companyId + "/mailbox/threads", {
-        method: "POST", body: { agentId: agent, subject, body, deliveryKey }, schema: MailThreadId,
+        method: "POST", body: { agentId: agent, subject, body, deliveryKey, ...(requireAcceptance && { requireAcceptance }) }, schema: MailThreadId,
       });
       return { id: result.id, deliveryKey };
     },
@@ -98,9 +104,9 @@ export function NewMessage({ companyId, teamSlug, draft, onClose, onSent }: {
               {groups.filter(group => group.members.length).map(group => <SelectGroup key={group.id}>
                 <SelectLabel>{group.name}</SelectLabel>
                 {group.members.map(member => {
-                  const name = member.title || member.role;
+                  const name = agentLabel(member, member.title || member.role);
                   return <SelectItem key={member.id} value={member.id} textValue={name}>
-                    <span className="flex items-center gap-2"><span aria-hidden><AgentAvatar id={member.id} name={name} size="sm" /></span>{name}</span>
+                    <span className="flex items-center gap-2"><span aria-hidden><AgentAvatar id={member.id} name={name} size="sm" /></span>{name}{member.id === group.leadAgentId && <span className="text-xs text-muted-foreground">{agentText("lead")}</span>}</span>
                   </SelectItem>;
                 })}
               </SelectGroup>)}
@@ -114,6 +120,10 @@ export function NewMessage({ companyId, teamSlug, draft, onClose, onSent }: {
         </div>
         <Textarea aria-label={t("message")} className="my-3 min-h-48 resize-y rounded border-0 bg-transparent px-1 text-[15px] leading-7 shadow-none sm:min-h-60"
           placeholder={t("writeMessage")} value={body} maxLength={10000} onChange={event => draft.update("body", event.target.value)} />
+        <label className="mb-4 inline-flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={requireAcceptance} onChange={event => draft.update("requireAcceptance", event.target.checked)} />
+          {t("requireAcceptance")}
+        </label>
       </fieldset>
       {(send.error || agents.error || teams.error) && <p role="alert">{(send.error ?? agents.error ?? teams.error)?.message}</p>}
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">

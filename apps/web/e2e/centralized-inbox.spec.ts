@@ -12,12 +12,14 @@ for (const width of [1280, 390]) {
     expect(company.ok()).toBeTruthy();
     const { id } = await company.json();
     const install = await request.post(api + `/companies/${id}/solutions/run-a-youtube-channel/instantiate`, {
-      data: { name: "Studio YouTube", variables: { team_name: "Studio" }, team: { kind: "new", name: "Studio" } },
+      data: { name: "Studio YouTube", want: "Create videos about woodworking.", variables: { team_name: "Studio" }, team: { kind: "new", name: "Studio" } },
     });
     expect(install.ok(), await install.text()).toBeTruthy();
     const made = await install.json();
     await page.goto(`/c/${slug}/inbox?view=messages&item=${made.introductionTaskId}`);
-    await expect(page.getByRole("article", { name: "Inbox message", exact: true })).toContainText("Hi boss, I’m your team lead for Studio");
+    await expect(page.getByRole("article", { name: "Inbox message", exact: true })).toContainText("Create videos about woodworking.");
+    await expect(page.getByLabel("Reply", { exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Reply", exact: true }).click();
     await page.getByLabel("Reply", { exact: true }).fill("Focus the pilot on founders.");
     await page.getByRole("button", { name: "Send reply", exact: true }).click();
     await expect(page.getByRole("article", { name: "Inbox message", exact: true })).toContainText("Focus the pilot on founders.");
@@ -25,6 +27,10 @@ for (const width of [1280, 390]) {
     await expect(page.getByRole("article", { name: "Inbox message", exact: true })).toContainText("Focus the pilot on founders.");
     await page.getByRole("button", { name: "New message", exact: true }).click();
     await expect(page.getByLabel("Subject", { exact: true })).toBeVisible();
+    const recipient = page.getByRole("combobox", { name: "To", exact: true });
+    await expect(recipient).toContainText("Studio");
+    await recipient.click();
+    await expect(page.getByRole("option", { name: /Lead$/, selected: true })).toBeVisible();
   });
 }
 
@@ -163,7 +169,7 @@ test("a fresh review plays both cuts and approves the revised video from Inbox",
     await handOver("inbox-original.mp4");
     await Promise.all([
       page.waitForResponse((response) => response.url().endsWith(`/companies/${companyId}/mailbox/conversations`) && response.ok()),
-      page.goto(`/c/${slug}/teams/video`),
+      page.goto(`/c/${slug}/overview`),
     ]);
     const { requestThreadId } = await review("The original cut uses the studio recording for the opening voice.");
     const path = base + `/mailbox/conversations/${requestThreadId}`;
@@ -171,15 +177,16 @@ test("a fresh review plays both cuts and approves the revised video from Inbox",
       needsAction: boolean; unread: boolean; currentAttemptId: string | null; messages: { attempt: { id: string } | null; review: { revisionId: string } | null; receipt: { revisionId: string | null } | null }[];
     }>(request.get(path));
     expect((await detail()).unread).toBe(true);
-    await page.locator("[data-sonner-toast]").filter({ hasText: "Pilot cut" }).getByRole("button", { name: "Open Inbox" }).click();
+    await page.locator("[data-sonner-toast]").filter({ hasText: subject }).getByRole("button", { name: "Open Inbox" }).click();
     await expect(page).toHaveURL(`/c/${slug}/inbox?view=required&team=video&item=${requestThreadId}`);
     const pane = page.getByRole("article", { name: "Inbox message", exact: true });
     await expect(pane).toContainText("The original cut uses the studio recording");
     await expect.poll(async () => (await detail()).unread).toBe(false);
     const reply = async (text: string) => {
+      await pane.getByRole("button", { name: /^Reply to / }).click();
       await pane.getByLabel(/^Feedback for the /).fill(text);
       const sending = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/reply"));
-      await pane.getByRole("button", { name: "Send", exact: true }).click();
+      await pane.getByRole("button", { name: "Send feedback", exact: true }).click();
       const receipt = await sending;
       expect(receipt.ok(), await receipt.text()).toBe(true);
       const { attemptId, messageId } = await receipt.json();
@@ -307,6 +314,7 @@ test("reviews a written proposal in the reader and replies from the inbox", asyn
       await expect(reader.getByRole("button", { name: "Record agreement" })).toBeInViewport();
       await expect(reader.getByRole("button", { name: "Decline" })).toHaveCount(0);
       if (width === 390) {
+        await reader.getByRole("button", { name: "Reply to Researcher" }).click();
         await reader.getByRole("textbox").fill("Who handles the second week?");
       }
       await reader.getByRole("button", { name: "Close", exact: true }).click();
@@ -366,13 +374,14 @@ test("requesting a cut hands the script back until its revised document is attac
     const detail = () => successful<{ needsAction: boolean; currentAttemptId: string | null }>(request.get(path));
     await page.goto(`/c/${slug}/inbox?view=all&item=${requestThreadId}`);
     const pane = page.getByRole("article", { name: "Inbox message", exact: true });
+    await pane.getByRole("button", { name: "Reply to Producer" }).click();
     await pane.getByRole("textbox").fill("Leave off the last paragraph.");
     const sent = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/reply"));
-    await pane.getByRole("button", { name: "Send", exact: true }).click();
+    await pane.getByRole("button", { name: "Send feedback", exact: true }).click();
     const response = await sent;
     expect(response.ok(), await response.text()).toBe(true);
     const { messageId, attemptId } = await response.json();
-    await expect(pane.getByRole("status").filter({ hasText: /Feedback sent to Product Designer/i })).toBeVisible();
+    await expect(pane.getByRole("status").filter({ hasText: /Feedback sent to Producer/i })).toBeVisible();
     expect(await detail()).toMatchObject({ currentAttemptId: null, needsAction: false });
     expect((await request.post(base + "/interactions/" + sourceId + "/accept", { data: {} })).status()).toBe(409);
     await successful(request.post(api + "/agents/me/request-threads/" + requestThreadId + "/messages", {

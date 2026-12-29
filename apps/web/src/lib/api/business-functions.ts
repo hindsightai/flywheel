@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQueries, useQuery } from "@tanstack/react-query";
 import { DashboardLayout, FunctionDashboardLifecycle, BusinessFunctionPlan, CommitmentSlotDay, DecisionList, FunctionProgress } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
@@ -65,12 +65,22 @@ export function usePlan(companyId: string, functionId: string | null) {
   });
 }
 
-export function useDashboardLifecycle(companyId: string, functionId?: string) {
-  return useQuery({
-    queryKey: [...queryKeys.company(companyId), "dashboard-lifecycle", functionId],
+function lifecycleQuery(companyId: string, functionId?: string) {
+  return queryOptions<FunctionDashboardLifecycle>({
+    queryKey: queryKeys.dashboardLifecycle(companyId, functionId),
+    refetchInterval: query => query.state.data?.delivery ? 5000 : false,
     queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/business-functions/${functionId}/dashboard-lifecycle`, { schema: FunctionDashboardLifecycle, signal }),
     enabled: Boolean(companyId && functionId),
   });
+}
+
+export function useDashboardLifecycle(companyId: string, functionId?: string) {
+  return useQuery(lifecycleQuery(companyId, functionId));
+}
+
+export function useActiveDeliveries(companyId: string, functionIds: string[]) {
+  return useQueries({ queries: functionIds.map(id => lifecycleQuery(companyId, id)) })
+    .flatMap(q => q.data?.delivery ? [q.data.delivery] : []);
 }
 
 export function useDashboardLayout(companyId: string, functionId?: string) {

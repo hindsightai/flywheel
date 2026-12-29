@@ -1,7 +1,7 @@
 ---
 name: publishing-a-search-page
 description: "Open this when your task is the Published stage of a page for a search term. Read here how the page reaches the site with a tool or without one, and what to record before the done."
-version: 4
+version: 5
 tags: [solution, search, stage]
 requires: []
 ---
@@ -34,5 +34,8 @@ the notes ask for. Do not change the text of the page: the boss approved that ve
 
 ## The task after this one
 
-Published is the last stage, so it has no next task. Mark your task done with a resolution. Give the address, or
-say that you handed the page over.
+For a team-operated release, verify the approved content at the production URL. A preview, merge or scheduled release is insufficient.
+Finish the field and publish-record updates first. From this stage task call `record_work_product_evidence` with the installed evidenceType,
+approved revisionId, observedUrl, observedAt and values containing revisionId, externalReference (the same URL) and status "published".
+Reuse the idempotency key on retry. Accepted evidence closes this task. If deployment is pending, schedule a recheck instead.
+For an explicit owner handoff or connector, follow its installed evidence policy instead. Never claim a publication you cannot verify.

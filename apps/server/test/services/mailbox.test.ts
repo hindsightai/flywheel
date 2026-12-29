@@ -23,11 +23,58 @@ describe("request conversations", () => {
   afterAll(() => ctx?.close());
   beforeEach(() => ctx.reset());
 
+  it("keeps fallback work until the same agent has returned that precise revision", async () => {
+    const company = await createCompany(ctx);
+    const agent = await hireAgent(ctx, company.id, { role: "engineer", name: "Inspector" });
+    await ctx.db.update(agents).set({ title: "Inspector" }).where(eq(agents.id, agent.id));
+    const task = await createTask(ctx, company.id, { requireAcceptance: true, title: "Safety checklist", assignee: { kind: "agent", id: agent.id } });
+    const team = await createTeam(ctx, company.id, { name: "Inspections", slug: "inspections" });
+    await ctx.db.update(agents).set({ teamId: team.id }).where(eq(agents.id, agent.id));
+    const run = await startRun(ctx, company.id, agent.id, task.id);
+    const auth = boundAgent(agent.apiKey.token, run.id);
+    const review = async (body: string, binding = {}) => {
+      const response = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, {
+        summary: "Inspect the checklist.", draft: { deliveryKey: newId(), subject: "Inspection", body, ...binding },
+      }, auth);
+      expect(response.status, await response.clone().text()).toBe(200);
+      return (await response.json()).requestThreadId as string;
+    };
+    const firstDoc = await ctx.services.documents.create(company.id, { ownerKind: "task", ownerId: task.id, key: "annual", title: "Annual checklist", body: "First list" }, {kind:"user",id:ctx.operator.id});
+    const threadId = await review("Ready for inspection.", {revisionId:firstDoc.currentRevisionId});
+    const base = `/api/v1/companies/${company.id}/mailbox`;
+    const path = `${base}/conversations/${threadId}`;
+    const read = async () => {
+      const detail = await (await ctx.request("GET", path)).json();
+      expect((await ctx.request("PUT", path + "/read", { messageId: detail.messages.at(-1).id })).status).toBe(204);
+      return detail;
+    };
+    const initial = await read();
+    const answer = await ctx.request("POST", path + "/reply", { expectedAttemptId: initial.currentAttemptId, deliveryKey: newId(), shownRevisionId: firstDoc.currentRevisionId,
+      body: "Please include the annual checklist.", intent: "feedback" });
+    expect(answer.status).toBe(200);
+    const messageId = (await answer.json()).messageId;
+    const started = await ctx.request("POST", `/api/v1/agents/me/request-threads/${threadId}/messages`, {
+      subject: "Inspection", body: "I will include it.", deliveryKey: newId(), beginRework: true,
+      expectedOwnerMessageId: messageId, expectedAttemptId: initial.currentAttemptId,
+    }, auth);
+    expect(started.status, await started.clone().text()).toBe(201);
+    const { reviewAlreadyReturned } = await import("../../src/repos/wakes");
+    const wake = (await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId,task.id)))
+      .find(w => w.reason === "commented" && w.payload.sentBack)!;
+    expect(wake).toBeDefined();
+    expect(await reviewAlreadyReturned(ctx.db, wake)).toBe(false);
+    const doc = await ctx.services.documents.revise(company.id, firstDoc.id, { body:"Updated list" }, {kind:"user",id:ctx.operator.id});
+    expect(await review("The annual checklist applies.", { revisionId: doc.currentRevisionId, threadId, expectedAttemptId: initial.currentAttemptId, expectedOwnerMessageId: messageId })).toBe(threadId);
+    expect(await reviewAlreadyReturned(ctx.db, wake)).toBe(true);
+    expect(await reviewAlreadyReturned(ctx.db, { ...wake, coalescedCount: 1 })).toBe(false);
+    expect(await reviewAlreadyReturned(ctx.db, { ...wake, payload: { ...wake.payload, requestThreadReplies: [{ ...(wake.payload.requestThreadReplies as object[])[0], messageId: newId() }] } })).toBe(false);
+  });
+
   it("projects the responsible turn and counts the same request once across read and delivery transitions", async () => {
     const company = await createCompany(ctx);
     const agent = await hireAgent(ctx, company.id, { role: "engineer", name: "Inspector" });
     await ctx.db.update(agents).set({ title: "Inspector" }).where(eq(agents.id, agent.id));
-    const task = await createTask(ctx, company.id, { title: "Safety checklist", assignee: { kind: "agent", id: agent.id } });
+    const task = await createTask(ctx, company.id, { requireAcceptance: true, title: "Safety checklist", assignee: { kind: "agent", id: agent.id } });
     const team = await createTeam(ctx, company.id, { name: "Inspections", slug: "inspections" });
     await ctx.db.update(agents).set({ teamId: team.id }).where(eq(agents.id, agent.id));
     const run = await startRun(ctx, company.id, agent.id, task.id);
@@ -200,21 +247,38 @@ describe("request conversations", () => {
     expect(detail.messages.map((m: { body: string }) => m.body)).toEqual(["Did the date change?", "It moved to Friday."]);
   });
 
-  it("delivers a requested review as the answer to private mail", async () => {
+  it.each([false, true])("honors the private sender’s approval choice (required %s)", async requireAcceptance => {
     const company = await createCompany(ctx);
     const team = await createTeam(ctx, company.id);
     const agent = await hireAgent(ctx, company.id, { role: "engineer", name: "Inspector" });
     await ctx.db.update(agents).set({ teamId: team.id, harness: { kind: "codex_local", config: {} } }).where(eq(agents.id, agent.id));
     const turnId = newId();
     const base = `/api/v1/companies/${company.id}/mailbox`;
-    const opened = await ctx.request("POST", base + "/threads", { agentId: agent.id, subject: "Inspection", body: "Send the checklist for review.", deliveryKey: turnId });
+    const compose = { agentId: agent.id, subject: "Inspection", body: "Send the checklist for review.", deliveryKey: turnId,
+      ...(requireAcceptance && { requireAcceptance }) };
+    const opened = await ctx.request("POST", base + "/threads", compose);
+    expect(opened.status).toBe(200);
+    expect((await ctx.request("POST", base + "/threads", compose)).status).toBe(200);
+    expect((await ctx.request("POST", base + "/threads", { ...compose, requireAcceptance: !requireAcceptance })).status).toBe(409);
     const thread = await opened.json();
     const run = await startRun(ctx, company.id, agent.id, thread.id);
     const auth = boundAgent(agent.apiKey.token, run.id);
+    if (requireAcceptance) {
+      const premature = await ctx.request("POST", `/api/v1/companies/${company.id}/tasks/${thread.id}/comments`, {
+        body: "All done.", privateReply: { turnId, deliveryKey: newId(), intent: "final" },
+      }, auth);
+      expect(premature.status).toBe(409);
+    }
     const review = await ctx.request("POST", `/api/v1/agents/me/tasks/${thread.id}/request-review`, {
       summary: "Checklist ready.", draft: { subject: "Review checklist", body: "Please check the inspection steps.", deliveryKey: newId() },
     }, auth);
     expect(review.status, await review.clone().text()).toBe(200);
+    if (!requireAcceptance) {
+      const result = await review.json();
+      expect(result.disposition).toBe("continue");
+      expect(result.requestThreadId).toBeUndefined();
+      return;
+    }
     const request = await (await ctx.request("GET", base + "/conversations/" + (await review.json()).requestThreadId)).json();
     expect(request.messages.map((message: { body: string }) => message.body)).toEqual(["Please check the inspection steps."]);
     const second = await ctx.request("POST", `/api/v1/companies/${company.id}/tasks/${thread.id}/comments`, {
@@ -238,6 +302,28 @@ describe("request conversations", () => {
       body: "Friday.", privateReply: { turnId: nextId, intent: "final", deliveryKey: newId() },
     }, { kind: "agent", id: agent.id, runId: nextRun.id });
     expect(next.body).toBe("Friday.");
+  });
+
+  it("keeps a later unanswered question separate when the review answers the original request", async () => {
+    const company = await createCompany(ctx);
+    const agent = await hireAgent(ctx, company.id, { role: "engineer", name: "Inspector" });
+    const team = await createTeam(ctx, company.id);
+    await ctx.db.update(agents).set({ teamId: team.id }).where(eq(agents.id, agent.id));
+    const base = `/api/v1/companies/${company.id}/mailbox/threads`;
+    const first = newId();
+    const later = newId();
+    const opened = await ctx.request("POST", base, { agentId: agent.id, subject: "Inspection", body: "Review the checklist.", deliveryKey: first, requireAcceptance: true });
+    const thread = await opened.json();
+    await ctx.db.update(agents).set({ harness: { kind: "codex_local", config: {} } }).where(eq(agents.id, agent.id));
+    expect((await ctx.request("POST", base + "/" + thread.id, { body: "When is it due?", deliveryKey: later })).ok).toBe(true);
+    const run = await startRun(ctx, company.id, agent.id, thread.id);
+    const review = await ctx.request("POST", `/api/v1/agents/me/tasks/${thread.id}/request-review`, {
+      summary: "Checklist ready.", draft: { subject: "Review", body: "Check the steps.", deliveryKey: newId() },
+    }, boundAgent(agent.apiKey.token, run.id));
+    expect(review.status, await review.clone().text()).toBe(200);
+    const turns = await ctx.db.select().from(taskComments).where(eq(taskComments.taskId, thread.id));
+    expect(turns.find(row => row.id === first)?.mailKind).toBe("reviewed_question");
+    expect(turns.find(row => row.id === later)?.mailKind).toBe("question");
   });
 
   it("recovers a missing private answer using the work result and stops after three delivery attempts", async () => {

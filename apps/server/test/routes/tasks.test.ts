@@ -1,3 +1,4 @@
+import { seedApproval } from "../support/decisions";
 import { asc, eq } from "drizzle-orm";
 import { agents as agentsTable, northStars as northStarsTable, taskActivity, tasks as tasksTable, workProducts } from "@hindsightai/db";
 import { MeasureDefine } from "@hindsightai/shared";
@@ -78,7 +79,7 @@ describe("POST .../tasks", () => {
     });
     expect((await post({ title: "Second" })).body.identifier).toBe("ACME-2");
     expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}`)).json()).nextTaskNumber).toBe(3);
-    expect(await activity(body.id)).toEqual([["created", { identifier: "ACME-1", status: "todo", priority: 0, assignee: null }]]);
+    expect(await activity(body.id)).toEqual([["created", { identifier: "ACME-1", status: "todo", priority: 0, assignee: null, parentTaskId: null, returnMode: "record" }]]);
   });
 
   it("allocates unique sequential identifiers under concurrent creates", async () => {
@@ -247,7 +248,7 @@ describe("PATCH .../tasks/{id}", () => {
     expect((await patch(a.id, { parentTaskId: foreign.id })).res.status).toBe(404);
     const moved = await patch(c.id, { parentTaskId: a.id });
     expect(moved.body.parentTaskId).toBe(a.id);
-    expect((await activity(c.id)).slice(1)).toEqual([["parent_changed", { before: b.id, after: a.id }]]);
+    expect((await activity(c.id)).slice(1)).toEqual([["parent_changed", { before: b.id, after: a.id, returnMode: "parent", reason: "Operator changed return destination" }]]);
     const detail = await (await ctx.request("GET", `${base()}/${a.id}`)).json();
     expect(detail.children.map((t: { identifier: string }) => t.identifier)).toEqual([b.identifier, c.identifier]);
   });
@@ -410,7 +411,7 @@ describe("the origin of a task", () => {
     const writer = (await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" })) as { id: string; apiKey: { token: string } };
     const asked = await createTask(ctx, companyId, { title: "Plan the week", assignee: { kind: "agent", id: producer.id } });
     const first = await startRun(ctx, companyId, producer.id, asked.id);
-    const middle = await (await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Write Monday", assignee: { kind: "agent", id: writer.id } }, boundAgent(producer.apiKey.token, first.id))).json();
+    const middle = await (await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Write Monday", assigneeAgentId: writer.id }, boundAgent(producer.apiKey.token, first.id))).json();
     const second = await startRun(ctx, companyId, writer.id, middle.id);
     const last = await (await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Check the facts" }, boundAgent(writer.apiKey.token, second.id))).json();
     expect((await detailOf(last.id)).origin).toEqual({
@@ -778,7 +779,7 @@ describe("done on the last task of a deliverable", () => {
 
   it("closing a task withdraws its pending requests, and Waiting on you leaves them out", async () => {
     const card = await aCard();
-    const request = await ctx.db.transaction((tx) => ctx.services.interactions.requestApprovalWithin(tx, companyId, card.id, { title: "Post the card" }, { kind: "agent", id: writer.id }));
+    const request = await ctx.db.transaction((tx) => seedApproval(ctx, tx, companyId, card.id, { title: "Post the card" }, { kind: "agent", id: writer.id }));
     const listed = async () => {
       const waiting = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/waiting`)).json()) as Record<string, unknown>;
       return JSON.stringify(waiting).includes(request.id);
@@ -808,7 +809,6 @@ describe("done on the last task of a deliverable", () => {
 describe("a filer creates its team's work product without the delegation claim", () => {
   type Hired = { id: string; apiKey: { token: string } };
   let cardTypeId: string;
-  let functionId: string;
   let writer: Hired;
   let outsider: Hired;
   const noDelegation = async (agentId: string) => {
@@ -832,7 +832,6 @@ describe("a filer creates its team's work product without the delegation claim",
       traits: { reviewableOutput: true },
       deliverableTypes: [{ key: "battlecard", label: "Battlecard", isDeliverable: true, fields: [{ name: "competitor", kind: "text", required: true, identity: true }] }],
     });
-    functionId = made.id;
     cardTypeId = made.deliverableTypes[0]!.id;
     // The catalog hire stamps the role key. Both agents hold the filer's role, so only the team decides below.
     await ctx.db.update(agentsTable).set({ solutionRoleKey: "writer" }).where(eq(agentsTable.companyId, companyId));
@@ -871,7 +870,6 @@ describe("a filer creates its team's work product without the delegation claim",
  */
 describe("a root task an agent starts on its own", () => {
   let lead: { id: string; apiKey: { token: string } };
-  let typeId: string;
   let measureId: string;
   let fnId: string;
   let key: Record<string, string>;
@@ -885,7 +883,6 @@ describe("a root task an agent starts on its own", () => {
       slug: "channel",
       deliverableTypes: [{ key: "short-video", label: "Short video", fields: [{ name: "title", kind: "text", required: true }] }],
     });
-    typeId = fn.deliverableTypes[0]!.id;
     fnId = fn.id;
     measureId = (await ctx.services.facts.define(companyId, fn.id, MeasureDefine.parse({ key: "video-views", name: "Video views", source: "agent", from: "YouTube Studio" }))).id;
     await ctx.services.facts.define(companyId, fn.id, MeasureDefine.parse({ key: "watch-time", name: "Watch time", source: "agent", from: "YouTube Studio" }));

@@ -68,7 +68,7 @@ const memoryService: Check = async (ctx, state) => {
   const url = hindsightUrl(config);
   const cloud = config.hindsight.mode === "external" && url.replace(/\/+$/, "") === HINDSIGHT_CLOUD_URL;
   if (cloud && !(ctx.env.FLYWHEEL_HINDSIGHT_API_KEY ?? readEnvFile(ctx.paths.envFile).FLYWHEEL_HINDSIGHT_API_KEY ?? "").trim()) {
-    return [{ name: "Memory service", status: "fail", message: "Hindsight Cloud has no API key", fix: "Get a key at https://ui.hindsight.vectorize.io, then run `flywheel configure --memory cloud`. It asks for the key" }];
+    return [{ name: "Memory service", status: "fail", message: "Hindsight Cloud has no API key", fix: "Get a key at https://ui.hindsight.ai, then run `flywheel configure --memory cloud`. It asks for the key" }];
   }
   if (await ctx.healthy(url)) {
     const where = cloud ? "Hindsight Cloud, answering" : config.hindsight.mode === "external" ? `Your Hindsight at ${url}, answering. Flywheel uses it and never replaces it` : `Embedded Hindsight, answering on :${config.hindsight.port}`;

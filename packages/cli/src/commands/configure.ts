@@ -123,7 +123,7 @@ async function resolveChoice(
     const kept = saved.kind === "cloud" ? saved.apiKey : undefined;
     const apiKey = flagKey ?? kept ?? (interactive ? await (deps.askApiKey ?? askCloudKey)() : undefined);
     if (apiKey === null) return null;
-    if (!apiKey) return `Hindsight Cloud needs an API key. Set ${API_KEY} in the environment, or run this command in a terminal. Get a key at https://ui.hindsight.vectorize.io.`;
+    if (!apiKey) return `Hindsight Cloud needs an API key. Set ${API_KEY} in the environment, or run this command in a terminal. Get a key at https://ui.hindsight.ai.`;
     return { kind: "cloud", apiKey };
   }
   const url = options.memoryUrl?.trim();

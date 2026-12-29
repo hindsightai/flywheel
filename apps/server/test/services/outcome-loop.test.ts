@@ -527,6 +527,16 @@ describe("the outcome loop on the database", () => {
     const endedReview = (id: string, hours: number) => ctx.db.update(tasks).set({ status: "done", createdAt: new Date(Date.now() - hours * HOUR_MS) }).where(eq(tasks.id, id));
     const check = () => ctx.services.outcomeLoop.reviewStrategies(new Date());
 
+    it("reviews a measured assignment without plan acceptance and coalesces repeated ticks", async () => {
+      await withNorthStar();
+      await ctx.db.update(businessFunctions).set({
+        optionalPlanning: true, planAcceptedAt: null, createdAt: new Date(Date.now() - 85 * HOUR_MS),
+      }).where(eq(businessFunctions.id, functionId));
+      expect(await check()).toBe(1);
+      await check();
+      expect(await strategyTasks()).toHaveLength(1);
+    });
+
     it("opens one task for the lead with the wake strategy_review 84 hours after the plan was accepted, and the next one 84 hours after that review", async () => {
       await withNorthStar();
       await planAccepted(83);
@@ -615,6 +625,16 @@ describe("the outcome loop on the database", () => {
       // The lead ends that review. The goal ended before it opened, so it opens no other.
       await ctx.db.update(tasks).set({ status: "done" }).where(eq(tasks.id, opened[0]!.id));
       expect(await check()).toBe(0);
+    });
+
+    it.each(["lower", "higher"] as const)("interprets a falling trend against the stored %s direction", async (better) => {
+      const northStarId = await withNorthStar();
+      const goalId = await aGoal();
+      await planAccepted(24);
+      await ctx.db.update(measures).set({ better }).where(and(eq(measures.businessFunctionId, functionId), eq(measures.key, "readers")));
+      await ctx.db.insert(northStarDays).values({ northStarId, day: dayAt(0), current: 100, trend: -1 });
+      await ctx.db.update(goals).set({ status: "met", updatedAt: new Date() }).where(eq(goals.id, goalId));
+      expect(await check()).toBe(better === "lower" ? 0 : 1);
     });
 
     it("met goals with a north star that does not move open the review before its time, with the trend", async () => {

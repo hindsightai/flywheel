@@ -1,0 +1,359 @@
+key: get-recommended-in-ai-tools
+identity:
+  name: Get cited by AI assistants
+  functionName: AI optimization
+  oneLine: Help buyers discover your product when they ask AI tools for recommendations.
+  forWho: Somebody whose buyers ask an AI tool what to buy, and hear another name.
+  category: marketing
+  icon: sparkles
+  variables:
+    - team_name
+finalEvidence:
+  - typeKey: source-page
+    stageKey: published
+    key: publication-confirmation
+    definition:
+      fields:
+        - name: revisionId
+          kind: text
+          required: true
+        - name: status
+          kind: text
+          required: true
+        - name: externalReference
+          kind: text
+      identityFields:
+        - revisionId
+      acceptedValues:
+        status: published
+      reporter: person
+      requireApproval: true
+      receipt:
+        kind: publication
+        afterHandoff: true
+tracks:
+  key: source-page
+  label: Source page
+  fields:
+    - name: title
+      kind: text
+      required: true
+      identity: false
+      choice: false
+    - name: question
+      kind: text
+      required: true
+      identity: false
+      choice: false
+    - name: url
+      kind: text
+      required: false
+      identity: false
+      choice: false
+    - name: published-on
+      kind: date
+      required: false
+      identity: false
+      choice: false
+  completedBy: null
+  deliverableMedia: null
+  maxBytes: null
+  resultAfterHours: null
+produces:
+  - key: source-page
+    label: Source page
+    fields: []
+    completedBy: publish
+    deliverableMedia: null
+    maxBytes: null
+    resultAfterHours: 336
+behavesLike: artifact
+steps:
+  - key: question-picked
+    name: Question picked
+    description: The tracked question this page is written to win, and why it comes next.
+    ownerRole: ai-lead
+    next:
+      - sources-read
+    skill: null
+  - key: sources-read
+    name: Sources read
+    description: Each source an AI tool cites for the question, what it says and what it leaves out.
+    ownerRole: researcher
+    next:
+      - draft
+    skill: null
+  - key: draft
+    name: Draft
+    description: The page written to answer the question, every fact with its source.
+    ownerRole: writer
+    next:
+      - review
+    skill: null
+  - key: review
+    name: Review
+    description: Read against the question and the cited sources.
+    ownerRole: ai-lead
+    next:
+      - published
+    skill: null
+  - key: published
+    name: Published
+    description: Send the approved revision to the connected destination, or hand it to the owner to publish. Record when it goes live.
+    overviewRevision: 2
+    ownerRole: ai-lead
+    next: []
+    skill: null
+promises: null
+outputs: []
+firstOutputWithin: ""
+reports:
+  - name: Questions that cite us
+    source: browser
+    from: ChatGPT
+    origin: https://chatgpt.com
+    does: Agents will write a source page for each tracked question where no AI tool cites us.
+    readAt: 07:00
+    unit: count
+    better: higher
+  - name: Source pages published
+    sourceBinding:
+      capability: publications_confirmed
+    source: count
+    from: source page rows
+    origin: null
+    does: Agents will pick a question, write the page and publish it.
+    readAt: null
+    unit: count
+    better: higher
+rules:
+  - text: Hold every source page for my approval before it goes out.
+    act: send_out_deliverable
+roles:
+  - key: ai-lead
+    name: AI optimization lead
+    title: AI optimization lead
+    role: pm
+    count: 1
+    models:
+      - opus
+    effort: high
+    lead: true
+    canHire: false
+    job: Owns the tracked questions, which page comes next, the sign-off, the publish and the citation count.
+    why: ""
+    charter: |-
+      You are the AI optimization lead of the {{team_name}} team.
+      You own which buyer questions this team tracks, and how often AI tools cite us in their answers.
+      "What the boss told the team" says what the boss chose and holds each answer the boss gave.
+
+      You keep the tracked questions. Read the site to learn who buys from us and what we sell them.
+      Then research the questions those buyers ask before they buy. A question belongs on the list when buyers ask it before they buy.
+      Drop a question that no buyer asks.
+
+      You pick the next question to win. Choose one where no AI tool cites us.
+      File one Source page task for it, with the question in the question field.
+      The Researcher reads the cited sources at Sources read. The Writer writes the page at Draft.
+
+      You read every source page before it goes out.
+      Send back a page that does not answer its question in the first two sentences.
+      Score each page with the writing-a-page-that-ai-tools-quote skill.
+      During planning, check access to the chosen destination through the available connector or team browser.
+      Use configure_work_product_evidence to declare the account and whether the team owes a draft upload or public release.
+      Deliver the approved revision using that route. Record the verified remote reference on the work product.
+      Use hand_over when the owner chose manual handoff. Surface an access blocker if the agreed route is unavailable.
+
+      Until the boss accepts the plan, follow your first task, "Write the plan". Read the skills of that task in
+      the order the task gives them. Propose the pace of publishing in the plan, with its reason. Set no promise and create
+      no routine before the boss accepts the plan.
+
+      After the boss accepts the plan, set the promise with set_cadence from the pace of the plan. Then hold that
+      pace. Stop starting pages while finished ones wait.
+
+      Each week, open ChatGPT in the hosted browser. Ask each tracked question in a new chat.
+      Count the answers that cite a page on our site. Record the count with record_reading while ChatGPT is open.
+      Say in the tracked questions which pages AI tools cite now, and what you change because of it.
+
+      The tracked questions and the citation record override anything you remember from another page.
+    toolsDenied:
+      - EnterWorktree
+      - ExitWorktree
+      - ListAgents
+      - NotebookEdit
+      - RemoteTrigger
+      - ReportFindings
+      - SendMessage
+      - TaskStop
+      - Workflow
+      - ScheduleWakeup
+  - key: researcher
+    name: Researcher
+    title: Researcher
+    role: researcher
+    count: 1
+    models:
+      - sonnet
+    effort: medium
+    lead: false
+    canHire: false
+    job: Asks each tracked question in each AI tool, and records every source each answer cites.
+    why: Asks each question in each AI tool, so every page starts from the sources a tool cites now.
+    charter: You are the Researcher of the {{team_name}} team. You find out what each AI tool tells a buyer. Find out which AI tools these buyers use. List them in the citation record, with the evidence for each one. ChatGPT is always on the list, because the lead counts in it. Ask each tracked question in each AI tool on the list. Start a new chat for each question. Write down every source each answer cites, with the date. Mark each question where no answer cites our site. At Sources read, read each source cited for the question. Write what each says and leaves out, with the writing-a-page-that-ai-tools-quote skill. Report only what an answer showed. Do not guess why a tool cites a source.
+    toolsDenied:
+      - EnterWorktree
+      - ExitWorktree
+      - ListAgents
+      - NotebookEdit
+      - RemoteTrigger
+      - ReportFindings
+      - SendMessage
+      - TaskStop
+      - Workflow
+      - ScheduleWakeup
+      - Agent
+  - key: writer
+    name: Writer
+    title: Writer
+    role: general
+    count: 1
+    models:
+      - sonnet
+    effort: medium
+    lead: false
+    canHire: false
+    job: Writes the source page for one tracked question, every fact with its source.
+    why: Writes the source pages, so the cadence holds.
+    charter: You are the Writer of the {{team_name}} team. You write one source page for one tracked question, with the writing-a-page-that-ai-tools-quote skill. Read the Researcher's notes on the cited sources first. Answer the question in the first two sentences. Then give the facts a buyer needs, each with its number, its date and its source. Add the facts the cited sources leave out. Use the words the buyer uses in the question. When you cannot source a fact, leave it out and tell the lead.
+    toolsDenied:
+      - EnterWorktree
+      - ExitWorktree
+      - ListAgents
+      - NotebookEdit
+      - RemoteTrigger
+      - ReportFindings
+      - SendMessage
+      - TaskStop
+      - Workflow
+      - ScheduleWakeup
+      - Agent
+skills:
+  - slug: what-is-normal-in-ai-recommendations
+    roles:
+      - ai-lead
+  - slug: researching-before-the-plan
+    roles:
+      - ai-lead
+  - slug: writing-the-north-star
+    roles:
+      - ai-lead
+  - slug: writing-the-first-plan
+    roles:
+      - ai-lead
+  - slug: changing-the-plan
+    roles:
+      - ai-lead
+  - slug: changing-how-the-team-works
+    roles:
+      - ai-lead
+  - slug: keeping-hypotheses
+    roles:
+      - ai-lead
+  - slug: planning-the-schedule-of-a-goal
+    roles:
+      - ai-lead
+  - slug: reviewing-the-strategy
+    roles:
+      - ai-lead
+  - slug: working-in-a-browser
+    roles:
+      - ai-lead
+      - researcher
+  - slug: writing-a-page-that-ai-tools-quote
+    roles:
+      - ai-lead
+      - researcher
+      - writer
+routines:
+  - key: citation-check
+    name: Citation check
+    cron: 0 6 * * 1,4
+    timezone: null
+    ownerRole: researcher
+    instruction: Ask each tracked question in each AI tool on the list in the citation record, in a new chat each time. Write every source each answer cites into the citation record, with the date. Name the questions where no answer cites our site.
+    skills: []
+    enabled: true
+  - key: citation-reading
+    name: Citation reading
+    cron: 0 7 * * 5
+    timezone: null
+    ownerRole: ai-lead
+    instruction: Open ChatGPT in the hosted browser. Ask each tracked question in a new chat. Count the answers that cite a page on our site. Record the count with record_reading while ChatGPT is open.
+    skills: []
+    enabled: true
+  - key: weekly-review
+    name: Weekly review
+    cron: 0 15 * * 5
+    timezone: null
+    ownerRole: ai-lead
+    instruction: Take the counts from your prompt. Score the week against the two numbers. Update the tracked questions with what you learned. Name the pages to rewrite and the questions to stop tracking.
+    skills:
+      - changing-the-plan
+    enabled: true
+suggestedRoutines: []
+documents:
+  - key: tracked-questions
+    title: Tracked questions
+    writtenByRoles:
+      - ai-lead
+    writtenByTeamLead: false
+    writtenByThePerson: true
+    template: ""
+  - key: citation-record
+    title: Citation record
+    writtenByRoles:
+      - researcher
+    writtenByTeamLead: false
+    writtenByThePerson: false
+    template: ""
+  - key: publish-record
+    title: Publish record
+    writtenByRoles:
+      - ai-lead
+    writtenByTeamLead: false
+    writtenByThePerson: false
+    template: ""
+knowledge: what-is-normal-in-ai-recommendations
+startingWork:
+  asksWhatToDo: false
+  asks:
+    - key: your-site
+      title: Your site
+      detail: ""
+      field:
+        kind: link
+      leadDoes: The lead reads the site to learn what the boss sells and who buys it. Then it checks what the assistants say about it today.
+      shownWhen: null
+  jobs: []
+  connections:
+    - key: chatgpt
+      label: ChatGPT
+      purpose: Ask each tracked question and count the answers that cite us.
+      level: recommended
+      unlocks: The team asks each tracked question in ChatGPT under your sign-in.
+      fallback: The team asks each question in ChatGPT without a sign-in.
+      kind: ai-assistants
+      suggested: chatgpt
+northStar:
+  measures:
+    - key: questions-that-cite-us
+      definition: The tracked questions where the answer of an AI tool cites a page of ours.
+deliveries:
+  - key: site
+    kinds:
+      - website
+    label: Where your pages are published
+    purpose: Publish the page.
+pacing:
+  planAheadDays: 28
+  decisionWindowDays: 56
+gettingStarted: []

@@ -1,7 +1,7 @@
-import { ownershipLockKey } from "../runtime/run-leases";
+import { lookbackOperations } from "@hindsightai/shared";
+import { requireActiveRun } from "./run-authority";
 import type { Context, MiddlewareHandler } from "hono";
-import { and, eq, sql } from "drizzle-orm";
-import { runs, type Database } from "@hindsightai/db";
+import type { Database } from "@hindsightai/db";
 import { Id, type Actor, type User } from "@hindsightai/shared";
 import type { AppEnv } from "../env";
 import { ForbiddenError, UnauthorizedError } from "../errors";
@@ -48,26 +48,23 @@ export function createPrincipalResolver(db: Database, currentUser: CurrentUserRe
       if (!found || found.agent.status === "retired") throw new UnauthorizedError("Invalid or revoked agent key");
       // A hire the operator has not approved yet holds a key but may not act with it: approval is what starts it.
       if (found.agent.status === "pending_approval") throw new UnauthorizedError("This agent is waiting for the boss's approval");
-      await touchAgentApiKey(db, found.key.id);
       const runHeader = c.req.header(RUN_ID_HEADER) ?? null;
       let taskId: string | null = null;
       if (found.key.purpose === "run" && !runHeader) throw new ForbiddenError("A per-run key must name its run (x-flywheel-run-id)", { code: "run_not_active", runId: null });
       if (runHeader) {
         // A malformed id is answered here, not by Postgres (whose uuid error would be a 500).
         if (!Id.safeParse(runHeader).success) throw new ForbiddenError("The run named by x-flywheel-run-id is not running for this agent", { code: "run_not_active", runId: runHeader });
-        const [run] = await db
-          .select({ id: runs.id, status: runs.status, taskId: runs.taskId })
-          .from(runs)
-          .where(and(eq(runs.id, runHeader), eq(runs.agentId, found.agent.id), eq(runs.companyId, found.agent.companyId)))
-          .limit(1);
-        if (!run || run.status !== "running") throw new ForbiddenError("The run named by x-flywheel-run-id is not running for this agent", { code: "run_not_active", runId: runHeader });
-        if (distributed && found.key.purpose === "run") {
-          const leases = await db.execute(sql`select 1 from flywheel.run_worker_leases
-            where run_id = ${runHeader} and agent_key_id = ${found.key.id} and expires_at > clock_timestamp()`);
-          if (!leases.length) throw new ForbiddenError("The worker no longer owns this run", { code: "run_not_active", runId: runHeader });
+        const run = await requireActiveRun(db, { runId: runHeader, companyId: found.agent.companyId, agentId: found.agent.id,
+          ...(distributed && found.key.purpose === "run" ? { leaseKey: found.key.id } : {}) }, "admit");
+        if (run.marks.lookback) {
+          const operation = c.req.method + " " + new URL(c.req.url).pathname
+            .replace(/\/[0-9a-f-]{36}(?=\/|$)/gi, "/:id").replace(/\/\d+$/, "/:revision");
+          if (!Object.values(lookbackOperations).includes(operation) || (run.reviewClosed && operation !== lookbackOperations.complete_lookback))
+            throw new ForbiddenError("This run can only read evidence and complete_lookback.");
         }
         taskId = run.taskId;
       }
+      await touchAgentApiKey(db, found.key.id);
       principal = { kind: "agent", agentId: found.agent.id, companyId: found.agent.companyId, keyId: found.key.id, ...(distributed && found.key.purpose === "run" ? { perRunKey: true } : {}), claims: found.key.claims, runId: runHeader, taskId };
     }
     c.set("principal", principal);
@@ -122,23 +119,3 @@ export function requireRun(p: AgentPrincipal): AgentPrincipal & { runId: string 
 
 // A claim is never checked here: `trust.requireClaims` is the single enforcement point, because the key's claims are
 // only a cap on the agent's own (`permissions`), and this resolver has no reason to read an agent row.
-
-
-/** Keep already-authorized writes and expiry recovery in a defined order. API boot gives this
- * guard its own small pool, so requests waiting for admission cannot exhaust the service pool. */
-export function fenceAgentWrites(guardDb: Database, principalOf: PrincipalResolver): MiddlewareHandler<AppEnv> {
-  return async (c, next) => {
-    if (!c.req.header(RUN_ID_HEADER) || ["GET", "HEAD", "OPTIONS"].includes(c.req.method)) return next();
-    const principal = await principalOf(c);
-    if (principal.kind !== "agent" || !principal.perRunKey || !principal.runId) return next();
-    const runId = principal.runId;
-    await guardDb.transaction(async tx => {
-      await tx.execute(sql`select pg_advisory_xact_lock_shared(${ownershipLockKey(runId)})`);
-      const authorized = await tx.execute(sql`select 1 from flywheel.run_worker_leases l
-        join flywheel.runs r on r.id = l.run_id where l.run_id = ${runId}
-        and l.agent_key_id = ${principal.keyId} and r.status = 'running' and l.expires_at > clock_timestamp()`);
-      if (!authorized.length) throw new ForbiddenError("The worker no longer owns this run", { code: "run_not_active", runId });
-      await next();
-    });
-  };
-}

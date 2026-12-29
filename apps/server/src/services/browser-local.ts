@@ -1,3 +1,6 @@
+import { lookup } from "node:dns/promises";
+import ipaddr from "ipaddr.js";
+import { isPublicAddress } from "../mcp/destination";
 import { findReportResources, reportAt } from "./browser-report-evidence";
 import type { Logger } from "../log";
 import { relayWsUrl, type BrowserEndpoint, type BrowserLauncher, type LaunchedBrowser } from "./browser-launcher";
@@ -27,6 +30,8 @@ export interface LocalBrowserHostDeps {
   connect: CdpConnect;
   /** Tests only: let the agent be sent to a loopback address, so a live check can serve its own page. */
   allowPrivateUrls?: boolean | undefined;
+  /** Tests only: the addresses a host name resolves to, in place of DNS. */
+  resolveHost?: ((host: string) => Promise<string[]>) | undefined;
 }
 
 export interface PageSnapshot {
@@ -83,7 +88,11 @@ const QUIET_FRAME_MS = 3_000;
  */
 const FRAME_EVERY_MS = 100;
 
-/** The agent may only be sent to the public web: no loopback, no link-local, no private ranges, no file or chrome scheme. */
+/**
+ * The agent may only be sent to the public web: no loopback, no link-local, no private ranges, no file or chrome
+ * scheme. An address in any spelling counts, so `[::ffff:127.0.0.1]` is loopback too. A name is checked here only
+ * by its text. `isPublicDestination` resolves it.
+ */
 export function assertPublicHttpUrl(value: string): URL {
   let url: URL;
   try {
@@ -93,14 +102,59 @@ export function assertPublicHttpUrl(value: string): URL {
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("Only http and https pages can be opened");
   const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal") || host === "0.0.0.0" || host === "::1" || host === "::") throw new Error("That address is inside this machine, not on the web");
-  const v4 = host.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
-  if (v4) {
-    const [a, b] = [Number(v4[1]), Number(v4[2])];
-    if (a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127)) throw new Error("That address is on a private network, not on the web");
-  }
-  if (host.includes(":") && (host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80"))) throw new Error("That address is on a private network, not on the web");
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) throw new Error("That address is inside this machine, not on the web");
+  if (ipaddr.isValid(host) && !isPublicAddress(host)) throw new Error("That address is on a private network, not on the web");
   return url;
+}
+
+const RESOLVED_FOR_MS = 30_000;
+const resolved = new Map<string, { publicOnly: boolean; until: number }>();
+
+/**
+ * Whether every address a page's host resolves to is on the public web. A name that does not resolve here passes:
+ * Chromium then fails to load it, or a proxy resolves it. The answer is kept for 30 seconds, because a page asks for
+ * many files from one host.
+ */
+export async function isPublicDestination(url: URL, resolve: (host: string) => Promise<string[]> = resolveAll): Promise<boolean> {
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (ipaddr.isValid(host)) return isPublicAddress(host);
+  const known = resolved.get(host);
+  if (known && known.until > Date.now()) return known.publicOnly;
+  let addresses: string[];
+  try {
+    addresses = await resolve(host);
+  } catch {
+    return true;
+  }
+  const publicOnly = addresses.every(isPublicAddress);
+  resolved.set(host, { publicOnly, until: Date.now() + RESOLVED_FOR_MS });
+  return publicOnly;
+}
+
+async function resolveAll(host: string): Promise<string[]> {
+  return (await lookup(host, { all: true, verbatim: true })).map((a) => a.address);
+}
+
+/**
+ * Whether the browser may send one request. Chromium asks for every request: the page, each redirect, each file
+ * and each call a script makes. A public page that redirects to this computer, or a script that calls it, is
+ * refused here.
+ */
+export async function requestAllowed(raw: string, resolve: (host: string) => Promise<string[]> = resolveAll): Promise<boolean> {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (url.protocol === "file:") return false;
+  if (url.protocol !== "http:" && url.protocol !== "https:") return true;
+  try {
+    assertPublicHttpUrl(raw);
+  } catch {
+    return false;
+  }
+  return isPublicDestination(url, resolve);
 }
 
 export interface AxNode {
@@ -400,7 +454,7 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
 
       await call("Page.setInterceptFileChooserDialog", { enabled: true }).catch(() => undefined);
       await deviceOverrides();
-      if (proxyAuth) await call("Fetch.enable", { handleAuthRequests: true, patterns: [{ urlPattern: "*" }] });
+      if (proxyAuth || guardRequests) await call("Fetch.enable", { handleAuthRequests: proxyAuth, patterns: [{ urlPattern: "*" }] });
     };
     /*
      * An alert, a confirm or a prompt stops the page until somebody answers it, and nobody can: the live view
@@ -462,6 +516,19 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
       await call("Emulation.setLocaleOverride", { locale: d.locale }).catch(() => undefined);
     };
     const proxyAuth = Boolean(proxy && (proxy.username || proxy.password));
+    // Every request the page makes is checked, so a redirect or a script cannot reach this computer or a private network.
+    const guardRequests = !deps.allowPrivateUrls;
+    // Listening before Fetch.enable, so no paused request is missed and left hanging.
+    if (proxyAuth || guardRequests) {
+      cdp.on("Fetch.requestPaused", (event) => {
+        if (event.sessionId !== sessionId) return;
+        const p = event.params as { requestId: string; request: { url: string } };
+        void (async () => {
+          if (!guardRequests || (await requestAllowed(p.request.url, deps.resolveHost))) await call("Fetch.continueRequest", { requestId: p.requestId });
+          else await call("Fetch.failRequest", { requestId: p.requestId, errorReason: "AddressUnreachable" });
+        })().catch(() => undefined);
+      });
+    }
     await preparePage();
     const seed = mode === "open" && !options.warmProfile;
     if (options.identity?.state && seed) await importState(call, options.identity.state);
@@ -490,10 +557,6 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
         };
         const response = p.authChallenge.source === "Proxy" ? { response: "ProvideCredentials", username: plain(proxy.username), password: plain(proxy.password) } : { response: "Default" };
         void call("Fetch.continueWithAuth", { requestId: p.requestId, authChallengeResponse: response }).catch(() => undefined);
-      });
-      cdp.on("Fetch.requestPaused", (event) => {
-        if (event.sessionId !== sessionId) return;
-        void call("Fetch.continueRequest", { requestId: (event.params as { requestId: string }).requestId }).catch(() => undefined);
       });
     }
     let refs = new Map<string, number>();
@@ -653,6 +716,7 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
       mode: mode === "target" ? "attach" : mode,
       async navigate(url) {
         const target = deps.allowPrivateUrls ? new URL(url) : assertPublicHttpUrl(url);
+        if (!deps.allowPrivateUrls && !(await isPublicDestination(target, deps.resolveHost))) throw new Error("That address is on a private network, not on the web");
         const done = loaded();
         await call("Page.navigate", { url: target.href });
         await done;

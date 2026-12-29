@@ -42,11 +42,14 @@ test.describe.serial("the Start form of a catalog entry", () => {
 
   test("selects support components, then enables a deferred routine from team settings", async ({page, request}) => {
     await page.goto(`/catalog/${company.slug}/answer-support-tickets`);
+    const goal = "Reduce the number of customers who reopen a ticket.";
+    await page.getByRole("textbox", {name: /What outcome matters to you/}).fill(goal);
     await page.getByRole("checkbox", {name: "Weekly topic review"}).uncheck();
     await page.getByRole("checkbox", {name: "Email support"}).uncheck();
     await page.getByRole("textbox", {name: "Team name"}).fill("Package support team");
     await page.getByRole("button", {name: "Build this team"}).click();
-    await expect(page).toHaveURL(`/c/${company.slug}/teams/package-support-team`);
+    await expect(page).toHaveURL(new RegExp(`/c/${company.slug}/tasks/[A-Z]+-1$`));
+    await expect(page.getByText(goal, {exact:false}).first()).toBeVisible();
     const companyApi = `${apiUrl}/api/v1/companies/${companyId}`;
     const functions = await json<{items:{id:string; solutionKey:string}[]}>(request.get(companyApi+"/business-functions"));
     const fn = functions.items.find(f => f.solutionKey === "answer-support-tickets")!;
@@ -61,7 +64,7 @@ test.describe.serial("the Start form of a catalog entry", () => {
     await expect.poll(weekly).toHaveLength(1);
   });
 
-  test("a handle and one pick, then Build: the lead's first task is the discovery, the answers hold the entry's name, the handle and what to do with it, and the team has no north star yet", async ({ page, request }) => {
+  test("a handle and one pick, then Build: the lead's first task is the discovery, the answers hold the entry's name, the handle and what to do with it, and the team has no north star yet", { tag: "@staged-workflow" }, async ({ page, request }) => {
     const api = `${apiUrl}/api/v1/companies/${companyId}`;
     await page.goto(`/catalog/${company.slug}/run-a-youtube-channel`);
     await page.locator("summary").filter({ hasText: "Channel brief" }).click();
@@ -82,7 +85,7 @@ test.describe.serial("the Start form of a catalog entry", () => {
     const started = Date.now();
     await build.click();
     await expect(page).toHaveURL(`/c/${company.slug}/teams/woodshop-team`);
-    await expect(page.getByRole("heading", { name: /is preparing your .* plan/i })).toBeVisible();
+    await expect(page.getByRole("listitem").filter({ hasText: /Write the plan.*Upcoming/ })).toBeVisible();
     await expect(page.getByText(YOUTUBE.gettingStarted[0]!.goal, { exact: true }).first()).toBeVisible();
 
     const functions = await json<{ items: { id: string; status: string; pipelineId: string | null; solutionKey: string | null }[] }>(request.get(`${api}/business-functions`));
@@ -125,7 +128,7 @@ test.describe.serial("the Start form of a catalog entry", () => {
     for (const zone of zones) expect(zone).toBe(ZONE);
   });
 
-  test("the page of the function lists its getting-started steps: the discovery open with its task, the others not started, and no plan task", async ({ page, request }) => {
+  test("the page of the function lists its getting-started steps: the discovery open with its task, the others not started, and no plan task", { tag: "@staged-workflow" }, async ({ page, request }) => {
     const api = `${apiUrl}/api/v1/companies/${companyId}`;
     const functions = await json<{ items: { id: string; slug: string; solutionKey: string | null }[] }>(request.get(`${api}/business-functions`));
     const fn = functions.items.find((item) => item.solutionKey === "run-a-youtube-channel")!;
@@ -150,7 +153,7 @@ test.describe.serial("the Start form of a catalog entry", () => {
     await expect(steps.nth(1).getByRole("link")).toHaveCount(0);
   });
 
-  test("a person gives a document of the function to a routine and to a new task", async ({ page, request }) => {
+  test("a person gives a document of the function to a routine and to a new task", { tag: "@staged-workflow" }, async ({ page, request }) => {
     const api = `${apiUrl}/api/v1/companies/${companyId}`;
     const functions = await json<{ items: { id: string; teamId: string; pipelineId: string | null; solutionKey: string | null }[] }>(request.get(`${api}/business-functions`));
     const fn = functions.items.find((item) => item.solutionKey === "run-a-youtube-channel")!;
@@ -217,7 +220,7 @@ test.describe.serial("the Start form of a catalog entry", () => {
     await expect.poll(async () => (await json<{ attachedDocuments: { id: string }[] }>(request.get(`${api}/tasks/${made.id}`))).attachedDocuments.map((doc) => doc.id)).toEqual([guide.id]);
   });
 
-  test("an open document and the thread each scroll in their own column, under the pointer", async ({ page, request }) => {
+  test("an open document and the thread each scroll in their own column, under the pointer", { tag: "@staged-workflow" }, async ({ page, request }) => {
     const api = `${apiUrl}/api/v1/companies/${companyId}`;
     const made = await json<{ id: string; identifier: string }>(request.post(`${api}/tasks`, { data: { title: `Two long columns ${stamp}` } }));
     const body = Array.from({ length: 200 }, (_, line) => `Paragraph ${line + 1} of the long document.`).join("\n\n");
@@ -256,7 +259,7 @@ test.describe.serial("the Start form of a catalog entry", () => {
     expect(afterThread.page).toBe(start.page);
   });
 
-  test("no channel given: the form asks for the topic, and the lead gets it", async ({ page, request }) => {
+  test("no channel given: the form asks for the topic, and the lead gets it", { tag: "@staged-workflow" }, async ({ page, request }) => {
     const api = `${apiUrl}/api/v1/companies/${companyId}`;
     await page.goto(`/catalog/${company.slug}/run-a-youtube-channel`);
     await page.locator("summary").filter({ hasText: "Channel brief" }).click();
@@ -265,7 +268,7 @@ test.describe.serial("the Start form of a catalog entry", () => {
     await page.getByRole("textbox", { name: "Team name" }).fill("Beginner woodworking");
     await page.getByRole("button", { name: "Build this team" }).click();
     await expect(page).toHaveURL(`/c/${company.slug}/teams/beginner-woodworking`);
-    await expect(page.getByRole("heading", { name: /is preparing your .* plan/i })).toBeVisible();
+    await expect(page.getByRole("listitem").filter({ hasText: /Write the plan.*Upcoming/ })).toBeVisible();
     await expect(page.getByText(YOUTUBE.gettingStarted[0]!.goal, { exact: true }).first()).toBeVisible();
 
     // The second team of the entry is the one whose answers hold the topic.

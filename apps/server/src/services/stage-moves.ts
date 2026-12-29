@@ -1,3 +1,6 @@
+import { taskResults } from "@hindsightai/db";
+import { producerOf } from "../repos/task-results";
+import { type deliveryInventory } from "./assignment-delivery";
 import { assertOwnerRelease } from "./owner-release";
 import { verifiesAfterHandoff } from "@hindsightai/shared";
 import { refreshWorkMemoryWithin } from "./work-product-memory";
@@ -20,7 +23,7 @@ import { recountFunctionWithin } from "./facts";
 import type { RunService } from "../runtime/runs";
 import { recordFirstPublicationWithin } from "./milestones";
 import { putResultCheckWithin } from "./schedule";
-import { afterDone, changeGoesBackTo, graphOf, isOut, typeOf, waitsForStage, type Graph } from "./stage-graph";
+import { afterDone, changeGoesBackTo, closesInternally, graphOf, isOut, typeOf, waitsForStage, type Graph } from "./stage-graph";
 import { pinCurrentEvidencePolicy, currentCompletionEvidence } from "./work-evidence";
 import { workOutcomeSql } from "../repos/work-outcomes";
 import { noOpenTask, noTaskYet, finalDeliveryRefusal } from "./stage-refusals";
@@ -134,7 +137,7 @@ export function createStageMoves(deps: StageMoveDeps) {
    *
    * A PRODUCES type is sent out and reaches `first_published`. A TRACKS type is closed.
    */
-  async function enter(tx: Executor, workProduct: repo.WorkProductRow, type: DeliverableTypeRow, graph: Graph, stage: repo.StageRow, by: RequestActor | null, taskId: string | null, given: WrittenStageTask | null, moving = false): Promise<WorkProductOutcome> {
+  async function enter(tx: Executor, workProduct: repo.WorkProductRow, type: DeliverableTypeRow, graph: Graph, stage: repo.StageRow, by: RequestActor | null, taskId: string | null, given: WrittenStageTask | null, moving = false, reviewedRevision?: string): Promise<WorkProductOutcome> {
     /*
      * A last stage with an owner is work: its owner gets the task, and the work product goes out when that task is done.
      * On 2026-11-19 the Upload stage of a video belonged to the Publisher. Entering it marked the video published,
@@ -143,7 +146,15 @@ export function createStageMoves(deps: StageMoveDeps) {
     // The revision selected for delivery carries the decision or policy that authorized it.
     if (isTerminal(graph, stage)) {
       await assertSignOffMedia(tx, workProduct.companyId, workProduct.id, taskId ?? undefined);
-      if (type.isDeliverable && (moving || taskId || !stage.ownerAgentId)) {
+      // Internal completion pins the saved version. Only an assignment review supplies an expected revision.
+      const internal = await closesInternally(tx, workProduct, type, stage);
+      if (reviewedRevision && !internal) throw new ConflictError("Internal review no longer matches this result.");
+      if (internal) {
+        const saved = await reads.currentDeliverableRevisionId(tx, workProduct.companyId, workProduct.id);
+        if (reviewedRevision && saved !== reviewedRevision) throw new ConflictError("Internal review no longer matches this result.");
+        if (!saved) throw new ConflictError("Save the result on this work product before finishing.");
+        await tx.update(workProductsTable).set({ approvedRevisionId: saved, deliveryAuthorization: null }).where(eq(workProductsTable.id, workProduct.id));
+      } else if (type.isDeliverable && (moving || taskId || !stage.ownerAgentId)) {
         const selected = await deliveryAuthorization(tx, workProduct);
         await tx.update(workProductsTable).set({ approvedRevisionId: selected.revisionId, deliveryAuthorization: selected }).where(eq(workProductsTable.id, workProduct.id));
       }
@@ -164,22 +175,38 @@ export function createStageMoves(deps: StageMoveDeps) {
     throw new ConflictError(await noTaskYet(tx, workProduct, stage), { code: "next_task_not_written", workProductId: workProduct.id, stageKey: stage.key, stageName: stage.name });
   }
 
-  /** The declared outcome starts its result window. The caller holds the work-product lock. */
-  async function recordResultWithin(tx: Executor, work: repo.WorkProductRow, taskId: string | null, detail: Record<string, unknown> = {}) {
+  // Caller holds the product lock. Only the persisted outcome determines result eligibility.
+  type OutcomeCause =
+    | { kind: "stage" | "verification"; taskId: string | null }
+    | { kind: "stop" }
+    | { kind: "publication"; observationId: string; publicationTimePrecision?: "day" | "instant" | "observed_by" }
+    | { kind: "publication"; revisionId: string };
+
+  async function applyOutcomeWithin(tx: Executor, work: repo.WorkProductRow, cause: OutcomeCause, scheduleAfter?: Date) {
+    if (cause.kind === "publication") await recountFunctionWithin(tx, log, work.companyId, work.businessFunctionId);
+    await captureLookbackWithin(tx, work);
+    await refreshWorkMemoryWithin(tx, work.id);
+    if (cause.kind === "stop") return;
+
     const [row] = await tx.select({ outcome: workOutcomeSql() }).from(workProductsTable).where(eq(workProductsTable.id, work.id));
     if (!row?.outcome.completedAt) return;
     const type = await typeOf(tx, work.companyId, work.typeId);
     if (!type.isDeliverable) return;
     const at = new Date(row.outcome.completedAt);
     const published = row.outcome.status === "published";
-    if (published) await recordFirstPublicationWithin(tx, work, at, { ...detail, ...(taskId && { taskId }) });
-    await putResultCheckWithin(tx, deps.tasks, log, work, type, taskId, at, published);
+    const taskId = cause.kind === "publication" ? null : cause.taskId;
+    if (published) {
+      const { kind, ...source } = cause;
+      await recordFirstPublicationWithin(tx, work, at, kind === "publication" ? source : (taskId ? { taskId } : {}));
+    }
+    await putResultCheckWithin(tx, deps.tasks, log, work, type, taskId, at, published, scheduleAfter);
   }
 
   /** The work product is out. A PRODUCES type is sent out and reaches `first_published`. A TRACKS type is closed. */
   async function goOut(tx: Executor, workProduct: repo.WorkProductRow, type: DeliverableTypeRow, stage: repo.StageRow, by: RequestActor | null, taskId: string | null): Promise<WorkProductOutcome> {
     await assertOwnerRelease(tx, workProduct);
-    if (type.isDeliverable) {
+    const internal = type.completedBy === "internal_assignment" && !workProduct.finalPolicyId;
+    if (type.isDeliverable && !internal) {
       const selected = await deliveryAuthorization(tx, workProduct);
       if (workProduct.approvedRevisionId && workProduct.approvedRevisionId !== selected.revisionId) {
         const [call] = await tx.select({ id: toolInvocations.id }).from(toolInvocations).where(eq(toolInvocations.deliveryWorkProductId, workProduct.id)).limit(1);
@@ -193,13 +220,15 @@ export function createStageMoves(deps: StageMoveDeps) {
     if (refusal) throw new ConflictError(refusal);
     const evidence = await currentCompletionEvidence(tx, workProduct.companyId, workProduct);
     const at = now();
-    const changes: repo.WorkProductChanges = type.isDeliverable ? { sentOutAt: at } : { closedAt: at };
+    if (internal && !workProduct.approvedRevisionId) throw new ConflictError("Save the result on this work product before finishing.");
+    const sendsOut = type.isDeliverable && !internal;
+    const changes: repo.WorkProductChanges = sendsOut ? { sentOutAt: at } : { closedAt: at };
     const updated = (await repo.updateWorkProduct(tx, workProduct.companyId, workProduct.id, changes)) ?? workProduct;
-    await repo.insertWorkProductActivity(tx, { companyId: workProduct.companyId, workProductId: workProduct.id, kind: type.isDeliverable ? "sent_out" : "closed", toStageId: stage.id, actor: actorOf(by), taskId, observationId: evidence?.observation?.id ?? null });
-    await captureLookbackWithin(tx, updated);
-    await refreshWorkMemoryWithin(tx, updated.id);
-    await recordResultWithin(tx, updated, taskId);
-    log.info(type.isDeliverable ? "a work product went out" : "a work product closed", { companyId: workProduct.companyId, workProductId: workProduct.id });
+    await repo.insertWorkProductActivity(tx, { companyId: workProduct.companyId, workProductId: workProduct.id, kind: sendsOut ? "sent_out" : "closed", toStageId: stage.id, actor: actorOf(by), taskId, observationId: evidence?.observation?.id ?? null });
+    if (internal && (await producerOf(tx, updated.companyId, updated.id))?.mode === "assignment")
+      await refreshWorkMemoryWithin(tx, updated.id);
+    else await applyOutcomeWithin(tx, updated, { kind: "stage", taskId });
+    log.info(sendsOut ? "a work product went out" : "a work product closed", { companyId: workProduct.companyId, workProductId: workProduct.id });
     // Part 3: the pilot that goes out ends the pilot step, whether a rule asked the boss first or not.
     await deps.gettingStarted?.current?.pilotWentOutWithin(tx, workProduct.companyId, workProduct.id, actorOf(by) ?? SYSTEM_ACTOR);
     return { workProduct: updated, openedTask: null };
@@ -298,13 +327,13 @@ export function createStageMoves(deps: StageMoveDeps) {
    * Every move goes through here, so every move recounts the count measures of the function. The readings
    * commit with the move. A count that fails does not fail the move.
    */
-  async function moveTo(tx: Executor, workProduct: repo.WorkProductRow, type: DeliverableTypeRow, graph: Graph, to: repo.StageRow, backward: boolean, by: RequestActor | null, note: string | null, taskId: string | null, given: WrittenStageTask | null): Promise<WorkProductOutcome> {
+  async function moveTo(tx: Executor, workProduct: repo.WorkProductRow, type: DeliverableTypeRow, graph: Graph, to: repo.StageRow, backward: boolean, by: RequestActor | null, note: string | null, taskId: string | null, given: WrittenStageTask | null, reviewedRevision?: string): Promise<WorkProductOutcome> {
     if (!backward) await assertOwnerRelease(tx, workProduct);
     const moved = await repo.updateWorkProduct(tx, workProduct.companyId, workProduct.id, { stageId: to.id, enteredStageAt: now(), finalPolicyId: null });
     if (!moved) throw new NotFoundError("Work product not found", { workProductId: workProduct.id });
     await repo.insertWorkProductActivity(tx, { companyId: workProduct.companyId, workProductId: workProduct.id, kind: backward ? "sent_back" : "moved", fromStageId: workProduct.stageId, toStageId: to.id, actor: actorOf(by), taskId, note });
     await refreshWorkMemoryWithin(tx, moved.id);
-    const outcome = await enter(tx, moved, type, graph, to, by, taskId, given, true);
+    const outcome = await enter(tx, moved, type, graph, to, by, taskId, given, true, reviewedRevision);
     await cancelWrittenOutOfReach(tx, outcome.workProduct, graph, to, by);
     await recountFunctionWithin(tx, log, workProduct.companyId, workProduct.businessFunctionId);
     return outcome;
@@ -350,8 +379,7 @@ export function createStageMoves(deps: StageMoveDeps) {
     await pilotStoppedWithin(tx, input.companyId, workProduct.id);
     await repo.insertWorkProductActivity(tx, { companyId: input.companyId, workProductId: workProduct.id, kind: "closed", fromStageId: workProduct.stageId, actor: actorOf(input.by), taskId: input.taskId, note: reason });
     await recountFunctionWithin(tx, log, input.companyId, workProduct.businessFunctionId);
-    await captureLookbackWithin(tx, updated);
-    await refreshWorkMemoryWithin(tx, updated.id);
+    await applyOutcomeWithin(tx, updated, { kind: "stop" });
     log.info("a work product stopped", { companyId: input.companyId, workProductId: workProduct.id });
     return { workProduct: updated, openedTask: null, closedTaskIds };
   }
@@ -373,6 +401,7 @@ export function createStageMoves(deps: StageMoveDeps) {
   async function moveWithin(tx: Executor, input: WorkProductMoveInput): Promise<WorkProductOutcome> {
     const workProduct = await repo.findWorkProduct(tx, input.companyId, input.workProductId, { lock: true });
     if (!workProduct) throw new NotFoundError("Work product not found", { workProductId: input.workProductId });
+    if((await producerOf(tx, input.companyId, workProduct.id))?.mode === "assignment") throw new ConflictError("Finish the assignment to deliver this result.");
     if (isOut(workProduct)) throw new ConflictError("That work product is finished. It does not move.", { workProductId: workProduct.id });
     const type = await typeOf(tx, input.companyId, workProduct.typeId);
     const graph = await graphOf(tx, type);
@@ -409,7 +438,7 @@ export function createStageMoves(deps: StageMoveDeps) {
       }
     }
     const note = input.note?.trim() ? input.note.trim() : null;
-    if (!backward && from && type.isDeliverable && isTerminal(graph, to) && deps.holds) {
+    if (!backward && from && type.isDeliverable && isTerminal(graph, to) && deps.holds && !(await closesInternally(tx, workProduct, type, to))) {
       const candidates = await repo.openTasksOf(tx, input.companyId, workProduct.id);
       const source = candidates.find(task => task.id === input.taskId && task.workProductStageId === from.id)
         ?? candidates.find(task => task.workProductStageId === from.id && !task.waitsForStage);
@@ -447,11 +476,53 @@ export function createStageMoves(deps: StageMoveDeps) {
     return moveTo(tx, work, type, graph, next, false, null, "Resumed the queued stage task after the remaining work closed.", completed.id, null);
   }
 
+  // Corrections keep the original closure, activity and lookback generation.
+  async function pinCorrection(tx: Executor, work: repo.WorkProductRow, type: DeliverableTypeRow,
+    revisionId: string, hasFile: boolean) {
+    if (type.completedBy !== "internal_assignment" || !work.approvedRevisionId)
+      throw new ConflictError("Cannot revise this closed result.");
+    if (work.approvedRevisionId === revisionId) return;
+    if (hasFile || type.deliverableMedia) throw new ConflictError("Use the file delivery workflow.");
+    await tx.update(workProductsTable).set({ approvedRevisionId: revisionId, updatedAt: now() })
+      .where(and(eq(workProductsTable.companyId, work.companyId), eq(workProductsTable.id, work.id)));
+    await refreshWorkMemoryWithin(tx, work.id);
+  }
+
+  async function releaseAssignmentItem(tx: Executor, task: TaskRow, by: RequestActor | null,
+    result: Awaited<ReturnType<typeof deliveryInventory>>["items"][number], reviewed: boolean) {
+    const work = await repo.findWorkProduct(tx, task.companyId, result.workProductId, { lock: true });
+    if (!result.revisionId || !work || work.createdByTaskId !== task.id || result.reference ||
+        work.sentOutAt || work.deliveryAuthorization || work.stopReason || work.finalPolicyId ||
+        work.businessFunctionId !== task.businessFunctionId)
+      throw new ConflictError("Delivery state changed for " + result.key);
+    const type = await typeOf(tx, task.companyId, work.typeId);
+    if (work.closedAt) return pinCorrection(tx, work, type, result.revisionId, !!result.file);
+    const graph = await graphOf(tx, type);
+    const first = graph?.stages[0];
+    if (type.completedBy !== "internal_assignment" || !graph || !first || first.id !== work.stageId ||
+        (reviewed && first.ownerAgentId !== task.assigneeId))
+      throw new ConflictError("Workflow changed for " + result.key);
+    const next = forwardOf(graph, first.id);
+    const end = next[0];
+    if (next.length !== 1 || !end || end.ownerAgentId || !isTerminal(graph, end))
+      throw new ConflictError("This result needs a stage task: " + result.key);
+    const { workProduct } = await moveTo(tx, work, type, graph, end, false, by, null, task.id, null, result.revisionId);
+    if (!workProduct.closedAt || workProduct.sentOutAt || workProduct.approvedRevisionId !== result.revisionId)
+      throw new ConflictError("Could not close the saved revision of " + result.key);
+  }
+
   /**
    * A task of the work product is done. With no other open task, and one forward transition from the
    * stage, the work product moves on. Answers null when it does not move.
    */
-  async function afterTaskDoneWithin(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId"> & Partial<Pick<TaskRow, "workProductStageId">>, by: RequestActor | null): Promise<WorkProductOutcome | null> {
+  async function afterTaskDoneWithin(tx: Executor, task: TaskRow, by: RequestActor | null,
+    delivery?: { results: Awaited<ReturnType<typeof deliveryInventory>>["items"]; reviewed: boolean },
+  ): Promise<WorkProductOutcome | null> {
+    if (!task.workProductId) {
+      if (!delivery || task.status !== "done") return null;
+      for (const result of delivery.results) await releaseAssignmentItem(tx, task, by, result, delivery.reviewed);
+      return null;
+    }
     const last = await afterDone(tx, task);
     if (!last) {
       if (!task.workProductId || !task.workProductStageId) return null;
@@ -466,6 +537,21 @@ export function createStageMoves(deps: StageMoveDeps) {
     }
     const next = last.forward[0];
     if (last.forward.length !== 1 || !next) return null;
+    if (last.type.completedBy === "internal_assignment" && isTerminal(last.graph, next) && !next.ownerAgentId) {
+      // A single production task may own several independently versioned results. Close them atomically.
+      const siblings = await tx.select({ sibling: workProductsTable }).from(taskResults)
+        .innerJoin(workProductsTable, and(eq(workProductsTable.id, taskResults.workProductId),
+          eq(workProductsTable.companyId, task.companyId)))
+        .where(and(eq(taskResults.companyId, task.companyId), eq(taskResults.taskId, task.id),
+          eq(taskResults.bindingKind, "producer"))).for("update");
+      for (const { sibling } of siblings) {
+        if (isOut(sibling) || sibling.stopReason) continue;
+        if (sibling.createdByTaskId !== task.id || sibling.typeId !== last.type.id)
+          throw new ConflictError("Invalid companion result.");
+        if (sibling.stageId !== last.stage.id || sibling.finalPolicyId) throw new ConflictError("An additional result has a different delivery process.");
+        await moveTo(tx, sibling, last.type, last.graph, next, false, by, null, task.id, null);
+      }
+    }
     return moveTo(tx, last.workProduct, last.type, last.graph, next, false, by, null, task.id, null);
   }
 
@@ -507,7 +593,7 @@ export function createStageMoves(deps: StageMoveDeps) {
     if (graph && stage && !stage.ownerAgentId && isTerminal(graph, stage)) await goOut(tx, work, type, stage, actor, null);
   }
 
-  return { recordResultWithin, resumePreparedHandoff, finishOwnerlessWithin, openGivenTask, enter, moveWithin, sendBackWithin, afterTaskDoneWithin, stopWithin, afterStop, askForNextTaskOfTaskWithin };
+  return { applyOutcomeWithin, resumePreparedHandoff, finishOwnerlessWithin, openGivenTask, enter, moveWithin, sendBackWithin, afterTaskDoneWithin, stopWithin, afterStop, askForNextTaskOfTaskWithin };
 }
 
 export type StageMoves = ReturnType<typeof createStageMoves>;

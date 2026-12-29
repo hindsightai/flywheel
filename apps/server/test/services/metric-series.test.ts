@@ -2,13 +2,14 @@ import { eq } from "drizzle-orm";
 import { agents, businessFunctions, deliverableTypes, facts, newId, workProducts } from "@hindsightai/db";
 import type { FunctionProgress } from "@hindsightai/shared";
 import { asAgent, createCompany, hireAgent } from "../support/fixtures";
-import { createTestContext, type TestContext } from "../support/harness";
+import { createLegacyWorkflowContext, type TestContext } from "../support/harness";
 import { videoObservations } from "../support/metric-observations";
 import { vi } from "vitest";
 
 let ctx: TestContext;
 beforeAll(async () => {
-  ctx = await createTestContext();
+  // Legacy fixture for channel metrics, roles and scheduled tasks from the original package.
+  ctx = await createLegacyWorkflowContext();
 });
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });

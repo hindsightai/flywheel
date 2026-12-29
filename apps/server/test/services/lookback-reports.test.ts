@@ -1,3 +1,4 @@
+import { startPrincipal } from "../support/fixtures";
 import { businessFunctions, newId, tasks, workProductLookbacks } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { dispatchPendingLookbacks } from "../../src/services/work-product-lookbacks";
@@ -30,15 +31,7 @@ async function closeArticle() {
     .select()
     .from(workProductLookbacks)
     .where(eq(workProductLookbacks.workProductId, workProduct.id));
-  const agent = {
-    kind: "agent" as const,
-    agentId: t.writer.id,
-    companyId: t.companyId,
-    taskId: receipt!.leadTaskId!,
-    runId: newId(),
-    keyId: newId(),
-    claims: [],
-  };
+  const agent = await startPrincipal(t.ctx, t.companyId, t.writer.id, receipt!.leadTaskId!);
   return { agent, receipt: receipt! };
 }
 
@@ -48,6 +41,7 @@ it("records a clean review locally and closes the review task", async () => {
     t.ctx.services.tasks.patch(t.companyId, agent.taskId, { status: "done", resolution: "Reviewed" }, t.by()),
   ).rejects.toThrow("assigned lead");
   expect(await reports.complete(agent, { disposition: "no_finding" })).toEqual({ disposition: "no_finding", revisionId: null });
+  await expect(reports.complete(agent, { disposition: "finding", findings: [{ report: "Changed", sourceRefs: [], stageIds: [] }] })).rejects.toThrow("different");
   const [task] = await t.ctx.db.select().from(tasks).where(eq(tasks.id, agent.taskId));
   expect(task?.status).toBe("done");
   expect(await t.ctx.services.workMemoryDelivery.deliverPending()).toBe(1);
@@ -177,4 +171,11 @@ it("delivers the lead's cited account even when the review finds nothing to chan
   expect(docs).toHaveLength(1);
   expect(docs[0]?.content).toContain(account.passages[0]!.text);
   expect(docs[0]?.tags).not.toContain("kind:lookback");
+});
+
+it("refuses a production mutation even when a review bypasses the tool menu and route", async () => {
+  const { agent } = await review();
+  const { authorizeMutation } = await import("../../src/auth/run-authority");
+  await expect(t.ctx.db.transaction(tx => authorizeMutation(tx, agent, { companyId: t.companyId })))
+    .rejects.toThrow("only complete its assigned lookback");
 });

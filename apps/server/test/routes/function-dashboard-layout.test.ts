@@ -1,14 +1,17 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createAgentMcpServer } from "@hindsightai/agent-mcp";
-import { businessFunctions, facts, kpis, measures, teams, newId } from "@hindsightai/db";
+import { businessFunctions, facts, kpis, measures, northStars, teams, newId } from "@hindsightai/db";
 import { eq } from "drizzle-orm";
 import { RUN_A_YOUTUBE_CHANNEL, type DashboardLayout, type DashboardWidget } from "@hindsightai/shared";
 import { initializeDashboardLayout } from "../../src/services/dashboard-layout";
 import { boundAgent, startRun } from "../support/fixtures";
 import { setUpArticleStages } from "../support/article-stages";
 
-const t = setUpArticleStages();
+import { createLegacyWorkflowContext } from "../support/harness";
+
+// The saved channel dashboard and metric definitions predate assignment delivery.
+const t = setUpArticleStages(createLegacyWorkflowContext);
 const route = (id: string) => `/api/v1/companies/${t.companyId}/business-functions/${id}/dashboard-layout`;
 const read = async (id: string): Promise<DashboardLayout> => {
   const response = await t.ctx.request("GET", route(id));
@@ -21,6 +24,19 @@ const install = async (key: string) => {
   return (await r.json()).businessFunctionId as string;
 };
 
+it("follows the active goal when its measure was added after the original proposal", async () => {
+  const scope = { companyId: t.companyId, businessFunctionId: t.functionId };
+  for (const key of ["processed", "retained"]) {
+    await t.ctx.db.insert(measures).values({ ...scope, id: newId(), key, name: key, source: "agent", unit: "count" });
+  }
+  await t.ctx.db.insert(northStars).values({
+    ...scope, id: newId(), statement: "Keep more customers", measureKey: "retained", status: "active",
+  });
+  const layout = await read(t.functionId);
+  expect(layout.available.metrics.filter((m) => m.primary).map((m) => m.key)).toEqual(["retained"]);
+  expect(layout.definition.widgets.find((w) => w.id === "primary")).toMatchObject({ title: "retained" });
+});
+
 it("installs and restores catalog suggestions, keeps edits after a rename, and scopes unavailable references", async () => {
   const video = await install("run-a-youtube-channel");
   const finance = await install("order-to-cash");
@@ -32,7 +48,7 @@ it("installs and restores catalog suggestions, keeps edits after a rename, and s
   });
   expect(layout.issues).toEqual([]);
   const other = await read(finance);
-  expect(other.definition.widgets[0]).toMatchObject({ kind: "inventory", filter: "open" });
+  expect(other.definition.widgets[0]).toMatchObject({ kind: "inventory", filter: "all" });
   const [fn] = await t.ctx.db
     .update(businessFunctions)
     .set({ dashboardDefinition: null, dashboardRevision: 0 })
@@ -211,4 +227,20 @@ it("validates currency and reporting windows before sharing an axis across custo
   expect((await put([usd, eur])).status).toBe(400);
   expect((await put([usd, month])).status).toBe(400);
   expect((await put([usd, compatible])).status).toBe(200);
+});
+
+it("uses the current definition of the default series and keeps its history selectable", async () => {
+  const scope = { companyId: t.companyId, businessFunctionId: t.functionId, source: "agent" as const, unit: "count" as const };
+  const original = newId();
+  const second = newId();
+  for (const [key, id, predecessorMeasureId] of [
+    ["original", original, null], ["other", newId(), null],
+    ["second", second, original], ["current", newId(), second],
+  ] as const) {
+    await t.ctx.db.insert(measures).values({ ...scope, id, key, name: key, predecessorMeasureId });
+  }
+  const layout = await read(t.functionId);
+  expect(layout.available.metrics.filter(m => m.primary).map(m => m.key)).toEqual(["current"]);
+  expect(layout.available.metrics.map(m => m.key)).toContain("original");
+  expect(layout.definition.widgets.find(w => w.id === "primary")).toMatchObject({ title: "current" });
 });

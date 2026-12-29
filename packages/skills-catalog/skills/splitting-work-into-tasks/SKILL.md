@@ -1,7 +1,7 @@
 ---
 name: splitting-work-into-tasks
 description: "Open this when you must turn accepted work into tasks for other agents. Read here when to split the work, how to give each task 1 owner, and when to add an order."
-version: 6
+version: 7
 tags: [doctrine, planning]
 requires: [handing-work-to-another-agent]
 inputs:
@@ -14,15 +14,15 @@ inputs:
 
 ## First, whether to split at all
 
-A plan one agent can finish in one run is one task. Splitting it is overhead with no owner benefit. Split when different people will do different parts, when parts can run at the same time, or when one part has to be approved before the next starts.
+Keep one task across runs and revisions when one owner can deliver the result. Split for different owners, separate decisions or independent delivery. Parallel research alone does not need a handoff.
 
 ## Each task is an outcome
 
 The title says what will be true when it is done. The description says what inputs exist, what is already decided, and what done looks like. If you cannot write what done looks like, the task is not ready to create.
 
-## A task for each subject
+## Research each subject
 
-When the plan does the same work on several subjects, write the task of each subject for that subject. First learn what is particular about the subject. Then name what to probe for this subject, and the sources that are strongest for it. Two tasks that differ only in the name of the subject are not ready.
+Related subjects can share a task. Give each subject its own research. First learn what is particular about the subject. Then name what to probe for this subject, and the sources that are strongest for it. Two tasks that differ only in the name of the subject are not ready.
 
 Each task stands alone. An agent that reads no other task must be able to do it.
 

@@ -1,5 +1,5 @@
 import { agents, artifacts, businessFunctions, newId, requestThreads, rules, tasks, teams, type Tx } from "@hindsightai/db";
-import { ApprovalSubject, FeedbackContext, type Capability, type MailboxRow, type RequestThreadAction } from "@hindsightai/shared";
+import { reviewDestination, detailBeforeRule, ApprovePayload, ApprovalSubject, FeedbackContext, type Capability, type DeliveryScope, type MailboxRow, type RequestThreadAction } from "@hindsightai/shared";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { ConflictError } from "../errors";
 import { mailRecipient } from "../repos/mail-recipient";
@@ -19,9 +19,42 @@ type Notice = {
 
 const native = (key: string, label: string, capability: Capability): RequestThreadAction => ({ key, label, capability, mode: "source" });
 
+/** Optional tool suggestions already contain the agent's own explanation. */
+export function connectionExplanation(payload: Record<string, unknown>): string | null {
+  if (payload.setup !== true || payload.optional !== true || typeof payload.why !== "string" || !payload.why.trim()) return null;
+  const cost = typeof payload.cost === "string" ? payload.cost.trim() : "";
+  return [...new Set([payload.why.trim(), cost].filter(Boolean))].join("\n\n");
+}
+
+/** Use the exact terms of a complete plan. Older requests without them still need an author. */
+export function planNotice(payload: ApprovePayload, summary?: string | null): string | null {
+  const { subject, effect } = payload;
+  if (effect?.kind !== "accept_plan" || subject?.kind !== "plan" || !subject.body.trim() ||
+      subject.documentId !== effect.documentId || subject.businessFunctionId !== effect.businessFunctionId) return null;
+  const hires = (subject.hires ?? []).map(h => h.name || h.role);
+  return [summary, planDecisionText(hires, effect.deliveryScopes ?? [])].filter(Boolean).join("\n\n");
+}
+
+/** The author sees the same handoff and hiring question that follows the proposal in Inbox. */
+export function planDecisionText(hires: string[], scopes: readonly DeliveryScope[]): string {
+  const delivery = scopes.map(scope => {
+    if (scope.operation === "manual_handoff") {
+      const destination = reviewDestination(scope);
+      return [destination ? `You’ll deliver the work to ${destination}.` : "You’ll share the work yourself until a destination is set.", scope.blocker].filter(Boolean).join(" ");
+    }
+    const action = scope.operation === "upload_draft" ? "uploading a draft" : "publishing the approved revision";
+    return [`I’ll ask separately before ${action} to ${scope.destination} (${scope.account}).`, scope.blocker].filter(Boolean).join(" ");
+  });
+  const decision = hires.length
+    ? `Can I add ${new Intl.ListFormat("en").format(hires)} to the team and get started?`
+    : "Can I get started on this plan?";
+  return [...new Set(delivery), decision].filter(Boolean).join(" ");
+}
+
 /** Converts the authority's typed facts to copy and capabilities for a system-originated notice. */
 export function requestNotice(row: MailboxRow): Notice {
   const source = row.source;
+  if (source.kind === "publication") throw new Error("Publication status is read directly from work outcomes");
   if (source.kind === "task") {
     const { task, reason } = source.item;
     return {
@@ -53,11 +86,12 @@ export function requestNotice(row: MailboxRow): Notice {
       const details = interaction.payload.detail ?? interaction.payload.prompt;
       const proposal = ApprovalSubject.safeParse(interaction.payload.subject).data;
       const northStar = proposal?.kind === "north_star" ? proposal.proposed : null;
+      const approval = interaction.kind === "approve" ? ApprovePayload.safeParse(interaction.payload).data : null;
       const questions = interaction.payload.questions;
       const prompts = Array.isArray(questions) ? questions.map((q) => String(q.prompt ?? "")).filter(Boolean) : [];
       return {
         source: { kind: "interaction", id: interaction.id }, taskId: task.id, agentId: interaction.requestedByAgentId,
-        subject: interaction.title, body: [...new Set([course, northStar?.statement, northStar?.body, northStar?.measures.map(measure => measure.name).join(", "), typeof details === "string" ? details : "", ...prompts].filter(Boolean))].join("\n\n") || interaction.title,
+        subject: interaction.title, body: (approval?.effect?.kind === "set_goal" ? detailBeforeRule(approval.detail) : approval && planNotice(approval)) ?? connectionExplanation(interaction.payload) ?? ([...new Set([course, northStar?.statement, northStar?.body, northStar?.measures.map(measure => measure.name).join(", "), !northStar && typeof details === "string" ? details : "", ...prompts].filter(Boolean))].join("\n\n") || interaction.title),
         actions: interactionRequestActions(interaction),
       };
     }
@@ -93,8 +127,12 @@ export function requestNotice(row: MailboxRow): Notice {
 
 /** An authoritative new episode can reuse the thread without reviving its previous attempt. */
 export async function republishSystemNotice(tx: Tx, thread: typeof requestThreads.$inferSelect, row: MailboxRow) {
+  return replaceSystemAttempt(tx, thread, requestNotice(row));
+}
+
+export async function replaceSystemAttempt(tx: Tx, thread: typeof requestThreads.$inferSelect,
+  { source, subject, body, actions }: Notice) {
   const { id: threadId, companyId, teamId } = thread;
-  const { source, subject, body, actions } = requestNotice(row);
   const [team] = teamId ? await tx.select({ name: teams.name }).from(teams)
     .where(and(eq(teams.companyId, companyId), eq(teams.id, teamId))) : [];
   await closeRequestAttemptForSource(tx, companyId, source, "superseded", "replaced");

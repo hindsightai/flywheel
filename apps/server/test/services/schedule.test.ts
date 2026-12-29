@@ -152,11 +152,21 @@ describe("POST /agents/me/schedule", () => {
   it("lists the goal's scheduled work on the request of a proposed goal", async () => {
     const goal = await aGoal();
     expect(goal.status).toBe("proposed");
+    const inbox = `/api/v1/companies/${companyId}/mailbox/conversations`;
+    const [pending] = await pendingOf("set_goal");
+    const id = (await (await ctx.request("GET", inbox)).json()).aliases["question:" + pending!.id];
+    const read = async () => (await ctx.request("GET", inbox + "/" + id)).json();
+    const before = await read();
+    expect(before.messages[0].body).toContain("No scheduled tasks are linked to this target.");
     await schedule([item({ title: "Long page on reading time", startsAt: at(4), goalId: goal.id })]);
     const [held] = await pendingOf("set_goal");
     const detail = (held!.payload as { detail: string }).detail;
     expect(detail).toContain(`- Long page on reading time, starts ${startWords(new Date(at(4)), "UTC")}`);
-    expect(detail).not.toContain("No work is on the schedule for this goal yet.");
+    expect(detail).not.toContain("No scheduled tasks are linked to this target.");
+    const after = await read();
+    expect(after.currentAttemptId).toBe(before.currentAttemptId);
+    expect(after.messages[0].body).toContain("Long page on reading time");
+    expect(after.messages[0].body).not.toContain("No scheduled tasks are linked to this target.");
   });
 
   it("warns ends-before-results on the goal's next read when its last result comes after endOn", async () => {

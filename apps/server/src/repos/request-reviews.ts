@@ -1,3 +1,4 @@
+import { inboxSubjects, taskActivity } from "@hindsightai/db";
 import type { ReviewScope } from "@hindsightai/shared";
 import { deliveryScopeForProduct } from "../services/delivery-scope";
 import { closeRequestAttemptForSource, requestThreadVisibleTo, type RequestThreadActor } from "./request-threads";
@@ -19,7 +20,7 @@ export async function acceptedCheckpoint(db: Executor, companyId: string, agentI
     if (!at.task.parentTaskId) break;
     at = await taskOf(at.task.parentTaskId);
   }
-  const rows = await db.select({ requestThreadId: requestThreads.id, receiptId: requestThreadMessages.id,
+  const rows = await db.select({ interactionId: taskInteractions.id, requestThreadId: requestThreads.id, receiptId: requestThreadMessages.id,
     requestAttemptId: requestThreadAttempts.id }).from(requestReviewObligations)
     .innerJoin(requestThreads, eq(requestThreads.id, requestReviewObligations.threadId))
     .innerJoin(taskInteractions, eq(taskInteractions.id, requestReviewObligations.interactionId))
@@ -39,7 +40,7 @@ export async function acceptedCheckpoint(db: Executor, companyId: string, agentI
 
 /** A visible open review of the exact deliverable, including one on a dependency-blocked task. */
 export async function visibleDocumentReview(db: Executor, viewer: RequestThreadActor, workId: string, documentId: string, revisionId: string) {
-  const [row] = await db.select({ threadId: requestThreads.id, taskId: taskInteractions.taskId })
+  const [row] = await db.select({ threadId: requestThreads.id, attemptId: requestThreadAttempts.id, taskId: taskInteractions.taskId })
     .from(requestThreadAttempts)
     .innerJoin(requestThreads, eq(requestThreads.id, requestThreadAttempts.threadId))
     .innerJoin(taskInteractions, and(eq(requestThreadAttempts.sourceKind, "interaction"), eq(requestThreadAttempts.sourceId, sql`${taskInteractions.id}::text`)))
@@ -180,6 +181,25 @@ export async function withdrawObsoleteDeliveryReviews(db: Executor, companyId: s
       .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.id, id), eq(taskInteractions.status, "pending")));
     await settleReview(db, companyId, id, "withdrawn");
   }
+}
+
+/** An agent cannot grant itself a human gate by editing the task or drafting a request. */
+export async function userRequiresAcceptance(db: Executor, companyId: string, taskId: string) {
+  const [created] = await db.select({ data: taskActivity.data }).from(taskActivity)
+    .where(and(eq(taskActivity.companyId, companyId), eq(taskActivity.taskId, taskId),
+      eq(taskActivity.kind, "created"), eq(taskActivity.actorKind, "user")));
+  return created?.data.requireAcceptance === true;
+}
+
+export const requiredAcceptance = sql<boolean>`exists(select 1 from ${taskActivity} a
+  where a.company_id=${inboxSubjects.companyId} and a.task_id=${inboxSubjects.taskId}
+    and a.kind='created' and a.actor_kind='user' and a.data->'requireAcceptance'='true'::jsonb)`;
+
+/** A private approval concerns the original request. Later questions can receive plain replies. */
+export async function acceptanceTurn(db: Executor, companyId: string, taskId: string) {
+  const [subject] = await db.select({ origin: inboxSubjects.origin }).from(inboxSubjects)
+    .where(and(eq(inboxSubjects.companyId, companyId), eq(inboxSubjects.taskId, taskId), requiredAcceptance));
+  return subject?.origin ?? null;
 }
 
 export async function taskRequiresReview(db: Executor, companyId: string, taskId: string): Promise<boolean> {

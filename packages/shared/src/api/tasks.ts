@@ -16,6 +16,19 @@ export const TASK_STATUSES = ["triage", "backlog", "scheduled", "todo", "in_prog
 export const TaskStatus = z.enum(TASK_STATUSES);
 export type TaskStatus = z.infer<typeof TaskStatus>;
 
+/** Only parent-mode children hold their coordinator open. A structural link can be independent. */
+export const ResultAudience = z.enum(["recipient", "team"]);
+export type ResultAudience = z.infer<typeof ResultAudience>;
+export const TaskReturnMode = z.enum(["parent", "record"]);
+export type TaskReturnMode = z.infer<typeof TaskReturnMode>;
+
+export const DelegationTransfer = z.object({
+  expectedParentTaskId: Id,
+  childTaskIds: z.array(Id).min(1),
+  reason: z.string().trim().min(1).max(20000),
+});
+export type DelegationTransfer = z.infer<typeof DelegationTransfer>;
+
 /** Declared in `domain/priority.ts` so `api/interactions.ts` can reach it without importing this module. */
 export { TaskPriority };
 
@@ -50,6 +63,7 @@ const taskShape = {
   priority: TaskPriority,
   assignee: Actor.nullable(),
   parentTaskId: Id.nullable(),
+  returnMode: TaskReturnMode.optional(),
   dueDate: CalendarDate.nullable(),
   createdBy: Actor.nullable(),
   completedAt: z.iso.datetime().nullable(),
@@ -163,12 +177,14 @@ export const TaskSummary = z
 export type TaskSummary = z.infer<typeof TaskSummary>;
 
 /** A child on its parent's page. `waitsFor` lists the open tasks that block it, so the page can name the next one. */
-export const TaskChild = TaskSummary.extend({ waitsFor: z.array(Id) }).meta({ id: "TaskChild" });
+export const TaskChild = TaskSummary.extend({ returnMode: TaskReturnMode.optional(), waitsFor: z.array(Id) }).meta({ id: "TaskChild" });
 export type TaskChild = z.infer<typeof TaskChild>;
 
 /** `created_by` is the resolved current user, never part of the body. The identifier is allocated by the server. */
 const TaskCreateShape = z
   .object({
+    /** A user reserves task completion for their own acceptance. */
+    requireAcceptance: z.boolean().optional(),
     delegateResearch: z.boolean().optional(),
     requiredSource: RequiredResearchSource.optional(),
     title: TaskTitle,
@@ -179,6 +195,8 @@ const TaskCreateShape = z
     assignee: Actor.nullable().default(null),
     teamId: Id.optional(),
     parentTaskId: Id.nullable().default(null),
+    returnMode: TaskReturnMode.optional(),
+    resultAudience: ResultAudience.optional(),
     dueDate: CalendarDate.nullable().default(null),
     /** Part 3: the function this work belongs to. */
     businessFunctionId: Id.nullable().default(null),
@@ -206,6 +224,7 @@ export const TaskPatch = z
     priority: TaskPriority.optional(),
     assignee: Actor.nullable().optional(),
     parentTaskId: Id.nullable().optional(),
+    returnMode: TaskReturnMode.optional(),
     dueDate: CalendarDate.nullable().optional(),
     businessFunctionId: Id.nullable().optional(),
     deliverableTypeId: Id.nullable().optional(),
@@ -327,6 +346,7 @@ export type TaskOrigin = z.infer<typeof TaskOrigin>;
 
 export const TaskDetail = z
   .object({
+    results: z.array(z.object({id:Id,title:z.string()})).optional(),
     ...taskShape,
     ...taskReadShape,
     parent: TaskSummary.nullable(),
@@ -345,7 +365,7 @@ export const TaskDetail = z
      * The catalog entry that wrote this task, for a task the system created. The opener names it in place of an author.
      * Null for every task an agent or a person created.
      */
-    fromSolution: z.object({ key: z.string(), name: z.string() }).nullable(),
+    fromSolution: z.object({ key: z.string(), name: z.string(), brief: z.string().optional() }).nullable(),
     /** Who asked for the task. Null when the walk reaches no person, routine or entry. */
     origin: TaskOrigin.nullable(),
     /** The agent run that created the task. Null for a task a person, a routine or an entry wrote. */
@@ -373,6 +393,7 @@ export const TaskComment = z
     author: Actor.nullable(),
     body: CommentBody,
     sharedDocument: SharedMessageDocument.optional(),
+    deliveredWork: z.array(z.object({ title: z.string(), workProductId: Id, revisionId: Id, mediaArtifactId: Id.nullable() })).optional(),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
     editedAt: z.iso.datetime().nullable(),
@@ -386,8 +407,14 @@ export type TaskComment = z.infer<typeof TaskComment>;
  * `clearsBlock` is for an agent that comments on a blocked task of another agent. Without it the comment wakes
  * nobody and the task stays blocked. A comment of a person wakes the agent of the task with or without it.
  */
-export const PrivateReply = z.object({ document: SharedMessageDocument.optional(), turnId: z.uuid(), deliveryKey: z.uuid(), intent: z.enum(["progress", "final"]) });
-export const TaskCommentCreate = z.object({ privateReply: PrivateReply.optional(), body: CommentBody, clearsBlock: z.boolean().optional() }).meta({ id: "TaskCommentCreate" });
+export const AssignmentEffect = z.discriminatedUnion("effect", [
+  z.object({ effect: z.literal("unchanged") }).strict(),
+  z.object({ effect: z.literal("amend"), productIds: z.array(z.uuid()).min(1).max(100).optional() }).strict(),
+]).describe("For an open assignment, say whether the instruction changes the work. Name affected product IDs only for a partial amendment. Leave unclear requests pending with a progress reply.");
+export type AssignmentEffect = z.infer<typeof AssignmentEffect>;
+export const AssignmentResponse = z.object({turnId: z.uuid(), assignmentEffect: AssignmentEffect});
+export const PrivateReply = z.object({ assignmentEffect: AssignmentEffect.optional(), document: SharedMessageDocument.optional(), turnId: z.uuid(), deliveryKey: z.uuid(), intent: z.enum(["progress", "final"]) });
+export const TaskCommentCreate = z.object({ assignmentResponse: AssignmentResponse.optional(), privateReply: PrivateReply.optional(), body: CommentBody, clearsBlock: z.boolean().optional() }).meta({ id: "TaskCommentCreate" });
 export type TaskCommentCreate = z.infer<typeof TaskCommentCreate>;
 
 export const TaskCommentPatch = z.object({ body: CommentBody }).strict().meta({ id: "TaskCommentPatch" });
@@ -402,6 +429,7 @@ export const TaskActivityKind = z.enum([
   "relation_removed",
   "parent_changed",
   "project_changed",
+  "assignment_direction",
   "commented",
   "run_started",
   "run_finished",

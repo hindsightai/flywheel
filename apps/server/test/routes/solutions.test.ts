@@ -5,7 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { accessRequests, agents, agentWakeupRequests, packageProvisioningIntents, packageInstallations, businessFunctions, deliverableTypes, documentRevisions, documents, measures, northStars, pipelineStages, pipelines, routines, rules, taskInteractions, tasks, teams } from "@hindsightai/db";
 import { MeasureDefine, RUN_A_YOUTUBE_CHANNEL, SOLUTIONS, STANDARD_GUARDRAILS } from "@hindsightai/shared";
 import { aSandboxEnvironment, createCompany, createTeam, UNKNOWN_ID } from "../support/fixtures";
-import { createTestContext, type TestContext } from "../support/harness";
+import { createLegacyWorkflowContext, type TestContext } from "../support/harness";
 import { purposeOfPlan } from "../../src/services/team-banks";
 import { openThePlan, seedPlan } from "../support/open-the-plan";
 import { HOLDING_JOB, holdTheStart, withEntry } from "../support/held-start";
@@ -17,7 +17,8 @@ beforeAll(async () => {
   // Its own database: one pick is a single transaction of some forty statements, and it holds the company
   // row lock across every one of them. A suite sharing the database would stall on its own `reset()`
   // truncate while that lock is held, and the failure reads as an unrelated timeout.
-  ctx = await createTestContext({}, { databaseSuffix: "solutionroutes" });
+  // Legacy fixture for plan-first catalog contracts and provisioning.
+  ctx = await createLegacyWorkflowContext({}, { databaseSuffix: "solutionroutes" });
 }, 120_000);
 beforeEach(async () => {
   await ctx.reset();
@@ -82,8 +83,11 @@ describe("GET /api/v1/solutions", () => {
     const res = await ctx.request("GET", "/api/v1/solutions");
     expect(res.status).toBe(200);
     const { items } = (await res.json()) as { items: Record<string, unknown>[] };
-    expect(items).toHaveLength(17);
-    for (const item of items) expect(Object.keys(item).sort()).toEqual(["behavesLike", "category", "key", "measures", "name", "oneLine", "roleCount", "routineCount", "tools"]);
+    expect(items).toHaveLength(18);
+    expect(items.find(item => item.catalogPackageId === "pilot/video-production")).toMatchObject({
+      key: "video-production", roleCount: 1, routineCount: 2, tools: [],
+    });
+    for (const item of items.filter(item => !item.catalogPackageId)) expect(Object.keys(item).sort()).toEqual(["behavesLike", "category", "key", "measures", "name", "oneLine", "roleCount", "routineCount", "tools"]);
     expect(items[0]).toEqual({ key: "run-a-youtube-channel", name: "Run a YouTube channel", oneLine: RUN_A_YOUTUBE_CHANNEL.identity.oneLine, category: "marketing", behavesLike: "artifact", roleCount: 5, routineCount: 2, measures: ["Video views", "Average percentage viewed", "Video likes", "Video comments", "Channel daily views"], tools: ["youtube", "vimeo", "wistia"] });
     expect(items.find((item) => item.key === "order-to-cash")).toEqual({ key: "order-to-cash", name: "Turn orders into cash", oneLine: SOLUTIONS["order-to-cash"]!.identity.oneLine, category: "finance", behavesLike: "case", roleCount: 2, routineCount: 4, measures: ["Invoices approved with no change", "Median days from deal creation to closure", "Amount outstanding", "Cash received"], tools: ["hubspot", "salesforce", "pipedrive", "mercury", "attio"] });
     // The six chips the catalog draws. Every card sits behind one of them, except the card for any work.
@@ -429,8 +433,9 @@ describe("every installed text is filled", () => {
   it("names the team once in the lead's charter", async () => {
     const { body } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
     const [lead] = await ctx.db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, body.agentIds[0])));
-    // The team and the function take one name, so the first sentence names it once.
-    expect(lead?.charter.startsWith("# Analyst\n\nYou are the Analyst of the Battlecards team.")).toBe(true);
+    const [team] = await ctx.db.select().from(teams).where(eq(teams.id, body.teamId));
+    expect(team?.name).toBe("Sales team");
+    expect(lead?.charter).toContain(`# Analyst\n\nYou are the Analyst for ${team!.name}.`);
   });
 });
 

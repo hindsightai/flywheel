@@ -1,5 +1,6 @@
+import { authorizeMutation } from "../auth/run-authority";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
-import { agents, artifacts, assets, documentRevisions, documents, newId, tasks, type Database } from "@hindsightai/db";
+import { agents, artifacts, assets, documentRevisions, documents, newId, tasks, type Database, type Executor } from "@hindsightai/db";
 import type { Actor, Artifact, ArtifactCreate, ArtifactGallery, ArtifactGroup, ArtifactKind } from "@hindsightai/shared";
 import { NotFoundError, ValidationError } from "../errors";
 import { findCompanyById } from "../repos/companies";
@@ -65,6 +66,35 @@ export function createArtifactService(deps: ArtifactServiceDeps) {
     producedByAgentName: row.agentName,
     createdAt: row.artifact.createdAt.toISOString(),
   });
+
+  async function createWithin(tx: Executor, companyId: string, input: ArtifactCreate & { workProductId?: string | null }, by: { runId: string | null; agentId: string | null }) {
+    validateSource(input);
+    if (by.agentId) await authorizeMutation(tx, { kind: "agent", id: by.agentId, runId: by.runId ?? undefined },
+      { companyId, taskIds: [input.taskId], productIds: [input.workProductId] });
+    const id = newId();
+    if (input.assetId) {
+      const [asset] = await tx.select({ requestThreadOnly: assets.requestThreadOnly }).from(assets).where(and(eq(assets.companyId, companyId), eq(assets.id, input.assetId))).limit(1).for("update");
+      if (!asset || asset.requestThreadOnly) throw new NotFoundError("File not found", { assetId: input.assetId });
+    }
+    if (input.documentId) {
+      const [document] = await tx.select({ id: documents.id }).from(documents).where(and(eq(documents.companyId, companyId), eq(documents.id, input.documentId))).limit(1);
+      if (!document) throw new NotFoundError("Document not found", { documentId: input.documentId });
+    }
+    await tx.insert(artifacts).values({
+      id,
+      companyId,
+      kind: input.kind,
+      title: input.title.trim(),
+      assetId: input.assetId,
+      documentId: input.documentId,
+      body: input.body,
+      taskId: input.taskId,
+      workProductId: input.workProductId ?? null,
+      producedByRunId: by.runId,
+      producedByAgentId: by.agentId,
+    });
+    return id;
+  }
 
   return {
     /**
@@ -134,35 +164,11 @@ export function createArtifactService(deps: ArtifactServiceDeps) {
     },
 
     /** `workProductId`: the work product the artifact hangs on. Only the agent's hand-over names one. */
+    createWithin,
     async create(companyId: string, input: ArtifactCreate & { workProductId?: string | null }, by: { runId: string | null; agentId: string | null }): Promise<Artifact> {
       await requireCompany(companyId);
-      validateSource(input);
-      const id = newId();
-      await db.transaction(async (tx) => {
-        if (input.assetId) {
-          const [asset] = await tx.select({ requestThreadOnly: assets.requestThreadOnly }).from(assets).where(and(eq(assets.companyId, companyId), eq(assets.id, input.assetId))).limit(1).for("update");
-          if (!asset || asset.requestThreadOnly) throw new NotFoundError("File not found", { assetId: input.assetId });
-        }
-        if (input.documentId) {
-          const [document] = await tx.select({ id: documents.id }).from(documents).where(and(eq(documents.companyId, companyId), eq(documents.id, input.documentId))).limit(1);
-          if (!document) throw new NotFoundError("Document not found", { documentId: input.documentId });
-        }
-        await tx.insert(artifacts).values({
-          id,
-          companyId,
-          kind: input.kind,
-          title: input.title.trim(),
-          assetId: input.assetId,
-          documentId: input.documentId,
-          body: input.body,
-          taskId: input.taskId,
-          workProductId: input.workProductId ?? null,
-          producedByRunId: by.runId,
-          producedByAgentId: by.agentId,
-        });
-      });
-      const one = await this.get(companyId, id);
-      return one;
+      const id = await db.transaction(tx => createWithin(tx, companyId, input, by));
+      return this.get(companyId, id);
     },
 
     async get(companyId: string, artifactId: string): Promise<Artifact> {

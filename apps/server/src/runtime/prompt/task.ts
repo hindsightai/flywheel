@@ -56,7 +56,7 @@ export function taskTreeSection(input: PromptInput): string[] {
   if (t.parent) lines.push("", "## Parent", `${t.parent.identifier}: ${JSON.stringify(t.parent.title)}`);
   if (t.children.length > 0) {
     lines.push("", "## Subtasks");
-    for (const c of t.children) lines.push(`- ${c.identifier} (${c.status}): ${JSON.stringify(c.title)}`);
+    for (const c of t.children) lines.push(`- ${c.identifier} (${c.status}${c.returnMode === "record" ? ", independent" : ""}): ${JSON.stringify(c.title)}`);
   }
   renderResults(lines, "## What the finished subtasks produced", t.childResults, "finished subtasks");
   renderResults(lines, "## What the tasks this task depends on produced", t.inputResults, "finished tasks this task depends on");

@@ -346,3 +346,20 @@ describe("source observation identity", () => {
     await expect(ctx.services.facts.record(companyId, { measureId: measure.id, workProductId: subject.id, taskId: null, value: 1, dimensions: {}, sampleSize: null, readAt: new Date().toISOString() }, operator, "agent")).rejects.toMatchObject({ status: 400 });
   });
 });
+
+it("serializes unscoped agent totals and identifies the revision to correct", async () => {
+  const measure = await define({ meaning: { subject: "function", reading: "period_total", question: "How many visits?" } });
+  const input = { measureId: measure.id, taskId: null, dimensions: {}, sampleSize: null, readAt: "2026-11-02T12:00:00.000Z", effectiveDate: "2026-11-01", value: 10 };
+  const write = (observationKey: string, revision = 1) => ctx.services.facts.record(companyId, { ...input, observationKey, revision, value: revision * 10 }, operator, "agent");
+  const attempts = await Promise.allSettled([write("first"), write("second")]);
+  expect(attempts.filter(a => a.status === "fulfilled")).toHaveLength(1);
+  const key = attempts[0].status === "fulfilled" ? "first" : "second";
+  expect(await write(key)).toMatchObject({ value: 10 });
+  expect(await write(key, 2)).toMatchObject({ value: 20 });
+  await expect(write("third")).rejects.toThrow(new RegExp(key + ".*revision 3"));
+  for (const extra of [{ sourceSubjectId: "other" }, { effectiveDate: "2026-11-02" }, { dimensions: { market: "West" } }]) {
+    await ctx.services.facts.record(companyId, { ...input, ...extra, observationKey: JSON.stringify(extra) }, operator, "agent");
+  }
+  const events = await define({ key: "sessions", meaning: { subject: "function", reading: "event", question: "Who visited?" } });
+  for (const observationKey of ["a", "b"]) await ctx.services.facts.record(companyId, { ...input, measureId: events.id, observationKey }, operator, "agent");
+});

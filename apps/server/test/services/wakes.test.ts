@@ -1,7 +1,7 @@
-import { eq, inArray } from "drizzle-orm";
-import { agentWakeupRequests, runs, tasks } from "@hindsightai/db";
+import { eq } from "drizzle-orm";
+import { agentWakeupRequests, runs, taskActivity, tasks } from "@hindsightai/db";
 import { countActionableTasksForAgent, listAssignedTasksForAgent } from "../../src/repos/tasks";
-import { createCompany, createTask, hireAgent } from "../support/fixtures";
+import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -225,40 +225,99 @@ describe("wake enqueue", () => {
     expect(new Set(blockedKeys).size).toBe(2);
   });
 
-  /**
-   * The Video Production team of 2026-11-18. The Producer filed a topic list for the Researcher with no parent, then
-   * closed its own plan task. The Researcher finished the list, and nothing woke the Producer. The team slept.
-   */
-  it("a task an agent filed for another agent wakes the filer when it closes, with no task bound", async () => {
+  it("a root filed for another agent never creates a taskless return", async () => {
     const lead = await hireAgent(ctx, companyId, { name: "Producer", title: "Producer" });
-    const researcher = await hireAgent(ctx, companyId, { name: "Researcher", title: "Researcher" });
-    const filed = await createTask(ctx, companyId, { title: "Topic list", assignee: { kind: "agent", id: researcher.id }, status: "todo" });
-    const own = await createTask(ctx, companyId, { title: "Own note", assignee: { kind: "agent", id: lead.id }, status: "todo" });
-    const request = await createTask(ctx, companyId, { title: "Producer wants to run a tool" });
-    await ctx.db.update(tasks).set({ createdByKind: "agent", createdById: lead.id }).where(inArray(tasks.id, [filed.id, own.id, request.id]));
-
-    await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${filed.id}`, { status: "done" });
-    await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${own.id}`, { status: "done" });
-    await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${request.id}`, { status: "done" });
-
-    const told = (await wakesFor(lead.id)).filter((w) => w.reason === "children_completed");
-    expect(told).toHaveLength(1);
-    expect(told[0]).toMatchObject({ taskId: null, status: "pending" });
-    expect(told[0]?.payload).toMatchObject({ filedTask: { id: filed.id, identifier: filed.identifier, title: "Topic list", status: "done" } });
+    const worker = await hireAgent(ctx, companyId, { name: "Researcher", title: "Researcher" });
+    const filed = await createTask(ctx, companyId, { title: "Topic list", assignee: { kind: "agent", id: worker.id } });
+    await ctx.db.update(tasks).set({ createdByKind: "agent", createdById: lead.id }).where(eq(tasks.id, filed.id));
+    expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${filed.id}`, { status: "done" })).status).toBe(200);
+    expect((await wakesFor(lead.id)).filter(w => w.reason === "children_completed")).toEqual([]);
   });
 
-  /** 2026-11-21, MYORGA-658: two Reviewer runs judged draft 8 at once, one woken by the review task, one by the finished fix. */
-  it("a filed task whose run handed the filer a new task wakes the filer through that task only", async () => {
-    const reviewer = await hireAgent(ctx, companyId, { name: "Reviewer", title: "Reviewer" });
-    const editor = await hireAgent(ctx, companyId, { name: "Editor", title: "Editor" });
-    const fix = await createTask(ctx, companyId, { title: "Draft 8", assignee: { kind: "agent", id: editor.id }, status: "in_progress" });
-    await ctx.db.update(tasks).set({ createdByKind: "agent", createdById: reviewer.id }).where(eq(tasks.id, fix.id));
-    const run = await ctx.runtime.runs.create(null, { companyId, agentId: editor.id, taskId: fix.id, wakeId: null, invocationSource: "assigned", harness: "fake" });
-    const review = await createTask(ctx, companyId, { title: "Review draft 8", assignee: { kind: "agent", id: reviewer.id }, status: "todo" });
-    await ctx.db.update(tasks).set({ createdByKind: "agent", createdById: editor.id, createdByRunId: run.id }).where(eq(tasks.id, review.id));
+  it("only required children hold setup open and cancellation retires outstanding returns", async () => {
+    const parent = await createTask(ctx, companyId, { title: "Setup" });
+    const recurring = await createTask(ctx, companyId, { title: "Check inventory", parentTaskId: parent.id, returnMode: "record" });
+    const child = await createTask(ctx, companyId, { title: "Establish baseline", parentTaskId: parent.id });
+    const path = `/api/v1/companies/${companyId}/tasks/${parent.id}`;
+    const refused = await ctx.request("PATCH", path, { status: "done" });
+    expect(refused.status).toBe(409);
+    expect((await refused.json()).error.details.outstandingTaskIds).toEqual([child.id]);
+    const by = {kind:"user" as const,id:ctx.operator.id};
+    for (const close of ["doneWithin","sendOutWithin"] as const) {
+      await expect(ctx.db.transaction(async tx => {await ctx.services.tasks[close](tx,companyId,parent.id,"Done",by);}))
+        .rejects.toThrow(/required tasks/);
+    }
+    expect((await ctx.request("PATCH", path, { status: "cancelled" })).status).toBe(200);
+    expect((await ctx.request("PATCH", path, { status: "todo" })).status).toBe(200);
+    expect((await ctx.request("PATCH", path, { status: "done" })).status).toBe(200);
+    const tree = await (await ctx.request("GET", path)).json();
+    expect(tree.children).toMatchObject([child, recurring].sort((a, b) => a.id.localeCompare(b.id)).map(c => ({ id: c.id, returnMode: "record" })));
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/tasks`, { title: "Too late", parentTaskId: parent.id, returnMode: "parent" })).status).toBe(409);
+  });
 
-    await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${fix.id}`, { status: "done" });
-    expect((await wakesFor(reviewer.id)).filter((w) => w.reason === "children_completed")).toHaveLength(0);
+  it("transfers exactly the current obligations together, preserving creation history and rejecting stale requests", async () => {
+    const lead = await hireAgent(ctx, companyId, { name: "Coordinator", title: "Coordinator" });
+    const assignee = { kind: "agent", id: lead.id };
+    const parent = await createTask(ctx, companyId, { title: "Plan", assignee });
+    const successor = await createTask(ctx, companyId, { title: "Reconcile", assignee });
+    const other = await createTask(ctx, companyId, { title: "Recurring check", parentTaskId: parent.id, returnMode: "record" });
+    const auth = boundAgent(lead.apiKey.token, (await startRun(ctx, companyId, lead.id, parent.id)).id);
+    const api = "/api/v1/agents/me/tasks";
+    const orphan = await ctx.request("POST", api, { title: "Unbound return", parentTaskId: null, returnMode: "parent" }, auth);
+    expect(orphan.status).toBe(400);
+    const childTaskIds: string[] = [];
+    for (const title of ["Count", "Forecast"]) {
+      const res = await ctx.request("POST", api, { title, returnMode: "parent" }, auth);
+      expect(res.status, await res.clone().text()).toBe(201);
+      childTaskIds.push((await res.json()).id);
+    }
+    const transfer = (target: string, ids = childTaskIds) => ctx.request("POST", api + "/" + target + "/transfer-delegation",
+      { childTaskIds: ids, expectedParentTaskId: parent.id, reason: "Combine the counts" }, auth);
+    expect((await transfer(successor.id, childTaskIds.slice(1))).status).toBe(409);
+    expect((await transfer(childTaskIds[0]!)).status).toBe(409);
+    const moved = await transfer(successor.id);
+    expect(moved.status, await moved.clone().text()).toBe(200);
+    expect((await transfer(successor.id)).status).toBe(409);
+    const path = `/api/v1/companies/${companyId}/tasks/`;
+    expect((await ctx.request("PATCH", path + parent.id, { status: "done" })).status).toBe(200);
+    expect((await ctx.request("PATCH", path + successor.id, { status: "done" })).status).toBe(409);
+    const [record] = await ctx.db.select().from(tasks).where(eq(tasks.id, other.id));
+    expect(record).toMatchObject({ parentTaskId: parent.id, returnMode: "record" });
+    for (const child of childTaskIds) {
+      const history = await ctx.db.select().from(taskActivity).where(eq(taskActivity.taskId, child));
+      expect(history).toContainEqual(expect.objectContaining({ kind: "created", data: expect.objectContaining({ parentTaskId: parent.id, returnMode: "parent" }) }));
+      expect(history).toContainEqual(expect.objectContaining({ kind: "parent_changed", actorId: lead.id, data: expect.objectContaining({ before: parent.id, after: successor.id, reason: "Combine the counts" }) }));
+    }
+    const results = await Promise.all(childTaskIds.map(id => ctx.request("PATCH", path + id, { status: "done" })));
+    expect(results.map(r => r.status)).toEqual([200, 200]);
+    expect((await wakesFor(lead.id)).filter(w => w.reason === "children_completed").map(w => w.taskId)).toEqual([successor.id]);
+  });
+
+  it("returns delegated work to the current parent owner without restarting its former owner", async () => {
+    const [original, current, worker] = await Promise.all(["Planner", "Coordinator", "Analyst"].map(name =>
+      hireAgent(ctx, companyId, { name, title: name })));
+    const parent = await createTask(ctx, companyId, { title: "Reconcile inventory", assignee: { kind: "agent", id: original!.id }, status: "in_progress" });
+    const api = "/api/v1/agents/me/tasks";
+    const origin = await startRun(ctx, companyId, original!.id, parent.id);
+    const children = [];
+    for (const title of ["Count", "Recount"]) {
+      const filed = await ctx.request("POST", api, { title, assigneeAgentId: worker!.id }, boundAgent(original!.apiKey.token, origin.id));
+      expect(filed.status, await filed.clone().text()).toBe(201);
+      const child = await filed.json();
+      children.push(child);
+      // This matches the old inferred successor join, but carries no decision about inventory.
+      const run = await startRun(ctx, companyId, worker!.id, child.id);
+      const unrelated = await ctx.request("POST", api, { title: "Read customer feedback", parentTaskId: null, assigneeAgentId: original!.id },
+        boundAgent(worker!.apiKey.token, run.id));
+      expect(unrelated.status, await unrelated.clone().text()).toBe(201);
+    }
+    const route = `/api/v1/companies/${companyId}/tasks/`;
+    expect((await ctx.request("PATCH", route + parent.id, { assignee: { kind: "agent", id: current!.id } })).status).toBe(200);
+    const results = await Promise.all(children.map(c => ctx.request("PATCH", route + c.id, { status: "done" })));
+    expect(results.map(r => r.status)).toEqual([200, 200]);
+    const returns = async (id: string) => (await wakesFor(id)).filter(w => w.reason === "children_completed").map(w => w.taskId);
+    expect(await returns(current!.id)).toEqual([parent.id]);
+    expect(await returns(original!.id)).toEqual([]);
   });
 
   it("a filed task under the filer's own open parent wakes the filer through the parent only", async () => {
@@ -310,13 +369,11 @@ describe("wake enqueue", () => {
       expect(await ctx.runtime.tick()).toMatchObject({ admitted: 1 });
     });
 
-    it("does not hold the boss's answer or work another agent hands back", async () => {
-      for (const reason of ["question_answered", "children_completed"] as const) {
-        const { agent, task, booked } = await waiting();
-        const outcome = await ctx.services.wakes.enqueue(null, { companyId, agentId: agent.id, taskId: task.id, reason, detail: "new", requestedBy: null });
-        expect(outcome).toMatchObject({ kind: "enqueued", wake: { reason, status: "pending", notBefore: null } });
-        expect((await wakesFor(agent.id)).find((w) => w.id === booked.id)?.status).toBe("coalesced");
-      }
+    it.each(["question_answered", "children_completed"] as const)("does not delay %s and only a person’s answer replaces a booked wake", async (reason) => {
+      const { agent, task, booked } = await waiting();
+      const outcome = await ctx.services.wakes.enqueue(null, { companyId, agentId: agent.id, taskId: task.id, reason, detail: "new", requestedBy: null });
+      expect(outcome).toMatchObject({ kind: "enqueued", wake: { reason, status: "pending", notBefore: null } });
+      expect((await wakesFor(agent.id)).find((w) => w.id === booked.id)?.status).toBe(reason === "children_completed" ? "pending" : "coalesced");
     });
 
     it("tells the run which booked wake it replaced, and the booked wake does not run at its time", async () => {
@@ -371,3 +428,108 @@ describe("wake enqueue", () => {
   });
 });
 
+it("a dependency that also resumes the coordinator produces one wake and both reasons in activity", async () => {
+  const lead = await hireAgent(ctx, companyId, { name: "Planner", title: "Planner" });
+  const parent = await createTask(ctx, companyId, { title: "Compare", assignee: { kind: "agent", id: lead.id } });
+  const child = await createTask(ctx, companyId, { title: "Count", parentTaskId: parent.id });
+  const by = { kind: "user" as const, id: ctx.operator.id };
+  await ctx.services.tasks.addRelation(companyId, child.id, { kind: "blocks", relatedTaskId: parent.id }, by);
+  const later = new Date(Date.now() + 3_600_000);
+  await ctx.runtime.wakes.enqueue(null, { companyId, agentId: lead.id, taskId: parent.id, reason: "scheduled", detail: "check", requestedBy: null, notBefore: later });
+  await ctx.services.tasks.patch(companyId, child.id, { status: "done" }, by);
+  expect((await wakesFor(lead.id)).find(w => w.reason === "scheduled")).toMatchObject({ status: "pending", notBefore: later });
+  expect((await wakesFor(lead.id)).filter(w => ["children_completed", "dependency_cleared"].includes(w.reason)).map(w => w.reason)).toEqual(["dependency_cleared"]);
+  const activity = await ctx.db.select().from(taskActivity).where(eq(taskActivity.taskId, parent.id));
+  expect(activity.map(a => a.data)).toContainEqual(expect.objectContaining({ childTaskId: child.id, reasons: ["dependency", "children_completed"] }));
+});
+
+it("does not deliver a required return to a filer when the coordinator is human-owned or unassigned", async () => {
+  const lead = await hireAgent(ctx, companyId, { name: "Planner", title: "Planner" });
+  const worker = await hireAgent(ctx, companyId, { name: "Reviewer", title: "Reviewer" });
+  const path = `/api/v1/companies/${companyId}/tasks`;
+  for (const assignee of [null, { kind: "user", id: ctx.operator.id }]) {
+    const parent = await createTask(ctx, companyId, { title: "Resolve inventory discrepancy", assignee });
+    const child = await createTask(ctx, companyId, { title: "Check returns", parentTaskId: parent.id, assignee: { kind: "agent", id: worker.id } });
+    await ctx.db.update(tasks).set({ createdByKind: "agent", createdById: lead.id }).where(eq(tasks.id, child.id));
+    expect((await ctx.request("PATCH", path + "/" + child.id, { status: "cancelled" })).status).toBe(200);
+    const tree = await (await ctx.request("GET", path + "/" + parent.id)).json();
+    expect(tree.children).toMatchObject([{ id: child.id, status: "cancelled", returnMode: "parent" }]);
+  }
+  expect(await wakesFor(lead.id)).toEqual([]);
+});
+
+it("requires an explicit routing decision on ambiguous historical reopens, including comments", async () => {
+  const lead = await hireAgent(ctx, companyId, { name: "Planner", title: "Planner" });
+  const worker = await hireAgent(ctx, companyId, { name: "Worker", title: "Worker" });
+  const task = await createTask(ctx, companyId, { title: "Audit counts", assignee: { kind: "agent", id: worker.id } });
+  const path = `/api/v1/companies/${companyId}/tasks/${task.id}`;
+  await ctx.db.update(tasks).set({ createdByKind: "agent", createdById: lead.id, status: "done" }).where(eq(tasks.id, task.id));
+  await ctx.db.update(taskActivity).set({ data: { identifier: task.identifier } }).where(eq(taskActivity.taskId, task.id));
+  expect((await ctx.request("PATCH", path, { status: "todo" })).status).toBe(409);
+  expect((await ctx.request("POST", path + "/comments", { body: "Correct last week's count." })).status).toBe(409);
+  expect((await ctx.request("PATCH", path, { status: "todo", returnMode: "record" })).status).toBe(200);
+  expect((await ctx.request("PATCH", path, { status: "done" })).status).toBe(200);
+  expect((await ctx.request("PATCH", path, { status: "todo" })).status).toBe(200);
+});
+
+it("serializes the last admission with closure and never leaves an obligation on a closed parent", async () => {
+  const path = `/api/v1/companies/${companyId}/tasks`;
+  for (const title of ["Count inventory", "Review costs", "Reconcile invoices"]) {
+    const parent = await createTask(ctx, companyId, { title });
+    const [file, close] = await Promise.all([
+      ctx.request("POST", path, { title: "Check total", parentTaskId: parent.id, returnMode: "parent" }),
+      ctx.request("PATCH", path + "/" + parent.id, { status: "done" }),
+    ]);
+    expect([[201, 409], [409, 200]]).toContainEqual([file.status, close.status]);
+  }
+});
+
+it("preserves a finished coordinator's tree on correction without reopening its return obligation", async () => {
+  const lead = await hireAgent(ctx, companyId, { name: "Lead", title: "Lead" });
+  const parent = await createTask(ctx, companyId, { title: "Confirm setup", assignee: { kind: "agent", id: lead.id } });
+  const child = await createTask(ctx, companyId, { title: "Opening count", parentTaskId: parent.id });
+  const path = `/api/v1/companies/${companyId}/tasks/`;
+  for (const task of [child, parent]) expect((await ctx.request("PATCH", path + task.id, { status: "done" })).status).toBe(200);
+  const reopened = await ctx.request("PATCH", path + child.id, { status: "todo" });
+  expect(reopened.status).toBe(200);
+  expect(await reopened.json()).toMatchObject({ parentTaskId: parent.id, returnMode: "record" });
+  expect((await ctx.request("PATCH", path + child.id, { status: "done" })).status).toBe(200);
+  expect((await wakesFor(lead.id)).filter(w => w.reason === "children_completed")).toHaveLength(1);
+  expect(await (await ctx.request("GET", path + parent.id)).json()).toMatchObject({ status: "done", children: [{ id: child.id }] });
+});
+
+it("requires an authorized coordinator and refuses parent changes through an agent patch", async () => {
+  const lead = await hireAgent(ctx, companyId, { name: "Coordinator", title: "Coordinator" });
+  const assignee = { kind: "agent", id: lead.id };
+  const parent = await createTask(ctx, companyId, { title: "Reconcile", assignee });
+  const next = await createTask(ctx, companyId, { title: "Review", assignee });
+  const child = await createTask(ctx, companyId, { title: "Check inventory", parentTaskId: parent.id });
+  const auth = boundAgent(lead.apiKey.token, (await startRun(ctx, companyId, lead.id, parent.id)).id);
+  const path = `/api/v1/companies/${companyId}/tasks/${child.id}`;
+  for (const patch of [{ returnMode: "record" }, { parentTaskId: next.id }]) {
+    expect((await ctx.request("PATCH", path, patch, auth)).status).toBe(403);
+  }
+  const route = `/api/v1/agents/me/tasks/${next.id}/transfer-delegation`;
+  const transfer = { childTaskIds: [child.id], reason: "Move the reconciliation", expectedParentTaskId: parent.id };
+  expect((await ctx.request("POST", route, { ...transfer, expectedParentTaskId: next.id }, auth)).status).toBe(403);
+  expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${lead.id}/trust`, { canAssignTasks: false })).status).toBe(200);
+  expect((await ctx.request("POST", route, transfer, auth)).status).toBe(403);
+  expect(await (await ctx.request("GET", path)).json()).toMatchObject({ parentTaskId: parent.id, returnMode: "parent" });
+});
+
+it("checks both ends of an inventory return when creating or changing function scope", async () => {
+  const team = await createTeam(ctx, companyId, { name: "Operations", slug: "operations" });
+  const stock = await createBusinessFunction(ctx, companyId, { name: "Inventory", slug: "inventory", teamId: team.id });
+  const shipping = await createBusinessFunction(ctx, companyId, { name: "Shipping", slug: "shipping", teamId: team.id });
+  const parent = await createTask(ctx, companyId, { title: "Audit stock", businessFunctionId: stock.id });
+  const path = `/api/v1/companies/${companyId}/tasks`;
+  const bad = await ctx.request("POST", path, { title: "Dispatch orders", businessFunctionId: shipping.id, parentTaskId: parent.id });
+  expect(bad.status).toBe(409);
+  const child = await createTask(ctx, companyId, { title: "Verify count", parentTaskId: parent.id });
+  for (const task of [child, parent]) {
+    const moved = await ctx.request("PATCH", path + "/" + task.id, { businessFunctionId: shipping.id });
+    expect(moved.status).toBe(409);
+  }
+  const independent = await ctx.request("PATCH", path + "/" + child.id, { returnMode: "record", businessFunctionId: shipping.id });
+  expect(independent.status).toBe(200);
+});

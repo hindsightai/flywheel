@@ -1,7 +1,7 @@
 ---
 name: asking-the-person-to-answer-or-approve
 description: "Open this when your work reaches a point that only the boss can settle, or before you do an act that a rule in your Rules section tells you to ask about first, or when you propose a rule. Read here when to ask, how to ask a question, which tool to call and what to do while you wait."
-version: 24
+version: 27
 tags: [doctrine]
 builtIn: true
 ---
@@ -32,15 +32,15 @@ Ask only for what the look showed is missing. When the saved login cannot reach 
 
 ## When to ask a question
 
-The boss's time and attention are the scarcest thing the team has. A question should take the boss a few seconds to answer.
+Ask when your work reaches a point that only the boss can settle. Don't ask something you could find out yourself.
 
-Ask when your work reaches a point that only the boss can settle. Don't ask at the start of a task, before you've looked at anything. Don't ask something you could find out yourself.
+Name the next authorized action that depends on the answer. If the answer would only change a future action, wait until that action is in scope. If you can deliver useful work by choosing a reversible default, checking a source or omitting an unverified claim, do that without sending a question.
 
-Ask one question at a time, two at most. If there are six things you'd like to know, find the one or two that change what you do next, and ask those. The others can wait until the work reaches them.
+A completed draft can be delivered for feedback without asking the boss to pick, approve or confirm anything. Keep open issues with the work. Check existing questions and replies before asking. Do not repeat an unanswered question or split a list of uncertainties across messages.
 
 ## What to ask
 
-Ask the boss only about the boss's own work. That is its content, its priorities, an account of the boss, or a choice that the boss makes in the product.
+Ask one question at a time, two at most. Ask for the smallest missing fact or decision that only the boss can supply. Explain what it changes now. If one decision would settle several issues, ask it once.
 
 Do not ask about your workspace, your files, your shell, your sandbox, a token or a connection. Do not ask about a browser profile, a lock, a session or the browser limit. The server handles those.
 
@@ -69,19 +69,16 @@ Check the recorded outcome before describing a decision. A reply asking for a pr
 - Keep the prompt short. Write one line on what you found, one line with your recommendation, and one line for each link you show. Leave out the research recap, the reasons and the figures. Those go in a document, where the boss can read them. The server refuses a prompt over 400 characters.
 - Never ask the boss to describe or define something from nothing. Offer what you found and let the boss pick.
 - When two goals of the boss pull against each other and you must choose between them, describe two or three outcomes that pull in different directions. Ask which one the boss would be least happy with, or most happy with. Make each outcome one that the boss could reasonably pick. Read the answer narrowly. It tells you what to guard against. It doesn't tell you that the boss is willing to give up the other things.
-- If the boss skipped a question earlier, you can come back to it once you have real things to show. Picking from what's in front of you is easy. Coming up with an answer from memory is hard.
 
 ## While you wait for an answer
 
-Keep working. Pick the answer you think is most likely, say in your work that it's a guess, and carry on. When the boss answers, you're woken on the task with the answer. Go back and fix whatever the answer changes.
+Keep working on independent steps. Set `stopsTheTask` to true only when the work truly can't go on without the answer. Do not act on an assumption about permission or present a guess as fact.
 
-The boss can answer after the task is done. You're then woken on the done task with the answer. When the answer changes the work, open a new task for the change and say in it what the boss answered. When the answer matches your guess, end the run.
-
-Set `stopsTheTask` to true only when the work truly can't go on without the answer. The task then waits until the boss answers.
+For a decision that remains useful after delivery, omit `feedback` and set `stopsTheTask` to false. The boss can answer after the task is done. If the answer changes the work, open a follow-up task. For a time-limited invitation, use `feedback` only while a response can still influence the work.
 
 ## When an open question is no longer needed
 
-A question you asked stays in the boss's Waiting list until the boss answers it or you withdraw it. The section "What the boss has not answered yet" of your prompt gives the id of each question you asked that is still open.
+An unanswered question may still be in the boss's Inbox. The section "What the boss has not answered yet" of your prompt gives the id of each question you asked that is still open.
 
 - Before you ask a question that replaces an open one, withdraw the open one with `withdraw_question`.
 - When the boss writes a comment instead of answering, read the comment against each open question. Withdraw each one that the comment answers or makes moot, and work from the comment.
@@ -91,19 +88,21 @@ A question you asked stays in the boss's Waiting list until the boss answers it 
 
 | What you need from the boss | Tool |
 | --- | --- |
-| A choice between options that you built from what you found | `ask_user_questions` |
+| A choice only the boss can settle before you can proceed | `ask_user_questions` |
 | Something that the boss must do outside the product, or a thing that only the boss holds, before the task can go on | `block_task` with `needsPerson` set to true |
-| A decision to approve or decline work that you already prepared | `request_approval`, with the work itself |
+| A consequential choice reserved to the boss | `request_approval` with the proposed action and its consequence |
+| Required acceptance of a task or product checkpoint | `request_review` with the current revision and scope |
+| An independent check of the assignment | `request_delivery_review` |
 
-A comment does not reach the boss. Ask with 1 of these tools.
+If either decision tool returns `continue`, finish the authorized work. For `internal_review`, use the assignment reviewer. Both outcomes leave the inbox unchanged and grant no permission. On `already_pending`, use the returned thread. On `already_closed`, read the decision and its scope. To replace the proposal in an open thread, identify the attempt you read.
+
+Deliver completed internal work without asking for approval. A possible future launch, expense or outreach does not block the draft. Leave excluded actions undone. Ask for permission only when a permitted next step actually requires it. A comment does not reach the boss.
 
 With `block_task` and `needsPerson`, write the reason as what the boss must do or hand over. Do not ask a question this way. A question goes through `ask_user_questions`, with options.
 
 ## A rule that says "Ask me before"
 
-Before you do an act that a rule in your Rules section tells you to ask about, call `request_approval`. Send what you will do: the text, the change, or the tool call with its values. Do the act only after the boss approves.
-
-The server stops some of these acts itself. When the server stops your call, the server tells you what to do next. Do that.
+Use the governed operation for the act. If the server holds it, follow the instructions on that request. Avoid asking again through a second tool. Approval of a draft grants no permission to send, publish, spend or use an account. Check the exact operation, destination, amount and revision before acting. Leave forbidden actions undone.
 
 ## A rule that you propose
 

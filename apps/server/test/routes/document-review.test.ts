@@ -1,3 +1,4 @@
+import { requestedInteraction } from "../support/decisions";
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { documentReviewSubmissions, documentRevisions, requestThreadAttempts, requestThreads, taskInteractions } from "@hindsightai/db";
@@ -12,8 +13,10 @@ afterAll(() => ctx.close());
 async function requested() {
   const company = await createCompany(ctx);
   const agent = await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" });
-  const task = await createTask(ctx, company.id, { title: "Review draft", assignee: { kind: "agent", id: agent.id } });
-  const doc = await ctx.services.documents.create(company.id, { ownerKind: "task", ownerId: task.id, key: "draft", title: "Draft", body: "A claim." }, { kind: "agent", id: agent.id });
+  const task = await createTask(ctx, company.id, { title: "Review draft", requireAcceptance: true, assignee: { kind: "agent", id: agent.id } });
+  const writing = await startRun(ctx, company.id, agent.id, task.id);
+  const doc = await ctx.services.documents.create(company.id, { ownerKind: "task", ownerId: task.id, key: "draft", title: "Draft", body: "A claim." }, { kind: "agent", id: agent.id, runId: writing.id });
+  await finishRun(ctx, writing.id);
   const [revision] = await ctx.db.select().from(documentRevisions).where(eq(documentRevisions.documentId, doc.id));
   const id = randomUUID();
   const revisionId = revision!.id;
@@ -99,7 +102,8 @@ it("hands the assigned agent the reviewer's text and keeps the response open for
   expect(submit.status, await submit.clone().text()).toBe(200);
   const interactionId = (await submit.json()).id;
   const api = "/api/v1/agents/me/document-reviews/" + interactionId;
-  const key = boundAgent(agent.apiKey.token, (await startRun(ctx, company.id, agent.id, task.id)).id);
+  const reviewing = await startRun(ctx, company.id, agent.id, task.id);
+  const key = boundAgent(agent.apiKey.token, reviewing.id);
   const review = await ctx.request("GET", api, undefined, key);
   expect(review.status, await review.clone().text()).toBe(200);
   const { reviewerRevisionId, annotations, body } = await review.json();
@@ -109,14 +113,14 @@ it("hands the assigned agent the reviewer's text and keeps the response open for
     annotationId, body: "Added a source and kept the qualifier.", responseKind: "addressed", responseRevisionId: revision,
   }, key);
   expect((await reply(reviewerRevisionId)).status).toBe(400);
-  await ctx.services.documents.revise(company.id, doc.id, { body: input.body + " Source supplied." }, { kind: "agent", id: agent.id });
+  await ctx.services.documents.revise(company.id, doc.id, { body: input.body + " Source supplied.", baseRevisionId: reviewerRevisionId }, { kind: "agent", id: agent.id, runId: reviewing.id });
   const revision = (await ctx.services.documents.get(company.id, doc.id)).currentRevisionId!;
   expect((await reply(revision)).status).toBe(201);
   expect(await ctx.services.annotations.list(company.id, doc.id)).toMatchObject([{ resolvedAt: null,
     comments: [ { body: "Keep this qualifier." }, { responseKind: "addressed", responseRevisionId: revision, author: { kind: "agent", id: agent.id } } ] }]);
   const returned = await ctx.services.interactions.requestFromAgent(company.id, agent.id, task.id, null, {
-    title: "Review draft", effect: { kind: "complete_task", taskId: task.id },
-  }, { command: { kind: "review", summary: "Source supplied." } });
+    title: "Review draft",
+  }, { command: { kind: "review", summary: "Source supplied." } }).then(requestedInteraction);
   const nextPath = `/api/v1/companies/${company.id}/interactions/${returned.id}/document-review`;
   const { target } = await (await ctx.request("GET", nextPath)).json();
   expect(target).toMatchObject({ previousBody: input.body, previousReviewerRevisionId: reviewerRevisionId, priorAnnotationIds: [annotationId] });
@@ -132,8 +136,8 @@ it("hands the assigned agent the reviewer's text and keeps the response open for
 it("records a text-only change request as a document review and replays it once", async () => {
   const { company, agent, doc, task } = await requested();
   const review = await ctx.services.interactions.requestFromAgent(company.id, agent.id, task.id, null, {
-    title: "Check the claim", subject: { kind: "document", documentId: doc.id, title: doc.title, body: "A claim.", previousBody: null },
-  }, { draft: { deliveryKey: randomUUID(), subject: "Claim", body: "Check the source." } });
+    title: "Check the claim", decisionScope: "direction", subject: { kind: "document", documentId: doc.id, title: doc.title, body: "A claim.", previousBody: null },
+  }, { draft: { deliveryKey: randomUUID(), subject: "Claim", body: "Check the source." } }).then(requestedInteraction);
   const path = `/api/v1/companies/${company.id}/mailbox/conversations/${review.requestThreadId}`;
   const { currentAttemptId } = await (await ctx.request("GET", path)).json();
   const input = { expectedAttemptId: currentAttemptId, intent: "request_changes", deliveryKey: randomUUID(), body: "Add the research citation." };
@@ -155,11 +159,11 @@ it.each([
   expect(install.status, await install.clone().text()).toBe(201);
   const { businessFunctionId, agentIds } = await install.json() as { businessFunctionId: string; agentIds: string[] };
   const agent = { kind: "agent" as const, id: agentIds[0]! };
-  const doc = await ctx.services.documents.create(companyId, { ownerKind: "company", ownerId: companyId, key: "proposal", title, body: "Confirm. Confirm." }, agent);
-  const task = await createTask(ctx, companyId, { businessFunctionId, title, assignee: agent, documentIds: [doc.id] });
+  const doc = await ctx.services.documents.create(companyId, { ownerKind: "company", ownerId: companyId, key: "proposal", title, body: "Confirm. Confirm." }, { ...agent, runId: (await startRun(ctx, companyId, agent.id, null)).id });
+  const task = await createTask(ctx, companyId, { businessFunctionId, title, requireAcceptance: true, assignee: agent, documentIds: [doc.id] });
   const request = await ctx.services.interactions.requestFromAgent(companyId, agent.id, task.id, null, {
-    title, effect: { kind: "complete_task", taskId: task.id },
-  }, { command: { kind: "review", summary: title } });
+    title,
+  }, { command: { kind: "review", summary: title } }).then(requestedInteraction);
   const path = `/api/v1/companies/${companyId}/interactions/${request.id}/document-review`;
   const { target } = await (await ctx.request("GET", path)).json() as { target: { attemptId: string; revisionId: string; body: string } };
   expect(target.attemptId).toBeTruthy();
@@ -171,15 +175,15 @@ it.each([
   expect(await ctx.db.select().from(documentRevisions).where(eq(documentRevisions.documentId, doc.id))).toHaveLength(1);
   expect(await ctx.services.annotations.list(companyId, doc.id)).toMatchObject([{ revisionNumber: 1, anchor: { start: 9 }, resolvedAt: null }]);
   const [thread] = await ctx.services.annotations.list(companyId, doc.id);
-  await ctx.services.documents.revise(companyId, doc.id, { body: "Confirm. Confirm the source." }, agent);
+  await ctx.services.documents.revise(companyId, doc.id, { body: "Confirm. Confirm the source.", baseRevisionId: doc.currentRevision.id }, { ...agent, runId: (await startRun(ctx, companyId, agent.id, task.id)).id });
   const [turn] = await ctx.db.select({ threadId: requestThreads.id, handoff: requestThreads.handoff }).from(requestThreads)
     .innerJoin(requestThreadAttempts, eq(requestThreadAttempts.threadId, requestThreads.id)).where(eq(requestThreadAttempts.id, target.attemptId));
   expect(turn?.handoff).toMatchObject({ intent: "request_changes", attemptId: target.attemptId });
   const returned = await ctx.services.interactions.requestFromAgent(companyId, agent.id, task.id, null, {
-    title, effect: { kind: "complete_task", taskId: task.id },
+    title,
   }, { command: { kind: "review", summary: "Added source." }, draft: { threadId: turn!.threadId, deliveryKey: randomUUID(),
     expectedAttemptId: target.attemptId, expectedOwnerMessageId: turn!.handoff!.ownerMessageId, subject: title, body: "Added source.",
-    revisionId: (await ctx.services.documents.get(companyId, doc.id)).currentRevisionId! } });
+    revisionId: (await ctx.services.documents.get(companyId, doc.id)).currentRevisionId! } }).then(requestedInteraction);
   const nextPath = `/api/v1/companies/${companyId}/interactions/${returned.id}/document-review`;
   const { target: next } = await (await ctx.request("GET", nextPath)).json();
   expect(next).toMatchObject({ previousBody: target.body, previousReviewerRevisionId: target.revisionId, priorAnnotationIds: [thread!.id] });
@@ -201,10 +205,10 @@ it("requires review permission to open or submit an editable target", async () =
 
 it("pins a script approval separately from completion or approval of the rendered work", async () => {
   const { company, task, doc, agent } = await requested();
-  const script = await ctx.services.documents.create(company.id, { ownerKind: "task", ownerId: task.id, key: "script", title: "Script", body: "Opening." }, { kind: "agent", id: agent.id });
+  const script = await ctx.services.documents.create(company.id, { ownerKind: "task", ownerId: task.id, key: "script", title: "Script", body: "Opening." }, { kind: "agent", id: agent.id, runId: (await startRun(ctx, company.id, agent.id, task.id)).id });
   const approval = await ctx.services.interactions.requestFromAgent(company.id, agent.id, task.id, null, {
-    title: "Review the script", subject: { kind: "document", documentId: script.id, title: script.title, body: "Opening.", previousBody: null },
-  }, { draft: { deliveryKey: randomUUID(), subject: "Script approval", body: "Please review the script." } });
+    title: "Review the script", decisionScope: "direction", subject: { kind: "document", documentId: script.id, title: script.title, body: "Opening.", previousBody: null },
+  }, { draft: { deliveryKey: randomUUID(), subject: "Script approval", body: "Please review the script." } }).then(requestedInteraction);
   const path = `/api/v1/companies/${company.id}/interactions/${approval.id}/document-review`;
   const { target } = await (await ctx.request("GET", path)).json();
   expect(target).toMatchObject({ documentId: script.id, body: "Opening." });

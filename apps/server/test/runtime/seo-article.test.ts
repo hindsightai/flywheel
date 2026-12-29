@@ -6,7 +6,7 @@ import { findSolution, type ScheduleResult } from "@hindsightai/shared";
 import { generateAgentKey } from "../../src/auth/agent-keys";
 import type { PromptInput } from "../../src/runtime/prompt";
 import { boundAgent, createCompany, finishRun, startRun } from "../support/fixtures";
-import { createTestContext, type TestContext } from "../support/harness";
+import { createLegacyWorkflowContext, type TestContext } from "../support/harness";
 import { openThePlan } from "../support/open-the-plan";
 import { allowed } from "./prompt/allowed-text";
 import { outsideFences } from "./prompt/base";
@@ -24,7 +24,8 @@ vi.mock(import("../../src/runtime/prompt"), async (original) => {
 let ctx: TestContext;
 let companyId: string;
 beforeAll(async () => {
-  ctx = await createTestContext({}, { runtime: "manual" });
+  // Legacy fixture for catalog role and stage skills provisioned on install.
+  ctx = await createLegacyWorkflowContext({}, { runtime: "manual" });
 });
 beforeEach(async () => {
   await ctx.reset();
@@ -73,7 +74,7 @@ describe("1 article of the SEO entry, from the schedule to out", () => {
     const draft = await ctx.services.documents.create(companyId, {
       ownerKind: "work_product", ownerId: (await article()).id, key: "deliverable", title: item.title,
       body: "Vector database pricing depends on storage, queries, and indexing.",
-    }, { kind: "agent", id: writer });
+    }, { kind: "user", id: ctx.operator.id });
     expect(await article()).toMatchObject({ title: "Vector database pricing", stageId: stageId("brief"), fields: { "search-term": "vector database pricing" } });
     expect((await tasksOfArticle()).map((task) => [task.id, task.status, task.assigneeId, task.createdByKind, task.createdById])).toEqual([[first!.id, "scheduled", researcher, "agent", editor]]);
 
@@ -96,21 +97,35 @@ describe("1 article of the SEO entry, from the schedule to out", () => {
       await ctx.runtime.tick();
       await ctx.runtime.drain();
     }
-    expect((await article()).sentOutAt).not.toBeNull();
-    expect((await article()).stageId).toBe(stageId("published"));
+    // Marking a task done is insufficient. Only the publisher's observation closes it.
+    const pending = await article();
+    expect(pending.sentOutAt).toBeNull();
+    expect(pending.stageId).toBe(stageId("published"));
+    const reporting = await startRun(ctx, companyId, editor, waiting[0]!.id);
+    const externalReference = "https://example.org/pricing";
+    const evidence = { evidenceType: "publication-confirmation", revisionId: draft.currentRevision.id,
+      values: { revisionId: draft.currentRevision.id, status: "published", externalReference },
+      observedAt: new Date().toISOString(), observedUrl: externalReference, idempotencyKey: newId() };
+    const report = (input: unknown) => ctx.request("POST", `/api/v1/agents/me/work-products/${pending.id}/evidence`, input, boundAgent(generated.token, reporting.id));
+    expect((await report(evidence)).status).toBe(409);
+    await ctx.services.workProducts.patch(companyId,pending.id,{fields:{url:externalReference}},
+      {kind:"agent",id:editor,runId:reporting.id});
+    expect((await report({ ...evidence, revisionId: newId() })).status).toBe(409);
+    expect((await report({ ...evidence, observedUrl: externalReference + "/wrong" })).status).toBe(409);
+    const response = await report(evidence);
+    expect(response.status, await response.clone().text()).toBe(200);
+    await finishRun(ctx, reporting.id, { status: "completed" });
     const transferred = await article();
-    expect((await ctx.services.workProducts.get(companyId, transferred.id)).outcome?.status).toBe("handed_over");
-    const pendingChecks = await ctx.db.select().from(tasks).where(eq(tasks.resultOfWorkProductId, transferred.id));
-    expect(pendingChecks).toHaveLength(0);
+    expect(transferred.sentOutAt).not.toBeNull();
+    expect((await ctx.services.workProducts.get(companyId, transferred.id)).outcome)
+      .toMatchObject({ status: "published", canConfirmPublication: false });
+    expect((await ctx.services.workProducts.list(companyId, { library: true, limit: 500 })).items.map(i => i.id)).toContain(transferred.id);
 
     // The stage moves, in order.
     const activity = await ctx.db.select().from(workProductActivity).where(eq(workProductActivity.workProductId, (await article()).id)).orderBy(asc(workProductActivity.createdAt), asc(workProductActivity.id));
     const keyOf = (id: string | null) => stages.find((stage) => stage.id === id)?.key ?? null;
-    expect(activity.map((event) => [event.kind, keyOf(event.toStageId)])).toEqual([["created", "brief"], ["moved", "outline"], ["moved", "draft"], ["moved", "review"], ["moved", "published"], ["sent_out", "published"]]);
+    expect(activity.map((event) => [event.kind, keyOf(event.toStageId)])).toEqual([["created", "brief"], ["moved", "outline"], ["moved", "draft"], ["moved", "review"], ["moved", "published"], ["fields_changed", "published"], ["sent_out", "published"]]);
 
-    await ctx.services.workProducts.confirmPublication(companyId, transferred.id, {
-      revisionId: transferred.approvedRevisionId!, publishedAt: new Date().toISOString(),
-    }, { kind: "user", id: ctx.operator.id });
     const checks = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.resultOfWorkProductId, (await article()).id)));
     expect(checks.map((task) => [task.status, task.resultOffsetHours]).sort((a, b) => Number(a[1]) - Number(b[1]))).toEqual([["scheduled", 168], ["scheduled", 336], ["scheduled", 672]]);
 

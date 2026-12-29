@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { stableStringify } from "@hindsightai/shared";
+import { authorizeLookback } from "../auth/run-authority";
 import { memoryContext } from "./work-product-memory-evidence";
 import { currentAccount, safeAccountText, accountCitations } from "./terminal-work-account";
 import { isVerifiedLegacyLookback } from "./legacy-lookback-identity";
@@ -7,11 +10,11 @@ import { feedbackCitation } from "./feedback-decisions";
 import { createPersonNotes } from "./person-notes";
 import { getViewSelectedFields, and, eq, inArray } from "drizzle-orm";
 import {
-  businessFunctions,
+
   allWorkProductLookbacks,
   legacyLookbackDocuments,
   documentRevisions,
-  tasks,
+
   workProducts,
   deliverableTypes,
   workProductLookbacks,
@@ -22,8 +25,8 @@ import {
 import { DOCUMENT_MAX_CHARS, Id, type CompleteLookbackInput, type ReflectOnLookbacksInput } from "@hindsightai/shared";
 import type { AgentPrincipal } from "../auth/current-actor";
 import { ConflictError, ForbiddenError, ValidationError } from "../errors";
-import { findCompanyById, lockCompany } from "../repos/companies";
-import { leadOfFunction } from "../repos/function-of-task";
+import { findCompanyById } from "../repos/companies";
+import { assignedLookback } from "../repos/lookback-duty";
 import type { createDocumentService } from "./documents";
 import type { TaskService } from "./tasks";
 import type { TeamBanks } from "./team-banks";
@@ -49,28 +52,6 @@ function validateStages(receipt: Receipt, stageIds: string[]) {
   if (stageIds.some((id) => !stages.has(id))) throw new ValidationError("Choose a pipeline stage listed in this review.");
 }
 
-export async function assignedLookback(tx: Executor, principal: Reviewer) {
-  const denied = () => new ForbiddenError("Only the function lead assigned to this review can act on it.");
-  if (!principal.taskId) throw denied();
-  const [row] = await tx
-    .select({ receipt: receipts, task: tasks, teamId: businessFunctions.teamId })
-    .from(receipts)
-    .innerJoin(tasks, eq(tasks.id, receipts.leadTaskId))
-    .innerJoin(businessFunctions, eq(businessFunctions.id, receipts.businessFunctionId))
-    .where(and(eq(receipts.companyId, principal.companyId), eq(tasks.companyId, principal.companyId), eq(tasks.id, principal.taskId)));
-  if (
-    !row ||
-    row.receipt.retiredReason ||
-    row.task.assigneeKind !== "agent" ||
-    row.task.assigneeId !== principal.agentId ||
-    row.teamId !== row.receipt.teamId ||
-    row.task.status === "cancelled" ||
-    (await leadOfFunction(tx, principal.companyId, row.receipt.businessFunctionId)) !== principal.agentId
-  )
-    throw denied();
-  return row.receipt;
-}
-
 export function createLookbackReports(deps: {
   db: Database;
   documents: Pick<ReturnType<typeof createDocumentService>, "upsertWithin">;
@@ -80,13 +61,16 @@ export function createLookbackReports(deps: {
   async function complete(principal: Reviewer, input: CompleteLookbackInput) {
     // Gather evidence before taking the organization lock. Recheck assignment and disposition inside the write transaction.
     const initial = await assignedLookback(deps.db, principal);
-    if (initial.disposition) return { disposition: initial.disposition, revisionId: initial.reportRevisionId };
-    const evidence = input.disposition === "finding" ? await lookbackEvidence(deps.db, initial) : null;
+    const completionDigest = createHash("sha256").update(stableStringify(input)).digest("hex");
+    const evidence = !initial.disposition && input.disposition === "finding" ? await lookbackEvidence(deps.db, initial) : null;
     return deps.db.transaction(async (tx) => {
-      await tx.select({ id: workProducts.id }).from(workProducts).where(eq(workProducts.id, initial.workProductId)).for("update");
-      await lockCompany(tx, principal.companyId);
+      const admission = await authorizeLookback(tx, principal, initial);
       const receipt = await assignedLookback(tx, principal);
-      if (receipt.disposition) return { disposition: receipt.disposition, revisionId: receipt.reportRevisionId };
+      if (receipt.disposition) {
+        if (receipt.completionDigest !== completionDigest) throw new ConflictError("Already completed with different evidence.");
+        return { disposition: receipt.disposition, revisionId: receipt.reportRevisionId };
+      }
+      if (admission === "receipt_only") throw new ConflictError("Review closed without a report.");
       let accountRevisionId = receipt.accountRevisionId;
       if (input.account) {
         const current = await currentAccount(tx, receipt.companyId, receipt.workProductId, receipt.teamId);
@@ -158,6 +142,7 @@ export function createLookbackReports(deps: {
       await tx
         .update(receipts)
         .set({
+          completionDigest,
           accountRevisionId,
           disposition: input.disposition,
           reportRevisionId: revisionId,

@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { slugify } from "@hindsightai/shared";
+import { endEveryRun } from "./live-run";
 
 // A note of the person that goes to the team lead. The person writes a comment on a task. The server opens a task
 // for the lead. The lead writes a new version of a skill and changes a stage in the run of that task, and closes the
@@ -114,9 +115,11 @@ test.describe.serial("what the team did with a note", () => {
     const run = (await runsOf()).find((item) => item.status === "running")!;
     await writeSkill(asAgent(editor, run.id), "The note asks for the link to the preview.", "Read the outline first.\n\n## Write the piece\n\nWrite the piece in short sentences.\n\n## Add the link\n\nPut the link to the preview at the top of the piece.");
     await json(request.patch(`${apiUrl}/api/v1/agents/me/stages`, { headers: asAgent(editor, run.id), data: { stageKey: "draft", description: "The piece, written against the outline, with the link to its preview at the top." } }));
-    await json(request.post(`${base()}/tasks`, { data: { title: "Add the link to the open pieces", assignee: { kind: "agent", id: writer.id }, businessFunctionId: fn.id, parentTaskId: leadTask.id } }));
-    // The lead closes its task after its run. The fake agent closes no task, so the test closes it with the words of the lead.
-    await expect.poll(async () => (await runsOf()).every((item) => item.status !== "running" && item.status !== "queued"), { timeout: 60_000 }).toBe(true);
+    const followup = await json<TaskRead>(request.post(`${base()}/tasks`, { data: { title: "Add the link to the open pieces", assignee: { kind: "agent", id: writer.id }, businessFunctionId: fn.id, parentTaskId: leadTask.id } }));
+    await json(request.patch(`${base()}/tasks/${followup.id}`, { data: { status: "done", resolution: "Added the link." } }));
+    // Returning the child can wake the editor again. Drain both fake agents
+    // before recording the resolution so no run races the fixture's close.
+    await endEveryRun(request, apiUrl, companyId, [editor.id, writer.id]);
     await json(request.patch(`${base()}/tasks/${leadTask.id}`, { data: { status: "done", resolution: CLOSING } }));
   });
 

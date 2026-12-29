@@ -1,6 +1,9 @@
+import { authorizeMutation } from "../auth/run-authority";
 import { isDeepStrictEqual } from "node:util";
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import {
+  agents,
+  pipelineStages,
   documentRevisions,
   documents,
   feedbackDecisions as bindings,
@@ -18,11 +21,11 @@ import {
   type Database,
   type Executor,
 } from "@hindsightai/db";
-import { Id, type FeedbackCitationQuery, type FeedbackDecisionReport, type RecordFeedbackDecision, type ReflectOnLookbacksInput } from "@hindsightai/shared";
+import { Id, PLAN_DOCUMENT, type FeedbackCitationQuery, type FeedbackDecisionReport, type RecordFeedbackDecision, type ReflectOnLookbacksInput } from "@hindsightai/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import { findCompanyById } from "../repos/companies";
 import { bindFeedback } from "./feedback-bindings";
-import type { PersonNotes, ReadNote } from "./person-notes";
+import { createPersonNotes, type PersonNotes, type ReadNote } from "./person-notes";
 import type { TeamBanks } from "./team-banks";
 import {
   allowedDocument,
@@ -83,9 +86,84 @@ export async function feedbackCitation(
   if (!b) return null;
   const note = await notes.readNoteWithin(tx, { companyId: b.companyId, sourceId: b.sourceId });
   const report = await latestReport(tx, b, Number(number));
-  if (!note || !report || !(await shareableNote(tx, note)) || !(await visibleReport(tx, b, report))) return null;
+  if (!note || !report || !(await shareableNote(tx, note, b)) || !(await visibleReport(tx, b, report))) return null;
   return `/api/v1/agents/me/feedback-decisions/${id}/${number}`;
 }
+/** Keep the full source and sibling decisions in the audit trail only. */
+export async function currentGuidance(tx: Executor, notes: PersonNotes, b: Binding, report: FeedbackDecisionReport) {
+  const applied = report.entries.filter(e => e.scope === "ongoing" && e.status === "applied");
+  if (!applied.length) return null;
+  const note = await notes.readNoteWithin(tx, { companyId: b.companyId, sourceId: b.sourceId });
+  if (!note || note.personId !== report.personId || !(await shareableNote(tx, note, b))) return null;
+  const replaced = await tx.execute<{ id: string }>(sql`
+    select entry->'supersedes'->>'entryId' as id
+    from ${bindings} b join ${revisions} r on r.decision_id=b.id and r.number=b.revision
+    cross join lateral jsonb_array_elements(r.content->'entries') entry
+    where b.company_id=${b.companyId} and b.team_id=${b.teamId} and b.function_id=${b.functionId}
+      and entry->>'scope'='ongoing' and entry->>'status'='applied'
+      and entry->'supersedes'->>'decisionId'=${b.id}`);
+  const entries = applied.filter(e => !replaced.some(r => r.id === e.entryId));
+  const filtered = { ...report, quote: "", entries };
+  return entries.length && await visibleReport(tx, b, filtered) ? filtered : null;
+}
+
+/** Link decisions to the actual product under review even before remote delivery. */
+export async function productDecisionRefs(tx: Executor, scope: {
+  companyId: string; teamId: string; businessFunctionId: string; workProductId: string;
+}) {
+  const rows = await tx.select({ binding: bindings, report: revisions.content }).from(bindings)
+    .innerJoin(revisions, and(eq(revisions.decisionId, bindings.id), eq(revisions.number, bindings.revision)))
+    .where(and(eq(bindings.companyId, scope.companyId), eq(bindings.teamId, scope.teamId),
+      eq(bindings.functionId, scope.businessFunctionId), sql`${revisions.content}->>'workProductId' = ${scope.workProductId}`));
+  const notes = createPersonNotes({ db: tx });
+  const refs: string[] = [];
+  for (const { binding, report } of rows) {
+    const ref = `feedback_decision:${binding.id}:${binding.revision}`;
+    if (report.entries.some(e => e.status === "applied") && await feedbackCitation(tx, notes, scope, ref)) refs.push(ref);
+  }
+  return refs;
+}
+
+/** Function document lines normally show only a title and a short edit note.
+ * Supply the verified changes to current shared methods without forwarding the conversation. */
+export async function methodChanges(tx: Executor, task: typeof tasks.$inferSelect, agentId: string, functionId: string) {
+  if (task.assigneeKind !== "agent" || task.assigneeId !== agentId || task.status === "cancelled" || task.status === "done" ||
+      (task.businessFunctionId && task.businessFunctionId !== functionId)) return [];
+  const rows = await tx.select({ binding: bindings, report: revisions.content })
+    .from(bindings)
+    .innerJoin(revisions, and(eq(revisions.decisionId, bindings.id), eq(revisions.number, bindings.revision)))
+    .innerJoin(agents, and(eq(agents.id, agentId), eq(agents.companyId, bindings.companyId), eq(agents.teamId, bindings.teamId)))
+    .where(and(eq(bindings.companyId, task.companyId), eq(bindings.functionId, functionId),
+      sql`exists (select 1 from jsonb_array_elements(${revisions.content}->'entries') e
+        where e->>'scope'='ongoing' and e->>'status'='applied' and e->>'evidence' like 'revision:%')`))
+    .orderBy(sql`${revisions.createdAt} desc`);
+  if (!rows.length) return [];
+  const ids = rows.flatMap(({report}) => report.entries.flatMap(e => e.effect.kind === "revision" ? [e.effect.id] : []));
+  const docs = await tx.select({ revision: documents.currentRevisionId }).from(documents)
+    .where(and(eq(documents.companyId, task.companyId), eq(documents.ownerKind, "pipeline"),
+      ne(documents.key, PLAN_DOCUMENT.key), isNull(documents.sourceTrust), inArray(documents.currentRevisionId, ids)));
+  const current = new Set(docs.map(d => "revision:" + d.revision));
+  // A self-directed assignment can cover several stages. Preserve their scope in the prompt.
+  const stages = task.workProductStageId ? [] : await tx.select({ id: pipelineStages.id, name: pipelineStages.name })
+    .from(pipelineStages).where(and(eq(pipelineStages.companyId, task.companyId),
+      inArray(pipelineStages.id, rows.flatMap(({report}) => report.entries.flatMap(e => e.stageIds)))));
+  const names = new Map(stages.map(stage => [stage.id, stage.name]));
+  const notes = createPersonNotes({ db: tx });
+  const changes = new Set<string>();
+  for (const { binding, report } of rows) {
+    const matches = report.entries.filter(e => current.has(e.evidence) &&
+      (!e.stageIds.length || (task.workProductStageId ? e.stageIds.includes(task.workProductStageId) : e.stageIds.some(id => names.has(id)))));
+    if (!matches.length) continue;
+    const guidance = await currentGuidance(tx, notes, binding, { ...report, entries: matches });
+    for (const entry of guidance?.entries ?? []) {
+      const labels = entry.stageIds.map(id => names.get(id)).filter(Boolean);
+      const instruction = entry.operation === "remove" ? "Removed from the method: " + entry.change : entry.change;
+      changes.add(labels.length ? labels.join(", ") + ": " + instruction : instruction);
+    }
+  }
+  return [...changes];
+}
+
 export async function appendReport(tx: Executor, b: Binding, report: FeedbackDecisionReport) {
   const number = b.revision + 1;
   report.decidedAt = new Date().toISOString();
@@ -95,12 +173,19 @@ export async function appendReport(tx: Executor, b: Binding, report: FeedbackDec
     .update(bindings)
     .set({ revision: number, nextDelivery: queued || b.delivered > 0 ? new Date() : null })
     .where(eq(bindings.id, b.id));
+  // An applied reversal changes the earlier document even though its audit revision stays immutable.
+  const previous = new Set(report.entries.flatMap(e =>
+    e.status === "applied" && e.scope === "ongoing" && e.supersedes ? [e.supersedes.decisionId] : []));
+  if (previous.size) await tx.update(bindings).set({ delivered: 0, nextDelivery: new Date() })
+    .where(and(eq(bindings.companyId, b.companyId), eq(bindings.teamId, b.teamId),
+      eq(bindings.functionId, b.functionId), inArray(bindings.id, [...previous])));
   return number;
 }
 
 export function createFeedbackDecisionStore(db: Database, notes: PersonNotes, banks: TeamBanks) {
   async function record(p: Lead, input: RecordFeedbackDecision) {
     return db.transaction(async (tx) => {
+      await authorizeMutation(tx, p, { companyId: p.companyId });
       const { task, fn, team, stageIds } = await assignment(tx, p);
       const note = await notes.readNoteWithin(tx, { companyId: p.companyId, sourceId: input.sourceId });
       if (!note || fn !== note.businessFunctionId || team !== note.teamId) throw denied();
@@ -308,7 +393,7 @@ export function createFeedbackDecisionStore(db: Database, notes: PersonNotes, ba
       .where(and(eq(bindings.id, id), eq(bindings.companyId, p.companyId), eq(bindings.teamId, team), eq(bindings.functionId, fn)));
     if (b) {
       const note = await notes.readNote({ companyId: b.companyId, sourceId: b.sourceId });
-      if (note && (b.taskId === task.id || (await shareableNote(db, note)))) {
+      if (note && (b.taskId === task.id || (await shareableNote(db, note, b)))) {
         const r = await latestReport(db, b, revision);
         if (r && (await visibleReport(db, b, r))) return r;
       }
@@ -370,10 +455,9 @@ export function createFeedbackDecisionStore(db: Database, notes: PersonNotes, ba
         .from(bindings)
         .where(and(eq(bindings.id, id), eq(bindings.companyId, p.companyId), eq(bindings.functionId, fn), eq(bindings.teamId, team)));
       if (!b?.delivered || b.revision !== b.delivered || versions.get(id) !== b.delivered) continue;
-      const note = await notes.readNote({ companyId: p.companyId, sourceId: b.sourceId });
-      if (!note || !(await shareableNote(db, note))) continue;
-      const report = await latestReport(db, b, b.delivered);
-      if (report && (await visibleReport(db, b, report)))
+      const latest = await latestReport(db, b);
+      const report = latest && await currentGuidance(db, notes, b, latest);
+      if (report)
         references.push({
           decisionId: id,
           revision: b.delivered,

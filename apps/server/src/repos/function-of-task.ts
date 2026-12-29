@@ -1,14 +1,32 @@
 import { productBaselines } from "./owner-decision-baselines";
 import { functionDefinition } from "../repos/function-definition";
-import { workTypeVersions } from "@hindsightai/db";
+import { terminalStagePredicate } from "./work-products";
+import { finalStagePolicies, workTypeVersions } from "@hindsightai/db";
 import { and, asc, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { agents, businessFunctions, deliverableTypes, documentRevisions, documents, kpis, measures, pipelineStages, pipelineTransitions, pipelines, routineRuns, routines, skills, taskInteractions, tasks, teams, users, workProductActivity, workProducts, type Executor } from "@hindsightai/db";
-import { declaredTypesOf, WORK_PRODUCT_DELIVERABLE_KEY, type DeliverableField, type MeasureUnit, type Solution, type StageReview } from "@hindsightai/shared";
+import { WORK_PRODUCT_DELIVERABLE_KEY, type DeliverableField, type MeasureUnit, type StageReview } from "@hindsightai/shared";
 import { wipCapOfFunction } from "./business-functions";
 import { counterFor } from "./facts";
 import { listActiveRules } from "./rules";
 import { stagesInFullOf, type StageInFull } from "./stage-definitions";
 import { waitingToGoOut } from "./work-product-reads";
+
+// A result is visible in the library even when completing it never sends anything outside Flywheel.
+// Check the active pipeline: an old policy on a retired stage cannot make the current result external.
+function sendsOutSql() {
+  // Keep the correlated subquery separate so Drizzle preserves table qualifiers on single-table reads.
+  const hasPolicy = sql`exists (
+    select 1 from ${finalStagePolicies}
+    join ${pipelineStages} on ${pipelineStages.id} = ${finalStagePolicies.stageId}
+    where ${finalStagePolicies.typeId} = ${deliverableTypes.id}
+      and ${finalStagePolicies.companyId} = ${deliverableTypes.companyId}
+      and ${pipelineStages.pipelineId} = ${deliverableTypes.pipelineId}
+      and ${terminalStagePredicate()}
+  )`;
+  return sql<boolean>`${deliverableTypes.isDeliverable} and (
+    ${deliverableTypes.completedBy} is distinct from 'internal_assignment' or ${hasPolicy}
+  )`;
+}
 
 export interface FunctionOfTask {
   functionId: string;
@@ -64,16 +82,8 @@ export interface FunctionDeliverable {
   fields: Array<{ name: string; required: boolean }>;
 }
 
-/** The identity field of a type: the field with the flag, else the identity field of the same type in the catalog entry. */
-export function identityFieldIn(fields: readonly DeliverableField[] | null, typeKey: string, solution: Solution | null | undefined): string | undefined {
-  const flagged = (fields ?? []).find((field) => field.identity)?.name;
-  if (flagged) return flagged;
-  for (const declared of solution ? declaredTypesOf(solution) : []) {
-    if (declared.key !== typeKey) continue;
-    const name = declared.fields.find((field) => field.identity)?.name;
-    if (name) return name;
-  }
-  return undefined;
+export function identityFieldIn(fields: readonly DeliverableField[]): string | undefined {
+  return fields.find((field) => field.identity)?.name;
 }
 
 /** The id of the business function a task works for, by the three paths of `functionOfTask`, and nothing else. */
@@ -144,16 +154,15 @@ export async function functionOfTask(db: Executor, companyId: string, taskId: st
         .orderBy(asc(businessFunctions.createdAt), asc(businessFunctions.id))
     : [];
   const types = await db
-    .select({ id: deliverableTypes.id, key: deliverableTypes.key, label: deliverableTypes.label, isDeliverable: deliverableTypes.isDeliverable, fields: deliverableTypes.fields, pipelineId: deliverableTypes.pipelineId })
+    .select({ id: deliverableTypes.id, key: deliverableTypes.key, label: deliverableTypes.label, isDeliverable: deliverableTypes.isDeliverable, sendsOut: sendsOutSql(), fields: deliverableTypes.fields, pipelineId: deliverableTypes.pipelineId })
     .from(deliverableTypes)
     .where(and(eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.businessFunctionId, functionId)))
     .orderBy(desc(deliverableTypes.isDeliverable), asc(deliverableTypes.key));
-  const solution = await functionDefinition(db, functionId, fn.solutionKey);
   const deliverables: FunctionDeliverable[] = [];
   for (const t of types) {
     // Spec 2026-11-03: only a type with stages makes work products an agent creates. A type with none is not listed.
     if (!t.pipelineId && !t.isDeliverable) continue;
-    deliverables.push({ id: t.id, key: t.key, label: t.label, sendsOut: t.isDeliverable, identityField: identityFieldIn(t.fields, t.key, solution) ?? null, fields: t.fields.map((f) => ({ name: f.name, required: f.required === true })) });
+    deliverables.push({ id: t.id, key: t.key, label: t.label, sendsOut: t.sendsOut, identityField: identityFieldIn(t.fields) ?? null, fields: t.fields.map((f) => ({ name: f.name, required: f.required === true })) });
   }
   const counts = await countsOf(db, companyId, functionId);
   const read = await db
@@ -271,7 +280,7 @@ const dayOf = (at: Date) => at.toISOString().slice(0, 10);
  */
 export async function workProductOfTask(db: Executor, companyId: string, taskId: string): Promise<WorkProductOfTask | null> {
   const [row] = await db
-    .select({ definitionVersion:workProducts.definitionVersion, definitionReason:workTypeVersions.reason, id: workProducts.id, title: workProducts.title, typeId: deliverableTypes.id, label: deliverableTypes.label, isDeliverable: deliverableTypes.isDeliverable, pipelineId: deliverableTypes.pipelineId, functionId: deliverableTypes.businessFunctionId, fields: workProducts.fields, stageId: workProducts.stageId, servedStageId: tasks.workProductStageId, out: sql<boolean>`${workProducts.sentOutAt} is not null or ${workProducts.closedAt} is not null`, resolution: tasks.resolution })
+    .select({ definitionVersion:workProducts.definitionVersion, definitionReason:workTypeVersions.reason, id: workProducts.id, title: workProducts.title, typeId: deliverableTypes.id, label: deliverableTypes.label, sendsOut: sendsOutSql(), pipelineId: deliverableTypes.pipelineId, functionId: deliverableTypes.businessFunctionId, fields: workProducts.fields, stageId: workProducts.stageId, servedStageId: tasks.workProductStageId, out: sql<boolean>`${workProducts.sentOutAt} is not null or ${workProducts.closedAt} is not null`, resolution: tasks.resolution })
     .from(tasks)
     .innerJoin(workProducts, eq(workProducts.id, tasks.workProductId))
     .innerJoin(deliverableTypes, eq(deliverableTypes.id, workProducts.typeId))
@@ -306,8 +315,12 @@ export async function workProductOfTask(db: Executor, companyId: string, taskId:
     const next = forward[0];
     if ((others?.count ?? 0) > 0) done = { kind: "waits", open: others?.count ?? 0 };
     else if (forward.length > 1) done = { kind: "choice", owner: stages[at]?.owner ?? null, options: forward.map((stage) => stage.name), stages: await inFull(forward) };
+    // An owned terminal stage has no next edge. Completing its last task still finishes the work.
+    else if (!next && row.servedStageId === row.stageId && isTerminal(at) && stages[at]?.owner) {
+      done = row.sendsOut ? { kind: "sends_out" } : { kind: "closes" };
+    }
     // A last stage with an owner is work. The server moves the work product into it, and its owner gets the written task.
-    else if (next && isTerminal(stages.indexOf(next)) && !next.owner) done = row.isDeliverable ? { kind: "sends_out" } : { kind: "closes" };
+    else if (next && isTerminal(stages.indexOf(next)) && !next.owner) done = row.sendsOut ? { kind: "sends_out" } : { kind: "closes" };
     else if (next) {
       // Part E: the open task an agent already wrote for the next stage, if any.
       const [written] = await db
@@ -363,7 +376,7 @@ export async function workProductOfTask(db: Executor, companyId: string, taskId:
     typeId: row.typeId,
     label: row.label,
     definitionVersion:row.definitionVersion,definitionReason:row.definitionReason,
-    sendsOut: row.isDeliverable,
+    sendsOut: row.sendsOut,
     fields: row.fields as Record<string, unknown>,
     stage: nameOf(row.stageId),
     taskStage: taskStage ? { ...(taskStage.review && { review: taskStage.review }), key: taskStage.key, name: taskStage.name, owner: taskStage.owner ?? null, description: taskStage.description, skill: taskStage.skill ?? null } : null,
@@ -660,7 +673,7 @@ export async function deliverableTypesOfTeam(db: Executor, companyId: string, ag
       id: deliverableTypes.id,
       key: deliverableTypes.key,
       label: deliverableTypes.label,
-      isDeliverable: deliverableTypes.isDeliverable,
+      sendsOut: sendsOutSql(),
       completedBy: deliverableTypes.completedBy,
       fields: deliverableTypes.fields,
       businessFunctionId: businessFunctions.id,
@@ -677,7 +690,7 @@ export async function deliverableTypesOfTeam(db: Executor, companyId: string, ag
     label: row.label,
     businessFunctionId: row.businessFunctionId,
     functionName: row.functionName,
-    sendsOut: row.isDeliverable,
+    sendsOut: row.sendsOut,
     completedBy: row.completedBy,
     fields: row.fields.map((f) => ({ name: f.name, required: f.required === true })),
   }));

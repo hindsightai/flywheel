@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { agentSkills, businessFunctions, pipelineStages, pipelineTransitions, skills, tasks, workProducts } from "@hindsightai/db";
 import { aWorkProduct, createBusinessFunction, createCompany, createTask, createTeam, hireAgent } from "../support/fixtures";
 import { functionOfTask } from "../../src/repos/function-of-task";
-import { createTestContext, type TestContext } from "../support/harness";
+import { createLegacyWorkflowContext, type TestContext } from "../support/harness";
 import { runSkillsDir } from "../../src/runtime/workdir";
 import { RoutineCreate } from "@hindsightai/shared";
 
@@ -20,7 +20,8 @@ const instanceDir = mkdtempSync(join(tmpdir(), "flywheel-executormemory-"));
 
 beforeAll(async () => {
   // The suite's own instance directory, so the skill files of a run never land in the home directory.
-  ctx = await createTestContext({ instanceDir }, { runtime: "manual", databaseSuffix: "executormemory" });
+  // Legacy fixture for catalog role and stage skills provisioned on install.
+  ctx = await createLegacyWorkflowContext({ instanceDir }, { runtime: "manual", databaseSuffix: "executormemory" });
 }, 120_000);
 beforeEach(async () => {
   await ctx.reset();

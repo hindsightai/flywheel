@@ -12,6 +12,8 @@ export const ORGANIZATION_EVENTS_CHANNEL = "flywheel_organization_events";
  * - `run`: a run that started or stopped. `status` is the status it moved to.
  */
 export type OrganizationNotice =
+  | { source: "revision"; id: string; companyId: string }
+  | { source: "hire"; id: string; companyId: string }
   | { source: "activity"; id: string; companyId: string }
   | { source: "work_product"; id: string; companyId: string }
   | { source: "run"; id: string; companyId: string; status: string };
@@ -30,7 +32,7 @@ export function parseNotice(payload: string): OrganizationNotice | null {
   try {
     const value = JSON.parse(payload) as Partial<OrganizationNotice>;
     if (typeof value.id !== "string" || typeof value.companyId !== "string") return null;
-    if (value.source === "activity" || value.source === "work_product") return { source: value.source, id: value.id, companyId: value.companyId };
+    if (value.source === "revision" || value.source === "hire" || value.source === "activity" || value.source === "work_product") return { source: value.source, id: value.id, companyId: value.companyId };
     if (value.source === "run" && typeof (value as { status?: unknown }).status === "string") return { source: "run", id: value.id, companyId: value.companyId, status: (value as { status: string }).status };
     return null;
   } catch {

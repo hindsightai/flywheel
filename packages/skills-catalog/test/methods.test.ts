@@ -7,6 +7,8 @@ import { allSolutionSkills, shippedSkills } from "../src/catalog";
  * skill of that entry.
  */
 const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
+  ["starting-and-ending-a-task", "Make reversible decisions within the assignment yourself."],
+  ["asking-the-person-to-answer-or-approve", "If the answer would only change a future action, wait until that action is in scope."],
   ["starting-and-ending-a-task", "Keep task-specific material on the task or work product. Use a business-function document only when you can identify a future use across assignments."],
   ["changing-how-the-team-works", "Keep task-specific material on the task or work product. Use a business-function document only when you can identify a future use across assignments."],
   ["starting-and-ending-a-task", "Link the revision you checked."],
@@ -20,6 +22,8 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["asking-the-person-to-answer-or-approve", "What the boss answered"],
   ["handing-work-to-another-agent", "`get_task_context`"],
   ["handing-work-to-another-agent", "`move_work_product`"],
+  ["writing-the-first-plan", "before any heading"],
+  ["writing-the-first-plan", "first delivery"],
   ["writing-the-first-plan", "`request_plan_approval`"],
   ["writing-the-first-plan", "`hire_agent`"],
   ["writing-the-first-plan", "Stop the work that the plan does not support"],
@@ -40,6 +44,8 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["starting-and-ending-a-task", "When the maker of the task attached a document, its line says who attached it."],
   ["handing-work-to-another-agent", "## The documents of the task"],
   ["handing-work-to-another-agent", "`documentIds`"],
+  ["handing-work-to-another-agent", "input for another agent"],
+  ["handing-work-to-another-agent", "requested output itself"],
   ["starting-and-ending-a-task", "the refusal gives the count of the places that match"],
   ["handing-work-to-another-agent", "`create_work_product`"],
   ["asking-the-person-to-connect-a-tool", "Give only a tool that you can reach"],
@@ -108,6 +114,8 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["writing-the-first-plan", "## Before you write the plan"],
   ["writing-the-first-plan", "`request_access`"],
   ["writing-the-first-plan", "Do not wait for a tool."],
+  ["writing-the-first-plan", "Wait until a delivery is ready"],
+  ["asking-the-person-to-connect-a-tool", "a step you are doing now"],
   ["writing-the-first-plan", "`list_connections`"],
   ["writing-the-first-plan", "\"handed over\""],
   ["writing-the-first-plan", "nobody is hired before the plan is accepted"],
@@ -187,4 +195,13 @@ describe("the methods that left the prompt", () => {
   it("the skill of the search terms holds no method of the Brief stage", () => {
     expect(everySkill().find((skill) => skill.slug === "choosing-search-terms-from-evidence")!.files[0]!.body).not.toContain("## Brief one article");
   });
+});
+
+it("keeps one assignment together without weakening required independent review", () => {
+  const plan = shippedSkills().find(s => s.slug === "writing-the-first-plan")!.files[0]!.body;
+  expect(plan).not.toContain("file 1 task for each subject");
+  expect(plan).not.toContain("someone other than its author must check it");
+  expect(plan).toContain("one owner and one production task");
+  expect(plan).toContain("required independent review");
+  expect(plan).toContain("documentParts");
 });

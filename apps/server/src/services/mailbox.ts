@@ -1,8 +1,10 @@
+import { deliverableTitleSql } from "../repos/work-product-reads";
 import type { ConversationList } from "@hindsightai/shared";
 import type { createRequestThreadReads, RequestThreadActor } from "../repos/request-threads";
 import type { createMailThreads } from "./mail-threads";
 import { can, isOptionalInteraction, type Capability, type MemberRole } from "@hindsightai/shared";
-import { accessRequests, runs, tasks, type Database } from "@hindsightai/db";
+import { workOutcomeSql } from "../repos/work-outcomes";
+import { accessRequests, businessFunctions, runs, tasks, teams, workProducts, type Database } from "@hindsightai/db";
 import { and, eq, sql } from "drizzle-orm";
 import { mailVisibleTo } from "../repos/mail-recipient";
 import { listTeams } from "../repos/teams";
@@ -218,17 +220,36 @@ function sourceAliases(
 
 /** Source rows remain available to render specialized controls. Counts follow the active request. */
 export function createMailboxCounts(
+  db: Database,
   mailbox: ReturnType<typeof createMailboxService>,
   requests: ReturnType<typeof createRequestThreadReads>,
 ): ReturnType<typeof createMailboxService> {
   return async (companyId, userId, role) => {
     const actor = { companyId, userId, role };
-    const [legacy, threads, sources] = await Promise.all([mailbox(companyId, userId, role), requests.list(actor), requests.sources(actor)]);
+    // A manual delivery remains an owner action after the approval thread closes.
+    // Project it here, outside request reconciliation, so no agent is woken or approval reopened.
+    const [legacy, threads, sources, publications] = await Promise.all([
+      mailbox(companyId, userId, role), requests.list(actor), requests.sources(actor),
+      role === "owner" ? db.select({
+        id: workProducts.id, title: deliverableTitleSql(), revisionId: workProducts.approvedRevisionId, businessFunctionId: workProducts.businessFunctionId,
+        teamSlug: teams.slug, sender: teams.name, since: workProducts.sentOutAt, updated: workProducts.updatedAt,
+      }).from(workProducts)
+        .innerJoin(businessFunctions, and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, workProducts.businessFunctionId)))
+        .innerJoin(teams, and(eq(teams.companyId, companyId), eq(teams.id, businessFunctions.teamId)))
+        .where(and(eq(workProducts.companyId, companyId), sql`${workProducts.approvedRevisionId} is not null`,
+          sql`${workProducts.stopReason} is null`, sql`(${workOutcomeSql()}->>'canConfirmPublication')::boolean`))
+        : [],
+    ]);
+    const rows: MailboxRow[] = [...legacy.rows, ...publications.map(item => ({
+      key: "publication:" + item.id, teamSlug: item.teamSlug, sender: item.sender, businessFunctionId: item.businessFunctionId,
+      since: (item.since ?? item.updated).toISOString(), view: "required" as const, access: null,
+      source: { kind: "publication" as const, workProductId: item.id, title: item.title, revisionId: item.revisionId! },
+    }))];
     const aliases = sourceAliases(sources, legacy.rows, threads);
     const byId = new Map(threads.map((thread) => [thread.id, thread]));
     const represented = new Set<string>();
     const actions = new Map<string, string | null>();
-    for (const row of legacy.rows) {
+    for (const row of rows) {
       const owner = byId.get(aliases[row.key] ?? "");
       if (owner) represented.add(owner.id);
       if (owner?.needsAction) actions.set(owner.privateHomeId ?? owner.id, owner.teamSlug ?? row.teamSlug ?? null);
@@ -240,7 +261,7 @@ export function createMailboxCounts(
     }
     const teamNeedsActionCounts: Record<string, number> = {};
     for (const team of actions.values()) if (team) teamNeedsActionCounts[team] = (teamNeedsActionCounts[team] ?? 0) + 1;
-    return { ...legacy, needsActionCount: actions.size, teamNeedsActionCounts };
+    return { ...legacy, rows, needsActionCount: actions.size, teamNeedsActionCounts };
   };
 }
 

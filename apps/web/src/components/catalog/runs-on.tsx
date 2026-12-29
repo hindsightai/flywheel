@@ -56,7 +56,7 @@ export function RunsOnLine({ companyId, value, onChange, roleModels = [] }: { co
   const [open, setOpen] = useState<boolean | null>(null);
   const current = harnesses.data?.items.find((item) => item.kind === value?.kind);
   const notReady = harnesses.data !== undefined && (!current || current.status !== "ready");
-  const shown = open ?? notReady;
+  const shown = open ?? (notReady || !!harnesses.error);
   const models = modelsInUse(current, value, roleModels);
   const id = "runs-on-choice";
 
@@ -69,7 +69,7 @@ export function RunsOnLine({ companyId, value, onChange, roleModels = [] }: { co
           <p className="text-base font-medium text-foreground" data-testid="runs-on-line">
             {line}
           </p>
-          {current && current.status !== "ready" ? <p className="mt-1 text-sm text-muted-foreground">{t("notReady", { harness: current.label })}</p> : null}
+          {current?.status === "needs_login" ? <p className="mt-1 text-sm text-muted-foreground">{t("notReady", { harness: current.label })}</p> : null}
         </div>
         <Button variant="outline" className="h-11 sm:h-9" aria-expanded={shown} aria-controls={id} onClick={() => setOpen(!shown)}>
           {shown ? t("done") : t("change")}

@@ -96,6 +96,12 @@ export const DEFAULT_TEAM_NAMES: Record<SolutionCategory, string> = {
 
 export const defaultTeamName = (category: SolutionCategory): string => DEFAULT_TEAM_NAMES[category];
 
+/** "New team", or "New team 2" and on: the name of a "Build your own" team before its plan names it. */
+export function isNewTeamName(name: string): boolean {
+  const base = defaultTeamName(ANY_WORK_CATEGORY);
+  return name === base || (name.startsWith(`${base} `) && /^[1-9][0-9]*$/.test(name.slice(base.length + 1)));
+}
+
 export const SolutionIdentity = z
   .object({
     /** The card title: what a person gets. The business function does not take it. */
@@ -274,17 +280,6 @@ export function measureKeyOf(report: Pick<SolutionReport, "name" | "key">, index
   return Slug.safeParse(derived).success ? derived : `measure-${index + 1}`;
 }
 
-/**
- * Which way a measure of a function gets better, from the REPORTS line it came from.
- *
- * A measure is a row the install wrote from a REPORTS line, and its key is that line's `measureKeyOf`. A measure
- * that no line of the solution declares gets better as it goes up.
- */
-export function betterOf(solution: Pick<Solution, "reports"> | null | undefined, measureKey: string): MeasureBetter {
-  const index = solution?.reports.findIndex((report, position) => measureKeyOf(report, position) === measureKey) ?? -1;
-  return index < 0 ? "higher" : solution!.reports[index]!.better;
-}
-
 // ---- RULES ----
 
 /**
@@ -357,6 +352,8 @@ export const SolutionRole = z
     canHire: z.boolean().default(false),
     /** What the role owns, in one line. */
     job: z.string().min(1).max(500),
+    /** Durable responsibility, independent of any kickoff procedure. Omitted on historical releases. */
+    responsibility: z.string().trim().min(1).max(500).optional(),
     /** Why the team needs the role, in a sentence or two. The first task of the lead lists it with the role. Empty for the lead. */
     why: z.string().trim().max(400).default(""),
     /**
@@ -723,6 +720,7 @@ export const Solution = z
      * for an entry that has none.
      */
     knowledge: Slug.nullable().default(null),
+    assignmentMedia: DeliverableMedia.optional(),
     startingWork: SolutionStartingWork,
     /** The measures the entry suggests for the north star. Null: it suggests none. No install sets a north star. */
     northStar: SolutionNorthStar.nullable().default(null),
@@ -859,6 +857,7 @@ export type SolutionSummaryList = z.infer<typeof SolutionSummaryList>;
 export const SolutionInstantiated = z
   .object({
     introductionTaskId: z.uuid().nullable().optional(),
+    assignmentIdentifier: z.string().optional(),
     teamTaskKey: TaskKey.optional(),
     teamId: z.uuid(),
     businessFunctionId: z.uuid(),
@@ -985,6 +984,11 @@ export function fillVariables(template: string, values: Record<string, string>):
   return template.replaceAll(/\{\{([a-z][a-z0-9_]*)\}\}/g, (whole, name: string) => values[name] ?? whole);
 }
 
+// Pinned catalog releases wrapped the placeholder in "the ... team" when it held a function label.
+export function fillRoleCharter(template: string, values: Record<string, string>) {
+  return fillVariables(template.replaceAll("of the {{team_name}} team", "for {{team_name}}").replaceAll("the {{team_name}} team", "{{team_name}}"), values);
+}
+
 /**
  * The name of one instance of a role. The first instance keeps the role's name; the next ones are numbered.
  *
@@ -1003,4 +1007,15 @@ export function instanceName(_role: Pick<SolutionRole, "count">, name: string, i
  */
 export function composeRoleCharter(input: { roleTitle: string; roleCharter: string; job: string }): string {
   return `# ${input.roleTitle}\n\n${input.roleCharter}\n\n## What you own\n${input.job}`;
+}
+
+export const DEFAULT_LEAD_RESPONSIBILITY = "You are accountable for the team's current objective and the quality of its work.";
+
+export function initialRoleCharter(role: SolutionRole, values: Record<string, string>, mode: "direct" | "configured") {
+  if (mode === "direct" && role.lead) return fillVariables(role.responsibility ?? DEFAULT_LEAD_RESPONSIBILITY, values);
+  return composeRoleCharter({
+    roleTitle: fillVariables(role.title, values),
+    roleCharter: fillRoleCharter(role.charter, values),
+    job: fillVariables(role.job, values),
+  });
 }

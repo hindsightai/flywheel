@@ -6,6 +6,7 @@ import { z } from "zod";
 import { hashPublicMcpSecret, mintConsentNonce } from "../auth/public-mcp-tokens";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
+import { guardedHttpDestination } from "../mcp/destination";
 import * as repo from "../repos/public-mcp";
 import { toTaskActivity } from "../repos/task-activity";
 import type { AttachmentService } from "./attachments";
@@ -72,7 +73,12 @@ function sortKeys(value: unknown): unknown {
   return value;
 }
 
-/** A delivery or a file goes to an https address, or to this machine while developing. Never to a private range by accident. */
+/**
+ * A delivery goes to an https address on the public internet. A client may not name this computer or a private
+ * network. The server would then send a POST from loopback with no proxy in between, which the API once took as the
+ * Boss. `deliverTo` checks the address again when it opens the socket, so a name that resolves to a private address
+ * fails too.
+ */
 function checkCallbackUrl(raw: string): URL {
   let url: URL;
   try {
@@ -80,10 +86,20 @@ function checkCallbackUrl(raw: string): URL {
   } catch {
     throw new ValidationError("That is not a URL");
   }
-  const local = url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]";
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) throw new ValidationError("A callback URL must be https (http is allowed for localhost only)");
   if (url.username || url.password) throw new ValidationError("A callback URL may not carry credentials");
-  return url;
+  try {
+    return guardedHttpDestination(url, undefined).url;
+  } catch {
+    throw new ValidationError("A callback URL must be https and on the public internet");
+  }
+}
+
+/** Sends one delivery. The socket opens only to a public address, and a redirect counts as a failed delivery. */
+async function deliverTo(url: string, init: { method: "POST"; headers: Record<string, string>; body: string; signal: AbortSignal }): Promise<{ status: number }> {
+  const target = guardedHttpDestination(url, undefined);
+  const response = await fetch(target.url, { ...init, dispatcher: target.dispatcher, redirect: "manual" } as RequestInit);
+  await response.body?.cancel();
+  return { status: response.status };
 }
 
 const subscriptionSecretKey = (id: string) => `PUBLIC_MCP_SUB_${id.replace(/-/g, "").toUpperCase()}`;
@@ -154,7 +170,7 @@ export const EXTRA_TOOLS: readonly PublicMcpToolDescriptor[] = Object.freeze([
 export function createPublicMcpExtras(deps: PublicMcpExtrasDeps) {
   const { db, log } = deps;
   const base = deps.publicUrl.replace(/\/+$/, "");
-  const send = deps.fetch ?? (async (url, init) => ({ status: (await fetch(url, init)).status }));
+  const send = deps.fetch ?? deliverTo;
 
   const subscriptionView = async (row: typeof publicMcpSubscriptions.$inferSelect): Promise<PublicMcpSubscription> => {
     const [grant] = await db.select({ userName: users.displayName, clientName: publicMcpClients.clientName }).from(publicMcpGrants).innerJoin(users, eq(users.id, publicMcpGrants.userId)).innerJoin(publicMcpClients, eq(publicMcpClients.id, publicMcpGrants.clientId)).where(eq(publicMcpGrants.id, row.grantId)).limit(1);

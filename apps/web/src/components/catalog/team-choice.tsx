@@ -76,13 +76,16 @@ export function TeamChoice({
       {value.kind === "new" && <div className="grid gap-1.5">
         <Label htmlFor={`${id}-name`}>{t("teamName")}</Label>
         <Input id={`${id}-name`} value={name} onChange={(event) => rename(event.target.value)} className="h-11 text-sm" />
-        <Label htmlFor={`${id}-key`}>{t("taskAbbreviation")}</Label>
+        <details>
+          <summary className="cursor-pointer py-1 text-sm text-muted-foreground">{t("taskAbbreviation")}</summary>
+          <Label className="sr-only" htmlFor={`${id}-key`}>{t("taskAbbreviation")}</Label>
         <Input id={`${id}-key`} maxLength={6} value={value.taskKey ?? ""}
           placeholder={suggestedKey(name)} aria-describedby={`${id}-key-help`}
           onChange={event => onChange({ ...value, taskKey: event.target.value.toUpperCase() || undefined })} />
         <span id={`${id}-key-help`} className="text-xs text-muted-foreground">
           {t(value.taskKey ? "chosenAbbreviationHint" : "taskAbbreviationHint", { example: `${value.taskKey || suggestedKey(name)}-1` })}
         </span>
+        </details>
       </div>}
     </div>
   );

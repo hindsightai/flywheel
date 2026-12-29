@@ -135,7 +135,6 @@ export const kinds: Record<string, PromptInput> = {
   "person-sent-it-back": with_({ wakePayload: { sentBack: { identifier: "ACME-7", note: "Add the source." } } }),
   "person-asked-for-a-change": with_({ wakePayload: { sentBack: { identifier: "ACME-7", again: "request_review", note: "Add the source." } } }),
   "choice-wake": with_({ wakePayload: { workProductChoice: { title: "Vector database pricing", workProductId: "wp-1", stage: "Brief", identifier: "ACME-6", options: [{ name: "Draft" }, { name: "Dropped" }] } } }),
-  "filed-task-closed": with_({ wakePayload: { filedTask: { identifier: "ACME-8", title: "Check the prices", status: "done" } } }),
   "carry-on": with_({ wakeReason: "continuation", wakePayload: { carryOn: true } }),
   "answered-approval": with_({ wakeReason: "approval_approved", answers: [{ kind: "approve", status: "accepted", title: "Send out the article", payload: { title: "Send out the article" }, result: { effectState: "done" }, answeredBy: "Chris", answeredAt: "2026-11-26T11:00:00.000Z" }] }),
   // 1 fixture for each kind of answer, and for each end of an approval.

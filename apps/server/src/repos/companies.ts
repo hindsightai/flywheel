@@ -1,5 +1,5 @@
 import { asc, eq, sql } from "drizzle-orm";
-import { companies, type Executor } from "@hindsightai/db";
+import { companies, taskResults, workProductRevisionSources, type Tx, type Executor } from "@hindsightai/db";
 import { CompanySettings, organizationPacingOf, type Company, type OrganizationPacingChange } from "@hindsightai/shared";
 
 export type CompanyRow = typeof companies.$inferSelect;
@@ -79,7 +79,9 @@ export async function setCompanyPauseReason(db: Executor, id: string, reason: Co
   return row ?? null;
 }
 
-export async function deleteCompany(db: Executor, id: string): Promise<boolean> {
+export async function deleteCompany(db: Tx, id: string): Promise<boolean> {
+  await db.delete(taskResults).where(eq(taskResults.companyId, id));
+  await db.delete(workProductRevisionSources).where(eq(workProductRevisionSources.companyId, id));
   const rows = await db.delete(companies).where(eq(companies.id, id)).returning({ id: companies.id });
   return rows.length > 0;
 }

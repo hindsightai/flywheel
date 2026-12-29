@@ -1,7 +1,5 @@
 import { shippedPackageReleases, shippedPackageResources } from "./package-reader";
-import { parseSkillMarkdown } from "./frontmatter";
-import type { PackageSkillSource } from "@hindsightai/shared";
-import type { CatalogSkill } from "./catalog";
+import { catalogSource as packageCatalogSkill } from "./function-skills";
 
 export function shippedPackages() {
   return [...shippedPackageReleases().values()];
@@ -18,11 +16,21 @@ export function shippedPackage(key: string) {
   return matches.sort((first, second) => second.manifest.version.localeCompare(first.manifest.version, "en", { numeric: true }))[0];
 }
 
-export function packageCatalogSkill(source: PackageSkillSource): CatalogSkill {
-  const main = source.files.find(file => file.path === "SKILL.md");
-  if (!main) throw new Error("Missing SKILL.md in " + source.sourceId);
-  return { ...source, frontmatter: parseSkillMarkdown(main.body).frontmatter };
+// Trusted catalog aliases for new assignment installs only. Pinned releases retain their original identity.
+const assignmentDefaults = new Map([
+  ["hindsight/run-a-youtube-channel", "pilot/video-production"],
+]);
+
+export function assignmentPackage(key: string) {
+  const base = shippedPackage(key);
+  const target = base && !key.includes("@") && assignmentDefaults.get(base.manifest.id);
+  if (!target) return base;
+  const release = shippedPackage(target);
+  if (!release) throw new Error("Missing assignment package " + target);
+  return release;
 }
+
+export { packageCatalogSkill };
 
 export function shippedSkillByRef(ref: string) {
   const [identity, slug] = ref.split("#skills/");

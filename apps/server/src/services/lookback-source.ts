@@ -8,7 +8,7 @@ import type { LookbackSource } from "@hindsightai/shared";
 import { and, eq, sql } from "drizzle-orm";
 import type { AgentPrincipal } from "../auth/current-actor";
 import { ConflictError, NotFoundError } from "../errors";
-import { assignedLookback } from "./lookback-reports";
+import { assignedLookback } from "../repos/lookback-duty";
 import { readFailureSequence } from "./lookback-run-evidence";
 import { readLookbackThread } from "./lookback-thread";
 import { lookbackEvidence } from "./work-product-lookbacks";

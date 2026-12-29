@@ -1,4 +1,4 @@
-import { browserSessions, businessFunctions } from "@hindsightai/db";
+import { browserSessions, businessFunctions, tasks } from "@hindsightai/db";
 import type { TaskBrowser, ToolConnection } from "@hindsightai/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -230,6 +230,8 @@ describe("the agent", () => {
     const other = (await hireAgent(ctx, companyId, { role: "engineer", name: "Other" })) as typeof agent;
     await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${other.id}/trust`, { extraClaims: ["tools:read", "tools:use"] });
     await aProfile(ctx, companyId, { key: "browsing2", name: "Browsing 2", defaultAction: "allow" }, { bindTo: other.id });
+    // Even after reassignment, the previous agent retains ownership of its session.
+    await ctx.db.update(tasks).set({ assigneeId: other.id }).where(eq(tasks.id, task.id));
     const run = await startRun(ctx, companyId, other.id, task.id);
     const otherKey = boundAgent(other.apiKey.token, run.id);
     const res = (await (await ctx.request("POST", "/api/v1/agents/me/tools/browser_use__browser_end/call", { arguments: { sessionId } }, otherKey)).json()) as { status: string; message?: string };

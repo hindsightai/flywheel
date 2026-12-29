@@ -284,3 +284,71 @@ describe("a dropped stream", () => {
     expect(toast.warning).toHaveBeenCalledTimes(1);
   });
 });
+
+it.each(["/c/acme/teams/video", "/c/acme/inbox"])("avoids a duplicate approval alert on %s", path => {
+  setPath(path);
+  const { client } = mounted();
+  const key = queryKeys.conversations(ids.company);
+  act(() => { client.setQueryData(key, { items: [] }); });
+  act(() => { client.setQueryData(key, { items: [{ kind: "request", id: ids.task2, subject: "Review copy", teamSlug: "video", needsAction: true, approvalAttemptId: ids.event1 }] }); });
+  expect(toast.info).not.toHaveBeenCalled();
+});
+
+it("opens a new decision directly from another Inbox filter", () => {
+  setPath("/c/acme/inbox");
+  window.history.replaceState(null, "", "?view=resolved");
+  try {
+    const { client } = mounted();
+    const key = queryKeys.conversations(ids.company);
+    act(() => { client.setQueryData(key, { items: [] }); });
+    act(() => { client.setQueryData(key, { items: [{ kind: "request", id: ids.task2, subject: "Review copy", teamSlug: "video", needsAction: true, approvalAttemptId: ids.event1 }] }); });
+    expect(lastAction(toast.info as jest.Mock)?.label).toBe("Review");
+    lastAction(toast.info as jest.Mock)?.onClick();
+    const { useRouter } = jest.requireMock("@/i18n/navigation") as { useRouter: () => { push: jest.Mock } };
+    expect(useRouter().push).toHaveBeenCalledWith(`/c/acme/inbox?view=required&team=video&item=${ids.task2}`);
+  } finally {
+    window.history.replaceState(null, "", "/");
+  }
+});
+
+it("keeps background starts out of Inbox while still reporting a failed run", () => {
+  setPath("/c/acme/inbox");
+  const { send } = mounted();
+  send(events.runStarted());
+  expect(toast).not.toHaveBeenCalled();
+  send(events.runEnded({ status: "failed" }));
+  expect(toast.warning).toHaveBeenCalledTimes(1);
+});
+
+it.each([["video", ""], ["other", ""], ["video", "/work"], ["other", "/work"]])("only suppresses a run start on its own team page (%s %s)", (slug, suffix) => {
+  setPath("/c/acme/teams/video" + suffix);
+  const {client,send} = mounted();
+  const event = events.runStarted();
+  if (event.type !== "run.started") throw Error("Expected a run start");
+  act(() => { client.setQueryData(queryKeys.teams(ids.company), {items:[{slug,agentIds:[event.agent.id]}]}); });
+  send(event);
+  expect(toast).toHaveBeenCalledTimes(slug === "video" ? 0 : 1);
+});
+
+it.each([
+  [ids.task2, "", 0],
+  [ids.task1, "", 1],
+  [ids.task2, "?revision=older", 1],
+] as const)("checks the actual review banner for thread %s on a work page %s", async (threadId, search, count) => {
+  setPath(`/c/acme/work/${ids.task3}`);
+  window.history.replaceState(null, "", "/" + search);
+  try {
+    const { client } = mounted();
+    const key = queryKeys.conversations(ids.company);
+    act(() => {
+      client.setQueryData(key, { items: [] });
+      client.setQueryData(queryKeys.workProduct(ids.company, ids.task3), { pendingDocumentReview: { threadId } });
+    });
+    await act(async () => {
+      client.setQueryData(key, { items: [{ kind: "request", id: ids.task2, subject: "Review copy", teamSlug: "video", needsAction: true, approvalAttemptId: ids.event1 }] });
+    });
+    expect(toast.info).toHaveBeenCalledTimes(count);
+  } finally {
+    window.history.replaceState(null, "", "/");
+  }
+});

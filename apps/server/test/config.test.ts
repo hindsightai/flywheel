@@ -9,8 +9,13 @@ describe("loadConfig", () => {
   it("applies defaults", () => {
     const c = loadConfig(valid);
     expect(c.serverPort).toBe(4800);
+    expect(c.singleOwner).toBe(true);
     expect(c.hindsightUrl).toBe("http://localhost:8888");
     expect(c.hindsightApiKey).toBeUndefined();
+  });
+
+  it("allows plan-first onboarding for new teams", () => {
+    expect(loadConfig({ ...valid, FLYWHEEL_SINGLE_OWNER: "0" }).singleOwner).toBe(false);
   });
 
   it("reads the version from FLYWHEEL_VERSION, and names it development when FLYWHEEL_VERSION is unset or empty", () => {

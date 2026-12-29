@@ -32,7 +32,7 @@ async function richCompany() {
   const label = await labelRes.json();
   const launchTeam = await createTeam(ctx, companyId, { name: "Launch operations", slug: "launch-operations", taskKey: "LNCH" });
   const parent = await createTask(ctx, companyId, { teamId: launchTeam.id, title: "Plan the launch", description: "Everything before day one.", assignee: { kind: "agent", id: writer.id }, priority: 2 });
-  const child = await createTask(ctx, companyId, { title: "Write the announcement", parentTaskId: parent.id });
+  const child = await createTask(ctx, companyId, { title: "Write the announcement", parentTaskId: parent.id, returnMode: "record" });
   await ctx.request("PUT", `/api/v1/companies/${companyId}/tasks/${parent.id}/labels`, { labelIds: [label.id] });
   await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${parent.id}/comments`, { body: "Start with the audience." });
   const skill = await (await ctx.request("POST", `/api/v1/companies/${companyId}/skills`, { files: [{ path: "SKILL.md", body: "---\nname: house-style\ndescription: How we write.\n---\n\n# House style\n\nShort sentences.\n" }] })).json();
@@ -180,6 +180,7 @@ describe("import", () => {
     const child = tasks.find((t: { title: string }) => t.title === "Write the announcement");
     expect(plan.assignee).toEqual({ kind: "agent", id: wren.id });
     expect(child.parentTaskId).toBe(plan.id);
+    expect(child.returnMode).toBe("record");
     expect(plan.teamId).toBeTruthy();
     expect(child.teamId).toBe(plan.teamId);
     expect(plan.identifier).toMatch(/^LNCH-\d+$/);

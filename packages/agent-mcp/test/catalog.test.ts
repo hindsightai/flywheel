@@ -34,6 +34,8 @@ describe("tool catalog", () => {
     expect(description).toContain("The task goes on while the boss answers, and you are woken on the task with the answers.");
     expect(description).toContain("Set stopsTheTask to true when the task cannot go on without the answer. The task then waits until the boss answers.");
     expect(description).not.toMatch(/Never ask|Ask in words/);
+    expect(description).toContain("Inbox shows the prompts and options directly below draft.body");
+    expect(description).not.toContain("personal message explaining the goal");
   });
 
   // Issue #10: the tool refuses a long prompt before the call, with the server's sentence.
@@ -120,7 +122,7 @@ describe("tool catalog", () => {
   it("lists the P2 tool set with unique names, each with a declared claim set and a side-effect class", () => {
     expect(CATALOG.map((t) => t.name)).toEqual([
       "me", "inbox", "list_agents", "get_agent", "list_tasks", "get_task", "get_task_context", "list_comments", "list_documents", "get_document", "list_document_revisions", "read_document_review", "respond_to_review_comment",
-      "create_task", "update_task", "cancel_task", "create_work_product", "move_work_product", "record_review", "stop_work_product", "list_work_products", "find_similar_work", "read_similar_work", "get_work_memory_context", "write_work_memory_source", "record_work_summary", "get_feedback_context", "record_feedback_decision", "read_feedback_decision", "reflect_on_feedback_decisions", "read_lookback_source", "reflect_on_lookbacks", "complete_lookback", "reconcile_publication", "record_work_product_evidence", "manage_work_definition", "configure_work_product_evidence", "get_work_product", "update_work_product", "read_deliverable", "write_deliverable", "checkout_task", "release_task", "reply_to_message", "add_comment", "report_progress", "upsert_document", "edit_document", "change_charter", "attach_file", "read_task_file", "hand_over", "suggest_tasks", "request_task_changes", "request_review", "block_task", "set_dependencies", "schedule_wake", "reassign_task", "hire_agent", "retire_agent", "create_team", "create_function", "install_catalog_entry", "ask_user_questions", "reply_to_request", "withdraw_question", "request_approval",
+      "create_task", "update_task", "cancel_task", "create_work_product", "move_work_product", "record_review", "stop_work_product", "list_work_products", "find_similar_work", "read_similar_work", "get_work_memory_context", "write_work_memory_source", "record_work_summary", "get_feedback_context", "record_feedback_decision", "read_feedback_decision", "reflect_on_feedback_decisions", "read_lookback_source", "reflect_on_lookbacks", "complete_lookback", "reconcile_publication", "record_work_product_evidence", "manage_work_definition", "configure_work_product_evidence", "get_work_product", "update_work_product", "request_delivery_review", "record_delivery_review", "read_delivery", "set_delivery_spec", "save_work_product", "read_deliverable", "write_deliverable", "checkout_task", "release_task", "reply_to_message", "add_comment", "report_progress", "upsert_document", "edit_document", "change_charter", "attach_file", "read_task_file", "hand_over", "suggest_tasks", "request_task_changes", "request_review", "block_task", "set_dependencies", "schedule_wake", "transfer_delegation", "reassign_task", "hire_agent", "retire_agent", "create_team", "create_function", "install_catalog_entry", "ask_user_questions", "reply_to_request", "withdraw_question", "request_approval",
       "request_credential", "request_access", "list_access_requests", "recheck_access_request", "acknowledge_access_answer", "classify_access_request", "verify_access", "list_connections",
       "propose_rule",
       "write_plan",
@@ -200,8 +202,8 @@ describe("tool catalog", () => {
       return {};
     }) as Parameters<typeof upsert.call>[1];
     const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
-    await upsert.call(z.object(upsert.input).parse({ key: "competitor-list", title: "Competitor list", body: "# Competitor list", ownerKind: "pipeline", ownerId: "p1" }), api, env);
-    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/documents", body: { key: "competitor-list", title: "Competitor list", body: "# Competitor list", ownerKind: "pipeline", ownerId: "p1" } }]);
+    await upsert.call(z.object(upsert.input).parse({ baseRevisionId: null, key: "competitor-list", title: "Competitor list", body: "# Competitor list", ownerKind: "pipeline", ownerId: "p1" }), api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/documents", body: { baseRevisionId: null, key: "competitor-list", title: "Competitor list", body: "# Competitor list", ownerKind: "pipeline", ownerId: "p1" } }]);
   });
 
   it("create_task, update_task and move_work_product send the documents that the maker attaches", async () => {
@@ -314,8 +316,16 @@ describe("tool catalog", () => {
     expect(get.claims).toEqual([]);
   });
 
+  it("distinguishes the reviewer note from the authorized delivery", () => {
+    const update = CATALOG.find(t => t.name === "update_task")!;
+    expect((update.input.reviewOffer as z.ZodType).description).toContain("Flywheel states what approval authorizes");
+  });
+
   it("list_documents says that each document has its size, the day of its last change and the note of that change", () => {
     const description = CATALOG.find((t) => t.name === "list_documents")!.description;
+    expect(description).toContain("pipelineId");
+    expect(description).toContain("businessFunctionId");
+    expect(CATALOG.find(t => t.name === "update_task")!.description).toContain("workProductId and stageKey");
     for (const field of ["chars", "changedOn", "note"]) expect(description, field).toContain(field);
   });
 
@@ -345,22 +355,20 @@ describe("tool catalog", () => {
     const fn = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
     const write = CATALOG.find((t) => t.name === "write_plan")!;
     expect(write.description).toContain("Only the team lead may do this.");
-    // Part F: the plan has no fixed headings.
-    expect(write.description).toContain("Give body: the whole plan.");
-    expect(write.description).toContain("With no rule, the plan is accepted when you write it");
+    expect(write.description).toContain("Optional plans require no approval or north star");
+    expect(write.description).toContain("no permission to publish");
+    expect((write.input.body as z.ZodType).description).toContain("strategy");
+
     expect(write.description).not.toMatch(/seven headings|complete plan/);
-    expect(z.object(write.input).safeParse({ businessFunctionId: fn, body: "# Plan" }).success).toBe(false);
-    await write.call(z.object(write.input).parse({ businessFunctionId: fn, body: "# Plan", reason: "First version." }), api, env);
-    // UX fixes, Task 5: the lead may name the function in its plan. The name applies when the person accepts the plan.
-    expect(write.description).toContain("Give name");
-    expect(write.description).toContain("Give tests with the first plan");
-    expect(write.description).toContain("After the plan is accepted, change_testing changes it.");
-    expect(z.object(write.input).safeParse({ businessFunctionId: fn, body: "# Plan", reason: "x", name: "" }).success).toBe(false);
-    await write.call(z.object(write.input).parse({ businessFunctionId: fn, body: "# Plan", reason: "Named.", name: "Field sales" }), api, env);
+    expect(z.object(write.input).safeParse({ baseRevisionId: null, businessFunctionId: fn, body: "# Plan" }).success).toBe(false);
+    await write.call(z.object(write.input).parse({ baseRevisionId: null, businessFunctionId: fn, body: "# Plan", reason: "First version." }), api, env);
+    expect(write.description).toContain("Only explicit plan-first workflows support name, tests and hires");
+    expect(z.object(write.input).safeParse({ baseRevisionId: null, businessFunctionId: fn, body: "# Plan", reason: "x", name: "" }).success).toBe(false);
+    await write.call(z.object(write.input).parse({ baseRevisionId: null, businessFunctionId: fn, body: "# Plan", reason: "Named.", name: "Field sales" }), api, env);
     const ask = CATALOG.find((t) => t.name === "request_plan_approval")!;
     expect(ask.description).toContain("The rules decide whether the boss accepts the plan.");
     expect(ask.description).not.toMatch(/Ask the boss to accept/);
-    expect(ask.description).toContain("Nobody is hired before the boss accepts the plan.");
+    expect(ask.description).toContain("Optional operating plans have no approval step.");
     expect(ask.description).not.toMatch(/Write the plan first|Then hire/);
     await ask.call(z.object(ask.input).parse({ businessFunctionId: fn }), api, env);
     const hire = CATALOG.find((t) => t.name === "hire_agent")!;
@@ -368,8 +376,8 @@ describe("tool catalog", () => {
     expect(z.object(hire.input).safeParse({ role: "researcher", charter: "x".repeat(2001) }).success).toBe(false);
     await hire.call(z.object(hire.input).parse({ role: "researcher", rationale: "Parallel work.", charter: "# Researcher" }), api, env);
     expect(calls).toEqual([
-      { method: "POST", path: "/api/v1/agents/me/plan", body: { businessFunctionId: fn, body: "# Plan", reason: "First version." } },
-      { method: "POST", path: "/api/v1/agents/me/plan", body: { businessFunctionId: fn, body: "# Plan", reason: "Named.", name: "Field sales" } },
+      { method: "POST", path: "/api/v1/agents/me/plan", body: { baseRevisionId: null, businessFunctionId: fn, body: "# Plan", reason: "First version." } },
+      { method: "POST", path: "/api/v1/agents/me/plan", body: { baseRevisionId: null, businessFunctionId: fn, body: "# Plan", reason: "Named.", name: "Field sales" } },
       { method: "POST", path: "/api/v1/agents/me/plan/approval", body: { businessFunctionId: fn } },
       { method: "POST", path: "/api/v1/agents/me/hires", body: { role: "researcher", rationale: "Parallel work.", charter: "# Researcher", taskId: "t1" } },
     ]);
@@ -429,12 +437,16 @@ describe("tool catalog", () => {
     }) as Parameters<typeof read.call>[1];
     expect(read.sideEffect).toBe("read");
     expect(propose.sideEffect).toBe("write");
+    expect(propose.description).toContain("The first key represents the closest available measure of the requested outcome");
+    expect(propose.description).toContain("The team trend uses that first measure");
     expect(propose.description).toContain("The rules decide whether the boss approves first.");
     expect(propose.description).not.toContain("Only the team lead");
-    // The description is the one from before 2026-11-30.
-    expect(propose.description).toContain("Give the statement: the north star in one line. Give the body: the fuller text in a few lines, or null.");
-    expect(propose.description).toContain("Give the reason in 3 sentences at most.");
-    for (const words of ["one short sentence", "with no labels", "opens the body to read why"]) expect(propose.description).not.toContain(words);
+    expect(propose.description).toContain("one sentence naming who benefits and what improves");
+    expect(propose.description).toContain("The body defaults to null");
+    expect(propose.description).toContain("The Inbox lists the measures separately");
+    expect(propose.description).toContain("Research, assumptions and operating details belong in the plan");
+    expect(propose.description).toContain("If the outcome cannot be measured yet, state that limit in the body");
+    expect(propose.description).not.toContain("the full picture");
     expect(describeToolCall("read_north_star").known).toBe(true);
     expect(describeToolCall("propose_north_star_change").known).toBe(true);
     const env = { apiUrl: "http://flywheel.test", apiKey: "flywheel_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof read.call>[2];
@@ -647,7 +659,8 @@ describe("tool catalog", () => {
     const tool = CATALOG.find((t) => t.name === "suggest_connection")!;
     expect(tool.sideEffect).toBe("write");
     expect(tool.claims).toEqual([]);
-    expect(tool.description).toBe("Tell the boss that a tool would make this work better. The suggestion blocks no task.");
+    expect(tool.description).toContain("a step the team has tried");
+    expect(tool.description).toContain("The suggestion blocks no task.");
     const fn = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
     expect(z.object(tool.input).safeParse({ businessFunctionId: fn, slotKey: "keyword-data", why: "", cost: "x" }).success).toBe(false);
     const calls: { method: string; path: string; body: unknown }[] = [];
@@ -996,6 +1009,8 @@ describe("work products and their tasks", () => {
     const { calls, api } = record();
     const read = tool("read_deliverable");
     const write = tool("write_deliverable");
+    expect(write.description).toContain("requested output itself");
+    expect(write.description).toContain("upsert_document");
     await read.call(z.object(read.input).parse({}), api, env);
     await read.call(z.object(read.input).parse({ workProductId: "wp1", revision: 2 }), api, env);
     const operationId = crypto.randomUUID();
@@ -1019,7 +1034,40 @@ describe("work products and their tasks", () => {
     expect(update.description).toContain("The identity field does not change.");
   });
 
+  it("uses a separate, claimed command for all outstanding returns", async () => {
+    const { calls, api } = record();
+    const move = tool("transfer_delegation");
+    expect(move.claims).toEqual(["delegation:tasks:assign"]);
+    const successorTaskId = "12345678-1234-4234-8234-123456789010";
+    const body = { expectedParentTaskId: "12345678-1234-4234-8234-123456789011",
+      childTaskIds: ["12345678-1234-4234-8234-123456789012"], reason: "Reconcile the inventory." };
+    const args = z.object(move.input);
+    expect(args.safeParse({ successorTaskId, ...body, childTaskIds: [] }).success).toBe(false);
+    await move.call(args.parse({ successorTaskId, ...body }), api, env);
+    expect(calls).toEqual([{ method: "POST", path: `/api/v1/agents/me/tasks/${successorTaskId}/transfer-delegation`, body }]);
+  });
+
+  it("distinguishes default parent, explicit top-level work and a real parent ID", () => {
+    const body = z.object(tool("create_task").input);
+    const title = "Review the discrepancy";
+    expect(body.parse({ title }).parentTaskId).toBeUndefined();
+    expect(body.parse({ title, parentTaskId: null }).parentTaskId).toBeNull();
+    expect(body.safeParse({ title, parentTaskId: "not-an-id" }).success).toBe(false);
+    expect(body.safeParse({ title, parentTaskId: "12345678-1234-4234-8234-123456789012" }).success).toBe(true);
+  });
+
   /** Part 4: work nobody asked for names the number it moves. */
+  it("forwards the reason for independent work without inventing a parent", async () => {
+    const { calls, api } = record();
+    const create = tool("create_task");
+    const schema = z.object(create.input);
+    const intent = { title: "Archive", returnMode: "record", independenceReason: "Unrelated to pricing" };
+    await create.call(schema.parse(intent), api, env);
+    expect(calls[0]?.body).toMatchObject(intent);
+    expect(calls[0]?.body).not.toHaveProperty("parentTaskId");
+    expect(schema.safeParse({ ...intent, independenceReason: " " }).success).toBe(false);
+  });
+
   it("create_task sends moves, and says top-level work nobody asked for needs it", async () => {
     const { calls, api } = record();
     const create = tool("create_task");
@@ -1045,18 +1093,20 @@ describe("work products and their tasks", () => {
   });
 
   /** The battlecards run on 2026-10-31: the Writer asked with request_approval, then resolved, and the person approved each card twice. */
-  it("says that a deliverable goes out by the done on the task of its last step", () => {
-    expect(tool("request_approval").description).toContain("A deliverable goes out by the done on the task of its last step.");
+  it("keeps release authorization separate from content approval", () => {
+    expect(tool("request_approval").description).toContain("Approval of material never authorizes a separate release.");
   });
 
   /** Task 3.15: a person acts by approving or answering. Each tool says which, and where the person sees it. */
-  it("says request_review and request_approval ask the boss to approve, and a change asked wakes the agent", () => {
+  it("distinguishes internal review from human requests in both tools", () => {
     for (const name of ["request_review", "request_approval"]) {
       const description = tool(name).description;
       expect(description, name).toContain("inbox");
+      expect(description, name).toContain("internal_review");
+      expect(description, name).toContain("continue");
       expect(description, name).toContain("If the boss asks for a change, you are woken with the note.");
     }
-    expect(tool("request_review").description).toContain("The yes of the boss marks the task done.");
+    expect(tool("request_review").description).not.toContain("The yes of the boss marks the task done.");
   });
 
   /** Task 3.16: agents may hire unless a rule forbids it. */
@@ -1173,16 +1223,9 @@ describe("update_task", () => {
     await expect(update.call(z.object(update.input).parse({ status: "done", resolution: "The card is ready." }), failing(held), env)).rejects.toThrow("Send out the battlecard waits for the boss.");
   });
 
-  /** Spec 2026-11-03: the wait on an outside party moved from move_task to update_task. An empty text ends it. */
-  it("sends who outside holds the work, and an empty text ends the wait", async () => {
-    const calls: { method: string; path: string; body: unknown }[] = [];
-    const api = (async (method: string, path: string, body?: unknown) => {
-      calls.push({ method, path, body });
-      return {};
-    }) as Parameters<typeof update.call>[1];
-    await update.call(z.object(update.input).parse({ taskId: "t2", waitingOn: "The printer" }), api, env);
-    await update.call(z.object(update.input).parse({ taskId: "t2", waitingOn: "" }), api, env);
-    expect(calls.map((call) => call.body)).toEqual([{ waitingOn: "The printer" }, { waitingOn: null }]);
+  it("offers only task updates permitted to the agent for external waits", () => {
+    expect(update.input).not.toHaveProperty("waitingOn");
+    expect(update.description).not.toContain("waitingOn");
     expect(update.description).toContain("To change a work product's fields, use update_work_product.");
   });
 
@@ -1304,6 +1347,11 @@ describe("the tools a team's lead shapes its work with", () => {
     ]);
   });
 
+  it("can enable the schedule independently of the routine", async () => {
+    const [updated] = await callOf("update_routine", { routineId: "r9", scheduleEnabled: true, reason: "Weekly reports requested." });
+    expect(updated?.body).toEqual({ scheduleEnabled: true, summary: "Weekly reports requested." });
+  });
+
   it("create_routine and update_routine post documentIds when the agent gives them", async () => {
     const base = { businessFunctionId: "f1", name: "Weekly summary", instructions: "Write this week's summary.", schedule: { cron: "0 9 * * 1" }, assignTo: "a2", reason: "The boss asked for it." };
     const [created] = await callOf("create_routine", { ...base, documentIds: ["d1", "d2"] });
@@ -1346,7 +1394,8 @@ describe("the tools a team's lead shapes its work with", () => {
     ]);
     const [browser] = await callOf("declare_measure", { businessFunctionId: "f1", key: "visits", name: "Visits", unit: "count", source: "browser", origin: "https://stats.example.test", reason: "The boss reads it there." });
     expect(browser?.body).toMatchObject({ source: "browser", origin: "https://stats.example.test", from: "stats.example.test" });
-    expect(z.object(tool("declare_measure").input).safeParse({ businessFunctionId: "f1", key: "k", name: "K", source: "connector", sourceBinding: { capability: "payment", accountId: "bank-1" }, reason: "r" }).success).toBe(true);
+    expect(z.object(tool("declare_measure").input).safeParse({ businessFunctionId: "f1", key: "weekly_total", name: "Weekly total", source: "agent", reason: "r" }).success).toBe(false);
+    expect(z.object(tool("declare_measure").input).safeParse({ businessFunctionId: "f1", key: "key", name: "K", source: "connector", sourceBinding: { capability: "payment", accountId: "bank-1" }, reason: "r" }).success).toBe(true);
   });
 
   it("declare_measure sends settleDays, and declare_deliverable_type sends resultAfterHours, when the agent gives them (PRD 4.5)", async () => {
@@ -1356,7 +1405,7 @@ describe("the tools a team's lead shapes its work with", () => {
     expect(type?.body).toMatchObject({ resultAfterHours: 48 });
     expect(tool("declare_measure").description).toContain("settleDays");
     expect(tool("declare_measure").description).toContain("yes_no");
-    expect(z.object(tool("declare_measure").input).safeParse({ businessFunctionId: "f1", key: "k", name: "K", unit: "yes_no", source: "agent", reason: "r" }).success).toBe(true);
+    expect(z.object(tool("declare_measure").input).safeParse({ businessFunctionId: "f1", key: "key", name: "K", unit: "yes_no", source: "agent", reason: "r" }).success).toBe(true);
     expect(tool("record_reading").description).toContain("1 for yes or 0 for no");
     expect(tool("declare_deliverable_type").description).toContain("resultAfterHours");
     const [early] = await callOf("declare_deliverable_type", { businessFunctionId: "f1", key: "summary", label: "Summary", resultAfterHours: 168, resultReadsAtHours: [24, 72, 168], reason: "The boss wants the first numbers after one day." });
@@ -1641,4 +1690,13 @@ describe("the tools of the team setup", () => {
     expect(await callOf("list_notes_of_the_person", { businessFunctionId: null, before: null })).toEqual([{ method: "GET", path: "/api/v1/agents/me/notes", body: undefined }]);
     expect(await callOf("list_notes_of_the_person", { businessFunctionId: "f1", before: "d1" })).toEqual([{ method: "GET", path: "/api/v1/agents/me/notes?businessFunctionId=f1&before=d1", body: undefined }]);
   });
+});
+
+it("keeps assignment tools out of unmarked runs", () => {
+  expect(toolsFor({claims:[]}).map(t=>t.name)).not.toContain("save_work_product");
+  const names = toolsFor({claims:[],assignmentDelivery:true}).map(t=>t.name);
+  expect(names).toContain("save_work_product");
+  expect(names).not.toContain("write_deliverable");
+  expect(names).not.toContain("create_work_product");
+  expect(names).not.toContain("hand_over");
 });

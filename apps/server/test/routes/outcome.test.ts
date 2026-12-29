@@ -169,14 +169,27 @@ describe("POST /agents/me/north-star/changes", () => {
     expect(await active()).toMatchObject({ statement: "More sign-ups", measureKey: "sign-ups", confirmedByUserId: ctx.operator.id });
   });
 
-  it("a proposal for a function with no north star is a request to set the first one, in its title, its words and the answer to the agent", async () => {
+  it("keeps optional questions out of the initial decision but permits a real blocker", async () => {
+    await ctx.db.update(northStars).set({ status: "ended" }).where(eq(northStars.businessFunctionId, functionId));
+    await guardrail();
+    expect((await change(lead)).status).toBe(202);
+    const task = await createTask(ctx, companyId, { title: "Study readership", businessFunctionId: functionId, assignee: { kind: "agent", id: lead.id } });
+    const ask = (stopsTheTask: boolean) => ctx.services.interactions.ask(companyId, lead.id, task.id, null, {
+      kind: "questions", title: "Which audience?", payload: { blocksTask: stopsTheTask, questions: [{ id: "audience", prompt: "Which audience?", required: true, selectionMode: "single", allowOther: true, options: [{ id: "one", label: "New readers" }, { id: "two", label: "Subscribers" }] }] },
+    });
+    await expect(ask(false)).rejects.toThrow(/initial goal/i);
+    await expect(ask(true)).resolves.toMatchObject({ status: "pending" });
+  });
+
+  it.each(["Site", "New team", "New team 2"])("names the initial decision for %s using the team when the function name is temporary", async (name) => {
+    await ctx.db.update(businessFunctions).set({ name, planAcceptedAt: null }).where(eq(businessFunctions.id, functionId));
     await ctx.db.update(northStars).set({ status: "ended" }).where(eq(northStars.businessFunctionId, functionId));
     const rule = await guardrail();
     const res = await change(lead);
     expect(res.status, await res.clone().text()).toBe(202);
-    expect((await res.json()).message).toBe(`The first north star waits for the boss. The rule says: ${rule.text} You are woken when the boss decides. Do not block your task for it. Go on with your other work.`);
+    expect((await res.json()).message).toBe(`The first north star waits for the boss. The rule says: ${rule.text} You are woken when the boss decides. Do not block your task for it. This approval is the next decision. Continue independent research if useful. Leave optional questions and connection suggestions for the step that actually needs them.`);
     const [request] = await requests();
-    expect(request!.title).toBe("Set the north star: Site");
+    expect(request!.title).toBe("Review the North Star for Site");
     const payload = request!.payload as { detail: string; subject: { current: unknown } };
     expect(payload.detail).toBe(`The team proposes the first north star of Site.\n\nThe rule says: ${rule.text}`);
     // The task of the request holds the words of the request, as the task of every held request does. The page of the task shows a description that equals those words only on the card.
@@ -189,7 +202,31 @@ describe("POST /agents/me/north-star/changes", () => {
     // A second proposal after a note of the boss is still the first north star.
     expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request!.id}/request-change`, { note: "Readers come first." })).status).toBe(200);
     expect((await change(lead, { statement: "More readers who sign up", reason: "The boss put readers first." })).status).toBe(202);
-    expect((await requests()).map((row) => row.title)).toEqual(["Set the north star: Site"]);
+    expect((await requests()).map((row) => row.title)).toEqual(["Review the North Star for Site"]);
+  });
+
+  it("keeps the full North Star notice and reply owner without asking for a second explanation", async () => {
+    await guardrail();
+    const work = await createTask(ctx, companyId, { title: "Research reader engagement", businessFunctionId: functionId, assignee: { kind: "agent", id: lead.id } });
+    const run = await startRun(ctx, companyId, lead.id, work.id);
+    const { request } = await (await ctx.request("POST", "/api/v1/agents/me/north-star/changes", {
+      businessFunctionId: functionId, statement: "More sign-ups", measureKeys: ["sign-ups"], body: "Focus on returning readers.", reason: "Retain readers.",
+    }, boundAgent(lead.apiKey.token, run.id))).json();
+    const base = `/api/v1/companies/${companyId}/mailbox/conversations`;
+    const list = async () => (await ctx.request("GET", base)).json();
+    const id = (await list()).aliases[`question:${request.id}`];
+    expect((await list()).aliases[`question:${request.id}`]).toBe(id);
+    const thread = await (await ctx.request("GET", base + "/" + id)).json();
+    expect(thread).toMatchObject({ originTaskIdentifier: work.identifier, sourceTaskId: request.taskId, ownerAgentId: lead.id, needsAction: true,
+      messages: [{ body: expect.stringContaining("Focus on returning readers.") }] });
+    const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.companyId, companyId));
+    expect(wakes.filter(wake => wake.payload?.legacyRequests)).toHaveLength(0);
+    expect((await ctx.request("POST", base + "/" + id + "/act", {
+      action: "approve", attemptId: thread.currentAttemptId, deliveryKey: newId(),
+    })).status).toBe(200);
+    expect(await (await ctx.request("GET", base + "/" + id)).json()).toMatchObject({
+      originTaskIdentifier: work.identifier, currentAttemptId: null, interaction: null, actions: [],
+    });
   });
 
   it("keeps one revised proposal for the Inbox correction across tasks and after approval", async () => {
@@ -229,10 +266,16 @@ describe("POST /agents/me/north-star/changes", () => {
     expect(revised.status, await revised.clone().text()).toBe(202);
     const current = await detail();
     expect(current.needsAction).toBe(true);
+    expect(current.waitingReason).toBeFalsy();
+    expect((await list()).items.find((item: { id: string }) => item.id === threadId).waitingReason).toBeFalsy();
     expect(current.currentAttemptId).not.toBe(attemptId);
     expect(current.messages.map((m: { body: string }) => m.body).join("\n")).toContain("More sign-ups");
     expect(current.messages.at(-1).body).toContain("Reach returning subscribers");
     expect((await ctx.request("POST", url + "/act", { action: "approve", attemptId: current.currentAttemptId, deliveryKey: newId() })).status).toBe(200);
+    expect((await detail()).waitingReason).toBeFalsy();
+    const history = (await detail()).messages;
+    expect(history.find((m: { attempt?: { id: string } }) => m.attempt?.id === current.currentAttemptId).acceptedSubject?.proposed.statement).toBe("Reach returning subscribers");
+    expect(history.find((m: { attempt?: { id: string } }) => m.attempt?.id === attemptId).acceptedSubject).toBeUndefined();
     const late = await propose("Reach subscribers who return", writer.apiKey.token, feedback.id);
     expect(late.status).toBe(200);
     expect(await late.json()).toMatchObject({ held: false });

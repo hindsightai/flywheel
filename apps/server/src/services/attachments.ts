@@ -1,3 +1,5 @@
+import type { Logger } from "../log";
+import { inspectDeliverable, matchesRequiredMedia } from "./artifact-inspection";
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { mkdir, rm, stat, writeFile } from "node:fs/promises";
@@ -49,12 +51,7 @@ export const MAX_ASSET_BYTES = 25 * 1024 * 1024;
 export const MAX_DELIVERABLE_BYTES = 250 * 1024 * 1024;
 export const DELIVERABLE_CONTENT_TYPES = new Set([...ALLOWED_CONTENT_TYPES, "video/mp4", "video/webm", "video/quicktime", "audio/mpeg", "audio/mp4", "audio/wav"]);
 
-/** The deliverable kinds a file maps onto, by extension. Anything else is a `file`, which the gallery draws as its mark. */
-export const CONTENT_TYPE_BY_EXTENSION: Record<string, string> = {
-  svg: "image/svg+xml", pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp",
-  mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime", mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav",
-  txt: "text/plain", csv: "text/csv", md: "text/markdown", json: "application/json", zip: "application/zip",
-};
+export { CONTENT_TYPE_BY_EXTENSION } from "./artifact-inspection";
 
 /** `start` and `end` are both inclusive, the way a `Range` header and a `Content-Range` state them. */
 export interface ByteRange {
@@ -125,12 +122,14 @@ export type UploadInput = {
   contentType: string;
   by: Actor | null;
   /** Selects the upload ceiling and allowed content types. Defaults to attachment. */
-  as?: "attachment" | "deliverable";
+  as?: "attachment" | "deliverable" | "task-file";
+  signal?: AbortSignal;
   /** The deliverable type this file is for. Its own `maxBytes` narrows the ceiling. */
   deliverableTypeId?: string | null;
 } & (UploadBytes | UploadStream);
 
 export interface AttachmentServiceDeps {
+  log?: Logger;
   db: Database;
   /** Where the bytes go. Under the instance directory, never inside the repository. */
   dataDir: string;
@@ -226,12 +225,12 @@ export function createAttachmentService(deps: AttachmentServiceDeps) {
    * video and a PDF invoice, which is why the number is per type, but a type must not be able to raise what one
    * upload may cost the disk.
    */
-  async function ceilingFor(companyId: string, deliverable: boolean, deliverableTypeId: string | null): Promise<number> {
+  async function uploadPolicy(companyId: string, deliverable: boolean, deliverableTypeId: string | null) {
     const ceiling = deliverable ? MAX_DELIVERABLE_BYTES : MAX_ASSET_BYTES;
-    if (!deliverableTypeId) return ceiling;
+    if (!deliverableTypeId) return {maxBytes: ceiling, required: null};
     const type = await findDeliverableType(db, companyId, deliverableTypeId);
     if (!type) throw new NotFoundError("Deliverable type not found", { field: "deliverableTypeId", deliverableTypeId });
-    return type.maxBytes === null ? ceiling : Math.min(ceiling, type.maxBytes);
+    return {maxBytes: type.maxBytes === null ? ceiling : Math.min(ceiling, type.maxBytes), required: type.deliverableMedia};
   }
 
   /** Stage private bytes. The asset becomes visible only when its caller commits. */
@@ -241,23 +240,54 @@ export function createAttachmentService(deps: AttachmentServiceDeps) {
     // deliverable type is also asking for the deliverable treatment: the type is what the file is for.
     const deliverableTypeId = input.deliverableTypeId ?? null;
     const deliverable = input.as === "deliverable" || deliverableTypeId !== null;
-    const allowed = deliverable ? DELIVERABLE_CONTENT_TYPES : ALLOWED_CONTENT_TYPES;
+    const largeFile = deliverable || input.as === "task-file";
+    const allowed = largeFile ? DELIVERABLE_CONTENT_TYPES : ALLOWED_CONTENT_TYPES;
     // SVG is editable source. Store it as an opaque download so every serving path,
     // including download tickets and request threads, gets the same safe MIME type.
     const svgSource = !deliverable && input.contentType === "image/svg+xml" && input.filename?.toLowerCase().endsWith(".svg");
     const contentType = svgSource ? "application/octet-stream" : input.contentType;
-    if (!svgSource && !allowed.has(contentType)) throw new ValidationError("That kind of file cannot be uploaded here", { field: "contentType", contentType: input.contentType });
-    const maxBytes = await ceilingFor(companyId, deliverable, deliverableTypeId);
+    // HTML deliverables remain downloads. Never serve agent-authored markup as same-origin HTML.
+    const htmlDownload = largeFile && input.by?.kind === "agent" && contentType === "application/octet-stream" &&
+      /\.html?$/i.test(input.filename ?? "");
+    const {maxBytes, required} = await uploadPolicy(companyId, largeFile, deliverableTypeId);
+    if (!matchesRequiredMedia(required, contentType))
+      throw new ValidationError(`This work product requires a ${required} file.`, {field: "path", contentType});
+    if (!svgSource && !htmlDownload && !allowed.has(contentType)) throw new ValidationError("That kind of file cannot be uploaded here", { field: "contentType", contentType: input.contentType });
     const declared = "bytes" in input ? input.bytes.byteLength : input.byteSize;
     if (declared > maxBytes) throw new ValidationError("That file is too large", { field: "file", maxBytes });
     const id = newId();
     const objectKey = `${companyId}/${randomBytes(16).toString("hex")}`;
     await mkdir(join(storageRoot(writeProvider), companyId), { recursive: true });
     const discard = () => rm(join(storageRoot(writeProvider), objectKey), { force: true });
-    const stored = await putObject(objectKey, input, maxBytes).catch(async error => { await discard(); throw error; });
+    const path = join(storageRoot(writeProvider), objectKey);
+    const stage = async () => {
+      const stored = await putObject(objectKey, input, maxBytes);
+      if (stored.byteSize !== declared)
+        throw new ValidationError("The uploaded file length does not match its declared size.", { field: "file" });
+      const staged = await stat(path);
+      const unchanged = async () => {
+        const current = await stat(path).catch(() => null);
+        if (!current?.isFile() || current.size !== declared || current.ino !== staged.ino || current.ctimeMs !== staged.ctimeMs)
+          throw new ConflictError("The staged file changed before it was saved.");
+      };
+      const started = Date.now();
+      const inspection = deliverable ? await inspectDeliverable({
+        path, filename: input.filename, candidateType: contentType, signal: input.signal,
+      }).catch(error => {
+        deps.log?.warn("Deliverable inspection failed", { contentType, byteSize: declared, elapsedMs: Date.now() - started, code: error.code });
+        throw error;
+      }) : null;
+      if (inspection) {
+        await unchanged();
+        deps.log?.debug("Deliverable inspected", { contentType, byteSize: declared, elapsedMs: Date.now() - started });
+      }
+      return {stored, inspection, unchanged};
+    };
+    const {stored, inspection, unchanged} = await stage().catch(async error => { await discard(); throw error; });
     return {
       sha256: stored.sha256,
       async commit(tx: Executor) {
+        await unchanged();
         const [row] = await tx.insert(assets).values({
           id,
           companyId,
@@ -265,6 +295,7 @@ export function createAttachmentService(deps: AttachmentServiceDeps) {
           provider: writeProvider,
           contentType,
           byteSize: stored.byteSize,
+          inspection,
           sha256: stored.sha256,
           // Kept as a label only. It is never joined into a path, here or anywhere.
           originalFilename: input.filename,
@@ -280,6 +311,21 @@ export function createAttachmentService(deps: AttachmentServiceDeps) {
         if (!persisted) await discard();
       },
     };
+  }
+
+  async function attachWithin(tx: Executor, companyId: string, taskId: string, assetId: string, commentId: string | null): Promise<TaskAttachment> {
+    const [task] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId))).limit(1);
+    if (!task) throw new NotFoundError("Task not found", { taskId });
+    const [asset] = await tx.select().from(assets).where(and(eq(assets.companyId, companyId), eq(assets.id, assetId))).limit(1).for("update");
+    if (!asset || asset.requestThreadOnly) throw new NotFoundError("File not found", { assetId });
+    const id = newId();
+    try {
+      await tx.insert(taskAttachments).values({ id, companyId, taskId, assetId, commentId });
+    } catch (err) {
+      if (isUniqueViolation(err)) throw new ConflictError("That file is already attached somewhere");
+      throw err;
+    }
+    return { id, taskId, commentId, asset: toAsset(asset) };
   }
 
   return {
@@ -387,21 +433,9 @@ export function createAttachmentService(deps: AttachmentServiceDeps) {
       return { bytes: Buffer.concat(chunks), contentType, filename };
     },
 
+    attachWithin,
     async attach(companyId: string, taskId: string, assetId: string, commentId: string | null): Promise<TaskAttachment> {
-      return db.transaction(async (tx) => {
-        const [task] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId))).limit(1);
-        if (!task) throw new NotFoundError("Task not found", { taskId });
-        const [asset] = await tx.select().from(assets).where(and(eq(assets.companyId, companyId), eq(assets.id, assetId))).limit(1).for("update");
-        if (!asset || asset.requestThreadOnly) throw new NotFoundError("File not found", { assetId });
-        const id = newId();
-        try {
-          await tx.insert(taskAttachments).values({ id, companyId, taskId, assetId, commentId });
-        } catch (err) {
-          if (isUniqueViolation(err)) throw new ConflictError("That file is already attached somewhere");
-          throw err;
-        }
-        return { id, taskId, commentId, asset: toAsset(asset) };
-      });
+      return db.transaction(tx => attachWithin(tx, companyId, taskId, assetId, commentId));
     },
 
     async listAttachments(companyId: string, taskId: string): Promise<TaskAttachment[]> {

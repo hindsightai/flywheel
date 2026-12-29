@@ -1,17 +1,23 @@
+import { authorizeMutation } from "../auth/run-authority";
+import { isNewTeamName } from "@hindsightai/shared";
 import { isDeepStrictEqual } from "node:util";
 import { resolvePlanDelivery } from "./delivery-scope";
 import { functionDefinition } from "../repos/function-definition";
 import { and, desc, eq, isNotNull, lt, or, sql } from "drizzle-orm";
-import { businessFunctions, newId, taskInteractions, teams, type Database, type Executor } from "@hindsightai/db";
-import { ANY_WORK_CATEGORY, PLAN_DOCUMENT, AGENT_ROLES, defaultTeamName, PLAN_MAX_CHARS, type SolutionRole, type ApprovePayload, type BusinessFunctionPlan, type PlanAcceptedNow, type PlanApprovalCreate, type PlanHire, type PlanWrite, type PlanWritten, type RequestEffect, type TaskInteraction } from "@hindsightai/shared";
+import { businessFunctions, newId, taskInteractions, teams, type Database, type Executor, type Tx } from "@hindsightai/db";
+import { PLAN_DOCUMENT, AGENT_ROLES, PLAN_MAX_CHARS, type SolutionRole, type ApprovePayload, type BusinessFunctionPlan, type PlanAcceptedNow, type PlanApprovalCreate, type PlanHire, type PlanWrite, type PlanWritten, type RequestEffect, type TaskInteraction } from "@hindsightai/shared";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { reach } from "./milestones";
 import { activeNorthStarOf, northStarShown } from "./north-stars";
-import { findFunction } from "../repos/business-functions";
+import { findFunction, findFunctionForUpdate } from "../repos/business-functions";
 import { functionOfAgent, leadOfFunction } from "../repos/function-of-task";
 import * as documentRepo from "../repos/documents";
-import { findOpenApproveForEffect, toTaskInteraction } from "../repos/interactions";
+import { withOpenRequestAndFunction } from "./held-acts";
+import { retryOnLockConflict } from "../db/errors";
+import { findRun } from "../repos/runs";
+import { planDecisionText } from "./request-thread-notices";
+import { findOpenApproveForEffect, toTaskInteraction, type InteractionRow } from "../repos/interactions";
 import { insertActivity } from "../repos/task-activity";
 import { moveTeamSlug, teamSlugsTaken } from "../repos/teams";
 import { listHoldingRules, NO_RULES, type RuleRow } from "../repos/rules";
@@ -22,12 +28,6 @@ import type { InteractionService } from "./interactions";
 import { planTaskIdWithin } from "./getting-started";
 import { linkOf, NO_REASON_LINK, reasonColumnsOf } from "./reason-links";
 import { freeSlug, slugFor, teamSlugFor } from "./solutions";
-
-/** "New team", or "New team 2" and on: the name of a "Build your own" team before its plan names it. */
-function isNewTeamName(name: string): boolean {
-  const base = defaultTeamName(ANY_WORK_CATEGORY);
-  return name === base || (name.startsWith(`${base} `) && /^[1-9][0-9]*$/.test(name.slice(base.length + 1)));
-}
 
 /** The refusal an agent reads when it is not the lead of the function. */
 export const ONLY_THE_LEAD_WRITES_THE_PLAN = "Only the team lead writes the plan. Tell the lead what should change.";
@@ -43,9 +43,9 @@ const ACCEPTED_WITH_NO_RULE = "The plan was accepted. No rule holds it.";
 export const PLAN_ACCEPTED_NOW = "No rule holds the plan, so the plan is accepted.";
 
 /** The refusals of a plan while the function has no north star that the boss confirmed. Each one says what the lead does next. */
-export const NORTH_STAR_FIRST = "The function has no north star yet. Propose it with propose_north_star_change and wait for the boss to confirm it. Write the plan after that.";
-export const NORTH_STAR_WAITS = "The north star you proposed waits on the boss. Write the plan after the boss confirms it.";
-export const NORTH_STAR_SENT_BACK = "The boss sent the north star back with a note. Change what the note says and propose it again with propose_north_star_change. Write the plan after the boss confirms it.";
+export const NORTH_STAR_FIRST = "The function has no north star yet. Propose it with propose_north_star_change and wait for the boss to confirm it. Request approval after that.";
+export const NORTH_STAR_WAITS = "The north star you proposed waits on the boss. Request approval after the boss confirms it.";
+export const NORTH_STAR_SENT_BACK = "The boss sent the north star back with a note. Change what the note says and propose it again with propose_north_star_change. Request approval after the boss confirms it.";
 
 export const PLAN_NEEDS_TEXT = "The plan has no text. Send the whole plan in body.";
 export const WRITE_THE_PLAN_FIRST = "Write the plan before you ask.";
@@ -169,15 +169,15 @@ export async function assertMayHire(db: Executor, companyId: string, hirer: Hire
   const waiting = await db
     .select({ id: businessFunctions.id })
     .from(businessFunctions)
-    .where(and(eq(businessFunctions.companyId, companyId), scope, sql`${businessFunctions.planAcceptedAt} is null`));
+    .where(and(eq(businessFunctions.companyId, companyId), scope, eq(businessFunctions.optionalPlanning, false), sql`${businessFunctions.planAcceptedAt} is null`));
   for (const fn of waiting) {
     const rule = await planHold(db, companyId, fn.id);
     if (rule) throw new ConflictError(HIRE_BEFORE_PLAN(rule.text), { code: "plan_not_accepted", businessFunctionId: fn.id, ruleId: rule.id });
   }
 }
 
-/** The newest request to accept the function's plan, in any status. */
-async function newestRequest(db: Executor, companyId: string, businessFunctionId: string) {
+/** An accepted plan takes precedence over a newer duplicate withdrawn in the same transaction. */
+async function planRequest(db: Executor, companyId: string, businessFunctionId: string) {
   const [row] = await db
     .select()
     .from(taskInteractions)
@@ -189,7 +189,7 @@ async function newestRequest(db: Executor, companyId: string, businessFunctionId
         sql`${taskInteractions.payload}->'effect'->>'businessFunctionId' = ${businessFunctionId}`,
       ),
     )
-    .orderBy(desc(taskInteractions.createdAt), desc(taskInteractions.id))
+    .orderBy(desc(sql`${taskInteractions.status} = 'accepted'`), desc(taskInteractions.createdAt), desc(taskInteractions.id))
     .limit(1);
   return row ?? null;
 }
@@ -202,7 +202,7 @@ export interface PlanServiceDeps {
   log: Logger;
   documents: Pick<DocumentService, "get">;
   agentApi: Pick<AgentApiService, "upsertDocument">;
-  interactions: Pick<InteractionService, "requestFromAgent" | "refreshApprovalWithin">;
+  interactions: Pick<InteractionService, "governWithin">;
 }
 
 export function createPlanService(deps: PlanServiceDeps) {
@@ -229,7 +229,7 @@ export function createPlanService(deps: PlanServiceDeps) {
    * which the boss never saw.
    */
   async function decidedRevisionOf(companyId: string, businessFunctionId: string, documentId: string, currentNumber: number, ex: Executor) {
-    const request = await newestRequest(ex, companyId, businessFunctionId);
+    const request = await planRequest(ex, companyId, businessFunctionId);
     const shown = (request?.payload as { subject?: { kind?: string; revisionNumber?: number; previousRevisionNumber?: number | null } } | undefined)?.subject;
     if (!request || shown?.kind !== "plan" || shown.revisionNumber === undefined) return null;
     const decided = DECIDED.includes(request.status) && shown.revisionNumber !== currentNumber;
@@ -248,12 +248,12 @@ export function createPlanService(deps: PlanServiceDeps) {
     const deliveryScopes = await resolvePlanDelivery(ex, fn, revision.id);
     const deliveryDetail = deliveryScopes.map(scope => {
       const action = { manual_handoff: "Hand the work to the owner", upload_draft: "Upload a draft", publish: "Publish the approved revision" }[scope.operation];
-      return `${action}. Destination: ${scope.destination}. Account: ${scope.account}. ${scope.blocker ?? `Method: ${scope.method}.`}`;
+      return `${action}${scope.operation === "manual_handoff" ? "" : " (requires separate authorization)"}. Destination: ${scope.destination}. Account: ${scope.account}. ${scope.blocker ?? `Method: ${scope.method}.`}`;
     }).join("\n");
     const effect: RequestEffect = { kind: "accept_plan", deliveryScopes, businessFunctionId: fn.id, documentId: doc.id, revisionId: revision.id, ...(fn.testsAsked === null ? {} : { tests: fn.testsAsked }) };
     return {
       // The speed check of 2026-11-02, F3: the person accepts the name in the plan, so the request uses it.
-      title: `Accept the plan of ${fn.planName ?? fn.name}`,
+      title: `Review the plan for ${fn.planName ?? fn.name}`,
       detail: (rule
         ? `${previous ? `Revision ${revision.revisionNumber}. ` : ""}Nobody is hired before you accept it, because a rule holds the plan. Ask for a change to send it back to the team lead with your note.\n\nThe rule says: ${rule.text}`
         : `Revision ${revision.revisionNumber}.`) + (deliveryDetail ? "\n\n" + deliveryDetail : ""),
@@ -263,14 +263,26 @@ export function createPlanService(deps: PlanServiceDeps) {
     };
   }
 
+  // The function owns the decision. Keep its original task for delivery, even when another run revises the plan.
+  async function submitPlanDecision(tx: Tx, p: BoundAgent, taskId: string, open: InteractionRow | null, payload: ApprovePayload) {
+    const companyId = p.companyId;
+    const { interaction: request } = await deps.interactions.governWithin(tx, companyId, {
+      kind: "plan", open, taskId, actor: { kind: "agent", id: p.agentId }, runId: p.runId, payload,
+    });
+    return request;
+  }
+
   /**
    * Part C4: no rule holds the plan, so the server accepts the current revision at once. It does what a person's yes
    * does. It throws a ValidationError while the plan is not written. Null when the plan was accepted.
    */
-  async function acceptAtOnce(companyId: string, businessFunctionId: string): Promise<number | null> {
+  async function acceptAtOnce(p: BoundAgent, businessFunctionId: string): Promise<number | null> {
+    const { companyId } = p;
     return db.transaction(async (tx) => {
-      const fn = await findFunction(tx, companyId, businessFunctionId);
-      if (!fn || fn.planAcceptedAt) return null;
+      await authorizeMutation(tx, p, { companyId, functionIds: [businessFunctionId] });
+      const fn = await findFunctionForUpdate(tx, companyId, businessFunctionId);
+      if (!fn || fn.optionalPlanning || fn.planAcceptedAt) return null;
+      if (await planHold(tx, companyId, fn.id)) throw new ConflictError("Plan approval rules changed. Read the current rules before continuing.");
       const payload = await approvalPayloadOf(companyId, fn, tx);
       if (payload.effect?.kind !== "accept_plan") return null;
       await acceptWithin(tx, companyId, payload.effect);
@@ -286,8 +298,9 @@ export function createPlanService(deps: PlanServiceDeps) {
 
   /** The yes on a plan request, on the deciding transaction. The first acceptance stands. */
   async function acceptWithin(tx: Executor, companyId: string, effect: Extract<RequestEffect, { kind: "accept_plan" }>): Promise<void> {
-    const fn = await findFunction(tx, companyId, effect.businessFunctionId);
+    const fn = await findFunctionForUpdate(tx, companyId, effect.businessFunctionId);
     if (!fn) throw new Error("That business function no longer exists, so its plan was not accepted.");
+    if (fn.optionalPlanning) throw new ConflictError("This function has no plan approval step.");
     if (fn.planAcceptedAt) return;
     /*
      * UX fixes, Task 5: the function takes the name the lead gave in the plan.
@@ -300,7 +313,7 @@ export function createPlanService(deps: PlanServiceDeps) {
     const currentScopes = await resolvePlanDelivery(tx, fn, effect.revisionId);
     if (effect.deliveryScopes && !isDeepStrictEqual(effect.deliveryScopes, currentScopes))
       throw new ConflictError("The delivery destination or access changed. Refresh the plan approval before accepting it.");
-    const planDeliveryScopes = effect.deliveryScopes ?? currentScopes.filter(scope => scope.operation === "manual_handoff");
+    const planDeliveryScopes = currentScopes.filter(scope => scope.operation === "manual_handoff");
     await tx.update(businessFunctions).set({ name, planDeliveryScopes, planAcceptedAt: new Date(), planAcceptedRevisionId: effect.revisionId, ...(fn.testsAsked === null ? {} : { hasArms: fn.testsAsked }), updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, fn.id)));
     await reach(tx, log, companyId, fn.id, "plan_accepted", { revisionId: effect.revisionId });
     if (name !== fn.name) {
@@ -325,14 +338,15 @@ export function createPlanService(deps: PlanServiceDeps) {
   }
 
   return {
-    /** The plan as the screens read it: the document, whether the person accepted it, and the newest request. */
+    /** The plan as the screens read it: the document, whether the person accepted it, and the corresponding request. */
     async get(companyId: string, businessFunctionId: string): Promise<BusinessFunctionPlan> {
       const fn = await requireFunction(companyId, businessFunctionId);
       const doc = await planDocument(companyId, fn.pipelineId);
       const accepted = fn.planAcceptedRevisionId ? await documentRepo.findRevisionById(db, companyId, fn.planAcceptedRevisionId) : null;
-      const request = await newestRequest(db, companyId, businessFunctionId);
+      const request = await planRequest(db, companyId, businessFunctionId);
       return {
         businessFunctionId,
+        ...(fn.optionalPlanning && { optionalPlanning: true }),
         document: doc ? await deps.documents.get(companyId, doc.id) : null,
         acceptedAt: fn.planAcceptedAt ? fn.planAcceptedAt.toISOString() : null,
         acceptedRevisionNumber: accepted?.revisionNumber ?? null,
@@ -345,7 +359,9 @@ export function createPlanService(deps: PlanServiceDeps) {
       const fn = await requireFunction(p.companyId, input.businessFunctionId);
       if (!fn.pipelineId) throw new ConflictError("This business function has no pipeline, so it has no plan.", { businessFunctionId: fn.id });
       await assertPlanWrite(db, p.companyId, p.agentId, fn.pipelineId, input.body, input.reason);
-      await assertNorthStarConfirmed(db, p.companyId, fn.id);
+      if (fn.optionalPlanning && (input.tests !== undefined || input.hires !== undefined || input.name !== undefined)) {
+        throw new ValidationError("An operating plan records strategy only. Omit name, tests and hires.");
+      }
       // No catalog entry sets testing. The lead of every function gives its choice with the first plan.
       // After the plan is accepted, change_testing changes the setting, under the rules.
       if (fn.planAcceptedAt && input.tests !== undefined && input.tests !== fn.hasArms) throw new ConflictError(TESTING_IS_SET, { code: "testing_set", businessFunctionId: fn.id });
@@ -353,32 +369,48 @@ export function createPlanService(deps: PlanServiceDeps) {
       // PRD 4.11: a link to a hypothesis, goal or test of another organization is refused before the write.
       const reason = await reasonColumnsOf(db, p.companyId, linkOf(input));
       // The document write commits on its own, with the reason link on its revision. If the refresh below fails, the next write or the next ask repairs the card.
-      const written = await deps.agentApi.upsertDocument(p, { ownerKind: "pipeline", ownerId: fn.pipelineId, key: PLAN_DOCUMENT.key, title: PLAN_DOCUMENT.title, body: input.body, summary: input.reason.trim() }, reason === NO_REASON_LINK ? {} : { reason });
+      const written = await deps.agentApi.upsertDocument(p, { ownerKind: "pipeline", ownerId: fn.pipelineId, key: PLAN_DOCUMENT.key, title: PLAN_DOCUMENT.title, baseRevisionId: input.baseRevisionId, body: input.body, summary: input.reason.trim() }, reason === NO_REASON_LINK ? {} : { reason });
+      if (fn.optionalPlanning) return written;
       // UX fixes, Task 5: the lead's name for the function waits until the plan is accepted.
       // Teams that test, Task E3: the lead's answer waits here. The person's yes on the plan turns testing on.
       const saveTests = !fn.planAcceptedAt && input.tests !== undefined;
       // The lead's list of hires waits here too. The card that asks the boss shows it.
-      if (input.name || saveTests || hires) await db.update(businessFunctions).set({ ...(input.name ? { planName: input.name } : {}), ...(saveTests ? { testsAsked: input.tests! } : {}), ...(hires ? { planHires: hires } : {}), updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, p.companyId), eq(businessFunctions.id, fn.id)));
+      if (input.name || saveTests || hires) await db.transaction(async tx => {
+        await authorizeMutation(tx, p, { companyId: p.companyId, functionIds: [fn.id] });
+        await tx.update(businessFunctions).set({ ...(input.name ? { planName: input.name } : {}), ...(saveTests ? { testsAsked: input.tests! } : {}), ...(hires ? { planHires: hires } : {}), updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, p.companyId), eq(businessFunctions.id, fn.id)));
+      });
       const rule = fn.planAcceptedAt ? null : await planHold(db, p.companyId, fn.id);
       // Part C4: with no rule, the plan is accepted at once.
-      const acceptedNow = !fn.planAcceptedAt && !rule ? await acceptAtOnce(p.companyId, fn.id) : null;
+      const acceptedNow = !fn.planAcceptedAt && !rule ? await acceptAtOnce(p, fn.id) : null;
       if (rule) {
-        const named = { ...fn, planName: input.name ?? fn.planName, testsAsked: input.tests ?? fn.testsAsked, planHires: hires ?? fn.planHires };
-        // One transaction: the lock on the card holds until the update, so a yes cannot land between them.
-        await db.transaction(async (tx) => {
-          const open = await newestRequest(tx, p.companyId, fn.id);
-          if (open?.status !== "pending") return;
-          await deps.interactions.refreshApprovalWithin(tx, p.companyId, open.id, await approvalPayloadOf(p.companyId, named, tx, rule));
-        });
+        await retryOnLockConflict(() => withOpenRequestAndFunction(db, p, p.companyId, fn.id, "accept_plan", async (tx, current, open) => {
+          if (current.optionalPlanning || current.planAcceptedAt || open?.status !== "pending") return;
+          const active = await planHold(tx, p.companyId, current.id);
+          if (!active) throw new ConflictError("Plan approval rules changed. Read the current rules before continuing.");
+          await submitPlanDecision(tx, p, open.taskId, open, await approvalPayloadOf(p.companyId, current, tx, active));
+        }));
       }
       await reach(db, log, p.companyId, fn.id, "plan_written", { revisionNumber: written.currentRevision?.revisionNumber ?? null });
-      return acceptedNow === null ? written : { ...written, accepted: true, message: PLAN_ACCEPTED_NOW };
+      if (acceptedNow !== null) return { ...written, accepted: true, message: PLAN_ACCEPTED_NOW };
+      // Give feedback only on the first held draft. Later edits may include details the boss requested.
+      if (rule && written.currentRevision?.revisionNumber === 1) {
+        const words = Array.from(new Intl.Segmenter(undefined, { granularity: "word" }).segment(input.body))
+          .filter(segment => segment.isWordLike).length;
+        const scopes = await resolvePlanDelivery(db, fn, written.currentRevision.id);
+        const decision = planDecisionText((hires ?? fn.planHires ?? []).map(h => h.name || h.role), scopes);
+        const length = words > 90 ? `At ${words} words, use write_plan to reduce this to 60–90 words. Cut background and examples first. ` : "";
+        return {
+          ...written,
+          message: `Draft saved. ${length}Describe what the reader receives and when. Remove repeated steps. Do not promise the order of Inbox messages. Keep mandatory risks and permissions. Leave unverified findings in your notes unless they change this decision. Include a recurring schedule only for ongoing work. Inbox already adds:\n\n${decision}`,
+        };
+      }
+      return written;
     },
 
     /**
      * Task 9.3: the lead asks the person to accept the plan's current revision, on the run's task.
      *
-     * One request per task: a request the person sent back goes back to them with the new revision.
+     * One request per function. A new task can revise the same proposal.
      *
      * Part C4: the request opens only while a rule with the act `accept_plan` holds the plan. With no such rule, the
      * server accepts the plan at once and answers `PlanAcceptedNow`.
@@ -386,23 +418,34 @@ export function createPlanService(deps: PlanServiceDeps) {
     async requestApproval(p: BoundAgent, input: PlanApprovalCreate): Promise<TaskInteraction | PlanAcceptedNow> {
       const fn = await requireFunction(p.companyId, input.businessFunctionId);
       if ((await leadOfFunction(db, p.companyId, fn.id)) !== p.agentId) throw new ForbiddenError(ONLY_THE_LEAD_WRITES_THE_PLAN, { code: "forbidden" });
+      if (fn.optionalPlanning) throw new ConflictError("Operating plans need no approval. Ask for the specific decision or permission you need.");
       await assertNorthStarConfirmed(db, p.companyId, fn.id);
       // Part C4: a plan the server accepted has no request. The lead learns that it is accepted.
-      if (fn.planAcceptedAt && !(await newestRequest(db, p.companyId, fn.id))) {
+      if (fn.planAcceptedAt && !(await planRequest(db, p.companyId, fn.id))) {
         const accepted = fn.planAcceptedRevisionId ? await documentRepo.findRevisionById(db, p.companyId, fn.planAcceptedRevisionId) : null;
         return { accepted: true, revisionNumber: accepted?.revisionNumber ?? 0, message: PLAN_ACCEPTED_NOW };
       }
       if (fn.planAcceptedAt) throw new ConflictError(`The plan was accepted on ${fn.planAcceptedAt.toISOString().slice(0, 10)}. A revision needs no approval. Revise it with write_plan and give the reason.`, { code: "plan_accepted" });
       const rule = await planHold(db, p.companyId, fn.id);
       if (!rule) {
-        const revisionNumber = await acceptAtOnce(p.companyId, fn.id);
+        const revisionNumber = await acceptAtOnce(p, fn.id);
         if (revisionNumber === null) throw new ConflictError("The plan was accepted already. A revision needs no approval. Revise it with write_plan and give the reason.", { code: "plan_accepted" });
         return { accepted: true, revisionNumber, message: PLAN_ACCEPTED_NOW };
       }
       if (!p.taskId) throw new ValidationError("Ask from a run on the task that writes the plan.", { field: "taskId" });
-      const payload = await approvalPayloadOf(p.companyId, fn, db, rule);
-      const request = await deps.interactions.requestFromAgent(p.companyId, p.agentId, p.taskId, p.runId, payload);
-      log.info("the lead asked the person to accept the plan", { companyId: p.companyId, businessFunctionId: fn.id, revisionNumber: payload.subject?.kind === "plan" ? payload.subject.revisionNumber : null, requestId: request.id });
+      const taskId = p.taskId;
+      const request = await retryOnLockConflict(() => withOpenRequestAndFunction(db, p, p.companyId, fn.id, "accept_plan", async (tx, current, open) => {
+        if (current.planAcceptedAt) throw new ConflictError("The plan was already accepted.", { code: "plan_accepted" });
+        if (open?.status === "change_requested" && open.resolvedAt) {
+          const run = await findRun(tx, p.companyId, p.runId);
+          if (run?.startedAt && run.startedAt < open.resolvedAt) return toTaskInteraction(open);
+        }
+        const active = await planHold(tx, p.companyId, current.id);
+        if (current.optionalPlanning || !active) throw new ConflictError("Plan approval rules changed. Read the current rules before continuing.");
+        const payload = await approvalPayloadOf(p.companyId, current, tx, active);
+        return submitPlanDecision(tx, p, taskId, open, payload);
+      }));
+      log.info("the lead asked the person to accept the plan", { companyId: p.companyId, businessFunctionId: fn.id, requestId: request.id });
       return request;
     },
 

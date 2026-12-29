@@ -322,6 +322,7 @@ function DescriptionEntry({ task, companyId }: { task: TaskDetail; companyId: st
   const [expanded, setExpanded] = useState(false);
   // B16: a task the system wrote names the catalog entry it came from, so it never reads as the person's words.
   const author = task.createdBy?.kind === "system" && task.fromSolution ? t("fromSolution", { name: task.fromSolution.name }) : task.createdBy ? label(task.createdBy) : null;
+  const brief = task.fromSolution?.brief;
   const long = task.description.length > DESCRIPTION_FOLD;
 
   const save = (event: FormEvent) => {
@@ -372,6 +373,15 @@ function DescriptionEntry({ task, companyId }: { task: TaskDetail; companyId: st
             </Button>
           </div>
         </form>
+      ) : brief ? (
+        <>
+          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{brief}</p>
+          <button type="button" aria-expanded={expanded} onClick={() => setExpanded(v => !v)}
+            className="min-h-9 self-start text-sm font-medium text-info-text hover:underline">
+            {t("agentInstructions")}
+          </button>
+          {expanded && <Markdown slug={company.slug}>{task.description}</Markdown>}
+        </>
       ) : task.description ? (
         <>
           <div className={cn("relative", long && !expanded && "max-h-40 overflow-hidden")}>
@@ -423,18 +433,18 @@ function ElsewhereNote({ run, companyId, slug }: { run: RunElsewhere; companyId:
 
 /**
  * One run as one line: the glyph, "Worked", how long, what it cost. It opens into the full block, and only then loads
- * the run's events. Live runs are open. A run from another task carries a `note` under the line, and its block leaves
+ * the run's events. Live runs start open unless the assignment is the primary content. A run from another task carries a `note` under the line, and its block leaves
  * out this task's reason sentence, which is about this task's own runs.
  */
 function RunEntry({ run, task, companyId, slug, note }: { run: Run; task: TaskDetail; companyId: string; slug: string; note?: ReactNode }) {
   const t = useTranslations("task.run");
   const tr = useTranslations("runs.status");
   const live = isLiveStatus(run.status);
-  const [open, setOpen] = useState(live);
+  const [open, setOpen] = useState(live && !task.fromSolution?.brief);
   const elapsed = useElapsed(run.startedAt, run.status === "running");
   const duration = run.startedAt && run.finishedAt ? Math.max(0, Math.round((Date.parse(run.finishedAt) - Date.parse(run.startedAt)) / 1000)) : null;
   const durationText = duration === null ? (run.status === "running" ? elapsed : null) : duration < 60 ? `${duration}s` : `${Math.floor(duration / 60)}m ${duration % 60}s`;
-  const shown = live || open;
+  const shown = open;
   return (
     <div className="flex flex-col gap-2">
       <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={shown} className="flex h-8 items-center gap-2 self-start rounded-md px-2 text-[12px] text-muted-foreground hover:bg-accent/60 hover:text-foreground">

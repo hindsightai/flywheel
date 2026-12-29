@@ -120,7 +120,14 @@ const URL_ONLY = /^https?:\/\/\S+$/i;
  * A bare link is the last choice: it shows only when no other value differs from the title.
  */
 export function cardLine(rows: readonly { text: string }[], title: string): string | null {
-  const same = (text: string) => text.trim().toLowerCase() === title.trim().toLowerCase();
+  // Match complete names, including possessives. Numbers can describe unrelated quantities.
+  const words = (s: string) => s.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}+#]+/gu, " ").trim();
+  const name = " " + words(title) + " ";
+  const same = (text: string) => {
+    const value = words(text);
+    return text.trim().toLowerCase() === title.trim().toLowerCase() ||
+      (value.length >= 3 && /\p{L}/u.test(value) && name.includes(" " + value + " "));
+  };
   const differ = rows.filter((row) => !same(row.text));
   return (differ.find((row) => !URL_ONLY.test(row.text.trim())) ?? differ[0])?.text ?? null;
 }

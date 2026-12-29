@@ -1,7 +1,7 @@
 ---
 name: asking-the-person-to-connect-a-tool
 description: "Open this when your task needs an outside tool or account that the organization has not connected, when a tool call fails because an account is not connected, or when a command needs a key in an environment variable. Read here how to ask the boss to connect the tool, what to do while you wait, how to use a key in an environment variable, and what to do when you find a password or a key."
-version: 10
+version: 11
 tags: [doctrine, access]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -38,7 +38,7 @@ Say in your comment what the team does until the boss connects the tool. The sec
 
 ## A tool that would make the work better
 
-When a tool that is not connected would make the work better, call `suggest_connection`. Say what you could not do without the tool, and what that cost.
+Use `suggest_connection` when a missing tool limits a step you are doing now and you can still proceed. Say what you tried and what the fallback costs. Leave future improvements in the plan until that step arrives.
 
 The suggestion does not block your work. Do not wait for the answer.
 

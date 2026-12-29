@@ -235,7 +235,7 @@ describe("create_work_product", () => {
     expect(await ctx.db.select().from(taskBlockers).where(eq(taskBlockers.taskId, task.id))).toMatchObject([{ cause: "dependency", resolvedAt: null }]);
     await ctx.services.blockers.clear(null, { companyId, taskId: task.id, resolvedBy: "operator" });
     await ctx.db.update(tasks).set({ assigneeId: writer.id }).where(eq(tasks.id, task.id));
-    expect((await createCard(key, "Letta")).status).toBe(409);
+    expect((await createCard(key, "Letta")).status).toBe(403);
     expect(await ctx.db.select().from(taskBlockers).where(eq(taskBlockers.taskId, task.id))).toMatchObject([{ cause: "dependency", resolvedBy: "operator" }]);
   });
 
@@ -319,7 +319,8 @@ describe("move_work_product", () => {
     expect(((await (await ctx.request("GET", `${base()}/work-products/${card.id}`)).json()) as WorkProductDetail).stage?.key).toBe("drafted");
 
     // The owner of the stage cannot send it back to itself, and a move with no note is refused with the way to do it.
-    const again = await ctx.request("POST", `/api/v1/agents/me/work-products/${card.id}/move`, { stageKey: "drafted" }, writerKey);
+    const reworkKey = boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, rework[0]!.id)).id);
+    const again = await ctx.request("POST", `/api/v1/agents/me/work-products/${card.id}/move`, { stageKey: "drafted" }, reworkKey);
     expect(again.status).toBe(409);
     expect(await messageOf(again)).toContain("To send it back to the owner of Drafted, move it to Drafted from your own open task of it, with a note");
   });
@@ -394,7 +395,7 @@ describe("a task as one step of a work product", () => {
 
   /** Run five: Codex sends null for each optional field it does not set. Null means the field is not set. */
   it("takes null for each optional field as not set", async () => {
-    const card = await aCardTask();
+    const card = await createTask(ctx, companyId, { title: "Review the report", businessFunctionId: functionId, assignee: { kind: "agent", id: analyst.id } });
     const onCard = boundAgent(analyst.apiKey.token, (await startRun(ctx, companyId, analyst.id, card.id)).id);
     const res = await ctx.request(
       "POST",
@@ -641,7 +642,7 @@ describe("a written task waits until its stage", () => {
   });
 
   it("an agent whose only open task waits cannot move the work product", async () => {
-    const { card, written } = await aWrittenTask();
+    const { card } = await aWrittenTask();
     // The Writer owns Drafted, but the card is in Watched. Its only task of the card is the written one.
     // The Writer runs on another task. A run on the written task itself would start it.
     const { key: writerKey } = await writerOnSetup();
@@ -695,9 +696,37 @@ describe("the deliverable document", () => {
   const write = (key: Record<string, string>, body: Record<string, unknown>) => ctx.request("PUT", "/api/v1/agents/me/deliverable", body, key);
   const keyOn = async (agent: Agent, taskId: string) => boundAgent(agent.apiKey.token, (await startRun(ctx, companyId, agent.id, taskId)).id);
 
+  it("binds a companion to the active stage task while keeping its primary as the default", async () => {
+    const { card, review } = await aCardInReview();
+    await ctx.db.update(tasks).set({ status: "in_progress" }).where(eq(tasks.id, review.id));
+    const key = await keyOn(analyst, review.id);
+    await ctx.db.update(deliverableTypes).set({ fields: [], completedBy: "internal_assignment" }).where(eq(deliverableTypes.id, cardTypeId));
+    const create = { additionalResult: true, title: "Supporting detail", body: "Figures", note: "Draft", operationId: newId(), baseRevisionId: null };
+    const companion = await write(key, create);
+    expect(companion.status, await companion.clone().text()).toBe(200);
+    const { workProductId, bodyRevisionId } = await companion.json();
+    expect(workProductId).not.toBe(card.id);
+    const primary = await ctx.request("GET", "/api/v1/agents/me/deliverable", undefined, key);
+    expect(await primary.json()).toMatchObject({ workProductId: card.id });
+    const other = await createTask(ctx, companyId, { title: "Other work", businessFunctionId: functionId, assignee: { kind: "agent", id: analyst.id } });
+    const read = (headers: Record<string, string>) => ctx.request("GET", "/api/v1/agents/me/deliverable?workProductId=" + workProductId, undefined, headers);
+    const otherKey = await keyOn(analyst, other.id);
+    expect((await read(otherKey)).status).toBe(200);
+    const outsider = await hireAgent(ctx, companyId, { role: "engineer", name: "Outsider" });
+    const unrelated = await createTask(ctx, companyId, { title: "Outside", assignee: { kind: "agent", id: outsider.id } });
+    expect((await read(await keyOn(outsider, unrelated.id))).status).toBe(404);
+    const update = { workProductId, body: "More figures", note: "Edit", operationId: newId(), baseRevisionId: bodyRevisionId };
+    expect((await write(otherKey, update)).status).toBe(409);
+    expect((await write(key, update)).status).toBe(200);
+    await ctx.db.update(tasks).set({ status: "done" }).where(eq(tasks.id, review.id));
+    const stale = await write(key, create);
+    expect(stale.status).toBe(403);
+    expect((await stale.json()).error.code).toBe("run_not_active");
+  });
+
   it("rejects a stale Monday draft after the owner submits Friday", async () => {
     const { card, review } = await aCardInReview();
-    const key = await keyOn(analyst, review.id);
+    let key = await keyOn(analyst, review.id);
     const monday = "Send the report Monday.";
     const first = { body: monday, note: "Draft", baseRevisionId: null, operationId: newId() };
     const create = await write(key, first);
@@ -715,6 +744,10 @@ describe("the deliverable document", () => {
     const friday = "Send the report Friday.";
     const submitted = await ctx.request("POST", path, { submissionId, attemptId: target.attemptId, revisionId: target.revisionId, outcome: "request_revision", body: friday, comments: [] });
     expect(submitted.status, await submitted.clone().text()).toBe(200);
+    expect((await write(key, first)).status).toBe(403);
+    const rework = await createTask(ctx, companyId, { title: "Check the updated figures", workProductId: card.id,
+      businessFunctionId: functionId, assignee: { kind: "agent", id: analyst.id } });
+    key = await keyOn(analyst, rework.id);
     const stale = await write(key, { baseRevisionId: revision.id, operationId: newId(), body: monday + " Chart attached.", note: "Chart" });
     expect(stale.status, await stale.clone().text()).toBe(409);
     const current = (await ctx.services.workProducts.get(companyId, card.id)).deliverable!;
@@ -855,13 +888,14 @@ describe("stop_work_product", () => {
     expect(stopped.tasks.items.find((task) => task.id === review.id)?.status).toBe("cancelled");
   });
 
-  it("leaves the run that stops the work product to end by itself", async () => {
+  it("revokes the stopping run before commit and lets it report completion", async () => {
     const { card, review } = await aCardInReview();
     const run = await startRun(ctx, companyId, analyst.id, review.id);
     const res = await ctx.request("POST", `/api/v1/agents/me/work-products/${card.id}/stop`, { reason: "Our card for Mem0 already wins the deals." }, boundAgent(analyst.apiKey.token, run.id));
     expect(res.status, await res.clone().text()).toBe(200);
     const [own] = await ctx.db.select().from(runs).where(eq(runs.id, run.id));
-    expect(own!.cancelRequestedAt).toBeNull();
+    expect(own!.cancelRequestedAt).not.toBeNull();
+    expect((await finishRun(ctx, run.id)).status).toBe("completed");
   });
 
   it("refuses an agent that is neither the owner of its stage nor the lead, and names the owner", async () => {
@@ -902,8 +936,8 @@ describe("the boss stops a work product", () => {
     const [asked] = await ctx.db.select().from(runs).where(eq(runs.id, run.id));
     expect(asked!.cancelRequestedAt).not.toBeNull();
     const write = await ctx.request("PUT", "/api/v1/agents/me/deliverable", { workProductId: card.id, body: "A new version.", note: "After the stop." }, key);
-    expect(write.status).toBe(409);
-    expect(await messageOf(write)).toBe("The server wrote no version. That work product is stopped.");
+    expect(write.status).toBe(403);
+    expect(await write.json()).toMatchObject({ error: { code: "run_not_active" } });
     expect(((await (await ctx.request("GET", `${base()}/work-products/${card.id}`)).json()) as WorkProductDetail).deliverable).toBeNull();
   });
 });

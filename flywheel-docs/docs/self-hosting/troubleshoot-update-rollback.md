@@ -66,7 +66,7 @@ Use `doctor` when the instance does not start or does not behave as expected.
 | `node` | Node is 22.19.0 or newer. | Install Node 22 LTS from nodejs.org. |
 | `config` | `config.json` exists and is valid. | Run `flywheel onboard`. For an invalid file, fix the fields it lists, or delete the file and onboard again. |
 | `secrets` | `secrets.key` exists, holds 64 hex characters, and has mode 0600. | Run `flywheel onboard`, or `chmod 600` on the file. |
-| `access` | The web app asks for an access token when the instance has a public address. A missing token is a warning. | Run `flywheel access-token`, then restart. |
+| `access` | The web app asks for an access token. A missing token is a warning. | Run `flywheel access-token`, then restart. |
 | `postgres` | The database answers. | Start the instance, or start the external database. |
 | `hindsight` | The memory service answers. For Embedded Hindsight, it also checks the memory model key and the memory data directory. For Hindsight Cloud, it checks that an API key is set. | Start the instance. For a missing model, run `flywheel configure --memory embedded`. For Hindsight Cloud, run `flywheel configure --memory cloud`. |
 | `harnesses` | Each coding agent on this computer is installed and signed in. It fails when no coding agent can run agents. On Linux it also runs a command in the Codex sandbox. | Run `claude auth login` or `codex login`, or install a coding agent. |

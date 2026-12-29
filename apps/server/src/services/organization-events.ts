@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { and, eq, gte, or, sql as dsql } from "drizzle-orm";
 import type postgres from "postgres";
-import { agents, agentWakeupRequests, documentRevisions, pipelineStages, runs, taskActivity, taskComments, taskInteractions, tasks, users, workProductActivity, workProducts, type Executor } from "@hindsightai/db";
+import { taskRelations, inboxSubjects, agents, agentWakeupRequests, documents, documentRevisions, pipelineStages, runs, taskActivity, taskComments, taskInteractions, tasks, users, workProductActivity, workProducts, type Executor } from "@hindsightai/db";
 import {
   heldRequestFacts,
   OrganizationEvent,
@@ -28,6 +28,7 @@ import { readingOfRequest } from "./waiting";
  * `answeredBy` is the person whose answer or approval started the run, directly or through the task that run made.
  */
 export interface EventAudience {
+  silent?: boolean;
   taskId: string | null;
   answeredBy: string | null;
 }
@@ -132,12 +133,20 @@ async function describeRun(db: Executor, notice: Extract<OrganizationNotice, { s
   const answer = await answerBehind(db, run.id, task);
   const routine = (task?.fromRoutine ?? false) || CLOCK_REASONS.has(run.invocationSource);
   const eventRun = { id: run.id, invocationSource: run.invocationSource, routine };
-  const audience = { taskId: run.taskId, answeredBy: answer.any };
+  const audience: EventAudience = { taskId: run.taskId, answeredBy: answer.any };
   if (notice.status === "running") {
     const event = { ...base(`${run.id}:started`, run.companyId, run.startedAt ?? run.createdAt), type: "run.started" as const, run: { ...eventRun, startedByAnswer: answer.direct !== null }, agent, task: task ? publicTask(task) : null };
     return { event: OrganizationEvent.parse(event), audience };
   }
   if (!TERMINAL_RUN_STATUSES.includes(notice.status) && notice.status !== "scheduled_retry") return null;
+  // A requested pause ends a run, but the assignment remains open. Still refresh live views.
+  if (notice.status === "cancelled" && run.taskId) {
+    const [hold] = await db.select({ id: inboxSubjects.taskId }).from(inboxSubjects)
+      .innerJoin(taskRelations, and(eq(taskRelations.taskId, inboxSubjects.taskId),
+        eq(taskRelations.relatedTaskId, inboxSubjects.assignmentId), eq(taskRelations.kind, "blocks")))
+      .where(and(eq(inboxSubjects.companyId, run.companyId), eq(inboxSubjects.assignmentId, run.taskId)));
+    if (hold) audience.silent = true;
+  }
   const since = run.startedAt ?? run.createdAt;
   const [waiting] = await db
     .select({ n: dsql<number>`count(*)::int` })
@@ -220,6 +229,24 @@ async function describeWorkProduct(db: Executor, notice: Extract<OrganizationNot
 
 /** Reads the row a notice names and writes the event a page reads. Null when there is nothing to say. */
 export async function describeNotice(db: Executor, notice: OrganizationNotice): Promise<PublishedEvent | null> {
+  if (notice.source === "revision") {
+    const [row] = await db.select({ workProductId: documents.ownerId, at: documentRevisions.createdAt })
+      .from(documentRevisions).innerJoin(documents, eq(documentRevisions.documentId, documents.id))
+      .where(and(eq(documentRevisions.id, notice.id), eq(documentRevisions.companyId, notice.companyId),
+        eq(documents.companyId, notice.companyId), eq(documents.ownerKind, "work_product"))).limit(1);
+    if (!row) return null;
+    return {
+      event: OrganizationEvent.parse({ ...base(notice.id, notice.companyId, row.at),
+        type: "work_product.revised", workProductId: row.workProductId }),
+      audience: { taskId: null, answeredBy: null },
+    };
+  }
+  if (notice.source === "hire") {
+    const [agent] = await db.select({ id: agents.id }).from(agents)
+      .where(and(eq(agents.companyId, notice.companyId), eq(agents.id, notice.id))).limit(1);
+    if (!agent) return null;
+    return { event: OrganizationEvent.parse({ ...base(agent.id, notice.companyId, new Date()), type: "agent.hired" }), audience: { taskId: null, answeredBy: null } };
+  }
   if (notice.source === "run") return describeRun(db, notice);
   if (notice.source === "activity") return describeActivity(db, notice);
   return describeWorkProduct(db, notice);

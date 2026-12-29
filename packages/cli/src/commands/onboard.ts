@@ -3,15 +3,16 @@ import { join } from "node:path";
 import * as p from "@clack/prompts";
 import type { Command } from "commander";
 import pc from "picocolors";
+import { clearPostgresFailure, checkPostgresFailure } from "../postgres-start";
 import { printBanner } from "../banner";
-import { accessLink, generateAccessToken, readAccessToken, writeAccessToken } from "./access-token";
+import { accessHeaders, accessLink, generateAccessToken, readAccessToken, writeAccessToken } from "./access-token";
 import { openUrl } from "../browser";
 import { ensureBrowser } from "../browser-install";
 import { ensureCodexSandbox } from "../codex-sandbox";
 import { ensureMedia } from "../media-install";
 import { defaultConfig, defaultDatabase, HINDSIGHT_CLOUD_URL, normalizePublicUrl, readConfig, shownUrl, writeConfig, type HindsightLlmProvider, type InstanceConfig, type ManagedHindsight } from "../config";
 import { realExec, type Exec } from "../exec";
-import { claudeSignedIn, codexSignedIn, setUpHarnesses, terminalHarnessDeps, writeEnvValue } from "../harness-setup";
+import { verifyHarnesses, claudeSignedIn, codexSignedIn, setUpHarnesses, terminalHarnessDeps, writeEnvValue } from "../harness-setup";
 import { setUpImages, terminalImageChoice } from "../image-setup";
 import { healthy as realHealthy, memoryAccess, type MemoryAccess } from "../hindsight";
 import { currentPaths, resolveInstanceId, type InstancePaths } from "../home";
@@ -21,7 +22,7 @@ import { addLauncherToPath } from "../shell-path";
 import { readPid } from "../pid";
 import { isPortFree as realIsPortFree } from "../ports";
 import { ensureSecretsKey } from "../secrets-key";
-import { detectServiceManager, type ServiceManager } from "../service-manager";
+import { harnessPath, detectServiceManager, type ServiceManager } from "../service-manager";
 import { VERSION } from "../version";
 import { askMemoryModel, describeMemoryModel, MEMORY_MODEL_KEY, type MemoryModel, type SavedMemoryModel } from "../memory-model";
 import { httpAnswers, runStart, webUrl } from "./start";
@@ -61,8 +62,6 @@ export interface OnboardDeps {
   /** Asks whether agents make images, and sets up the backend. Answers whether the instance .env changed. */
   setUpImages?: (() => Promise<boolean>) | undefined;
   restartService?: (() => Promise<void>) | undefined;
-  /** Whether the web app asks for an access token. Asked of a person at the terminal. */
-  confirmAccessToken?: ((suggested: boolean) => Promise<boolean>) | undefined;
   /** Where memory is kept. Asked of a person at the terminal on a first onboard. */
   chooseMemory?: ((healthy: (url: string) => Promise<boolean>) => Promise<MemoryChoice | null>) | undefined;
   /** The browser step. It finds a browser, or downloads Chrome for Testing. It never throws. */
@@ -110,7 +109,7 @@ export async function askMemory(
     message: "Where should Flywheel keep memory?",
     initialValue: saved?.kind ?? "cloud",
     options: [
-      { value: "cloud", label: `Hindsight Cloud ($5 free credits for new users)${now("cloud")}`, hint: "needs an API key from ui.hindsight.vectorize.io" },
+      { value: "cloud", label: `Hindsight Cloud ($5 free credits for new users)${now("cloud")}`, hint: "needs an API key from ui.hindsight.ai" },
       { value: "embedded", label: `Embedded Hindsight${now("embedded")}`, hint: "runs on this computer" },
       { value: "external", label: `External self-hosted Hindsight${now("external")}`, hint: "a Hindsight you run on another server" },
     ],
@@ -267,9 +266,14 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
   const interactive = !options.yes && (deps.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY));
   printBanner(VERSION, say);
 
+  const expected = new Set<string>();
+  const harnessDeps = { ...terminalHarnessDeps(exec, say), configured: (kind: string) => expected.add(kind) };
+  const verify = (config: InstanceConfig) => verifyHarnesses(config.server.port, expected,
+    (url, init) => fetch(url, { ...init, headers: accessHeaders(paths) }));
+
   /** Which harnesses agents use, and their sign-in. The memory service has its own model, so a sign-in here does not change it. */
   const harnessStep = async (current: InstanceConfig): Promise<{ config: InstanceConfig; changed: boolean }> => {
-    const changed = await (deps.setUpHarnesses ?? (() => setUpHarnesses(paths.envFile, terminalHarnessDeps(exec, say))))();
+    const changed = await (deps.setUpHarnesses ?? (() => setUpHarnesses(paths.envFile, harnessDeps)))();
     return { config: current, changed };
   };
   /** Whether agents make images, asked only when no image backend is ready. */
@@ -284,7 +288,7 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
           choose: terminalImageChoice,
           askSecret: terminalHarnessDeps(exec, say).askSecret,
           setUpCodex: async () => {
-            await setUpHarnesses(paths.envFile, { ...terminalHarnessDeps(exec, say), choose: async () => ["codex-subscription"] });
+            await setUpHarnesses(paths.envFile, { ...harnessDeps, choose: async () => ["codex-subscription"] });
             return codexSignedIn(exec);
           },
         })))();
@@ -312,7 +316,14 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
         if (!(await m.install({ startNow: true, startOnLogin: true })).changed) await m.restart();
       };
       const restart = deps.restartService ?? (manager && (await manager.status()).installed ? () => reinstall(manager) : null);
-      if (restart) await restart();
+      if (restart) {
+        await restart();
+        if (expected.size) {
+          const url = webUrl(started.web.port);
+          if (!(await waitFor(() => httpAnswers(url), READY_TIMEOUT_MS))) throw new Error("Flywheel did not restart.");
+          await verify(started);
+        }
+      }
       else say(`Restart it so the new sign-in or key is used: ${pc.cyan("flywheel stop")}, then ${pc.cyan("flywheel start")}.`);
     }
     say(started ? `Already running at ${pc.cyan(webUrl(started.web.port))} (pid ${running}). Nothing to start.` : `Instance ${paths.instanceId} is already running (pid ${running}). Nothing to start.`);
@@ -345,19 +356,14 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
   }
   const key = ensureSecretsKey(paths);
   say(key.created ? `Generated the secrets key at ${pc.dim(key.path)}` : pc.dim("Secrets key present"));
-  // An instance that other people reach over the internet asks for a token by default. One on this computer does not.
+  // Every instance asks for a token, including one on this computer alone. Agents run on this computer, and an
+  // agent's shell or browser reaches the API over loopback like the person does. `flywheel access-token --off`
+  // removes it.
   let accessToken = readAccessToken(paths);
   if (!accessToken) {
-    const suggested = Boolean(config.publicUrl);
-    const confirmAccess = deps.confirmAccessToken ?? (async (initialValue: boolean) => {
-      const answer = await p.confirm({ message: "Ask for an access token before anyone can open Flywheel? Choose yes when other people reach it over the internet.", initialValue });
-      return !p.isCancel(answer) && answer;
-    });
-    if (interactive ? await confirmAccess(suggested) : suggested) {
-      accessToken = generateAccessToken();
-      writeAccessToken(paths, accessToken);
-      say(`Made an access token. Share this link: ${pc.cyan(accessLink(config, accessToken))}`);
-    }
+    accessToken = generateAccessToken();
+    writeAccessToken(paths, accessToken);
+    say(`Made an access token. Open Flywheel with this link: ${pc.cyan(accessLink(config, accessToken))}`);
   }
   if (interactive) config = (await harnessStep(config)).config;
   else if (!(await (deps.harnessLogin ?? detectHarnessLogin)(exec))) say(`No harness is signed in, so agents cannot run yet. Run ${pc.cyan("flywheel onboard")} in a terminal, or sign in from the web app.`);
@@ -382,12 +388,17 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
     installService = !p.isCancel(answer) && answer;
   }
   const url = webUrl(config.web.port);
-  const shown = accessToken ? accessLink(config, accessToken) : shownUrl(config);
+  const shown = accessLink(config, accessToken);
   if (manager && installService) {
+    clearPostgresFailure(paths);
     await (deps.installService ?? (async (m: ServiceManager) => void (await m.install({ startNow: true, startOnLogin: true }))))(manager);
     say(`Running in the background from now on, and after every login (${manager.name}).`);
-    const ready = await (deps.waitForUrl ?? webReachable)(url, READY_TIMEOUT_MS);
+    const ready = await (deps.waitForUrl?.(url, READY_TIMEOUT_MS) ?? waitFor(() => {
+      checkPostgresFailure(paths);
+      return httpAnswers(url);
+    }, READY_TIMEOUT_MS));
     if (!ready) throw new Error(`It did not finish starting within 20 minutes. ${paths.logs}/supervisor.log says what it was doing; \`flywheel doctor\` checks the rest.`);
+    if (expected.size) await verify(config);
     if (options.browser) await (deps.openBrowser ?? openUrl)(shown);
     say(`Open ${pc.cyan(shown)} to name your organization.`);
     return;
@@ -429,6 +440,7 @@ export function registerOnboardCommand(program: Command): void {
         ensureManagedCli(paths, console.log);
         addLauncherToPath(paths.bin, process.env, console.log);
       }
+      process.env.PATH = await harnessPath(realExec);
       await runOnboard({ instanceId, yes: opts.yes, service: opts.service, browser: opts.browser, media: opts.media, start: opts.start, dev: opts.dev, publicUrl: opts.publicUrl, env: process.env });
     });
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { betterOf, type BusinessFunction, type FunctionProgress } from "@hindsightai/shared";
+import { type BusinessFunction, type FunctionProgress } from "@hindsightai/shared";
 import { Skeleton } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useCompany } from "@/components/company-context";
@@ -14,15 +14,13 @@ import { HypothesesList, isTesting } from "@/components/teams/hypotheses-list";
 import { matchesSeries, primarySeries } from "@/lib/dashboard-series";
 import { useDashboardLayout, useProgress } from "@/lib/api/business-functions";
 import { useExperiments } from "@/lib/api/experiments";
-import { useSolution } from "@/lib/api/solutions";
 import { formatCalendarDay, formatDateTime, formatMeasureValue } from "@/lib/format";
 import { ExperimentsList } from "./experiments-list";
 import { PlanBlock } from "./plan";
 
 function FunctionAnalytics({ fn, progress, teamPath }: { fn: BusinessFunction; progress: FunctionProgress; teamPath: string | null }) {
   const t = useTranslations("functionOverview");
-  const solution = useSolution(fn.solutionKey || null);
-  const items = measureItems([fn], [progress], null, (_, key) => betterOf(solution.data, key));
+  const items = measureItems([fn], [progress], null);
   const layout = useDashboardLayout(useCompany().id, fn.id);
   const primary = primarySeries(layout.data?.definition);
   const primaryKey = progress.northStar?.measureKeys[0];

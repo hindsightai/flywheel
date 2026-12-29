@@ -10,9 +10,9 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   return pageTitle(locale, "workProduct", "work");
 }
 
-export default async function Page({ params, searchParams }: { params: Params; searchParams: Promise<{ revision?: string | string[] }> }) {
+export default async function Page({ params, searchParams }: { params: Params; searchParams: Promise<{ revision?: string | string[]; read?: string }> }) {
   const { locale, id } = await params;
-  const { revision } = await searchParams;
+  const { revision, read } = await searchParams;
   setRequestLocale(locale);
-  return <WorkProductPage workProductId={id} initialRevisionId={typeof revision === "string" ? revision : undefined} />;
+  return <WorkProductPage readDocument={read === "1"} workProductId={id} initialRevisionId={typeof revision === "string" ? revision : undefined} />;
 }

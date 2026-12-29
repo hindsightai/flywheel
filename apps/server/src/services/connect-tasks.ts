@@ -1,7 +1,9 @@
+import { mutationTransaction } from "../auth/run-authority";
+import type { RequestActor } from "../auth/current-actor";
 import { activePackage } from "./package-installations";
 import catalogue from "@hindsightai/shared/connectors/catalogue.json" with { type: "json" };
 import { and, eq, isNotNull, notInArray } from "drizzle-orm";
-import { accessRequests, businessFunctions, tasks, type Executor } from "@hindsightai/db";
+import { accessRequests, businessFunctions, tasks, type Database, type Executor } from "@hindsightai/db";
 import { findKind, findSolution, kindToolName, type AccessRequest, type Actor, type ConnectTaskConnection, type ConnectTaskPick, type ConnectTaskView, type SolutionConnection } from "@hindsightai/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import { toAccessRequest } from "../repos/access-requests";
@@ -17,7 +19,7 @@ import type { WaysToConnectService } from "./ways-to-connect";
 type TaskRow = typeof tasks.$inferSelect;
 
 export interface ConnectTasksServiceDeps {
-  db: Executor;
+  db: Database;
   waysToConnect: Pick<WaysToConnectService, "toolsOfKind" | "toolkitsOfKind" | "waysFor">;
   setup: Pick<SetupService, "signInDecidedWithin">;
   /** Writes a connection into the function's answers document. */
@@ -117,20 +119,24 @@ export function createConnectTasksService(deps: ConnectTasksServiceDeps) {
    * A tool connected. Every open connect task whose slot kind lists the tool closes, unless its person picked
    * another tool of the kind, or the connection does not reach the task's function (see `ConnectedFrom`).
    */
-  async function connectedWithin(executor: Executor, companyId: string, identity: string, by: Actor, from: ConnectedFrom): Promise<void> {
-    const open = await executor
-      .select()
-      .from(tasks)
-      .where(and(eq(tasks.companyId, companyId), isNotNull(tasks.setupSlotKey), notInArray(tasks.status, ["done", "cancelled"])));
-    const name = kindToolName(identity) ?? identity;
-    for (const task of open) {
-      const slot = await slotOfRow(executor, task);
-      if (!slot || !kindLists(slot, identity)) continue;
-      if (task.setupToolIdentity !== null && task.setupToolIdentity !== identity) continue;
-      const scope = await browserScopeOfTask(executor, companyId, task.id);
-      if (from === "organization" ? (await signInToolsOfScope(executor, companyId, scope)).has(identity) : from.scope !== scope) continue;
-      await deps.setup.signInDecidedWithin(executor, companyId, task.id, `Connected ${name}.`, true, by);
-    }
+  async function connected(companyId: string, identity: string, by: Actor, from: ConnectedFrom): Promise<void> {
+    await mutationTransaction(deps.db, async tx => {
+      if (!await lockCompany(tx, companyId, "no key update")) throw new NotFoundError("Organization not found");
+      const open = await tx
+        .select()
+        .from(tasks)
+        .where(and(eq(tasks.companyId, companyId), isNotNull(tasks.setupSlotKey), notInArray(tasks.status, ["done", "cancelled"])))
+        .orderBy(tasks.id).for("update");
+      const name = kindToolName(identity) ?? identity;
+      for (const task of open) {
+        const slot = await slotOfRow(tx, task);
+        if (!slot || !kindLists(slot, identity)) continue;
+        if (task.setupToolIdentity !== null && task.setupToolIdentity !== identity) continue;
+        const scope = await browserScopeOfTask(tx, companyId, task.id);
+        if (from === "organization" ? (await signInToolsOfScope(tx, companyId, scope)).has(identity) : from.scope !== scope) continue;
+        await deps.setup.signInDecidedWithin(tx, companyId, task.id, `Connected ${name}.`, true, by);
+      }
+    });
   }
 
   /**
@@ -139,7 +145,7 @@ export function createConnectTasksService(deps: ConnectTasksServiceDeps) {
    * the measure closes, unless its person picked another tool. The close is the one a saved sign-in makes.
    * The agent that recorded the reading is recorded as the one who settled the setup request.
    */
-  async function readThroughWithin(executor: Executor, companyId: string, businessFunctionId: string, source: ReadSource, through: "browser" | "connector", by: Actor): Promise<void> {
+  async function readThroughWithin(executor: Executor, companyId: string, businessFunctionId: string, source: ReadSource, through: "browser" | "connector", by: RequestActor): Promise<void> {
     const open = await executor
       .select()
       .from(tasks)
@@ -171,10 +177,10 @@ export function createConnectTasksService(deps: ConnectTasksServiceDeps) {
       tools = await deps.waysToConnect.toolsOfKind(companyId, slot.kind, task.setupToolIdentity ?? slot.suggested, scope);
       // An open task whose tool is connected closes now. The person picked no tool, or picked this one.
       // The picked tool answers first, then the suggested one, then any other connected tool of the kind.
-      const connected = tools.tools.filter((tool) => tool.connected);
-      const answer = task.setupToolIdentity !== null ? connected.find((tool) => tool.identity === task.setupToolIdentity) : (connected.find((tool) => tool.identity === slot.suggested) ?? connected[0]);
+      const available = tools.tools.filter((tool) => tool.connected);
+      const answer = task.setupToolIdentity !== null ? available.find((tool) => tool.identity === task.setupToolIdentity) : (available.find((tool) => tool.identity === slot.suggested) ?? available[0]);
       if (answer && task.status !== "done" && task.status !== "cancelled") {
-        await connectedWithin(deps.db, companyId, answer.identity, { kind: "user", id: userId }, { scope });
+        await connected(companyId, answer.identity, { kind: "user", id: userId }, { scope });
         ({ task, slot } = await slotOf(deps.db, companyId, taskId));
       }
     }
@@ -277,7 +283,7 @@ export function createConnectTasksService(deps: ConnectTasksServiceDeps) {
       return view(companyId, taskId);
     },
 
-    connectedWithin,
+    connected,
     readThroughWithin,
   };
 }

@@ -210,3 +210,19 @@ describe("an agent calls a tool", () => {
     expect(JSON.stringify(thread)).not.toContain("Q4");
   });
 });
+
+it("checks authority again after session preparation and before dispatch", async () => {
+  const { company, task, key } = await aGrantedCatalog(ctx, ["create_page"], { include: "create_page", withRun: true, defaultAction: "allow" });
+  const open = ctx.services.toolConnections.openCallSession;
+  const pause = vi.spyOn(ctx.services.toolConnections, "openCallSession").mockImplementationOnce(async (...args) => {
+    const session = await open(...args);
+    await ctx.services.tasks.patch(company.id, task!.id, { status: "cancelled" }, { kind: "user", id: ctx.operator.id });
+    return session;
+  });
+  try {
+    const result = await ctx.request("POST", "/api/v1/agents/me/tools/notion__create_page/call", { arguments: {} }, key);
+    expect(pause).toHaveBeenCalledOnce();
+    expect(ctx.fakeMcp.calls).toHaveLength(0);
+    expect(await result.json()).toMatchObject({ status: "denied" });
+  } finally { pause.mockRestore(); }
+});

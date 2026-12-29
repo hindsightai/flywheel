@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { generateAgentKey } from "../../src/auth/agent-keys";
 import { agentApiKeys, agents, businessFunctions, newId, taskComments, taskInteractions, tasks, teams } from "@hindsightai/db";
 import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun, UNKNOWN_ID, wakesFor } from "../support/fixtures";
-import { createTestContext, type TestContext } from "../support/harness";
+import { createLegacyWorkflowContext, type TestContext } from "../support/harness";
 import { confirmNorthStar, seedPlan } from "../support/open-the-plan";
 
 /** Seven headings for a plan in these tests. The server checks no heading. */
@@ -11,7 +11,8 @@ const HEADINGS = ["What we are trying to achieve", "The measures that multiply i
 let ctx: TestContext;
 let companyId: string;
 beforeAll(async () => {
-  ctx = await createTestContext();
+  // Legacy fixture for kickoff steps and setup requests created on install.
+  ctx = await createLegacyWorkflowContext();
 });
 beforeEach(async () => {
   await ctx.reset();
@@ -52,6 +53,7 @@ describe("the agent's own view", () => {
     const todo = await createTask(ctx, companyId, { title: "Todo", status: "todo", assignee: me });
     const doing = await createTask(ctx, companyId, { title: "Doing", status: "in_progress", assignee: me });
     await createTask(ctx, companyId, { title: "Child", status: "todo", parentTaskId: doing.id });
+    await createTask(ctx, companyId, { title: "Independent work", parentTaskId: doing.id, returnMode: "record" });
     await createTask(ctx, companyId, { title: "Review", status: "in_review", assignee: me });
     await createTask(ctx, companyId, { title: "Backlog", status: "backlog", assignee: me });
     const blocker = await createTask(ctx, companyId, { title: "Blocker", status: "todo" });
@@ -112,7 +114,7 @@ describe("requesting review", () => {
   async function aReview(title = "Thirty cited profiles") {
     const c = (await createCompany(ctx, { name: "Review Routing", slug: "review-routing" })) as { id: string };
     const worker = (await hireAgent(ctx, c.id, { role: "researcher", name: "Dendrology Lead" })) as { id: string; apiKey: { token: string } };
-    const task = (await (await ctx.request("POST", `/api/v1/companies/${c.id}/tasks`, { title, assignee: { kind: "agent", id: worker.id } })).json()) as { id: string; identifier: string };
+    const task = (await (await ctx.request("POST", `/api/v1/companies/${c.id}/tasks`, { requireAcceptance: true, title, assignee: { kind: "agent", id: worker.id } })).json()) as { id: string; identifier: string };
     const run = await startRun(ctx, c.id, worker.id, task.id);
     const key = boundAgent(worker.apiKey.token, run.id);
     const asked = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, { summary: "Thirty profiles, each with a source." }, key);
@@ -130,7 +132,7 @@ describe("requesting review", () => {
 
   it("commits the authored review atomically and retries after the source task is renamed", async () => {
     const worker = await hireAgent(ctx, companyId, { role: "researcher", name: "Writer" });
-    const task = await createTask(ctx, companyId, { title: "Review the profile", assignee: { kind: "agent", id: worker.id } });
+    const task = await createTask(ctx, companyId, { requireAcceptance: true, title: "Review the profile", assignee: { kind: "agent", id: worker.id } });
     const run = await startRun(ctx, companyId, worker.id, task.id);
     const key = boundAgent(worker.apiKey.token, run.id);
     const path = `/api/v1/agents/me/tasks/${task.id}/request-review`;
@@ -161,7 +163,7 @@ describe("requesting review", () => {
     const team = await createTeam(ctx, companyId, { name: title, slug: title === "Quarterly budget" ? "budget-planning" : "editorial" });
     const worker = await hireAgent(ctx, companyId, { role: "researcher", name: "Lead" });
     await ctx.db.update(agents).set({ teamId: team.id }).where(eq(agents.id, worker.id));
-    const task = await createTask(ctx, companyId, { title: "Review " + title, teamId: team.id, assignee: { kind: "agent", id: worker.id } });
+    const task = await createTask(ctx, companyId, { requireAcceptance: true, title: "Review " + title, teamId: team.id, assignee: { kind: "agent", id: worker.id } });
     const taskOwned = title === "Editorial style guide";
     const create = await ctx.request("POST", base + "/documents", { ownerKind: taskOwned ? "task" : "company", ownerId: taskOwned ? task.id : companyId, title, body: "Original revision." });
     expect(create.status).toBe(201);
@@ -171,7 +173,7 @@ describe("requesting review", () => {
     const endpoint = `/api/v1/agents/me/tasks/${task.id}/request-review`;
     const key = boundAgent(worker.apiKey.token, run.id);
     const draft = { subject: title, body: "Please review the attached document.", deliveryKey: newId() };
-    const send = (message: typeof draft & { revisionId?: string }) => ctx.request("POST", endpoint, { summary: "Ready for review.", draft: message }, key);
+    const send = (message: typeof draft & { revisionId?: string; threadId?: string; expectedAttemptId?: string }) => ctx.request("POST", endpoint, { summary: "Ready for review.", draft: message }, key);
     expect((await send({ ...draft, revisionId: newId() })).status).toBe(409);
     const legacy = !taskOwned;
     const sent = legacy ? await ctx.request("POST", endpoint, { summary: "Ready for review." }, key) : await send(draft);
@@ -192,7 +194,9 @@ describe("requesting review", () => {
     expect(reference.status).toBe(201);
     const ambiguous = await send({ ...draft, deliveryKey: newId() });
     expect(ambiguous.status).toBe(400);
-    const sentAgain = await send({ ...draft, deliveryKey: newId(), revisionId: latest.currentRevisionId });
+    const revised = { ...draft, deliveryKey: newId(), revisionId: latest.currentRevisionId };
+    expect((await send(revised)).status).toBe(409);
+    const sentAgain = await send({ ...revised, threadId: thread.id, expectedAttemptId: thread.currentAttemptId });
     expect(sentAgain.status, await sentAgain.clone().text()).toBe(200);
     const renewed = await (await ctx.request("GET", threadPath)).json();
     expect(renewed.messages).toMatchObject([{ document: { body: "Original revision." } }, { document: { body: "Changed revision.", revisionNumber: 2 } }]);
@@ -225,15 +229,15 @@ describe("requesting review", () => {
     expect((await ctx.request("POST", `/api/v1/companies/${c}/interactions/${requests[0]!.id}/accept`, {})).status).toBe(200);
 
     const again = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, { summary: "Same four pull requests." }, key);
-    expect(again.status).toBe(409);
-    expect((await again.json()).error.details).toMatchObject({ code: "approved_during_run" });
+    expect(again.status).toBe(403);
+    expect((await again.json()).error.code).toBe("run_not_active");
     expect(await (await ctx.request("GET", `/api/v1/companies/${c}/tasks/${task.id}`)).json()).toMatchObject({ status: "done" });
     const after = (await (await ctx.request("GET", `/api/v1/companies/${c}/tasks/${task.id}/interactions`)).json()).items as Array<{ status: string }>;
     expect(after.map((r) => r.status)).toEqual(["accepted"]);
 
-    // A run that starts after the approval saw it, and may ask again.
+    // A later run cannot reopen the completed task by requesting a new review.
     const later = await startRun(ctx, c, worker.id, task.id);
-    expect((await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, { summary: "A new fault." }, boundAgent(worker.apiKey.token, later.id))).status).toBe(200);
+    expect((await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, { summary: "A new fault." }, boundAgent(worker.apiKey.token, later.id))).status).toBe(403);
   });
 });
 
@@ -349,7 +353,7 @@ describe("an agent changes the plan with a reason", () => {
     const otherTask = await createTask(ctx, companyId, { title: "Draft", assignee: { kind: "agent", id: other.id } });
     const otherRun = await startRun(ctx, companyId, other.id, otherTask.id);
     const send = (auth: Record<string, string>) => (extra: Record<string, unknown>, key = "plan") =>
-      ctx.request("POST", "/api/v1/agents/me/documents", { ownerKind: "pipeline", ownerId: made.pipelineId, key, title: "Plan", body: PLAN, ...extra }, auth);
+      ctx.request("POST", "/api/v1/agents/me/documents", { baseRevisionId: null, ownerKind: "pipeline", ownerId: made.pipelineId, key, title: "Plan", body: PLAN, ...extra }, auth);
     return { made, write: send(boundAgent(generated.token, leadRun.id)), writeAsOther: send(boundAgent(other.apiKey.token, otherRun.id)) };
   }
 
@@ -364,8 +368,8 @@ describe("an agent changes the plan with a reason", () => {
 
   it("takes the lead's change of the plan with a summary, as a new revision", async () => {
     const { made, write } = await theFunction();
-    await seedPlan(ctx, companyId, made.pipelineId);
-    const res = await write({ summary: "Two posts a day doubled the views last week." });
+    const before = await seedPlan(ctx, companyId, made.pipelineId);
+    const res = await write({ baseRevisionId: before.currentRevision.id, summary: "Two posts a day doubled the views last week." });
     expect(res.status).toBe(200);
     const doc = await res.json();
     expect(doc.currentRevision).toMatchObject({ revisionNumber: 2, summary: "Two posts a day doubled the views last week." });
@@ -389,7 +393,8 @@ describe("an agent changes the plan with a reason", () => {
 
   it("asks no reason of an agent's other documents", async () => {
     const { writeAsOther } = await theFunction();
-    expect((await writeAsOther({}, "release-record")).status).toBe(200);
+    const result = await writeAsOther({}, "additional-release-record");
+    expect(result.status, await result.clone().text()).toBe(200);
   });
 
   it("lets the boss save the plan with no summary", async () => {
@@ -413,13 +418,27 @@ describe("an agent changes its own charter with change_charter", () => {
     const editor = await hireAgent(ctx, companyId, { name: "Editor", title: "Editor", charter: "Edit hard." });
     const task = await createTask(ctx, companyId, { title: "Draft", assignee: { kind: "agent", id: writer.id } });
     const auth = boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, task.id)).id);
-    const change = (body: Record<string, unknown>) => ctx.request("POST", "/api/v1/agents/me/charter", body, auth);
+    const change = async (body: Record<string, unknown>) => {
+      const agentId = String(body.agentId ?? writer.id);
+      const current = body.body && agentId !== UNKNOWN_ID ? await documentOf(agentId) : null;
+      const base = current ? (await ctx.services.documents.get(companyId, current.id)).currentRevision.id : null;
+      return ctx.request("POST", "/api/v1/agents/me/charter", { baseRevisionId: base, ...body }, auth);
+    };
     const charterOf = async (agentId: string) => (await ctx.services.agents.get(companyId, agentId)).charter;
     const documentOf = async (agentId: string) => (await ctx.services.documents.list(companyId, "agent", agentId)).find((doc) => doc.key === "charter")!;
     return { writer, editor, change, charterOf, documentOf, auth };
   }
   const REASON = "Drafts that lead with the number got more replies.";
   const messageOf = async (res: Response) => ((await res.json()) as { error: { message: string } }).error.message;
+
+  it("requires the base for a full charter replacement and rejects stale edits", async () => {
+    const { change, auth, writer, documentOf } = await twoAgents();
+    const before = await ctx.services.documents.get(companyId, (await documentOf(writer.id)).id);
+    const body = { reason: REASON, body: "New charter" };
+    expect((await ctx.request("POST", "/api/v1/agents/me/charter", body, auth)).status).toBe(428);
+    expect((await change({ append: "Keep examples.", reason: REASON })).status).toBe(200);
+    expect((await change({ ...body, baseRevisionId: before.currentRevision.id })).status).toBe(409);
+  });
 
   it("takes a whole new charter as a new revision by the agent, and the column holds the new text", async () => {
     const { writer, change, charterOf, documentOf } = await twoAgents();
@@ -527,6 +546,16 @@ describe("an agent changes its own charter with change_charter", () => {
       const res = await change({ agentId: editor.id, reason: REASON, replace: { find: "hard", with: "with care" } });
       expect(res.status, await res.clone().text()).toBe(200);
       expect(await charterOf(editor.id)).toBe("Edit with care.");
+    });
+
+    it("refuses the lead on the charter of a retired agent of its team, and the charter stays", async () => {
+      const { writer, editor, change, charterOf, lead } = await aTeam();
+      await lead(writer.id);
+      await ctx.db.update(agents).set({ status: "retired" }).where(eq(agents.id, editor.id));
+      const res = await change({ agentId: editor.id, reason: REASON, body: "Edit nothing." });
+      expect(res.status).toBe(409);
+      expect(await messageOf(res)).toContain("retired");
+      expect(await charterOf(editor.id)).toBe("Edit hard.");
     });
 
     it("refuses an agent that does not lead the team, and the charter stays", async () => {

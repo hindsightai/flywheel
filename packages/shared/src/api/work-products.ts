@@ -93,13 +93,19 @@ export const ConfirmPublication = z.strictObject({
 export type ConfirmPublication = z.infer<typeof ConfirmPublication>;
 
 /** The lead relays the owner's report and supplies the date and public location they checked. */
-export const ReconcilePublication = ConfirmPublication.extend({
+export const OwnerPublication = ConfirmPublication.extend({
   ownerTurnId: Id,
   workLinkTurnId: Id.optional(),
   publishedAt: z.union([z.iso.datetime({ offset: true }), z.iso.date()]).optional(),
   externalReference: z.url({ protocol: /^https?$/ }).max(2000),
   dateSource: z.string().trim().min(1).max(500),
 });
+export const ProductionPublication = z.strictObject({
+  source: z.literal("production"),
+  revisionId: Id,
+  releaseId: z.string().regex(/^[1-9][0-9]{0,18}$/).optional(),
+});
+export const ReconcilePublication = z.union([OwnerPublication, ProductionPublication]);
 export type ReconcilePublication = z.infer<typeof ReconcilePublication>;
 
 export const WorkProductListItem = z
@@ -128,6 +134,7 @@ export const WorkProductListItem = z
     flags: z.object({
       /** An open task of it waits on a person: the same test as a task's `waitsOnPerson`. */
       waitingOnYou: z.boolean(),
+      revising: z.boolean().optional(),
       /** An open task of it is blocked. */
       blocked: z.boolean(),
       /** Why the first blocked open task is blocked. Null when no open task carries a reason. */
@@ -173,7 +180,7 @@ export const WorkProductHistoryPage = z.object({
 export type WorkProductHistoryPage = z.infer<typeof WorkProductHistoryPage>;
 
 export const WorkProductListQuery = z.object({
-  order: z.literal("dashboard").optional(),
+  order: z.enum(["dashboard", "active-first"]).optional(),
   teamId: Id.optional(),
   functionId: Id.optional(),
   typeId: Id.optional(),
@@ -182,6 +189,7 @@ export const WorkProductListQuery = z.object({
   /** true: only the sent-out work products, newest sent out first. false: only those not sent out. */
   sentOut: QueryFlag.optional(),
   published: QueryFlag.optional(),
+  library: QueryFlag.optional(),
   limit: z.coerce.number().int().min(1).max(500).default(200),
   offset: z.coerce.number().int().min(0).max(2_147_483_647).optional(),
 });
@@ -273,6 +281,7 @@ export const DeliverableWritePreconditions = z.object({
 });
 
 export const AgentDeliverableRead = z.object({
+  producerTaskId: Id.optional(),
   ownerDecisions: z.array(OwnerDecisionBaseline.extend({ id: Id, threadId: Id })).optional(),
   workProductId: Id,
   workProductTitle: z.string(),
@@ -284,11 +293,12 @@ export type AgentDeliverableRead = z.infer<typeof AgentDeliverableRead>;
 
 
 export const WorkProductDetail = WorkProductListItem.extend({
+  assignment: z.object({identifier:z.string(),sources:z.array(z.object({id:Id,title:z.string()}))}).optional(),
   deliveryDecision: z.object({
     revisionId: Id, number: z.number().int().positive(), kind: z.enum(["review", "policy"]),
     decidedAt: z.iso.datetime().nullable(), reviewerName: z.string().nullable(),
   }).nullable().optional(),
-  pendingDocumentReview: z.object({ threadId: Id, taskId: Id, revisionId: Id, revisionNumber: z.number().int().positive() }).nullable().optional(),
+  pendingDocumentReview: z.object({ threadId: Id, attemptId: Id.optional(), taskId: Id, revisionId: Id, revisionNumber: z.number().int().positive() }).nullable().optional(),
   definition:z.object({version:z.number().int().positive(),fields:DeliverableFields,reason:z.string()}).optional(),
   completionEvidence: z.object({
     policyId: Id, evidenceType: z.string(), definition: EvidenceDefinition,

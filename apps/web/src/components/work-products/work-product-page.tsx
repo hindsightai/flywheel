@@ -1,5 +1,6 @@
 "use client";
 
+import { Markdown } from "@/components/markdown";
 import { useQuery } from "@tanstack/react-query";
 import { progressQuery } from "@/lib/api/business-functions";
 import { useApiErrorMessage } from "@/lib/api/errors";
@@ -7,7 +8,7 @@ import { MeasureView } from "@/components/teams/team-progress";
 import { useMemo, useState } from "react";
 import { Check, ChevronDown, LayoutGrid } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { PROGRESS_MAX_DAYS } from "@hindsightai/shared";
+import { PROGRESS_MAX_DAYS, reviewDestination } from "@hindsightai/shared";
 import type { WorkProductActivity, WorkProductDetail, WorkProductStage, WorkProductTask } from "@hindsightai/shared";
 import {
   Button,
@@ -45,7 +46,7 @@ import { PulseDot } from "@/components/teams/work-board-page";
 import { DeliveryStatus } from "./delivery-status";
 import { WorkMemoryReceipt } from "./work-memory-receipt";
 import { ReadingMark } from "@/components/work-products/reading-mark";
-import { Deliverable, DecisionBar } from "@/components/work-products/work-product-deliverable";
+import { Deliverable, DecisionBar, useDeliverableSource } from "@/components/work-products/work-product-deliverable";
 import { fieldRows, isOpenTask, nextStep, shownFacts, tasksByStage, type NextStep } from "@/components/teams/work-board";
 import { AgentAvatar } from "@/components/agent-character/agent-avatar";
 
@@ -60,10 +61,19 @@ const taskHref = (slug: string, identifier: string): string => `/c/${slug}/tasks
  * the right holds its stage, the type's fields, its newest facts and where it came from. A person can move it to
  * any stage; a move back asks why.
  */
-export function WorkProductPage({ workProductId, initialRevisionId }: { workProductId: string; initialRevisionId?: string | undefined }) {
+export function WorkProductPage({ workProductId, initialRevisionId, readDocument }: { readDocument?: boolean; workProductId: string; initialRevisionId?: string | undefined }) {
   const company = useCompany();
+  const delivery = useTranslations("assignmentDelivery");
   const t = useTranslations("workProduct");
   const query = useWorkProduct(company.id, workProductId);
+  const candidate = query.data;
+  const preparing = candidate?.workingNow && !candidate.deliverable && !candidate.approved &&
+    !candidate.pendingDocumentReview && !candidate.flags.waitingOnYou && !candidate.flags.blocked &&
+    (!candidate.outcome || (candidate.outcome.open && candidate.outcome.status === "unverified" &&
+      !candidate.outcome.delivery && !candidate.outcome.revisionId && !candidate.outcome.canConfirmPublication)) &&
+    !candidate.closedAt && !candidate.sentOutAt && !candidate.stage?.isTerminal && !initialRevisionId;
+  // Legacy items can have material in task documents even without a deliverable record.
+  const source = useDeliverableSource(company.id, preparing ? candidate : undefined);
   const { work } = useTeamWork(company.id);
   // The version of the deliverable on screen. A yes approves that version (MYORGA-818).
   const [onScreen, setOnScreen] = useState<string | null>(null);
@@ -86,35 +96,129 @@ export function WorkProductPage({ workProductId, initialRevisionId }: { workProd
   }
 
   const item = query.data;
+  const origin = item.assignment;
+  const provenance = origin && (
+    <div className="flex flex-wrap gap-4 text-sm text-info-text">
+      <Link className="hover:underline" href={taskHref(company.slug, origin.identifier)}>{delivery("task")} · {origin.identifier}</Link>
+      {!initialRevisionId && origin.sources.map(source => (
+        <Link key={source.id} className="hover:underline" href={taskHref(company.slug, origin.identifier) + "?document=" + source.id}>{source.title}</Link>
+      ))}
+    </div>
+  );
   const team = work.find((candidate) => candidate.functions.some((fn) => fn.id === item.function.id));
   const declared = team?.functions.find((fn) => fn.id === item.function.id)?.deliverableTypes.find((type) => type.id === item.type.id)?.fields ?? [];
   const workHref = team ? teamHref(company.slug, team.team.slug, "work") : undefined;
 
+  const current = item.deliverable?.revisions[0];
+  const exact = !!current && current.id === onScreen && (!initialRevisionId || initialRevisionId === onScreen);
+  const ready = exact && !item.stopReason && item.outcome?.canConfirmPublication && item.outcome.revisionId === current.id;
+  const preparingHandoff = exact && !item.stopReason && item.outcome?.status === "authorized"
+    && item.outcome.delivery?.operation === "manual_handoff" && item.outcome.delivery.actor === "owner";
+  const destination = item.outcome?.delivery && reviewDestination(item.outcome.delivery);
+  if (initialRevisionId && !item.deliverable?.revisions.some(version => version.id === initialRevisionId)) {
+    return <PageContainer>
+      <PageHeader title={t("work")} titleHref={workHref} />
+      {provenance}
+      <p role="status">{t("receipt.unavailable")}</p>
+      <Link className="text-primary underline" href={`/c/${company.slug}/work/${item.id}`}>{t("receipt.latest")}</Link>
+    </PageContainer>;
+  }
+
+  const publishedEdition = initialRevisionId && item.outcome?.status === "published" &&
+    item.outcome.revisionId === initialRevisionId && current?.id === initialRevisionId;
+  const completedDocument = !initialRevisionId && item.outcome?.status === "completed" &&
+    item.outcome.revisionId && !item.pendingDocumentReview && !item.stopReason;
+  if (readDocument && (publishedEdition || completedDocument) && current &&
+      !current.mediaArtifactId && item.deliverable?.format === "markdown") {
+    const { title, body } = item.deliverable;
+    return <PageContainer>
+      <PageHeader title={t("work")} titleHref={workHref} actions={
+        <Link className="text-sm text-muted-foreground hover:text-foreground hover:underline" href={`/c/${company.slug}/work/${item.id}` + (initialRevisionId ? `?revision=${initialRevisionId}` : "")}>{t("receipt.history")}</Link>
+      } />
+      {publishedEdition && provenance}
+      <article className="mx-auto w-full max-w-[72ch] space-y-6 break-words pb-12">
+        {!/^#\s+/.test(body.trimStart()) && <h1 className="text-3xl font-semibold">{title}</h1>}
+        <Markdown slug={company.slug} topHeading={2} className="gap-4 text-base leading-7 [&_h2]:mt-5 [&_h2]:text-xl">{body}</Markdown>
+      </article>
+    </PageContainer>;
+  }
+
+  if (preparing && !source.found) {
+    return (
+      <PageContainer>
+        <PageHeader title={t("work")} titleHref={workHref} crumbs={[{ label: item.type.label }]} />
+      {provenance}
+        <div className="mx-auto flex w-full max-w-4xl flex-col gap-5">
+          {item.workingNow?.task.title.trim() !== item.title.trim() && (
+            <h2 className="break-words text-2xl font-semibold">{item.title}</h2>
+          )}
+          <DecisionBar item={item} companyId={company.id} slug={company.slug} onScreenRevisionId={null} />
+          <NowBox item={item} slug={company.slug} taskHeading={item.workingNow?.task.title.trim() === item.title.trim()} />
+          <EvidenceHistory item={item} />
+          <details className="border-t border-border pt-4">
+            <summary className="cursor-pointer text-sm font-medium">{t("taskActivity")}</summary>
+            <div className="mt-4 grid gap-4">
+              <div className="justify-self-end">{!initialRevisionId && <MoveMenu companyId={company.id} item={item} />}</div>
+              <StageBar item={item} />
+              <Tasks item={item} slug={company.slug} />
+              <WhatHappened item={item} slug={company.slug} />
+              <Properties item={item} slug={company.slug} declared={declared} />
+            </div>
+          </details>
+        </div>
+      </PageContainer>
+    );
+  }
+
   return (
     <PageContainer>
-      <PageHeader title={t("work")} titleHref={workHref} crumbs={[{ label: item.type.label, ...(workHref ? { href: workHref } : {}) }, { label: item.title }]} />
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t("eyebrow", { type: item.type.label, fn: item.function.name })}</p>
-          <h2 className="mt-1 text-[22px] font-semibold leading-tight text-foreground">{item.title}</h2>
+      <PageHeader title={t("work")} titleHref={workHref} crumbs={[{ label: item.type.label, ...(workHref ? { href: workHref } : {}) }]} />
+      {provenance}
+      <div className={cn("flex w-full flex-col gap-4", item.deliverable && "mx-auto max-w-4xl")}>
+        {item.deliverable ? (
+          <div className="flex items-center gap-3">
+            <div className="min-w-0 flex-1"><StageBar item={item} /></div>
+            {!initialRevisionId && <MoveMenu companyId={company.id} item={item} />}
+          </div>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t("eyebrow", { type: item.type.label, fn: item.function.name })}</p>
+                <h2 className="mt-1 text-[22px] font-semibold leading-tight text-foreground">{item.title}</h2>
+              </div>
+              {!initialRevisionId && <MoveMenu companyId={company.id} item={item} />}
+            </div>
+            <StageBar item={item} />
+          </>
+        )}
+
+        {!initialRevisionId && <DecisionBar item={item} companyId={company.id} slug={company.slug} onScreenRevisionId={onScreen} />}
+
+        <div className={cn("grid gap-4", !item.deliverable && "lg:grid-cols-[minmax(0,1fr)_280px]")}>
+          <div className="group/work flex min-w-0 flex-col gap-4">
+            {preparingHandoff && <p className="text-sm" role="status">{t("receipt.preparing")}</p>}
+            {initialRevisionId && initialRevisionId !== current?.id && item.outcome?.canConfirmPublication &&
+              <Link className="text-sm text-primary underline" href={`/c/${company.slug}/work/${item.id}`}>{t("receipt.latest")}</Link>}
+            <div className="hidden flex-wrap items-center gap-x-5 gap-y-2 text-sm group-has-[#publication]/work:flex">
+              {ready && <p className="w-full" role="status">{destination ? t("receipt.shareAt", { destination }) : t("receipt.share")}</p>}
+              {ready && item.deliverable?.format === "markdown" && !current.mediaArtifactId && item.deliverable.body && (
+                <a className="font-medium text-primary underline" download={`${item.deliverable.title}.md`}
+                  href={`data:text/markdown;charset=utf-8,${encodeURIComponent(item.deliverable.body)}`}>
+                  {t("receipt.download", { number: current.number })}
+                </a>
+              )}
+              <a className="text-primary underline" href="#publication">{t("receipt.publication")}</a>
+            </div>
+            <Deliverable useDocumentHeading key={`${item.id}:${initialRevisionId ?? ""}`} initialRevisionId={initialRevisionId} item={item} companyId={company.id} slug={company.slug} onShown={setOnScreen} />
+            {(!initialRevisionId || ready) && <WorkMemoryReceipt item={item} onScreen={onScreen} />}
+            <NowBox item={item} slug={company.slug} />
+            <Tasks item={item} slug={company.slug} />
+            <WhatHappened item={item} slug={company.slug} />
+            <EvidenceHistory item={item} />
+          </div>
+          <Properties item={item} slug={company.slug} declared={declared} />
         </div>
-        <MoveMenu companyId={company.id} item={item} />
-      </div>
-
-      <StageBar item={item} />
-
-      {!initialRevisionId && <DecisionBar item={item} companyId={company.id} slug={company.slug} onScreenRevisionId={onScreen} />}
-
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
-        <div className="flex min-w-0 flex-col gap-4">
-          <Deliverable key={`${item.id}:${initialRevisionId ?? ""}`} initialRevisionId={initialRevisionId} item={item} companyId={company.id} slug={company.slug} onShown={setOnScreen} />
-          {!initialRevisionId && <WorkMemoryReceipt item={item} onScreen={onScreen} />}
-          <NowBox item={item} slug={company.slug} />
-          <Tasks item={item} slug={company.slug} />
-          <WhatHappened item={item} slug={company.slug} />
-          <EvidenceHistory item={item} />
-        </div>
-        <Properties item={item} slug={company.slug} declared={declared} />
       </div>
     </PageContainer>
   );
@@ -142,12 +246,12 @@ function StageBar({ item }: { item: WorkProductDetail }) {
           const caption = [stage?.ownerAgentName, visit.enteredAt && formatDay(visit.enteredAt), current && (stopped ? t("stoppedHere") : t("rightNow"))].filter(Boolean).join(" · ");
           return (
             <li key={visit.stageId} data-step={current ? "current" : "done"} aria-current={current ? "step" : undefined}
-              className={cn("min-w-[120px] flex-1 border-r border-border px-3 py-2.5 last:border-r-0", current && !stopped && "bg-primary/10", stopped && "opacity-60")}>
+              className={cn(item.deliverable && item.stage && visits.has(item.stage.id) && !atCurrentStage && "hidden sm:block", "min-w-[120px] flex-1 border-r border-border px-3 py-2.5 last:border-r-0", current && !stopped && "bg-primary/10", stopped && "opacity-60")}>
               <div className={cn("flex items-center gap-1 text-[12.5px] font-medium", current && !stopped ? "text-primary" : "text-foreground")}>
                 {!current && <Check className="size-3.5 shrink-0 text-success-text" aria-hidden />}
                 <span className="truncate">{atCurrentStage && stage?.isTerminal ? <DeliveryStatus item={item} fallback={stage.name} /> : stage?.name ?? visit.stageName ?? t("formerStage")}</span>
               </div>
-              {caption && <div className="mt-0.5 truncate text-[11px] text-muted-foreground">{caption}</div>}
+              {caption && <div className="mt-0.5 break-words text-[11px] text-muted-foreground sm:truncate">{caption}</div>}
             </li>
           );
         })}
@@ -165,7 +269,7 @@ function StageBar({ item }: { item: WorkProductDetail }) {
 }
 
 /** Who works on it now. With no one on it, what it waits on: the person, a block, the stage owner's open task, or nothing, because it is out. */
-function NowBox({ item, slug }: { item: WorkProductDetail; slug: string }) {
+function NowBox({ item, slug, taskHeading = false }: { item: WorkProductDetail; slug: string; taskHeading?: boolean }) {
 
   const t = useTranslations("workProduct");
   const open = item.tasks.items.filter(isOpenTask);
@@ -179,27 +283,31 @@ function NowBox({ item, slug }: { item: WorkProductDetail; slug: string }) {
     const review = item.pendingDocumentReview;
     line = t("decision.awaitingVersion", { version: review.revisionNumber });
 
+  } else if (item.outcome?.status === "published" && item.outcome.confirmedAt && item.outcome.delivery?.operation === "manual_handoff") {
+    const outcome = item.outcome;
+    const version = item.deliverable?.revisions.find(entry => entry.id === outcome.revisionId);
+    const when = outcome.completedAt ?? outcome.confirmedAt!;
+    const date = outcome.publicationTimePrecision === "day" ? formatCalendarDay(when.slice(0, 10))
+      : outcome.publicationTimePrecision === "observed_by" || !outcome.completedAt ? t("confirmedByDate", { date: formatDateTime(when) }) : formatDateTime(when);
+    line = <DeliveryStatus item={item} fallback={item.stage?.name} />;
+    detail = <span role="status">{[item.deliverable?.title || item.title, version && t("receipt.version", { number: version.number }),
+      date, reviewDestination(item.outcome.delivery), outcome.externalReference].filter(Boolean).join(" · ")}</span>;
   } else if (item.outcome?.delivery && !item.stopReason) {
     const scope = item.outcome.delivery;
+    const destination = reviewDestination(scope);
     const stageOwner = item.stages.find(stage => stage.id === item.stage?.id)?.ownerAgentName;
     line = <DeliveryStatus item={item} fallback={item.stage?.name} />;
     detail = (
       <>
-        {scope.destination} · {scope.account}
-        {item.outcome.open && <> · {scope.actor === "owner" ? t("now.ownerResponsible") : stageOwner ?? t("now.stageResponsible")}</>}
-        {scope.blocker && <> · {scope.blocker}</>}
+        {[destination, item.outcome.open && (scope.actor === "owner" ? t("now.ownerResponsible") : stageOwner ?? t("now.stageResponsible")), scope.blocker].filter(Boolean).join(" · ")}
       </>
     );
   } else if (item.workingNow) {
-    line = t("now.working", { name: item.workingNow.agent.name, task: item.workingNow.task.title });
-    detail = (
-      <>
-        <RelativeTime at={item.workingNow.since} prefix={t("now.since")} /> ·{" "}
-        <Link href={taskHref(slug, item.workingNow.task.identifier)} className="font-medium text-primary hover:underline">
-          {item.workingNow.task.identifier}
-        </Link>
-      </>
-    );
+    const { agent, task, since } = item.workingNow;
+    line = <Link href={taskHref(slug, task.identifier)} className="break-words text-base font-semibold text-info-text hover:underline">
+      {task.title}
+    </Link>;
+    detail = <>{t("now.working", { name: agent.name })} · <RelativeTime at={since} prefix={t("now.since")} /></>;
   } else if (waiting && (item.sentOutAt || item.stage?.isTerminal)) {
     line = t("now.waiting", { task: waiting.title });
     detail = <TaskLink task={waiting} slug={slug} />;
@@ -250,7 +358,9 @@ function NowBox({ item, slug }: { item: WorkProductDetail; slug: string }) {
       ) : null}
       <div className="min-w-0 flex-1">
         <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t("now.label")}</p>
-        <p className="mt-1 text-[14px] font-medium text-foreground">{typeof line === "string" ? oneStop(line) : line}</p>
+        {taskHeading ? <h2 className="mt-1">{line}</h2> : (
+          <p className="mt-1 text-[14px] font-medium text-foreground">{typeof line === "string" ? oneStop(line) : line}</p>
+        )}
         {detail ? <p className="mt-1 text-[12.5px] text-muted-foreground">{detail}</p> : null}
         {next ? (
           <p data-testid="now-next" className="mt-1 text-[12.5px] text-muted-foreground">
@@ -310,7 +420,7 @@ function Tasks({ item, slug }: { item: WorkProductDetail; slug: string }) {
   return (
     <section className="rounded-lg border border-border bg-card">
       <header className="flex items-center gap-2 border-b border-border/60 px-4 py-3">
-        <h3 className="text-[14px] font-semibold text-foreground">{t("tasks")}</h3>
+        <h3 className="text-[14px] font-semibold text-foreground">{t(item.outcome?.canConfirmPublication ? "receipt.teamTasks" : "tasks")}</h3>
         <span className="text-[12px] text-muted-foreground">{t("tasksDone", { done: item.tasks.done, total: item.tasks.total })}</span>
       </header>
       {groups.length === 0 ? (
@@ -496,6 +606,7 @@ function Properties({ item, slug, declared }: { item: WorkProductDetail; slug: s
   return (
     <aside data-testid="work-properties" className="flex h-fit flex-col gap-3 rounded-lg border border-border bg-card p-4 text-[13px]">
       <PropertyBlock title={t("props.workProduct")}>
+        {item.deliverable && item.title !== item.deliverable.title && <Row label={t("props.name")}>{item.title}</Row>}
         <Row label={t("props.stage")}><DeliveryStatus item={item} fallback={item.stage?.name ?? t("noStage")} /></Row>
         {item.deliveryDecision && <Row label={t("props.releaseDecision")}>
           {item.deliveryDecision.kind === "review"
@@ -525,7 +636,7 @@ function Properties({ item, slug, declared }: { item: WorkProductDetail; slug: s
           ))}
         </PropertyBlock>
       ) : null}
-      <PropertyBlock title={t("props.afterOut")}>
+      {(item.sentOutAt || facts.length > 0) && <PropertyBlock title={t("props.afterOut")}>
         {facts.length === 0 ? (
           <p className="text-muted-foreground">{t("props.noFacts")}</p>
         ) : (
@@ -540,7 +651,7 @@ function Properties({ item, slug, declared }: { item: WorkProductDetail; slug: s
             </Row>
           ))
         )}
-      </PropertyBlock>
+      </PropertyBlock>}
       {item.sentOutAt || facts.length > 0 ? <WorkProductHistory item={item} /> : null}
       <PropertyBlock title={t("props.about")}>
         <Row label={t("props.function")}>

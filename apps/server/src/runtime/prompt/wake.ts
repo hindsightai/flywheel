@@ -22,7 +22,7 @@ export const WAKE_FACTS: Record<WakeReason, string> = {
   reassigned: "This task was handed to you from another agent.",
   commented: "Someone commented on your task.",
   mentioned: "You were mentioned.",
-  children_completed: "Every subtask of this task is finished.",
+  children_completed: "All required subtasks have finished.",
   continuation: "Your last run ended and did not change the task.",
   dependency_cleared: "A dependency on this task has cleared.",
   reopened: "This task was reopened.",
@@ -84,17 +84,20 @@ function bookedWakeLines(payload: Record<string, unknown>): string[] {
 export function wakeSection(input: PromptInput): string[] {
   const payload = payloadOf(input);
   const lines: string[] = [];
-  // A task this agent filed for another agent closed. The wake binds no task, so the payload names it.
-  const filed = typeof payload.filedTask === "object" && payload.filedTask !== null ? (payload.filedTask as Record<string, unknown>) : null;
-  const filedWords = filed ? `A task you filed ${filed.status === "cancelled" ? "was cancelled" : "is done"}: ${String(filed.identifier ?? "?")} ${JSON.stringify(String(filed.title ?? ""))}.` : null;
   const carryOn = input.wakeReason === "continuation" && payload.carryOn === true ? CARRY_ON_FACT : null;
   const blockedForTheLead = input.wakeReason === "supervision" && input.wake?.by ? BLOCKED_FOR_THE_LEAD_FACT : null;
   const answeredAfterDone = input.wakeReason === "question_answered" && payload.answeredAfterDone === true ? ANSWERED_AFTER_DONE_FACT : null;
   const accountAnswered = input.wakeReason === "question_answered" && typeof payload.accessRequestId === "string" ? ACCOUNT_ANSWERED_FACT : null;
   const confirmedPlanGoal = typeof payload.confirmedNorthStarId === "string" ? "The north star for this plan has been confirmed." : null;
   const capacityAvailable = typeof payload.capacityFunctionId === "string";
-  lines.push("", "## Why you run", (input.wakeReason === "continuation" && capacityAvailable ? "The function has finished-work capacity again." : null) ?? confirmedPlanGoal ?? filedWords ?? carryOn ?? blockedForTheLead ?? answeredAfterDone ?? accountAnswered ?? (Array.isArray(payload.legacyRequests) && payload.legacyRequests.length ? "An inbox request needs an explanation from its owner." : WAKE_FACTS[input.wakeReason]));
+  lines.push("", "## Why you run", (input.wakeReason === "continuation" && capacityAvailable ? "The function has finished-work capacity again." : null) ?? confirmedPlanGoal ?? carryOn ?? blockedForTheLead ?? answeredAfterDone ?? accountAnswered ?? (Array.isArray(payload.legacyRequests) && payload.legacyRequests.length ? "An inbox request needs an explanation from its owner." : WAKE_FACTS[input.wakeReason]));
+  if (input.wakeReason === "question_answered" && typeof payload.feedbackTaskId === "string" && typeof payload.feedbackBody === "string") {
+    lines.push("Feedback on completed task " + payload.feedbackTaskId + ":", fence(payload.feedbackBody));
+  }
   if (input.wake) lines.push(`- Asked by ${input.wake.by ? JSON.stringify(input.wake.by) : "the server"} at ${input.wake.at}.`);
+  if (input.privateTurns?.length || payload.requestThreadReplies) {
+    lines.push("Apply one-off corrections to this work only. For lasting feedback, the lead updates the shared method and records the verified change. Keep explicitly confidential material out of shared work, memory and lookbacks.");
+  }
   if (payload.legacyRequests || payload.requestThreadReplies || payload.requestThread) {
     lines.push("Write to the person who will read this conversation. Answer their latest question first. For a correction, say what you changed or will change. When you initiate, explain what deserves their judgment and what their choice authorizes. With an attachment, single out the part needing judgment and leave the rest for them to see. If the button already asks for approval, describe its consequence once. A missing reading means you do not know yet. A reservation, intention or edit to one item proves only that fact. Claim a new default only when a saved instruction confirms it.");
   }
@@ -103,9 +106,16 @@ export function wakeSection(input: PromptInput): string[] {
   if (recoveringTurn && typeof payload.savedReplyResult === "string") lines.push("The earlier run recorded this result:", fence(payload.savedReplyResult));
   if (recoveringTurn && !payload.savedReplyResult) lines.push("There is no saved run summary. Use any recorded evidence or tell the boss what you could not verify.");
   if (recoveringTurn) lines.push("This run is only to deliver the missing answer. Read the recorded result of the work and reply with it. Do not perform the business operation again.");
+  if (input.assignmentComments?.length)
+    lines.push("Answer these assignment comments in order with add_comment and assignmentResponse (turnId and assignmentEffect): " + input.assignmentComments.join(", "));
   if (input.privateTurns) {
-    lines.push("This is private mail. Use reply_to_message with the turnId to answer the boss. Start with what they asked. Keep working notes on the task. When your authored review request delivers the work requested in this turn, wait for the review. Do not send another summary. A final reply should say what happened and what, if anything, still needs them.");
-    for (const turn of input.privateTurns) lines.push(`Unanswered turnId ${turn.id}`, fence(turn.body));
+    if (input.assignmentConversation && input.privateTurns.length)
+      lines.push("Answer in order. Include assignmentEffect on each final reply. Use unchanged for acknowledgments or questions that leave the work intact, amend for changed requirements (name productIds only for a scoped change). State what will change. If unclear, ask with a progress reply instead.");
+    lines.push("You own the reply. Use reply_to_message with the turnId to answer the boss. Answer their question first. Keep working notes on the task. When your authored review request delivers the work requested in this turn, wait for the review. Do not send another summary. State the result and anything still needed from them. For comparisons, report the observed difference. Unless the evidence isolates a cause, keep attribution tentative throughout, including the first sentence. Do not present a projection as an achieved result. Keep a shorter window separate from the regular series when recording totals.");
+    for (const turn of input.privateTurns) {
+      lines.push(`Unanswered turnId ${turn.id}`, fence(turn.body));
+      if (turn.requireAcceptance) lines.push(`Use request_review with a draft for turnId ${turn.id}. The sender requires approval before this work is done.`);
+    }
     if (!input.privateTurns.length) lines.push("There is no unanswered message. A routine check with nothing new can finish silently.");
   }
   lines.push(...decisionLines(input.wakeReason, payload));
@@ -167,7 +177,7 @@ export function wakeSection(input: PromptInput): string[] {
     if (typeof reply.body === "string") lines.push(fence(reply.body));
     lines.push("Answer a factual question with reply_to_request in this thread. Example: ‘The opening uses the lower voice; the ending uses the original recording.’",
       "When the completed stage still needs approval, answer and renew in one message. For a held completion use update_task with reviewOffer containing your answer, threadId, expectedAttemptId and current revisionId. For a new decision about this same work, send the typed request tool with draft.threadId and the original subject. Example: ‘I replaced the opening narration. Please approve the revised cut.’",
-      "Use request_access for sign-in. Name the account and the specific channel or workspace, why this work needs it, and the sign-in page. Example: ‘Please connect the Gopher channel in YouTube Studio so I can review retention on the latest video.’");
+      "Use request_access for sign-in. Name the account and the specific channel or workspace, why this work needs it, and the sign-in page.");
   }
   lines.push(...bookedWakeLines(payload));
   if (input.wakeReason === "supervision") {

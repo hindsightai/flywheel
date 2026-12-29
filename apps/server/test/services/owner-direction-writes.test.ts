@@ -1,3 +1,4 @@
+import { requestedInteraction } from "../support/decisions";
 import { eq } from "drizzle-orm";
 import { documentRevisions, newId } from "@hindsightai/db";
 import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun, writeTestDeliverable } from "../support/fixtures";
@@ -19,7 +20,7 @@ it("records a passage-level account on changed prose and replays both write tool
   const doc = await writeTestDeliverable(ctx, companyId, work.id);
   const key = boundAgent(agent.apiKey.token, (await startRun(ctx, companyId, agent.id, task!.id)).id);
   const direction = await ctx.services.interactions.requestFromAgent(companyId, agent.id, task!.id, null, { title: "Focus on runoff", decisionScope: "direction" },
-    { draft: { subject: "Focus on runoff", body: "May we focus this report on runoff?", deliveryKey: newId() } });
+    { draft: { subject: "Focus on runoff", body: "May we focus this report on runoff?", deliveryKey: newId() } }).then(requestedInteraction);
   const thread = `/api/v1/companies/${companyId}/mailbox/conversations/${direction.requestThreadId}`;
   const approval = await ctx.request("POST", thread + "/act", { action: "approve", attemptId: direction.requestAttemptId, deliveryKey: newId() });
   expect(approval.status, await approval.clone().text()).toBe(200);

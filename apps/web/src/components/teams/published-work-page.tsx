@@ -12,7 +12,7 @@ import type {
 import { cn } from "@hindsightai/ui";
 import { useWorkProducts } from "@/lib/api/work-products";
 import {
-  isPublishedWork,
+  hasInternalResults,
   useReadsAPlatform,
   useTeamWork,
 } from "@/lib/team-work";
@@ -27,7 +27,7 @@ import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { WorkTable } from "@/components/teams/work-table";
-import { workProductPath } from "@/components/work-products/part-of-chip";
+import { resultPath } from "@/components/work-products/part-of-chip";
 import { SentOutCard } from "@/components/work-products/sent-out-card";
 
 /** The most work products the gallery reads. The server caps one list at 500. */
@@ -48,8 +48,7 @@ export function galleryTabs(
   functions: readonly BusinessFunction[],
   items: readonly WorkProductListItem[],
 ): GalleryTab[] {
-  const out = items
-    .filter(isPublishedWork)
+  const out = items.filter(item => item.outcome?.completedAt)
     .sort((a, b) => Date.parse(b.outcome!.completedAt!) - Date.parse(a.outcome!.completedAt!));
   return functions
     .filter(showsGallery)
@@ -77,7 +76,7 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
   const scopedType = scopedFunctions.flatMap(fn => fn.deliverableTypes).find(type => type.id === requestedType && type.isDeliverable);
   const sent = useWorkProducts(
     company.id,
-    { teamId: team?.team.id, functionId: scopedFunctions.find(fn => fn.id === requestedFunction)?.id, typeId: scopedType?.id, published: true, limit: GALLERY_LIMIT },
+    { teamId: team?.team.id, functionId: scopedFunctions.find(fn => fn.id === requestedFunction)?.id, typeId: scopedType?.id, library: true, limit: GALLERY_LIMIT },
     team !== undefined,
   );
   const [typeId, setTypeId] = useState<string | null>(null);
@@ -124,22 +123,25 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
     );
   }
 
+  const internal = hasInternalResults(team.functions);
+  // An internal cut is already a finished result. An empty publication tab can imply it is missing.
+  const visibleTabs = internal && tabs.some(tab => tab.items.length) ? tabs.filter(tab => tab.items.length) : tabs;
   const total = tabs.reduce((count, tab) => count + tab.items.length, 0);
   const chosen =
-    tabs.find((tab) => tab.type.id === typeId) ??
+    visibleTabs.find((tab) => tab.type.id === typeId) ??
     tabs.find((tab) => tab.items.length > 0) ??
     tabs[0] ??
     null;
 
   return (
     <PageContainer>
-      <PageHeader title={t("title")} crumbs={[{ label: team.team.name }]} />
+      <PageHeader title={t(internal ? "completedTitle" : "title")} crumbs={[{ label: team.team.name }]} />
 
       {/* The team page's column, so the two pages line up. */}
       <div className={cn(READING_COLUMN, "gap-6")}>
         <header>
           <h2 className="text-[20px] font-semibold text-foreground">
-            {t("heading", { count: total })}
+            {t(internal ? "completedHeading" : "heading", { count: total })}
           </h2>
           {/* Friction item 5: the note is about numbers from platforms, so a team that reads no platform does not get it. */}
           {readsAPlatform ? (
@@ -149,13 +151,13 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
           ) : null}
         </header>
 
-        {tabs.length > 1 ? (
+        {visibleTabs.length > 1 ? (
           <div
             className="flex flex-wrap gap-1 border-b border-border"
             role="tablist"
             aria-label={t("types")}
           >
-            {tabs.map((tab) => {
+            {visibleTabs.map((tab) => {
               const on = tab.type.id === chosen?.type.id;
               return (
                 <button
@@ -184,16 +186,16 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
         {!chosen || chosen.items.length === 0 ? (
           <EmptyState
             icon={Send}
-            title={t("nothingPublished")}
-            description={t("nothingPublishedDetail")}
+            title={t(internal ? "nothingCompleted" : "nothingPublished")}
+            description={t(internal ? "nothingCompletedDetail" : "nothingPublishedDetail")}
           />
         ) : /* Hundreds, all alike, are one row each. A gallery of cards is for work a person looks at one at a time. */
         listsAsRows(chosen.fn) ? (
           <WorkTable
-            atLabel={t("publishedColumn")}
+            atLabel={t(internal ? "completedColumn" : "publishedColumn")}
             rows={chosen.items.map((item) => ({
               item: { id: item.id, title: item.title },
-              href: workProductPath(company.slug, item.id),
+              href: resultPath(company.slug, item),
               functionName: item.function.name,
               state: item.type.label,
               waitingOn: null,

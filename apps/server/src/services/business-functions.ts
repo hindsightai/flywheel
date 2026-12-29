@@ -1,3 +1,4 @@
+import { authorizeMutation } from "../auth/run-authority";
 import { retireFunctionWorkMemoryWithin } from "./work-product-memory";
 import { and, eq } from "drizzle-orm";
 import { entryInstalledBefore } from "../repos/browser-scope";
@@ -246,7 +247,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
    * Every new function gets the guardrails, whoever makes it. The function takes the organization lock first, as a
    * rule change does. Returns the id and the ids of the standard guardrails, in guardrail order.
    */
-  async function createWithin(tx: Executor, companyId: string, input: BusinessFunctionCreate, actor: Actor, options: { awaitsPlan?: boolean; leadAgentId?: string | null; timeZone?: string } = {}): Promise<{ id: string; guardrailIds: string[] }> {
+  async function createWithin(tx: Executor, companyId: string, input: BusinessFunctionCreate, actor: Actor, options: { planning?: "optional" | "required"; leadAgentId?: string | null; timeZone?: string } = {}): Promise<{ id: string; guardrailIds: string[] }> {
     if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Organization not found", { companyId });
     await requireTeam(tx, companyId, input.teamId);
     if (input.pipelineId) await requirePipeline(tx, companyId, input.pipelineId);
@@ -266,8 +267,9 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
         status: input.status,
         pipelineId: input.pipelineId,
         ...input.traits,
-        // Part 9, Task 9.3: an install waits until the lead's plan is accepted. A function made by hand has no plan task.
-        planAcceptedAt: options.awaitsPlan ? null : new Date(),
+        // Existing manually provisioned workflows without a kickoff start commissioned.
+        optionalPlanning: options.planning === "optional",
+        planAcceptedAt: options.planning ? null : new Date(),
         // The install names the lead it hired. A function made by hand has no lead until somebody names one.
         leadAgentId: options.leadAgentId ?? null,
         signsInApart,
@@ -354,6 +356,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
   return {
     createWithin,
     addTypeWithin:addType,
+    stagesForDeclaredType,
     dashboardLifecycle: (companyId: string, id: string, viewer: { userId: string; role: MemberRole }) => readDashboardLifecycle(db, companyId, id, viewer),
 
     async list(companyId: string): Promise<BusinessFunction[]> {
@@ -370,7 +373,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
       await requireCompany(companyId);
       const { id } = await db.transaction(async (tx) => {
         const hasDeclaredPath = !!input.kickoffPath?.length;
-        const made = await createWithin(tx, companyId, input, actor, { awaitsPlan: hasDeclaredPath });
+        const made = await createWithin(tx, companyId, input, actor, hasDeclaredPath ? { planning: "required" } : {});
         if (hasDeclaredPath) await prepareKickoff(tx, companyId, made.id, actor);
         return made;
       });
@@ -399,8 +402,9 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
     async addDeliverableType(companyId: string, functionId: string, input: DeliverableTypeCreate, actor: RequestActor | null = null): Promise<BusinessFunction> {
       await requireCompany(companyId);
       await one(companyId, functionId);
-      await requireLeadWhenAgent(db, companyId, functionId, actor, input.reason);
       await db.transaction(async (tx) => {
+        await authorizeMutation(tx, actor, { companyId, functionIds: [functionId], standing: true });
+        await requireLeadWhenAgent(tx, companyId, functionId, actor, input.reason);
         const typeId = await addType(tx, companyId, functionId, input, actor);
         await stagesForDeclaredType(tx, companyId, functionId, typeId, input, actor);
       });

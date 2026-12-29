@@ -1,3 +1,4 @@
+import { authorizeMutation } from "../auth/run-authority";
 import { agentWakeupRequests, documentAnnotationComments, documentAnnotations, documentReviewSubmissions, documentRevisions, requestThreadAttempts, requestThreads, newId, type Database, type Executor } from "@hindsightai/db";
 import type { ReviewCommentResponse } from "@hindsightai/shared";
 import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
@@ -47,6 +48,7 @@ export function createDocumentReviewHandoff(db: Database, annotations: Annotatio
     },
     async respond(p: AgentPrincipal, interactionId: string, reply: ReviewCommentResponse) {
       return db.transaction(async tx => {
+        await authorizeMutation(tx, p, { companyId: p.companyId });
         const review = await assignedReview(tx, p, interactionId);
         const [thread] = await tx.select().from(documentAnnotations).where(and(
           eq(documentAnnotations.companyId, p.companyId), eq(documentAnnotations.documentId, review.documentId),
