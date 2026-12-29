@@ -514,6 +514,9 @@ export function createExecutor(deps: ExecutorDeps) {
     const wakeComments = [];
     const thread = [];
     for (const c of comments) {
+      // Review independently against the human brief. An agent handoff is
+      // supporting evidence, available via task history, never user direction.
+      if (policy.kind === "delivery" && policy.phase === "deliveryReview" && c.authorKind === "agent") continue;
       const results = c.deliveredWork?.map(work => ({ title: work.title, workProductId: work.workProductId, revisionId: work.revisionId }));
       const body = deps.trust.bodyForAgent(c.body, c.sourceTrust ?? null, run.agentId);
       const entry = { author: await label(c.authorKind, c.authorId), body: results ? body + "\n" + JSON.stringify(results) : body, createdAt: c.createdAt.toISOString() };

@@ -11,6 +11,8 @@ import {
 import type { AssignmentEffect, DeliveryAction, DeliverySpecV1 } from "@hindsightai/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, ValidationError } from "../errors";
+import { activeMember, responsibilityEvidence } from "../repos/responsibility-evidence";
+import { assertNoOutstandingReturns } from "./delegation";
 import { deliveryOrigin, usesDelivery } from "../repos/assignment-origin";
 import { loadTurnFacts } from "../repos/assignment-replies";
 import {
@@ -96,7 +98,7 @@ export async function finishAssignment(tx: Executor, task: TaskRow, actor: Reque
     for (const product of first)
       await moves.applyOutcomeWithin(tx, product, { kind: "stage", taskId: task.id });
   }
-  if (subject) await notifyDelivery(tx, task, subject.taskId, released, delivery.results.length ? undefined : delivery.spec);
+  if (subject) await notifyDelivery(tx, task, subject.taskId, released, delivery.results.length && delivery.spec?.responsibility?.kind !== "ongoing" ? undefined : delivery.spec);
 
 }
 
@@ -109,7 +111,7 @@ async function prepareDelivery(tx: Executor, task: TaskRow, openFile?: (id: stri
   if (!reviewed && !results.length) return null;
   if (results.some(item => !item.readable)) throw new ConflictError("Save each result in the required format before finishing.");
   if (reviewed) {
-    const { facts } = await deliveryFacts(tx, task, loaded);
+    const { facts } = await deliveryFacts(tx, task, loaded, true);
     const result = deliveryTransition(facts, null, { action: "finish" });
     if (result.kind === "deny") throw new ConflictError(result.reason);
     if (result.kind !== "finish") throw new ConflictError("Delivery cannot finish.");
@@ -215,7 +217,7 @@ async function verifyOperations(tx: Executor, task: TaskRow, spec: DeliverySpecV
     .innerJoin(teams, and(eq(teams.id, businessFunctions.teamId), eq(teams.companyId, task.companyId)))
     .where(and(eq(businessFunctions.companyId, task.companyId), eq(businessFunctions.id, task.businessFunctionId!)));
   if (!team) throw new ConflictError("No team for this function.");
-  const active = and(eq(agents.companyId, task.companyId), eq(agents.teamId, team.id), eq(agents.status, "active"), isNull(agents.pausedAt));
+  const active = activeMember(task.companyId, team.id);
   if (spec.agentIds?.length) {
     const staff = await tx.select({ id: agents.id }).from(agents).where(and(active,
       inArray(agents.id, spec.agentIds), team.lead ? ne(agents.id, team.lead) : undefined,
@@ -288,7 +290,8 @@ export async function readState(tx: Executor, task: TaskRow) {
   return { phase, duty, generation, pending, blocked, followUp: turns.exhausted ? turns.head : undefined, direction: facts.current.direction, inventory: loaded[0] };
 }
 
-async function deliveryFacts(tx: Executor, task: TaskRow, [data, priorSpec]: Awaited<ReturnType<typeof loadInventory>>) {
+async function deliveryFacts(tx: Executor, task: TaskRow, [data, priorSpec]: Awaited<ReturnType<typeof loadInventory>>, lock = false) {
+  const evidence = await responsibilityEvidence(tx,task,data.spec,lock);
   const previous = (await readReview(tx, task))?.value ?? null;
   const turns = await assignmentTurns(tx,task);
   const {direction, pending, changes, attempt} = turns;
@@ -301,6 +304,7 @@ async function deliveryFacts(tx: Executor, task: TaskRow, [data, priorSpec]: Awa
       specRevisionId: data.revisionId, sourceRevisionIds: declared.sourceRevisionIds } };
   };
   const current = {
+    ...(evidence && data.spec?.responsibility && {responsibilityDigest:evidence.fingerprint,returns:evidence.returns}),
     direction, ...(checkpoint && {checkpoint}), ...(attempt && {attempt}), snapshot: digest([direction, data]), specRevisionId: data.revisionId ?? "",
     inventory: data.items.filter(i => !i.stopped).map(i => ({
       ...refresh(i), key: i.key, ...(i.reference && { reference: true }), workProductId: i.workProductId,
@@ -311,7 +315,9 @@ async function deliveryFacts(tx: Executor, task: TaskRow, [data, priorSpec]: Awa
   const amended = changes.slice(boundary + 1).map(e => e.data.productIds as string[] | undefined);
   const frozen = previous && previous.specRevisionId !== data.revisionId
     ? await readHandoffSpec(tx,task,previous.specRevisionId) : data.spec;
-  const facts = { previous, current, frozen, priorSpec, spec: data.spec, pending, missingDisposition: turns.missingDisposition,
+  const facts = { previous, current, frozen, priorSpec,
+    requiresScope: !!evidence, allowScopeChange: !!previous && previous.direction !== direction,
+    evidence, spec: data.spec, pending, missingDisposition: turns.missingDisposition,
     scoped: previous && previous.attempt === attempt && amended.length && amended.every(ids => ids?.length)
       ? amended.flatMap(ids => ids!) : undefined };
   return { facts, turns, pendingTurns: turns.actionable(task.id) };
@@ -437,7 +443,7 @@ export async function applyWithin(tx: Executor, task: TaskRow, p: { companyId:st
   const by = { kind: "agent" as const, id: p.agentId, runId: p.runId };
   const loaded = await loadInventory(tx, task, true);
   const [inventory] = loaded;
-  const { facts, pendingTurns } = await deliveryFacts(tx, task, loaded);
+  const { facts, pendingTurns } = await deliveryFacts(tx, task, loaded, true);
   const duty = (await findRunById(tx,p.runId))?.marks.assignment;
   const result = deliveryTransition(facts, { runId: p.runId, duty }, command);
 
@@ -470,7 +476,10 @@ export async function applyWithin(tx: Executor, task: TaskRow, p: { companyId:st
       if (result.updated) await persist(REVIEW, result.updated);
       if (!result.item) {
         const { phase, blocked, pending, review } = result;
-        return { ...inventory, pendingTurns, pending, phase: phase ?? null, blocked, review, priorFindings: await priorFindings(tx, p.companyId, functionId) };
+        return { ...inventory,
+          responsibilityVersion: facts.evidence ? 1 : null, consideredReturns:facts.evidence?.consideredReturns ?? null,
+          returns:facts.evidence?.returns ?? [], independentWork:facts.evidence?.detached ?? [],
+          operation:facts.evidence?.operation ?? null, pendingTurns, pending, phase: phase ?? null, blocked, review, priorFindings: await priorFindings(tx, p.companyId, functionId) };
       }
       const item = inventory.items.find(i => i.workProductId === result.item!.workProductId)!;
       const revision = item.revisionId && await findRevisionById(tx, p.companyId, item.revisionId);
@@ -499,7 +508,10 @@ export async function applyWithin(tx: Executor, task: TaskRow, p: { companyId:st
     case "request":
     case "correction":
     case "gap": {
-      if (result.kind === "request") await inspectDelivery(tx, task, inventory);
+      if (result.kind === "request") {
+        await assertNoOutstandingReturns(tx, task);
+        await inspectDelivery(tx, task, inventory);
+      }
       await persist(REVIEW, result.review);
       if (result.kind === "gap") await notifyDeliveryGap(tx, task, result.review.assessment!);
       else await ensureTaskWake(tx, deps.wakes, {

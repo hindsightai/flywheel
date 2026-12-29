@@ -41,7 +41,7 @@ it.each([
     const first = await delivery(owner.id, {
       action: "save_work_product", operationId: newId(), baseRevisionId: null, key: "report", title: name,
       body: "First weekly report", note: "Initial version",
-      initialSpec: { version: 1, recipient: "Operations", intendedUse: "Weekly meeting", outcome: "Inform the team",
+      initialSpec: { version: 1, responsibility: {kind:"bounded" as const}, recipient: "Operations", intendedUse: "Weekly meeting", outcome: "Inform the team",
         outputs: [{ key: "report", title: name, purpose: "Weekly update", completionCriteria: ["Readable"] }] },
     });
     expect((await readDashboardLifecycle(lab.db, id, fn)).delivery?.outputs[0]?.workProductId).toBe(first.workProductId);
@@ -49,7 +49,7 @@ it.each([
     await finishRun(lab, owner.id);
     const reviewer = await startRun(lab, id, agentId, taskId);
     await delivery(reviewer.id, { action: "read_delivery", key: "report" });
-    await delivery(reviewer.id, { action: "record_delivery_review", decision: "accept", requirements: ["outputs"], assessment: "Checked report." });
+    await delivery(reviewer.id, { action: "record_delivery_review", reviewedKind:"bounded", decision: "accept", requirements: ["outputs"], assessment: "Checked report." });
     await complete(taskId);
     await finishRun(lab, reviewer.id);
 

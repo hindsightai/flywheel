@@ -103,7 +103,7 @@ it("starts every catalog entry with one reviewed assignment and preserves origin
         title: "Reference",
         note: "First version",
         initialSpec: {
-          version: 1,
+          version: 1, responsibility: {kind:"bounded" as const},
           recipient: "Operator",
           intendedUse: "Decide",
           outcome: "Verify",
@@ -140,7 +140,7 @@ it("starts every catalog entry with one reviewed assignment and preserves origin
       const read = await call(reviewer.id, { action: "read_delivery", key: "reference" });
       if (solution.assignmentMedia) expect(read.inspection).toMatchObject({ version: 1, facts: { kind: "video", audio: "absent" } });
       else expect(read).not.toHaveProperty("inspection");
-      await call(reviewer.id, { action: "record_delivery_review", decision: "accept", requirements: ["outputs"], assessment: "Checked internal reference." });
+      await call(reviewer.id, { action: "record_delivery_review", reviewedKind:"bounded", decision: "accept", requirements: ["outputs"], assessment: "Checked internal reference." });
       await lab.db.transaction((tx) => lab.services.tasks.doneWithin(tx, id, task.id, "Ready", { kind: "agent", id: agentId }));
       const [product] = await lab.db.select().from(workProducts).where(eq(workProducts.id, saved.workProductId));
       const delivered = await messages();

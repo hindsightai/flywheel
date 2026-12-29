@@ -1,7 +1,7 @@
 import { and, desc, eq, isNull, notInArray, sql } from "drizzle-orm";
 import { documents, documentRevisions, tasks } from "@hindsightai/db";
 import { mailRecipient } from "./mail-recipient";
-import { DeliverySpecV1, EvidenceRefresh } from "@hindsightai/shared";
+import { DeliverySpecV1, EvidenceRefresh, ResponsibilityKind, Obligation } from "@hindsightai/shared";
 import type { Executor } from "@hindsightai/db";
 import { ConflictError } from "../errors";
 import { findDocumentByOwnerKey, findRevisionById } from "./documents";
@@ -30,6 +30,12 @@ export const ReviewRecord = z.object({
   affectedKeys: z.array(z.string()).optional(),
   requirements: z.array(z.string()).optional(),
   correction: z.object({ assessment: z.string(), changedKeys: z.array(z.string()) }).optional(),
+  reviewedKind: ResponsibilityKind.optional(),
+  finding: Obligation.optional(),
+  responsibilityDigest: z.string().optional(),
+  responsibilityRead: z.string().optional(),
+  correctedObligations: z.array(Obligation).optional(),
+  returns: z.array(z.object({ taskId:z.uuid(), status:z.string(), closedAt:z.string().nullable(), revisions:z.array(z.uuid()) })).optional(),
   remainingProductIds: z.array(z.string()).optional(),
   corrections: z.number().int().nonnegative(),
   checkpoint: z.string().optional(),
@@ -49,7 +55,7 @@ export const ReviewRecord = z.object({
 });
 export type ReviewRecord = z.infer<typeof ReviewRecord>;
 
-const SpecRecord = z.object({
+export const SpecRecord = z.object({
   spec: DeliverySpecV1, operationId: z.string().min(1), reason: z.string(), baseRevisionId: z.string().nullable(),
 });
 export type SpecRecord = z.infer<typeof SpecRecord>;

@@ -1,7 +1,7 @@
 import type { AssignmentEffect, DeliveryAction, DeliverySpecV1, RunMarks } from "@hindsightai/shared";
 import type { SpecRecord, ReviewRecord } from "../repos/assignment-review";
 
-type Snapshot = Pick<ReviewRecord, "checkpoint" | "attempt" | "direction" | "snapshot" | "specRevisionId" | "inventory">;
+type Snapshot = Pick<ReviewRecord, "checkpoint" | "attempt" | "direction" | "snapshot" | "responsibilityDigest" | "returns" | "specRevisionId" | "inventory">;
 
 function beginReview(info: Snapshot, previous: ReviewRecord | null, ownerRun: string): ReviewRecord {
   const prior = previous?.direction === info.direction ? previous : null;
@@ -9,6 +9,7 @@ function beginReview(info: Snapshot, previous: ReviewRecord | null, ownerRun: st
   const changedKeys = info.inventory.filter(i => before.get(i.workProductId) !== i.revisionId).map(i => i.key);
   return {
     ...info, ownerRun, status: "reviewing", generation: (previous?.generation ?? 0) + 1,
+    ...(prior?.correctedObligations && { correctedObligations: prior.correctedObligations }),
     corrections: prior?.corrections ?? 0, reads: {},
     ...(prior?.status === "changes" && prior.assessment && { correction: { assessment: prior.assessment, changedKeys } }),
     ...(prior?.corrections && { remainingProductIds: prior.snapshot === info.snapshot ? [] : prior.remainingProductIds ?? [] }),
@@ -22,11 +23,14 @@ function requestCorrections(review: ReviewRecord, reviewerRun: string, assessmen
   const products = new Map(review.inventory.map(i => [i.key, i.workProductId]));
   const affected = new Set(keys?.map(key => products.get(key)));
   const remaining = review.corrections ? review.remainingProductIds ?? [] : [...products.values()];
-  const canReturn = !review.corrections || remaining.some(id => affected.has(id));
+  const corrected = review.correctedObligations ?? [];
+  const newFinding = review.finding && !corrected.includes(review.finding);
+  const canReturn = !review.corrections || newFinding || remaining.some(id => affected.has(id));
   return {
     ...review, reviewerRun, assessment, corrections: review.corrections + 1,
     status: canReturn ? "changes" : "unresolved",
-    remainingProductIds: affected.size ? remaining.filter(id => !affected.has(id)) : [],
+    ...(review.finding && { correctedObligations: [...new Set([...corrected, review.finding])] }),
+    remainingProductIds: affected.size || review.finding ? remaining.filter(id => !affected.has(id)) : [],
   };
 }
 
@@ -38,6 +42,9 @@ type Facts = {
   missingDisposition?: boolean;
   frozen?: DeliverySpecV1 | null;
   scoped?: string[] | undefined;
+  evidence?: { consideredReturns?: string | undefined; operation: { decision: {body:string} | null; trigger: {id:string} | null } | null } | null;
+  requiresScope?: boolean;
+  allowScopeChange?: boolean;
   priorSpec?: SpecRecord | undefined;
 };
 type Actor = { runId: string; duty: RunMarks["assignment"] };
@@ -69,6 +76,7 @@ function references(snapshot: Snapshot) {
 
 export function deliveryState({ previous, current, pending, missingDisposition, frozen, spec }: Facts) {
   const changed = previous && (previous.direction !== current.direction ||
+    ((previous.status === "accepted" || previous.status === "reviewing") && previous.responsibilityDigest !== current.responsibilityDigest) ||
     (previous.status === "accepted" && previous.snapshot !== current.snapshot) ||
     (previous.status === "reviewing" && (references(previous) !== references(current) ||
       (previous.specRevisionId !== current.specRevisionId && (!frozen || !spec || commitments(frozen) !== commitments(spec))))));
@@ -88,7 +96,7 @@ export function deliveryState({ previous, current, pending, missingDisposition, 
 function commitments(spec: DeliverySpecV1) {
   return JSON.stringify([spec.outcome, spec.recipient, spec.intendedUse,
     spec.outputs.map(o => [o.key, o.title, o.purpose, o.completionCriteria]),
-    spec.agentIds ?? [], spec.routineIds ?? []]);
+    spec.agentIds ?? [], spec.routineIds ?? [], spec.responsibility]);
 }
 
 function record<K extends "request" | "correction" | "gap" | "accept">(kind: K, review: ReviewRecord) {
@@ -180,6 +188,18 @@ export function continuation(task: string, turns: ReturnType<typeof projectTurns
   return { wait, handoff, wake: next() };
 }
 
+function checkResponsibility({evidence,spec,requiresScope}: Facts) {
+  const duty = spec?.responsibility;
+  if (!duty && requiresScope) return "Declare the delivery scope as bounded, setup or ongoing.";
+  if (duty?.kind !== "ongoing") return;
+  if (!evidence?.operation?.decision?.body.trim())
+    return "Pin a current plan or shared function document revision written by the active team lead in decisionRevisionId.";
+  if (!evidence.operation.trigger)
+    return "Use the trigger ID of an enabled check with an active owner in this function.";
+  if (duty.consideredReturns !== evidence.consideredReturns)
+    return "Read delivery, weigh the latest specialist returns, and update consideredReturns.";
+}
+
 export function deliveryTransition(facts: Facts, actor: Actor | null, command: Command) {
   const state = deliveryState(facts);
   const { current, previous, spec } = facts;
@@ -188,10 +208,13 @@ export function deliveryTransition(facts: Facts, actor: Actor | null, command: C
   if (command.action === "finish" && review?.status === "accepted" &&
       JSON.stringify(evidenceFor(review)) !== JSON.stringify(evidenceFor(current)))
     return deny("Evidence changed. Request a fresh review.");
+  const gap = checkResponsibility(facts);
+  if (command.action === "finish" && gap) return deny(gap);
   if (command.action === "finish") return state.blocked ? deny(state.blocked) : { kind: "finish" } as const;
   if (!actor?.duty) return deny("This run has no assignment duty.");
   const { runId, duty } = actor;
   const active = duty.phase === state.duty && duty.generation === state.generation && duty.direction === current.direction;
+  const responsibility = spec?.responsibility;
   const reviewer = active && phase === "reviewing" && review && review.ownerRun !== runId;
   if (command.action === "read_delivery") {
     const item = current.inventory.find(i => i.key === command.key);
@@ -200,18 +223,23 @@ export function deliveryTransition(facts: Facts, actor: Actor | null, command: C
     const priorItem = item && review?.inventory.find(i => i.key === item.key);
     const evidenceChanged = JSON.stringify(priorItem?.evidenceRefresh) !== JSON.stringify(item?.evidenceRefresh);
     const track = reviewer && review && (item ? reads[item.key] !== item.revisionId || evidenceChanged
-      : !current.inventory.length && review.reviewerRun !== runId);
+      : (current.responsibilityDigest && review.responsibilityRead !== current.responsibilityDigest) ||
+        (!current.inventory.length && review.reviewerRun !== runId));
     const updated = track && review ? { ...review, reviewerRun: runId,
+      ...(!item && current.responsibilityDigest && {responsibilityRead: current.responsibilityDigest}),
       inventory: item ? review.inventory.map(i => i.key === item.key ? item : i) : review.inventory,
       reads: item?.revisionId ? { ...reads, [item.key]: item.revisionId } : reads } : null;
     const { phase, blocked, pending } = state;
     return { kind: "read", updated, review: updated ?? review, item, phase, blocked, pending } as const;
   }
+  if ((command.action === "request_delivery_review" || (command.action === "record_delivery_review" && command.decision === "accept")) && gap)
+    return deny(gap);
   if (state.pending) return deny(state.blocked!);
   if (command.action === "request_delivery_review" && review && review.snapshot === current.snapshot &&
       (phase === "reviewing" || phase === "accepted")) return replay(review);
   if (command.action === "record_delivery_review" && review?.reviewerRun === runId && phase !== "reviewing") {
     if ((command.decision !== "accept" || JSON.stringify(command.evidenceRefresh ?? []) === JSON.stringify(evidenceFor(review))) &&
+        review.reviewedKind === command.reviewedKind && review.finding === command.finding &&
         review.missingRequirement === command.missingRequirement && review.assessment === command.assessment && (phase === "accepted") === (command.decision === "accept") &&
         JSON.stringify(review.affectedKeys ?? []) === JSON.stringify(command.affectedKeys ?? []) &&
         JSON.stringify(review.requirements ?? []) === JSON.stringify(command.requirements ?? [])) return replay(review);
@@ -234,7 +262,13 @@ export function deliveryTransition(facts: Facts, actor: Actor | null, command: C
   if (command.action === "record_delivery_review") {
     if (!reviewer || !review) return deny("A fresh review session is required.");
     const { assessment, affectedKeys, requirements, missingRequirement } = command;
-    const decision = { ...review, assessment, ...(missingRequirement && {missingRequirement}), ...(affectedKeys && {affectedKeys}), ...(requirements && {requirements}) };
+    if (responsibility && !command.reviewedKind) return deny("Identify the scope of the original request in reviewedKind.");
+    if (responsibility && command.reviewedKind !== responsibility.kind &&
+        (command.decision !== "changes" || command.finding !== "scope"))
+      return deny("Return a scope finding explaining the unmet responsibility.");
+    if (command.finding && (!missingRequirement || command.decision !== "changes"))
+      return deny("Explain the missing obligation before returning it.");
+    const decision = { ...review, assessment, reviewedKind: command.reviewedKind, finding: command.finding, ...(missingRequirement && {missingRequirement}), ...(affectedKeys && {affectedKeys}), ...(requirements && {requirements}) };
     if (command.decision === "changes") {
       if (current.inventory.length && !affectedKeys?.length && !missingRequirement)
         return deny("Name the affected result keys or identify the missing requirement.");
@@ -248,7 +282,10 @@ export function deliveryTransition(facts: Facts, actor: Actor | null, command: C
       return record(correction.status === "changes" ? "correction" : "gap", correction);
     }
     if (missingRequirement || affectedKeys?.length) return deny("Resolve outstanding findings before accepting.");
-    if (!requirements?.length || requirements.includes("team") !== !!spec?.agentIds?.length ||
+    if (responsibility?.kind === "ongoing" && current.responsibilityDigest && review.responsibilityRead !== current.responsibilityDigest)
+      return deny("Read the current decision and returns with read_delivery before accepting.");
+    if (!requirements?.length || requirements.includes("ongoing") !== (responsibility?.kind === "ongoing") ||
+        requirements.includes("team") !== !!spec?.agentIds?.length ||
         requirements.includes("routine") !== !!spec?.routineIds?.length || requirements.includes("outputs") !== !!current.inventory.length)
       return deny("Compare the original request with the results, actual team and active routines. Request changes for any unmet requirement.");
     if (review.reviewerRun !== runId || current.inventory.some(i => review.reads[i.key] !== i.revisionId))
@@ -259,6 +296,14 @@ export function deliveryTransition(facts: Facts, actor: Actor | null, command: C
       return deny("Read the changed sources and acknowledge each evidenceRefresh tuple in inventory order.");
     return record("accept", { ...decision, ...current, status: "accepted" });
   }
+  const proposed = command.action === "set_delivery_spec" ? command.spec : command.initialSpec;
+  if (proposed?.responsibility && facts.requiresScope === false)
+    return deny("Use the original specification without responsibility for this earlier assignment.");
+  if (proposed && facts.requiresScope && !proposed.responsibility)
+    return deny("Supply spec.responsibility with kind bounded, setup or ongoing.");
+  if (proposed && responsibility?.kind === "ongoing" && proposed.responsibility?.kind !== "ongoing" &&
+      !facts.allowScopeChange && !(review?.status === "changes" && review.finding === "scope" && review.reviewedKind === proposed.responsibility?.kind))
+    return deny("An ongoing responsibility cannot be dropped without a change in direction or scope finding.");
   if (command.action === "set_delivery_spec") {
     const { action, ...value } = command;
     const prior = facts.priorSpec;

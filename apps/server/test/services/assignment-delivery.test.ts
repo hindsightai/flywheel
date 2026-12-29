@@ -52,14 +52,14 @@ it.each([
     };
     const owner = await startRun(lab,id,agent,taskId);
     const item = await command({action:"save_work_product",title:"Route",key:"map",body:"Use the north gate.",
-      note:"Directions",operationId:newId(),baseRevisionId:null,initialSpec:{version:1,outcome:"Arrival",recipient:"Visitors",
+      note:"Directions",operationId:newId(),baseRevisionId:null,initialSpec:{version:1, responsibility: {kind:"bounded" as const},outcome:"Arrival",recipient:"Visitors",
       intendedUse:"On site",outputs:[{key:"map",title:"Route",purpose:"Arrival",completionCriteria:["Entrance"]}]}},owner.id);
     const request = {action:"request_delivery_review"};
     await command(request,owner.id);
     await finishRun(lab,owner.id);
     const reviewer = await startRun(lab,id,agent,taskId);
     await command({action:"read_delivery",key:"map"},reviewer.id);
-    const accept = {action:"record_delivery_review",decision:"accept",requirements:["outputs"],assessment:"Correct."};
+    const accept = {action:"record_delivery_review", reviewedKind:"bounded",decision:"accept",requirements:["outputs"],assessment:"Correct."};
     const finish = () => lab.db.transaction(tx => lab.services.tasks.doneWithin(tx,id,taskId,"Ready",{kind:"agent",id:agent}));
     const mailbox = "companies/"+id+"/mailbox/threads";
     const turnId = newId();
@@ -233,7 +233,7 @@ it("starts with zero products and resumes from the saved delivery after reopenin
       purpose: "Carry " + key,
       completionCriteria: ["Opens separately"],
     }));
-    const spec = { version: 1, recipient: "Technician", outcome: "Find site", intendedUse: "On arrival", outputs };
+    const spec = { version: 1, responsibility: {kind:"bounded" as const}, recipient: "Technician", outcome: "Find site", intendedUse: "On arrival", outputs };
     const setup = { action: "set_delivery_spec", spec, operationId: newId(), baseRevisionId: null, reason: "Initial" };
     expect((await send({ ...setup, spec: { ...spec, outputs: [outputs[0], outputs[0]] } })).status).toBe(400);
     const draftSpec = { ...setup, operationId: newId(),
@@ -300,7 +300,7 @@ it("starts with zero products and resumes from the saved delivery after reopenin
     expect((await call(handoff)).generation).toBe(requested.generation);
     expect((await dashboard()).delivery?.phase).toBe("reviewing");
     const approve = {
-      action: "record_delivery_review",
+      action: "record_delivery_review", reviewedKind:"bounded",
       decision: "accept", requirements: ["outputs"],
       assessment: "Both open independently with actionable field information.",
     };
@@ -498,7 +498,7 @@ it("hands a saved article to a fresh reviewer through the real wake queue and st
         note: "Draft",
         body: i ? "Cross at the bridge by the pier." : "Cross at the bridge.",
         initialSpec: {
-          version: 1,
+          version: 1, responsibility: {kind:"bounded" as const},
           recipient: "Visitor",
           outcome: "Reach shore",
           intendedUse: "Route planning",
@@ -513,7 +513,7 @@ it("hands a saved article to a fresh reviewer through the real wake queue and st
       const state = await review({ action: "read_delivery" });
       if (i) expect(state.review.correction).toEqual({ assessment: "Missing access hours.", changedKeys: ["article"] });
       await review({ action: "read_delivery", key: "article" });
-      expect((await review({ action: "record_delivery_review", decision: "changes", affectedKeys: ["article"], assessment: "Missing access hours." })).status).toBe(
+      expect((await review({ action: "record_delivery_review", reviewedKind:"bounded", decision: "changes", affectedKeys: ["article"], assessment: "Missing access hours." })).status).toBe(
         i ? "unresolved" : "changes",
       );
       await end();
@@ -571,7 +571,7 @@ it("reads the stored file even after the author changes the workspace copy", asy
       note: "Instructions",
       path: "manual.html",
       initialSpec: {
-        version: 1,
+        version: 1, responsibility: {kind:"bounded" as const},
         recipient: "Visitor",
         outcome: "Safe arrival",
         intendedUse: "Read offline",
@@ -598,7 +598,7 @@ it("reads the stored file even after the author changes the workspace copy", asy
     const read = await call({ action: "read_delivery", key: "manual" }, reviewer.id);
     expect(await readFile(read.path, "utf8")).toBe("<h1>Manual</h1>");
     expect(read.inspection).toMatchObject({version: 1, facts: {kind: "text", syntax: "html"}});
-    await call({ action: "record_delivery_review", decision: "accept", requirements: ["outputs"], assessment: "The stored file opens." }, reviewer.id);
+    await call({ action: "record_delivery_review", reviewedKind:"bounded", decision: "accept", requirements: ["outputs"], assessment: "The stored file opens." }, reviewer.id);
     await lab.db.transaction((tx) => lab.services.tasks.doneWithin(tx, id, taskId, "Ready", { kind: "agent", id: agentId }));
     expect((await lab.services.workProducts.list(id, { library: true, limit: 10 })).items.map((i) => i.id)).toEqual([result.workProductId]);
   } finally {
@@ -679,7 +679,7 @@ it("keeps peer revisions, sources and history separate across simulated teams", 
         operationId: newId(),
         baseRevisionId: null,
         reason: "Scope",
-        spec: { version: 1, recipient: "Operator", outcome: scenario.want, intendedUse: "Decide", outputs },
+        spec: { version: 1, responsibility: {kind:"bounded" as const}, recipient: "Operator", outcome: scenario.want, intendedUse: "Decide", outputs },
       });
       for (const output of outputs) {
         let base = null,
@@ -722,7 +722,7 @@ it("keeps peer revisions, sources and history separate across simulated teams", 
         const other = await createTask(lab,id,{ title:"Unrelated assignment",businessFunctionId:made.businessFunctionId });
         expect(await resultOrigin(lab.db,{...work!,createdByTaskId:other.id})).toBeUndefined();
       }
-      await call({ action: "record_delivery_review", decision: "accept", requirements: ["outputs"], assessment: "Checked the fixture." }, reviewer.id);
+      await call({ action: "record_delivery_review", reviewedKind:"bounded", decision: "accept", requirements: ["outputs"], assessment: "Checked the fixture." }, reviewer.id);
       await lab.db.transaction((tx) => lab.services.tasks.doneWithin(tx, id, taskId, "Ready", { kind: "agent", id: agentId }));
       await finishRun(lab, reviewer.id);
       await expect(lab.services.tasks.remove(id, taskId, user)).rejects.toThrow(/result history/i);
@@ -814,7 +814,7 @@ it("keeps a recurring service active without manufacturing work products", async
     expect((await lab.db.select().from(agents).where(eq(agents.id, auditor.id)))[0]?.teamId).toBe(made.teamId);
     const routineId = newId();
     const spec = {
-      version: 1,
+      version: 1, responsibility: {kind:"setup",requestedEndState:"Configure the weekly operation"},
       outcome: "Reconcile inventory weekly",
       recipient: "Ops",
       intendedUse: "Stock control",
@@ -861,7 +861,7 @@ it("keeps a recurring service active without manufacturing work products", async
     await finishRun(lab, owner.id);
     const reviewer = await startRun(lab, id, agentId, taskId);
     const review = (requirements: string[]) =>
-      send({ action: "record_delivery_review", decision: "accept", requirements, assessment: "Checked weekly operation." }, reviewer.id);
+      send({ action: "record_delivery_review", reviewedKind:"setup", decision: "accept", requirements, assessment: "Checked weekly operation." }, reviewer.id);
     expect((await review(["routine"])).status).toBe(409);
     const current = await send({ action: "read_delivery" }, reviewer.id);
     expect(
