@@ -8,15 +8,15 @@ import {
   requestReviewObligations as gates, routines, routineTriggers, taskActivity, taskResults as bindings,
   tasks, teams, workProductLookbacks, workProductRevisionSources as edges, workProducts, type Executor,
 } from "@hindsightai/db";
-import type { AssignmentEffect, DeliveryAction, DeliverySpecV1 } from "@hindsightai/shared";
+import type { FunctionDashboardLifecycle, AssignmentEffect, DeliveryAction, DeliverySpecV1 } from "@hindsightai/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, ValidationError } from "../errors";
 import { activeMember, responsibilityEvidence } from "../repos/responsibility-evidence";
 import { assertNoOutstandingReturns } from "./delegation";
-import { deliveryOrigin, usesDelivery } from "../repos/assignment-origin";
+import { deliveryOrigin, responsibilityCreation, usesDelivery } from "../repos/assignment-origin";
 import { loadTurnFacts } from "../repos/assignment-replies";
 import {
-  SPEC, REVIEW, readSpec, readReview, readHandoffSpec, outsideDeliveryRecords, type ReviewRecord, type SpecRecord,
+  SPEC, REVIEW, decisionRecordsAtClose, readSpec, readReview, readHandoffSpec, outsideDeliveryRecords, type ReviewRecord, type SpecRecord,
 } from "../repos/assignment-review";
 import { findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
 import { mailRecipient } from "../repos/mail-recipient";
@@ -25,7 +25,7 @@ import { listOpenBlockersForTask } from "../repos/task-relations";
 import { producerOf, validateSources } from "../repos/task-results";
 import { findTask, lockTask, type TaskRow } from "../repos/tasks";
 import { classifyExecution } from "../runtime/execution-policy";
-import { decideResponse, deliveryState, deliveryTransition, projectTurns, continuation, type TurnEvent } from "./assignment-lifecycle";
+import { historicalAcceptance, decideResponse, deliveryState, deliveryTransition, projectTurns, continuation, type TurnEvent } from "./assignment-lifecycle";
 import { deliveryThread, notifyDelivery, notifyDeliveryGap, type Released } from "./delivery-receipt";
 import type { DocumentService } from "./documents";
 import type { StageMoves } from "./stage-moves";
@@ -583,4 +583,15 @@ export async function continueAssignment(tx: Executor, task: TaskRow, actor: Req
   if (wake) await ensureTaskWake(tx, wakes, {
     ...wake, companyId, agentId:assigneeId, requestedBy:actor, detail:"response:"+eventId,
   });
+}
+
+export async function reviewedDecisions(db: Executor, companyId: string,
+  scope: { functionId: string } | { assignmentIds: string[] }) {
+  const decisions = new Map<string, NonNullable<FunctionDashboardLifecycle["reviewedDecision"]>>();
+  for (const { id, review, specification, ...revision } of await decisionRecordsAtClose(db, companyId, responsibilityCreation, scope)) {
+    const duty = specification?.spec.responsibility;
+    if (review && historicalAcceptance(review) && review.reviewedKind === "ongoing" && duty?.kind === "ongoing")
+      decisions.set(id, { summary: duty.decision, ...revision });
+  }
+  return decisions;
 }
