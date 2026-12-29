@@ -618,8 +618,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     const name = ordinal === 1 ? base : `${base} ${ordinal}`;
     // The zone a routine or a number uses when the entry names none: the browser's, else the zone of the person who installs.
     const zone = knownZone(input.timezone) ?? (await zoneOfInstaller(tx, actor));
-    // Decide before provisioning. A harness without fresh review must retain the configured team and workflow.
-    const supportsReview = harness.kind === "claude_local" || harness.kind === "fake";
+    // Process and HTTP adapters cannot call the delivery review tools.
+    const supportsReview = harness.kind === "claude_local" || harness.kind === "codex_local" || harness.kind === "fake";
     const direct = deps.singleOwner && actor.kind === "user" && supportsReview && supportsAssignmentDelivery(solution);
     const mode = direct ? "direct" : "configured";
     const told = startSectionsOf(solution, input, mode);
