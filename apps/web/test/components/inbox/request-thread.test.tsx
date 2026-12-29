@@ -1254,3 +1254,38 @@ it("reuses a failed private reply only for the same body and discussion action",
   expect(edited.deliveryKey).not.toBe(plain.deliveryKey);
   expect(await send()).toEqual(edited);
 });
+
+it("addresses the current team's lead and identifies each team's lead in the picker", async () => {
+  globalThis.__hosTestSearch = "team=video&item=compose";
+  const editor = agent({ id: ids.writer, title: "Editor" });
+  const producer = agent({ id: uid(92), title: "Producer" });
+  const manager = agent({ id: uid(93), title: "Manager" });
+  const calls = mockFetch(routes(review, [
+    { path: root + "/threads", method: "POST", body: { id: uid(61) } },
+    { path: `/api/v1/companies/${ids.company}/agents`, body: { items: [editor, manager, producer] } },
+    { path: `/api/v1/companies/${ids.company}/teams`, body: { items: [
+      team({ id: uid(98), slug: "support", name: "Support", agentIds: [manager.id], leadAgentId: manager.id }),
+      team({ slug: "video", name: "Video team", agentIds: [editor.id, producer.id], leadAgentId: producer.id }),
+    ] } },
+  ]));
+  const user = userEvent.setup();
+  const view = renderWithProviders(<MailboxPage />, { company: company() });
+  const picker = await screen.findByRole("combobox", { name: "To" });
+  await waitFor(() => expect(picker).toHaveTextContent("Producer · Video team"));
+  await user.click(picker);
+  expect(screen.getByRole("option", { name: /Producer Lead/ })).toBeInTheDocument();
+  expect(screen.getByRole("option", { name: /Manager Lead/ })).toBeInTheDocument();
+  await user.click(screen.getByRole("option", { name: "Editor" }));
+  expect(picker).toHaveTextContent("Editor · Video team");
+  globalThis.__hosTestSearch = "team=support&item=compose";
+  view.rerender(<MailboxPage />);
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "To" })).toHaveTextContent("Manager · Support"));
+  await user.type(screen.getByLabelText("Subject"), "Status");
+  await user.type(screen.getByLabelText("Message", { exact: true }), "What is open?");
+  await user.click(screen.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(calls.find(call => call.method === "POST" && call.url.endsWith("/threads"))?.body)
+    .toMatchObject({ agentId: manager.id }));
+  globalThis.__hosTestSearch = `team=video&item=compose&toAgent=${editor.id}`;
+  view.rerender(<MailboxPage />);
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "To" })).toHaveTextContent("Editor · Video team"));
+});

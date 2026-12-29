@@ -110,7 +110,6 @@ export function MailboxPage() {
   const company = useCompany(),
     router = useRouter(),
     params = useSearchParams();
-  const draft = useNewMessageDraft(company.id, params.get("item") === "compose" ? params.get("updateFrom") : null, params.get("item") === "compose" ? params.get("toAgent") : null);
   const mailbox = useMailbox(company.id);
   const conversations = useConversations(company.id);
   const feedback = useQuery({
@@ -145,6 +144,8 @@ export function MailboxPage() {
   const defaultTeam = rawItem && rawItem !== "compose" ? linkedItem?.teamSlug : currentTeam?.slug;
   const requestedTeam = params.get("team");
   const team = requestedTeam === "" ? "" : availableTeams.find((entry) => entry.slug === requestedTeam)?.slug ?? defaultTeam ?? "";
+  const composeTeam = availableTeams.find(entry => entry.slug === team) ?? currentTeam;
+  const draft = useNewMessageDraft(company.id, composeTeam, rawItem === "compose" ? params.get("updateFrom") : null, rawItem === "compose" ? params.get("toAgent") : null);
   const { setInboxTeam } = useShell();
   useEffect(() => {
     setInboxTeam(team);
@@ -374,7 +375,7 @@ export function MailboxPage() {
               {t("backToInbox")}
             </Button>}
             {compose ? (
-              <NewMessage companyId={company.id} draft={draft} teamSlug={team} onClose={() => go(view)} onSent={(id) => router.push(href(view, id, team ? null : ""), { scroll: false })} />
+              <NewMessage companyId={company.id} draft={draft} teamSlug={composeTeam?.slug ?? ""} onClose={() => go(view)} onSent={(id) => router.push(href(view, id, team ? null : ""), { scroll: false })} />
             ) : rawItem && linkedAttempt ? (
               <RequestThread id={rawItem} pinned={{ attempt: linkedAttempt, revision: params.get("revision") }} rows={rows} access={accessByThread.get(rawItem)} returnTo={href("all", selected ?? rawItem)} />
             ) : active ? (
