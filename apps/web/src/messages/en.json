@@ -5536,8 +5536,8 @@
     "firstOutput": "The first one lands {when}.",
     "runsPrograms": "{roles} {count, plural, one {runs} other {run}} programs on this machine to make the work.",
     "buildHeading": "Build your team",
-    "leadIntro": "Your team lead will introduce themselves in your inbox and start planning the work.",
-    "workflowHeading": "How the team works",
+    "leadIntro": "Your lead will introduce themselves in your inbox and choose how to approach your goal.",
+    "workflowHeading": "One way this team could work",
     "whoDoesTheWork": "Who does the work",
     "teamLead": "Team lead · Starts with the team",
     "hiresHeading": "Roles the {lead} can hire",
@@ -5595,7 +5595,7 @@
     "teamLinePlain": "The team starts with 1 agent, its lead.",
     "runningCount": "{count, plural, one {# team} other {# teams}}",
     "goToExisting": "{count, plural, one {Go to the team you already built} other {Go to the teams you already built}}",
-    "reportsHeading": "What this team will improve",
+    "reportsHeading": "Built-in measures",
     "homesLine": "{homes, plural, one {The lead picks 1 home for the work in the plan.} other {The lead picks # homes for the work in the plan.}}",
     "connectsHeading": "Tools to connect",
     "connectsDetail": "Each line names a kind of tool. The team starts without any of them. It does the work that needs no account first, and asks you for a tool when a task needs it.",
@@ -5619,6 +5619,8 @@
     "leadCanHire": "Roles the lead can hire",
     "setupAsk": "Do: {title}",
     "start": {
+      "outcome": "What outcome matters to you?",
+      "outcomeHint": "Describe the result you want, how you’ll recognize it, and any limits. The lead can work out the approach.",
       "additionalInstructions": "Instructions for the team lead",
       "instructionsPlaceholder": "Share priorities, constraints, or how you’d like the team to work.",
       "wantHeading": "What do you want this team to do?",
@@ -5627,7 +5629,7 @@
       "asksHeading": "Before the team starts",
       "asksDetail": "Every field is optional. The lead uses what you give before it plans."
     },
-    "nobodyHired": "The rules decide whether you accept the plan before the lead hires anyone.",
+    "nobodyHired": "These roles are available if the work calls for them.",
     "entriesHeading": "Every entry"
   },
   "workBoard": {
