@@ -10,7 +10,7 @@ export const AccessRequestStatus = z.enum(["pending", "connected", "declined", "
 export type AccessRequestStatus = z.infer<typeof AccessRequestStatus>;
 
 /** The account as the team names it: `youtube`, `stripe`, `ahrefs`. Not a credential, and never a value. */
-const Account = z.string().trim().min(1).max(80);
+const AccountLabel = z.string().trim().min(1);
 /** Why the work needs it, in the sentence the Boss will read: "the analyst reads watch hours from Studio; without it the gate is unmeasured". */
 const Purpose = z.string().trim().min(1).max(600);
 /** The sign-in pages the account is used on, so the browser door opens on the right one. Ten is more origins than one account has. */
@@ -118,7 +118,8 @@ export const AccessRequest = z
     verificationBlocked: z.boolean().optional(),
     connectorPending: z.object({ identity: z.string(), provider: ConnectAggregator }).optional(),
     companyId: Id,
-    account: Account,
+    // The stored display label can include the function name after the submitted account.
+    account: AccountLabel,
     purpose: Purpose,
     origins: Origins,
     requestedBy: Actor.nullable(),
@@ -164,7 +165,7 @@ export const AccessRequestCreate = z
     checked: AccessCheckReport.optional(),
     target: NewAccessRequestTarget.optional(),
     need: AccessNeed.optional(),
-    account: Account,
+    account: AccountLabel.max(80),
     purpose: Purpose,
     origins: Origins.default([]),
     /** The tool, by catalogue identity, when the agent knows it. */
