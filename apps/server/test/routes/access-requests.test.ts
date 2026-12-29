@@ -1,10 +1,10 @@
 import { vi } from "vitest";
 import { eq } from "drizzle-orm";
-import { toolCallEvents, toolCatalogEntries, toolInvocations, accessRequestDependents, accessRequests, connectorAppSnapshots, agentWakeupRequests, browserIdentities, browserSettings, newId, runs, tasks, taskInteractions, toolApplications, toolConnections, users } from "@hindsightai/db";
-import type { AccessRequest, AccessRequestView, BrowserIdentity, ConnectorConnectResult } from "@hindsightai/shared";
+import { businessFunctions, toolCallEvents, toolCatalogEntries, toolInvocations, accessRequestDependents, accessRequests, connectorAppSnapshots, agentWakeupRequests, browserIdentities, browserSettings, newId, runs, tasks, taskInteractions, toolApplications, toolConnections, users } from "@hindsightai/db";
+import { AccessRequestView, Mailbox, type AccessRequest, type BrowserIdentity, type ConnectorConnectResult } from "@hindsightai/shared";
 import { recordBrowserSignIn } from "../../src/repos/request-threads";
 import { sectionNamed } from "../runtime/prompt/base";
-import { aGrantedCatalog, asAgent, boundAgent, createCompany, createTask, finishRun, hireAgent, startRun } from "../support/fixtures";
+import { aGrantedCatalog, createBusinessFunction, createTeam, asAgent, boundAgent, createCompany, createTask, finishRun, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -202,6 +202,31 @@ describe("deciding an ask that names a connect task", () => {
 });
 
 describe("an agent asks for an account", () => {
+  it("reads a scoped label longer than 80 characters in Tools and Inbox without relaxing account input", async () => {
+    const { company, agent, token } = await anAgentWhoMayAsk();
+    const team = await createTeam(ctx, company.id, { name: "Research", slug: "research", agentIds: [agent.id] });
+    const name = "B".repeat(26);
+    const fn = await createBusinessFunction(ctx, company.id, {
+      teamId: team.id, name, slug: "research",
+      deliverableTypes: [{ key: "report", label: "Report", isDeliverable: true, fields: [] }],
+    });
+    // A second install has a distinct sign-in and appends its function name to the displayed account.
+    await ctx.db.update(businessFunctions).set({ signsInApart: true }).where(eq(businessFunctions.id, fn.id));
+    const task = await createTask(ctx, company.id, { title: "Read engagement", businessFunctionId: fn.id, assignee: { kind: "agent", id: agent.id } });
+    const run = await startRun(ctx, company.id, agent.id, task.id);
+    const account = "A".repeat(52);
+    const label = account + " (" + name + ")";
+    const send = (value: string) => ctx.request("POST", "/api/v1/agents/me/access-requests", { ...STUDIO, account: value }, boundAgent(token, run.id));
+    expect((await send("A".repeat(81))).status).toBe(400);
+    const created = await send(account);
+    expect(created.status, await created.clone().text()).toBe(201);
+    expect((await created.json()).account).toBe(label);
+    const tools = await view(company.id);
+    const inbox = await ctx.request("GET", "/api/v1/companies/" + company.id + "/mailbox");
+    expect(AccessRequestView.parse(await tools.json()).items[0]?.account).toBe(label);
+    expect(Mailbox.parse(await inbox.json()).rows.some(row => row.access?.account === label)).toBe(true);
+  });
+
   it("names the account, why the work needs it and where it is signed into; it is pending, and it is in the operator's list", async () => {
     const { company, agent, token } = await anAgentWhoMayAsk();
     const res = await ask(token);
