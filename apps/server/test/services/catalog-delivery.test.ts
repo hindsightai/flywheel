@@ -5,7 +5,7 @@ import { ensureAgentWorkDir } from "../../src/runtime/workdir";
 import { expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { SOLUTIONS } from "@hindsightai/shared";
-import { agents, assets, businessFunctions, deliverableTypes, tasks, newId, pipelineStages, workProductLookbacks, workProducts } from "@hindsightai/db";
+import { agents, assets, documents, kpis, businessFunctions, deliverableTypes, tasks, newId, pipelineStages, workProductLookbacks, workProducts } from "@hindsightai/db";
 import { createTestContext } from "../support/harness";
 import { createCompany, boundAgent, startRun, finishRun } from "../support/fixtures";
 import { deliveryAuthorization } from "../../src/services/rule-holds";
@@ -77,6 +77,13 @@ it("starts every catalog entry with one reviewed assignment and preserves origin
       else expect(task.description).toContain("Internal use only.");
       if (ask) expect(task.description).toContain(option?.label ?? answer);
       expect(task.description).toContain(want || solution.identity.oneLine);
+      const [answers] = (await lab.db.select().from(documents).where(eq(documents.ownerId, made.pipelineId))).filter(doc => doc.key === "answers");
+      const brief = (await lab.services.documents.get(id, answers!.id)).currentRevision.body;
+      expect(brief, entry).not.toContain("What the lead does with the answer:");
+      if (!solution.startingWork.asksWhatToDo) {
+        expect(task.description, entry).toMatch(/^Internal use only\./);
+        expect(task.description, entry).toContain("Catalog context");
+      }
       expect(await executionForTask(lab.db, id, task.id)).toMatchObject({ phase: "owner" });
       const [fn] = await lab.db.select().from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
       expect(fn?.kickoffPath).toEqual([]);
@@ -95,6 +102,27 @@ it("starts every catalog entry with one reviewed assignment and preserves origin
         return r.json();
       };
       const owner = await startRun(lab, id, agentId, task.id);
+      // A lead can measure a user-defined outcome alongside any preset instruments.
+      const target = "verified-resolutions";
+      const response = await lab.request("POST", `/api/v1/companies/${id}/business-functions/${made.businessFunctionId}/measures`, {
+        key:target, name:"Verified resolutions", unit:"count", source:"agent", timezone:"UTC", from:"Operator records",
+        meaning:{question:"How many cases were verified?",subject:"function",reading:"period_total"},
+        reason:"Count successful outcomes rather than work volume.",
+      },boundAgent(token.token, owner.id));
+      expect(response.status,entry+" "+await response.clone().text()).toBe(201);
+      const metrics = await lab.db.select().from(kpis).where(eq(kpis.businessFunctionId,made.businessFunctionId));
+      expect(metrics.filter(metric=>metric.key===target),entry).toHaveLength(1);
+      const {id:measureId} = await response.json();
+      const readAt = new Date(Date.now()-86400000).toISOString();
+      await lab.services.facts.record(id, {
+        measureId, taskId:null, value:7, dimensions:{}, sampleSize:null, readAt, observationKey:"verified", effectiveDate:readAt.slice(0,10),
+      }, {kind:"agent",id:agentId}, "agent");
+      const set = await lab.request("POST","/api/v1/agents/me/kpi-targets",{
+        businessFunctionId:made.businessFunctionId, measureKey:target, target:12,
+        targetBy:new Date(Date.now()+30*86400000).toISOString().slice(0,10), reason:"Improve verified results.",
+      },boundAgent(token.token,owner.id));
+      expect(set.status,entry+" "+await set.clone().text()).toBe(200);
+      expect((await set.json()).kpi).toMatchObject({key:target,baseline:7,target:12});
       const save = {
         action: "save_work_product",
         operationId: newId(),

@@ -193,12 +193,12 @@ const WANT_HEADING = "What the boss wants";
 
 /**
  * The sections the install writes in "What the boss told the team": the entry the boss chose, the boss's own words
- * when there are any, then each start question the form showed, with what the lead does with the answer.
+ * when there are any, then the answers. Only configured workflows prescribe how to use each answer.
  *
  * An entry that asks what the team should do is refused without the words. An answer to a question the entry does
  * not ask, or to one the form did not show, is refused, so a stale form cannot write it.
  */
-export function startSectionsOf(solution: Pick<Solution, "identity" | "startingWork">, input: Pick<PickInput, "want" | "answers" | "additionalInstructions">): string[] {
+export function startSectionsOf(solution: Pick<Solution, "identity" | "startingWork">, input: Pick<PickInput, "want" | "answers" | "additionalInstructions">, mode: "direct" | "configured" = "configured"): string[] {
   const { asks, asksWhatToDo } = solution.startingWork;
   const answers = input.answers ?? {};
   for (const key of Object.keys(answers)) {
@@ -214,7 +214,10 @@ export function startSectionsOf(solution: Pick<Solution, "identity" | "startingW
   const instructions = input.additionalInstructions?.trim();
   if (instructions) sections.push(`## Additional instructions from the boss\n${instructions}`);
   for (const ask of asks) {
-    if (askIsShown(ask, answers)) sections.push(`## ${ask.title}\n${answerLine(ask, answers[ask.key])}\n\nWhat the lead does with the answer: ${ask.leadDoes}`);
+    if (!askIsShown(ask, answers)) continue;
+    if (mode === "direct" && answers[ask.key] == null) continue;
+    const guidance = mode === "configured" ? `\n\nWhat the lead does with the answer: ${ask.leadDoes}` : "";
+    sections.push(`## ${ask.title}\n${answerLine(ask, answers[ask.key])}${guidance}`);
   }
   return sections;
 }
@@ -615,11 +618,11 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     const name = ordinal === 1 ? base : `${base} ${ordinal}`;
     // The zone a routine or a number uses when the entry names none: the browser's, else the zone of the person who installs.
     const zone = knownZone(input.timezone) ?? (await zoneOfInstaller(tx, actor));
-    // What the boss chose and each answer of the Start form, checked before anything is written.
-    const told = startSectionsOf(solution, input);
     // Decide before provisioning. A harness without fresh review must retain the configured team and workflow.
     const supportsReview = harness.kind === "claude_local" || harness.kind === "fake";
     const direct = deps.singleOwner && actor.kind === "user" && supportsReview && supportsAssignmentDelivery(solution);
+    const mode = direct ? "direct" : "configured";
+    const told = startSectionsOf(solution, input, mode);
     const declaredTypes = typesOf(solution);
     const separateDelivery = direct && (declaredTypes.length > 0 || solution.steps.length > 0);
     const declaredKeys = new Set(declaredTypes.map(type => type.key));
@@ -679,7 +682,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
            */
           name: fillVariables(hire.role.name, values),
           title: fillVariables(hire.role.title, values),
-          charter: initialRoleCharter(hire.role, values, direct ? "direct" : "configured"),
+          charter: initialRoleCharter(hire.role, values, mode),
           status: "active",
           // The entry's lead reports to the lead of the team it joins. In a new team it reports to nobody.
           reportsToAgentId: hire.role.lead ? team.leadAgentId : leadAgentId,
@@ -737,7 +740,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
      * ten is an agent that cannot do its job, and the person pressed one button.
      */
     const { ids: skillIdOf } = await deps.skills.reconcileRoleSkillsWithin(
-      tx, companyId, teamId, { solution, skills: packageDefinition?.skills ?? {} }, direct ? "direct" : "configured",
+      tx, companyId, teamId, { solution, skills: packageDefinition?.skills ?? {} }, mode,
       roles => roles.flatMap(role => agentsOfRole.get(role) ?? []), { kind: "install", actor },
     );
     const skillIds = [...skillIdOf.values()];
@@ -926,10 +929,10 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         const task = await deps.tasks.createWithin(tx, companyId, {
           title: input.name?.trim() || (solution.startingWork.asksWhatToDo ? input.want?.trim().split("\n")[0]?.slice(0, 160) : null) || name,
           description: [
-            !solution.startingWork.asksWhatToDo && solution.identity.oneLine,
             input.want?.trim(), input.additionalInstructions?.trim(),
             ...solution.startingWork.asks.filter(ask => askIsShown(ask, input.answers ?? {}) && input.answers?.[ask.key] != null)
               .map(ask => ask.title + " — " + answerLine(ask, input.answers?.[ask.key])),
+            !solution.startingWork.asksWhatToDo && `Catalog context\n${solution.identity.oneLine}`,
           ].filter(Boolean).join("\n\n"),
           businessFunctionId, teamId, status: "todo", priority: 0, assignee: { kind: "agent", id: leadAgentId },
           parentTaskId: null, dueDate: null,
