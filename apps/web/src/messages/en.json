@@ -1,5 +1,9 @@
 {
   "assignmentDelivery": {
+    "reviewedDecision": "First decision",
+    "readDecision": "Read reviewed version {number}",
+    "loadingDecision": "Loading the reviewed version…",
+    "unavailableDecision": "The reviewed version is unavailable.",
     "noReply": "No reply yet.",
     "missingDisposition": "The team replied but didn’t record a decision. Check the task history.",
     "followUp": "Follow up in Inbox",

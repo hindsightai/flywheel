@@ -1,3 +1,4 @@
+import { reviewedDecisions } from "../repos/reviewed-decisions";
 import { lockTaskWithThreads } from "../repos/tasks";
 import { findAgent, type AgentRow } from "../repos/agents";
 import { assignmentForThread } from "../repos/assignment-replies";
@@ -161,7 +162,7 @@ export function createMailThreads(db: Database, service: TaskService, wakes?: Pi
       const linkedTask = alias(tasks, "mail_assignment");
       const rows = await db
         .select({
-          assignmentStatus: linkedTask.status, assignmentBlocker: linkedTask.blockedReasonCode,
+          assignmentId: linkedTask.id, assignmentStatus: linkedTask.status, assignmentBlocker: linkedTask.blockedReasonCode,
           holdId: taskRelations.id,
           id: tasks.id,
           subject: sql<string>`case when ${inboxSubjects.origin} is null then 'Conversation with ' || ${agents.title} else ${tasks.title} end`,
@@ -186,7 +187,11 @@ export function createMailThreads(db: Database, service: TaskService, wakes?: Pi
         .leftJoin(taskReadStates, and(eq(taskReadStates.taskId, tasks.id), eq(taskReadStates.userId, userId)))
         .where(owned(companyId, userId))
         .orderBy(desc(last.at));
-      return rows.map(({ at, author, read, assignmentStatus, assignmentBlocker, holdId, ...row }) => ({
+      const decisions = await reviewedDecisions(db, companyId, {
+        assignmentIds: rows.flatMap(row => row.assignmentId && row.assignmentStatus === "done" ? [row.assignmentId] : []),
+      });
+      return rows.map(({ at, author, read, assignmentId, assignmentStatus, assignmentBlocker, holdId, ...row }) => ({
+        ...(assignmentId && decisions.has(assignmentId) && { reviewedDecision: decisions.get(assignmentId) }),
         discussionAction: discussionActions({status:assignmentStatus, blockedReasonCode:assignmentBlocker, held:!!holdId}).discussionAction,
         ...row,
         preview: row.preview.slice(0, 180),

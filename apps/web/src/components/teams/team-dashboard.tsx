@@ -23,7 +23,7 @@ import { NextAction, waitingRows } from "@/components/teams/next-action";
 import { teamIsWorking } from "@/components/shell/rail-switcher";
 import { claudePlanWait, whyNothingRuns, WhyNothingRunsBar } from "@/components/teams/why-nothing-runs";
 
-import { AssignmentDelivery } from "./assignment-delivery";
+import { AssignmentDelivery, ReviewedDecision } from "./assignment-delivery";
 import { useDashboardLifecycle, useDashboardLayout } from "@/lib/api/business-functions";
 import { TeamOutcome } from "./team-outcome";
 import { DecisionsFromResults } from "./decisions-from-results";
@@ -166,7 +166,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
     <p data-testid="nothing-waits" className="text-sm text-muted-foreground">{t("nothingWaiting")}</p>
   );
 
-  const dashboard = !fn ? <EmptyState icon={Workflow} title={t("noFunctions")} description={t("noFunctionsDetail")} />
+  const content = !fn ? <EmptyState icon={Workflow} title={t("noFunctions")} description={t("noFunctionsDetail")} />
     : lifecycle.isError ? <ErrorState error={lifecycle.error} onRetry={lifecycle.refetch} />
     : !lifecycle.data ? <Skeleton aria-busy="true" className="h-48 rounded-xl" />
     : lifecycle.data.delivery ? <AssignmentDelivery slug={company.slug} delivery={lifecycle.data.delivery}/>
@@ -175,6 +175,13 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
     : layout.isError ? <ErrorState error={layout.error} onRetry={layout.refetch} />
     : layout.data ? <FunctionDashboardWidgets teamWorking={state === "working"} key={fn.id + "-" + layout.data.revision} fn={fn} layout={layout.data} teamSlug={teamSlug} hasActiveWork={activeRuns.some(({ task }) => task && workProductOf.has(task.id))} />
     : <Skeleton aria-busy="true" className="h-48 rounded-xl" />;
+
+  const dashboard = lifecycle.data?.reviewedDecision ? (
+    <>
+      <ReviewedDecision key={lifecycle.data.reviewedDecision.revisionId} companyId={company.id} decision={lifecycle.data.reviewedDecision} />
+      {content}
+    </>
+  ) : content;
 
   return (
     <PageContainer>

@@ -1,4 +1,5 @@
 "use client";
+import { ReviewedDecision } from "@/components/teams/assignment-delivery";
 import { AssignmentReplyOption, DeliveredResult } from "./assignment-mail";
 import { agentLabel } from "./agent-label";
 import { useTranslations } from "next-intl";
@@ -78,6 +79,7 @@ export function MailConversation({ companyId, thread, onSent, decisions = [], re
   return (
     <div className="grid gap-4">
       <h2 className="text-balance text-2xl font-semibold leading-tight tracking-tight">{thread.subject}</h2>
+      {thread.reviewedDecision && <ReviewedDecision companyId={companyId} decision={thread.reviewedDecision} />}
       {conversation.error && <p role="alert">{conversation.error.message}</p>}
       <ol ref={list} className="min-w-0 overflow-hidden rounded-md border border-border">
         {timeline.map(turn => {
