@@ -208,9 +208,10 @@ export function deliveryTransition(facts: Facts, actor: Actor | null, command: C
   if (command.action === "finish" && review?.status === "accepted" &&
       JSON.stringify(evidenceFor(review)) !== JSON.stringify(evidenceFor(current)))
     return deny("Evidence changed. Request a fresh review.");
-  const gap = checkResponsibility(facts);
-  if (command.action === "finish" && gap) return deny(gap);
-  if (command.action === "finish") return state.blocked ? deny(state.blocked) : { kind: "finish" } as const;
+  if (command.action === "finish") {
+    const blocker = state.blocked ?? checkResponsibility(facts);
+    return blocker ? deny(blocker) : { kind: "finish" } as const;
+  }
   if (!actor?.duty) return deny("This run has no assignment duty.");
   const { runId, duty } = actor;
   const active = duty.phase === state.duty && duty.generation === state.generation && duty.direction === current.direction;
@@ -232,9 +233,11 @@ export function deliveryTransition(facts: Facts, actor: Actor | null, command: C
     const { phase, blocked, pending } = state;
     return { kind: "read", updated, review: updated ?? review, item, phase, blocked, pending } as const;
   }
-  if ((command.action === "request_delivery_review" || (command.action === "record_delivery_review" && command.decision === "accept")) && gap)
-    return deny(gap);
   if (state.pending) return deny(state.blocked!);
+  if (command.action === "request_delivery_review" || (command.action === "record_delivery_review" && command.decision === "accept")) {
+    const gap = checkResponsibility(facts);
+    if (gap) return deny(gap);
+  }
   if (command.action === "request_delivery_review" && review && review.snapshot === current.snapshot &&
       (phase === "reviewing" || phase === "accepted")) return replay(review);
   if (command.action === "record_delivery_review" && review?.reviewerRun === runId && phase !== "reviewing") {
