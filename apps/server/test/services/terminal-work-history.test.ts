@@ -48,7 +48,7 @@ it("distinguishes a verified publication from a sent-only artifact in the team b
     companyId: t.companyId, businessFunctionId: t.functionId, typeId, stageId, key: "release-receipt",
     definition: {
       fields: [{ name: "page", kind: "text" }, { name: "released", kind: "boolean" }],
-      identityFields: ["page"], acceptedValues: { released: true }, reporter: "stage_owner", requireApproval: false,
+      identityFields: ["page"], acceptedValues: { released: true }, reporter: "stage_owner", requireApproval: true,
       publicLink: { origin: "https://example.com", path: "/articles", queryParameter: "page", identityField: "page" },
     }, reason: "Verify that the article is available", expectedVersion: 0,
   }));
