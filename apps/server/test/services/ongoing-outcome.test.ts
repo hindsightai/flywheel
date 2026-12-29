@@ -4,7 +4,7 @@ import { agents, routineRuns, documents, newId, routines, routineTriggers } from
 import { createTestContext } from "../support/harness";
 import { boundAgent, createCompany, finishRun, startRun } from "../support/fixtures";
 import { readDashboardLifecycle } from "../../src/services/function-dashboard";
-import { reviewedDecisions } from "../../src/repos/reviewed-decisions";
+import { reviewedDecisions } from "../../src/services/assignment-delivery";
 
 it.each(["schedule","public"] as const)("pins the decision and checks the %s trigger again at close",async kind=>{
   const lab = await createTestContext({}, {databaseSuffix:"responsibility_"+kind});

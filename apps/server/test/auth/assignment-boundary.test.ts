@@ -78,7 +78,7 @@ it("keeps assignment decisions behind the transaction and policy boundaries", ()
             flag("outcome write");
           if (symbol.declarations?.some(d => relative(root,d.getSourceFile().fileName) === records)) {
             const name = symbol.name;
-            if (["readReview","parseReview","REVIEW","SPEC","readSpec","readHandoffSpec"].includes(name) && file !== owner) flag("raw record");
+            if (["readReview","parseReview","REVIEW","SPEC","readSpec","readHandoffSpec","decisionRecordsAtClose"].includes(name) && file !== owner) flag("raw record");
             if (name === "reviewAtRelease" && file !== "services/lookback-evidence.ts") flag("historical reader");
             if (name === "ReviewRecord" && (file !== owner && file !== domain || ts.isExpression(n) && !ts.isTypeReferenceNode(n.parent))) flag("raw type");
           }
