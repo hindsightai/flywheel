@@ -735,11 +735,11 @@ it("keeps peer revisions, sources and history separate across simulated teams", 
   }
 }, 60000);
 
-it("uses reviewed delivery for Claude but preserves onboarding on an unsupported harness", async () => {
+it("uses reviewed delivery for Claude and Codex and configured onboarding for HTTP and process", async () => {
   const lab = await createTestContext({}, { runtime: "manual", databaseSuffix: "delivery_default" });
   try {
     const { id } = await createCompany(lab);
-    for (const kind of ["claude_local", "codex_local"] as const) {
+    for (const kind of ["claude_local", "codex_local", "http", "process"] as const) {
       const made = await lab.services.solutions.instantiate(
         id,
         "start-from-nothing",
@@ -752,7 +752,12 @@ it("uses reviewed delivery for Claude but preserves onboarding on an unsupported
         },
         { kind: "user", id: lab.operator.id },
       );
-      if (kind === "claude_local") {
+      if (kind === "claude_local" || kind === "codex_local") {
+        expect(made.assignmentIdentifier).toBeTruthy();
+        expect(made.taskIds).toHaveLength(1);
+        expect(made.agentIds).toHaveLength(1);
+        const [lead] = await lab.db.select().from(agents).where(eq(agents.id, made.agentIds[0]!));
+        expect(lead?.harness?.kind).toBe(kind);
         expect(made.introductionTaskId).toBeTruthy();
         const mailbox = "/api/v1/companies/" + id + "/mailbox/threads";
         const thread = mailbox + "/" + made.introductionTaskId;
