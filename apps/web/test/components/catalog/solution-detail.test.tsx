@@ -104,7 +104,9 @@ describe("SolutionDetail", () => {
     expect(screen.getByText("Roles the Producer can hire")).toBeInTheDocument();
     await userEvent.click(screen.getByText("Roles the Producer can hire"));
     expect(within(screen.getByRole("list", { name: "Roles the lead can hire" })).getByText("Editor")).toBeVisible();
-    expect(screen.getByText("What this team will improve")).toBeInTheDocument();
+    expect(screen.getByText("Built-in measures")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", {name:/What outcome matters to you/})).not.toBeRequired();
+    expect(screen.getByRole("heading", {name:"One way this team could work"})).toBeVisible();
     expect(screen.getAllByTestId("solution-number")).toHaveLength(2);
     expect(screen.getAllByTestId("solution-number")[0]).toHaveTextContent("Video views");
   });
@@ -123,7 +125,7 @@ describe("SolutionDetail", () => {
     expect(follows(oneLine, build)).toBe(true);
     for (const later of [
       screen.getByText("Roles the Producer can hire"),
-      screen.getByText("What this team will improve"),
+      screen.getByText("Built-in measures"),
       screen.getByText("Tools to connect"),
     ])
       expect(follows(build, later)).toBe(true);
@@ -169,9 +171,9 @@ describe("SolutionDetail", () => {
     expect(within(items).queryByText(/Connect/)).toBeNull();
   });
 
-  it("says under the button that the lead hires nobody until the rules let the plan through", async () => {
+  it("distinguishes available roles from a staffing commitment", async () => {
     render();
-    expect(await screen.findByText("The rules decide whether you accept the plan before the lead hires anyone.")).toBeInTheDocument();
+    expect(await screen.findByText("These roles are available if the work calls for them.")).toBeInTheDocument();
   });
 
   it("does not count a job that does not block, or a tool, as setup", async () => {
@@ -333,7 +335,7 @@ describe("SolutionDetail", () => {
   it("hides the topic once a channel is given, takes one pick with one click, and sends each answer", async () => {
     const { calls } = render("publish-a-daily-video", {}, startRoutes);
     const form = await screen.findByTestId("start-form");
-    expect(within(form).getByLabelText(/Instructions for the team lead/).compareDocumentPosition(within(form).getByText("Team brief")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(form).getByLabelText(/What outcome matters to you/).compareDocumentPosition(within(form).getByText("Team brief")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await userEvent.click(within(form).getByText("Team brief"));
     // With no channel yet, the form asks for the topic. The line under the pick is not asked.
     await userEvent.type(within(form).getByRole("textbox", { name: "What will the channel be about?" }), "Woodworking");

@@ -42,11 +42,14 @@ test.describe.serial("the Start form of a catalog entry", () => {
 
   test("selects support components, then enables a deferred routine from team settings", async ({page, request}) => {
     await page.goto(`/catalog/${company.slug}/answer-support-tickets`);
+    const goal = "Reduce the number of customers who reopen a ticket.";
+    await page.getByRole("textbox", {name: /What outcome matters to you/}).fill(goal);
     await page.getByRole("checkbox", {name: "Weekly topic review"}).uncheck();
     await page.getByRole("checkbox", {name: "Email support"}).uncheck();
     await page.getByRole("textbox", {name: "Team name"}).fill("Package support team");
     await page.getByRole("button", {name: "Build this team"}).click();
     await expect(page).toHaveURL(new RegExp(`/c/${company.slug}/tasks/[A-Z]+-1$`));
+    await expect(page.getByText(goal, {exact:false}).first()).toBeVisible();
     const companyApi = `${apiUrl}/api/v1/companies/${companyId}`;
     const functions = await json<{items:{id:string; solutionKey:string}[]}>(request.get(companyApi+"/business-functions"));
     const fn = functions.items.find(f => f.solutionKey === "answer-support-tickets")!;

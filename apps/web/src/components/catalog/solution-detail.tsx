@@ -186,10 +186,10 @@ export function SolutionDetail({ organizationSlug, solutionKey: routeKey }: { or
         <section className={styles.setup} aria-labelledby="build-team-heading">
           <h2 id="build-team-heading" className={H2}>{t("buildHeading")}</h2>
           <p className="text-sm leading-relaxed text-muted-foreground">{t("leadIntro")}</p>
+          <StartForm entry={entry} value={startChoice} onChange={setStartChoice} />
           <TeamChoice teams={teamOptions} defaultName={defaultTeamName(entry.identity.category)} value={team} onChange={setTeamChosen} />
           {preview.data && <PackageOptionsForm plan={preview.data} value={packageOptions} onChange={setPackageOptions} />}
           {preview.error && <div role="alert">{preview.error.message} <button type="button" onClick={() => void preview.refetch()}>{t("packages.retry")}</button></div>}
-          <StartForm entry={entry} value={startChoice} onChange={setStartChoice} />
           <section className="border-y border-border py-3" aria-label={t("runsOn.label")}>
             <RunsOnLine companyId={organization?.id ?? ""} value={runsOn} onChange={setRunsOn} roleModels={entry.roles.flatMap((role) => role.models)} />
           </section>
@@ -209,7 +209,7 @@ export function SolutionDetail({ organizationSlug, solutionKey: routeKey }: { or
         </section>
         <div className={styles.story}>
           <section>
-            <h2 className={H2}>{story?.heading ?? t("workflowHeading")}</h2>
+            <h2 className={H2}>{t("workflowHeading")}</h2>
             <ol className={styles.steps}>
               {(story?.steps ?? entry.steps.map((step) => [step.name, step.description] as const)).map(([title, description]) => (
                 <li key={title}><h3 className="font-semibold">{title}</h3><p>{description}</p></li>

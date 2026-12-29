@@ -1,12 +1,10 @@
 export interface EntryStory {
-  heading?: string;
   steps: readonly (readonly [title: string, description: string])[];
 }
 
 /** Editorial introductions to the work; each key also names its catalog photograph. */
 export const entryStories: Readonly<Record<string, EntryStory | undefined>> = {
   "run-a-youtube-channel": {
-    heading: "What happens first",
     steps: [
       ["Meet your Producer", "Your team lead sends you a message as soon as you start. You can reply with ideas or questions."],
       ["Shape the channel plan", "The Producer studies your channel or topic, finds an audience, and drafts a plan. You can give feedback on the voice and visual style."],
@@ -14,7 +12,6 @@ export const entryStories: Readonly<Record<string, EntryStory | undefined>> = {
     ],
   },
   "automate-seo-strategy": {
-    heading: "How the team grows search traffic",
     steps: [
       ["Find the gaps in search", "The Editor looks at your site and the pages already ranking. The team identifies queries your audience is asking that your pages could answer better."],
       ["Turn a search term into a page", "The Researcher briefs the article, the Editor shapes the outline, and the Writer drafts it. A Reviewer checks the result against the brief and your house style."],
@@ -22,7 +19,6 @@ export const entryStories: Readonly<Record<string, EntryStory | undefined>> = {
     ],
   },
   "turn-visitors-into-customers": {
-    heading: "How the team improves conversions",
     steps: [
       ["Find where visitors leave", "You choose what counts as a conversion, such as a purchase, signup, or booked meeting. The Analyst looks for the step where visitors drop off."],
       ["Test one change on the page", "The team compares two versions of the page. Before either goes live, it chooses what to measure and how long to run the test."],
