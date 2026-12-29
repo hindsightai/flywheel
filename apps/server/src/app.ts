@@ -491,7 +491,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Plan Part F: a review answers each check of the person's rules.
   const reviews = createReviewService({ db: deps.db, log: deps.log, tasks, skillCatalog });
   // An agent sets the skill of its task.
-  const taskSkill = createTaskSkillService({ db: deps.db, log: deps.log, skillCatalog });
   const outcomeLoop = createOutcomeLoop({ db: deps.db, log: deps.log, tasks });
   // Work products carry the stage. A given stage task goes through the task create path.
   // Part 3: the getting-started steps are built further down. A pilot that goes out ends its step through this.
@@ -820,6 +819,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     solutionCatalog: deps.skillSolutionCatalog ?? allSolutionSkills,
   });
   skillsRef.current = skillsService;
+  const taskSkill = createTaskSkillService({ db: deps.db, log: deps.log, skillCatalog, skills: skillsService });
   // Part C5: the acts a lead asks for. Each waits for a person while a rule of its act holds it.
   // Part C5b: the solution service is built below, so a creation reads it through this reference.
   const heldSolutionsRef: { current: SolutionService | null } = { current: null };

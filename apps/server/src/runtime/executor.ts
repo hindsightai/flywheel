@@ -100,7 +100,7 @@ export interface ExecutorDeps {
   /** The prompt is the agent's largest read, so another reviewed agent's unpublished words are replaced here too. */
   trust: Pick<TrustService, "bodyForAgent" | "noteForAgent" | "hiddenFromAgent">;
   /** P6b W12: the skills an agent has been given, rendered into its prompt. Absent in a few older tests. */
-  skills?: { forAgent(companyId: string, agentId: string, run?: { skillMode?: RunPolicy["skillMode"]; routineId?: string | null; stageSkillId?: string | null; nextStageSkillIds?: readonly string[] }): Promise<PromptSkill[]> } | undefined;
+  skills?: { forAgent(companyId: string, agentId: string, run?: { functionId?: string | null; skillMode?: RunPolicy["skillMode"]; routineId?: string | null; stageSkillId?: string | null; nextStageSkillIds?: readonly string[] }): Promise<PromptSkill[]> } | undefined;
   /** The connections an agent can reach, listed in its prompt. Absent in a few older tests. */
   connections?: Pick<ConnectionReachService, "listForAgent"> | undefined;
   /** Part E, Task E3b: a runtime fault with a known fix reaches the person as one card. Absent in older tests. */
@@ -341,7 +341,9 @@ export function createExecutor(deps: ExecutorDeps) {
       const incompatible = !!resumable && !compatibleExecution(record?.execution, built.policy);
       if (incompatible && !tooBig && !unmeasured)
         await deps.runs.appendEvent(runId, "system", { message: "session not resumed", sessionId: resumable.sessionId, reason: "execution_policy" });
-      const offered = tooBig || unmeasured || incompatible ? null : resumable;
+      const changedSkills = record?.skillDigest ? record.skillDigest !== built.skillDigest : built.hasVariant;
+      if (resumable && changedSkills) await deps.runs.appendEvent(runId, "system", { message: "session not resumed", sessionId: resumable.sessionId, reason: "skill_instructions" });
+      const offered = tooBig || unmeasured || incompatible || changedSkills ? null : resumable;
       const systemPromptChanged = offered ? record?.systemPromptHash !== systemPromptHash : false;
       // A resume sends only what the session does not hold. A session with no record of what it holds gets everything.
       const resumeBuilt = offered && record?.held ? buildRunPrompt({ ...built.input, held: record.held }) : null;
@@ -419,7 +421,7 @@ export function createExecutor(deps: ExecutorDeps) {
       // compaction the CLI's summary replaced the messages, so the session holds nothing for certain.
       const resumedIt = executed.result.resumeAttempted === true && executed.result.resumeFallback !== true;
       const promptHeld = executed.result.compacted === true ? [] : resumedIt && resumeBuilt ? resumeBuilt.held : built.held;
-      const finished = { ...executed, result: { ...executed.result, execution, systemPromptHash, promptHeld } };
+      const finished = { ...executed, result: { ...executed.result, execution, systemPromptHash, skillDigest: built.skillDigest, promptHeld } };
       // A run the limit ended is no cancel. It fails with `deadline`, and `limitHit` tells the retry rule to stop.
       const result: FinalizeResult = limitHit ? { ...finished, failureCode: "deadline", failureMessage: `The run passed the limit of its role: ${role.timeoutSec} seconds.`, retryNotBefore: null, result: { ...finished.result, limitHit: true } } : finished;
       // The deadline is now + 60 s once the provider has settled; finalize must commit before it.
@@ -637,9 +639,12 @@ export function createExecutor(deps: ExecutorDeps) {
     // a failure to read them fails the run before the harness starts. `execute` records the sentence and plans the
     // retry, as for each fault before the harness.
     // The tools this agent can reach load beside them. A failure is logged and the prompt has no tools section.
+    // The same scope the server holds this agent's acts by, so the prompt shows every rule that can hold one.
+    // A check-in has no task, so its scope comes from the agent's own function, else from the agent's team.
+    const scope = await scopeOfCall(db, run.companyId, { agentId: agent.id, taskId: task?.id ?? null });
     const [givenSkills, connections] = await Promise.all([
       deps.skills
-        ? deps.skills.forAgent(run.companyId, agent.id, { skillMode: policy.skillMode, routineId, stageSkillId, nextStageSkillIds }).catch((err) => {
+        ? deps.skills.forAgent(run.companyId, agent.id, { functionId: fn?.functionId ?? (!task ? scope.businessFunctionId : null), skillMode: policy.skillMode, routineId, stageSkillId, nextStageSkillIds }).catch((err) => {
             throw new Error(`The skills of ${agent.name} could not be read, so the run did not start: ${err instanceof Error ? err.message : String(err)}`);
           })
         : [],
@@ -668,6 +673,8 @@ export function createExecutor(deps: ExecutorDeps) {
     // `execute` deletes the directory. A write that fails is logged, and the prompt carries the bodies instead.
     // A stage has a skill, and this run does not hold it: the skill is off. The stage section of the prompt says so too.
     if (stageSkillId && !givenSkills.some((skill) => skill.ofStage)) log.warn("the run of a stage task did not get the skill of its stage", { runId: run.id, taskId: task?.id, stageKey: runScope.stageKey, skillId: stageSkillId });
+    // Session instruction identity excludes temporary mount paths, and includes auxiliary files.
+    const skillDigest = createHash("sha256").update(JSON.stringify(givenSkills)).digest("hex");
     let skills: (PromptSkill & { path?: string })[] = givenSkills;
     let skillsDir: string | null = null;
     if (policy.kind !== "lookback" && givenSkills.length > 0 && agent.harness && readsSkillFiles(deps.registry.get(agent.harness.kind), agent.harness.config)) {
@@ -680,9 +687,6 @@ export function createExecutor(deps: ExecutorDeps) {
         log.warn("skill files unavailable", { runId: run.id, error: err instanceof Error ? err.message : String(err) });
       }
     }
-    // The same scope the server holds this agent's acts by, so the prompt shows every rule that can hold one.
-    // A check-in has no task, so its scope comes from the agent's own function, else from the agent's team.
-    const scope = await scopeOfCall(db, run.companyId, { agentId: agent.id, taskId: task?.id ?? null });
     // Plan Part F, Task F1: a person rule with a check shows its key, so a review names the check in record_review.
     const rules = await Promise.all(
       (await listActiveRules(db, run.companyId, scope.functionIds, runScope)).map(async (rule) => ({
@@ -790,7 +794,7 @@ export function createExecutor(deps: ExecutorDeps) {
           : doc);
     }
     const rendered = buildRunPrompt(input);
-    return { ...rendered, policy, input, task, shellRecovery: wake?.payload.shellRecovery === true, wakeCommentId: payload.commentIds?.at(-1) ?? null, skillsDir, webTools };
+    return { ...rendered, policy, input, skillDigest, hasVariant: givenSkills.some(skill => skill.variant), task, shellRecovery: wake?.payload.shellRecovery === true, wakeCommentId: payload.commentIds?.at(-1) ?? null, skillsDir, webTools };
   }
 
   async function finalize(runId: string, result: FinalizeResult, producedOutput: boolean, aborted: boolean, environmentName: string | null = null, execution?: RunPolicy): Promise<void> {

@@ -56,7 +56,7 @@ describe("the size of each part of the prompt on the run", () => {
       }, { kind: "user", id: lab.operator.id });
       const [assignment] = await lab.db.select().from(tasks).where(eq(tasks.businessFunctionId, made.businessFunctionId));
       expect(assignment!.workProductId).toBeNull();
-      expect((await lab.services.skills.forAgent(company.id, made.agentIds[0]!)).some(skill => skill.slug === "writing-for-a-reader")).toBe(true);
+      expect((await lab.services.skills.forAgent(company.id, made.agentIds[0]!)).some(skill => skill.slug === "writing-for-a-reader")).toBe(false);
       await lab.runtime.tick();
       await lab.runtime.drain();
       const call = lab.fakeAdapter.calls.find(c => c.env.FLYWHEEL_TASK_ID === assignment!.id)!;
@@ -443,6 +443,24 @@ describe("result contract", () => {
     await run();
     expect(ctx.fakeAdapter.calls.at(-1)?.session).toBeNull();
   });
+  it("starts fresh only after assigned skill instructions change", async () => {
+    const task = await createTask(ctx, companyId, { title: "Training", assignee: me(), status: "todo" });
+    ctx.fakeAdapter.behave({ sessionId: "original" });
+    const wake = () => ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agentId}/wakeup`, { taskId: task.id });
+    await run();
+    const actor = { kind: "user" as const, id: ctx.operator.id };
+    const method = await ctx.services.skills.create(companyId, {
+      files: [{ path: "SKILL.md", body: "---\nname: field-notes\ndescription: Record field notes.\n---\nWrite the date." }],
+    }, actor);
+    await wake();
+    await run();
+    expect(ctx.fakeAdapter.calls.at(-1)?.session?.id).toBe("original");
+    await ctx.services.skills.putAgents(companyId, method.id, [agentId], null);
+    await wake();
+    await run();
+    expect(ctx.fakeAdapter.calls.at(-1)?.session).toBeNull();
+    expect(ctx.fakeAdapter.calls.at(-1)?.prompt).toContain("field-notes: Record field notes.");
+  }, 20000);
   /** Run six, fault 5: the Writer's charter changed, and its next run resumed a session that held the old one. */
   it("tells a resumed session that the charter changed, once, after a change since the session last saw it", async () => {
     await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agentId}`, { charter: "Be kind." });
