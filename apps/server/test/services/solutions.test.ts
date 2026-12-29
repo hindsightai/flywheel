@@ -2343,19 +2343,22 @@ it("a specialist saves independent results on a delegated task and completion pi
     await expect(reassign(lead)).rejects.toThrow(/worker/);
     const specialist = () => session(author.id, job.id, author.apiKey.token);
     const edit = await specialist();
-    const children = (await edit.send({action:"read_delivery"})).items;
+    // Detaching a specialist task does not turn it into a new commission.
+    const detached = await edit.send({action:"read_delivery"});
+    expect(detached.responsibilityVersion).toBeNull();
+    const children = detached.items;
     const outputs = children.map((i: {key:string; title:string}) => ({key:i.key,title:i.title,purpose:"Field use",completionCriteria:["Both exits"]}));
     const key = children.find((i: {workProductId:string}) => i.workProductId === first.id).key;
     const retitled = "North and south exits";
     outputs.find((o: { key: string }) => o.key === key).title = retitled;
     await edit.send({action:"save_work_product",key,title:retitled,baseRevisionId:version,operationId:newId(),
-      initialSpec:{...spec,agentIds:[],outputs},body:"Use the north and south exits.",note:"Name exits."});
+      initialSpec:{version:1,outcome:spec.outcome,recipient:spec.recipient,intendedUse:spec.intendedUse,outputs},body:"Use the north and south exits.",note:"Name exits."});
     await edit.send(request);
     await edit.end();
     expect(await receiptsForThread()).toEqual(links);
     const verify = await specialist();
     for (const item of children) await verify.send({action:"read_delivery",key:item.key});
-    await verify.send({...accept,requirements:["outputs"]});
+    await verify.send({action:"record_delivery_review",decision:"accept",assessment:accept.assessment,requirements:["outputs"]});
     await verify.end();
     await lab.services.tasks.patch(company.id,job.id,{status:"done"},actor);
     const updatedLinks = await receiptsForThread();
