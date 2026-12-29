@@ -740,6 +740,9 @@ it("uses reviewed delivery for Claude and Codex and configured onboarding for HT
   try {
     const { id } = await createCompany(lab);
     for (const kind of ["claude_local", "codex_local", "http", "process"] as const) {
+      // Exercise real wake admission without depending on locally installed CLIs.
+      if (kind === "claude_local" || kind === "codex_local")
+        vi.spyOn(lab.services.registry.get(kind)!, "isConfigured").mockReturnValue(true);
       const made = await lab.services.solutions.instantiate(
         id,
         "start-from-nothing",
@@ -775,7 +778,7 @@ it("uses reviewed delivery for Claude and Codex and configured onboarding for HT
         expect((await lab.request("POST", thread, { body: "Go ahead.", deliveryKey: newId(), assignmentAction: "resume" })).status).toBe(200);
         expect(await status()).toBe("todo");
         const mailWakes = await lab.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, made.introductionTaskId!));
-        expect(mailWakes).toHaveLength(1);
+        expect(mailWakes).toMatchObject([{ reason: "commented", status: "pending", payload: { commentIds: [expect.any(String), expect.any(String)] } }]);
         const replies = await assignmentReplies(lab.db, id, made.taskIds[0]!, made.agentIds[0]!);
         expect(replies.map(r => r.body)).toEqual([hold.body, "Go ahead."]);
         expect(await assignmentReplies(lab.db, id, made.taskIds[0]!, newId())).toEqual([]);
