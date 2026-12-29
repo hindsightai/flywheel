@@ -49,6 +49,8 @@ function command(path: string, tool: Program, args: string[]) {
       "--ro-bind-try",
       "/lib64",
       "/lib64",
+      // Debian's BLAS and LAPACK symlinks pass through alternatives before returning to /usr.
+      ...(tool === "ffprobe" || tool === "ffmpeg" ? ["--ro-bind-try", "/etc/alternatives", "/etc/alternatives"] : []),
       "--proc",
       "/proc",
       "--dev",
@@ -69,9 +71,13 @@ function command(path: string, tool: Program, args: string[]) {
 
 export type Probe = (tool: Program, args: string[], consume?: (chunk: Buffer) => void) => Promise<string>;
 
+function interrupted(signal: AbortSignal) {
+  return unavailable(signal.reason?.name === "TimeoutError" ? "Inspection timed out. Retry when the server is less busy." : "Request cancelled.");
+}
+
 function run(path: string, signal: AbortSignal): Probe {
   return async (tool, args, consume) => {
-    if (signal.aborted) throw unavailable("Request cancelled or timed out.");
+    if (signal.aborted) throw interrupted(signal);
     const [program, ...argv] = command(path, tool, args);
     return new Promise<string>((resolve, reject) => {
       const child = spawn(program!, argv, { cwd: "/", env, stdio: ["ignore", "pipe", "pipe"], detached: true });
@@ -110,10 +116,13 @@ function run(path: string, signal: AbortSignal): Probe {
       child.once("close", (code, killed) => {
         if (monitor) clearInterval(monitor);
         signal.removeEventListener("abort", stop);
+        if (signal.aborted) return reject(interrupted(signal));
+        // Report only the loader's library name. Raw decoder stderr can contain private file data.
+        const missing = code === 127 && /error while loading shared libraries: ([a-zA-Z0-9_.+-]{1,128}):/.exec(errors);
+        if (missing) return reject(unavailable(tool + " could not load " + missing[1] + ". Check the server's decoder libraries."));
         if (
           stopped ||
           killed ||
-          signal.aborted ||
           code === 75 ||
           code === 127 ||
           /sandbox-exec:|bwrap:|prlimit:|No such file or directory|cannot allocate memory|pthread_create\(\) failed|MemoryError|permission denied/i.test(
@@ -132,13 +141,14 @@ function run(path: string, signal: AbortSignal): Probe {
 }
 
 let active = 0;
-export async function withInspection<T>(path: string, abort: AbortSignal | undefined, check: (probe: Probe) => Promise<T>) {
+export async function withInspection<T>(path: string, abort: AbortSignal | undefined, check: (probe: Probe) => Promise<T>, budget: "standard" | "full-decode" = "standard") {
   if (active >= 2) throw unavailable("Both inspection slots are busy. Retry shortly.");
   active++;
   try {
-    const timeout = AbortSignal.timeout(30000);
+    // One deadline across probing and all streams. Extra tracks cannot reset the budget.
+    const timeout = AbortSignal.timeout(budget === "full-decode" ? 120_000 : 30_000);
     const signal = abort ? AbortSignal.any([abort, timeout]) : timeout;
-    if (signal.aborted) throw unavailable("Request cancelled.");
+    if (signal.aborted) throw interrupted(signal);
     return await check(run(await realpath(path), signal));
   } finally {
     active--;
