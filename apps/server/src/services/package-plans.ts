@@ -1,3 +1,4 @@
+import { resolveFunctionSkills } from "@hindsightai/skills-catalog";
 import { createHash } from "node:crypto";
 import { componentDependencies, componentsForStage, compilePackage, stableStringify, type EffectiveDefinition, type InstallPreview, type PackagePreviewRequest, type PackageRelease } from "@hindsightai/shared";
 import { type Executor } from "@hindsightai/db";
@@ -55,7 +56,11 @@ export function resolveTarget(component: string, constraint: Constraint, target:
 
 export function planPackage(context: Context, release: PackageRelease, selection: PackagePreviewRequest["selection"] = {}, targets: Record<string,string> = {}) {
   let definition: EffectiveDefinition;
-  try { definition = compilePackage(release, selection); }
+  try {
+    definition = compilePackage(release, selection);
+    resolveFunctionSkills(definition, "configured");
+    resolveFunctionSkills(definition, "direct");
+  }
   catch (error) { throw new ValidationError(error instanceof Error ? error.message : "Invalid package selection"); }
   const blockingIssues: string[] = [];
   const intents: {artifactId:string; targetId:string; lockDigest:string; bytes:number}[] = [];

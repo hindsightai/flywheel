@@ -1,9 +1,10 @@
+import { installedSkillMode } from "./function-skills";
 import { originalAssignmentLead } from "../repos/assignment-origin";
 import { reviseCharterWithin } from "./charter";
 import { legacyDeclarationSources, reconcilePackageDeclarations } from "./package-declarations";
 import type { SolutionServiceDeps } from "./solutions";
 import { authorizedBinding } from "./package-run";
-import { packageCatalogSkill, shippedPackage } from "@hindsightai/skills-catalog";
+import { shippedPackage } from "@hindsightai/skills-catalog";
 import type { SkillService } from "./skills";
 import type { RoutineService } from "./routines";
 import { nextDueAt } from "./routine-schedule";
@@ -121,7 +122,7 @@ type UpgradeDeps = Pick<SolutionServiceDeps, "businessFunctions" | "facts" | "kp
   db: Database;
   reconcileConnections(tx: Executor, companyId: string, functionId: string, base: Solution, incoming: Solution, actor: RequestActor): Promise<void>;
   documents: Pick<DocumentService, "upsertWithin">;
-  skills: Pick<SkillService, "installForAgentsWithin">;
+  skills: Pick<SkillService, "reconcileRoleSkillsWithin">;
   routines: Pick<RoutineService, "createWithin">;
 };
 interface UpgradeInput {
@@ -178,7 +179,7 @@ async function materializeOwned(
   if (!sources) throw new ConflictError("This installation has no recorded source ownership");
   const [fn] = await tx.select().from(businessFunctions).where(eq(businessFunctions.id, row.businessFunctionId));
   if (!fn?.pipelineId) throw new NotFoundError("Function pipeline missing");
-  const [team] = await tx.select({ name: teams.name }).from(teams).where(eq(teams.id, row.teamId));
+  const [team] = await tx.select({ name: teams.name, leadAgentId: teams.leadAgentId }).from(teams).where(eq(teams.id, row.teamId));
   if (!team) throw new NotFoundError("Team missing");
   const values = sources.variables;
   const roleValues = { ...values, team_name: team.name };
@@ -260,38 +261,31 @@ async function materializeOwned(
       sources.documents[doc.key] = saved.row.id;
     }
   }
-  if (actor) {
-    for (const skill of base.solution.skills) {
-      const keepRoles = incoming.solution.skills.find((s) => s.slug === skill.slug)?.roles ?? [];
-      const removed = owners(skill.roles.filter((role) => !keepRoles.includes(role)));
-      if (removed.length && sources.skills[skill.slug])
-        await tx.delete(agentSkills).where(and(eq(agentSkills.skillId, sources.skills[skill.slug]!), inArray(agentSkills.agentId, removed)));
+  // Existing links have no provenance. Keep them even if a role disappears or another
+  // function supplies the same method. Only authenticated reads suppress incompatible stock.
+  const mode = await installedSkillMode(tx, row.companyId, fn.id);
+  if (!mode) conflicts.push({ path: ["skills", "mode"], base: fn.optionalPlanning, local: "Assignment history disagrees. Grants retained.", incoming: null });
+  const leadRole = incoming.solution.roles.find(role => role.lead)?.key;
+  const oldIds = Object.values(sources.skills);
+  const { required } = await deps.skills.reconcileRoleSkillsWithin(tx, row.companyId, row.teamId, incoming, mode, roles => {
+    const ids = owners(roles);
+    if (leadRole && roles.includes(leadRole) && team.leadAgentId) ids.push(team.leadAgentId);
+    return ids;
+  }, { kind: "upgrade", actor, previous: base, owned: sources.skills });
+  if (oldIds.length && mode) {
+    const links = await tx.select().from(agentSkills).where(inArray(agentSkills.skillId, oldIds));
+    for (const [slug, id] of Object.entries(sources.skills)) {
+      const retained = links.filter(link => link.skillId === id && !required.get(id)?.has(link.agentId)).map(link => link.agentId).sort();
+      if (retained.length) conflicts.push({
+        path: ["skills", slug, "grants"], base: id, local: retained,
+        incoming: "Links retained. Fork this skill under a new team-owned name to keep it available independently.",
+      });
     }
   }
   for (const [slug, source] of Object.entries(incoming.skills)) {
     const id = sources.skills[slug];
     const prior = base.skills[slug];
-    const roles = incoming.solution.skills.find((s) => s.slug === slug)!.roles;
-    if (!prior) {
-      if (actor)
-        sources.skills[slug] = await deps.skills.installForAgentsWithin(
-          tx,
-          row.companyId,
-          row.teamId,
-          packageCatalogSkill(source),
-          owners(roles),
-          actor,
-        );
-      continue;
-    }
-    if (!id) continue;
-    const oldRoles = base.solution.skills.find((s) => s.slug === slug)!.roles;
-    const newHolders = owners(roles.filter((r) => !oldRoles.includes(r)));
-    if (actor && newHolders.length)
-      await tx
-        .insert(agentSkills)
-        .values(newHolders.map((agentId) => ({ skillId: id, agentId })))
-        .onConflictDoNothing();
+    if (!prior || !id) continue;
     const [current] = await tx
       .select()
       .from(skills)

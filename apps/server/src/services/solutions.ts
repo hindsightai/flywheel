@@ -1,8 +1,8 @@
 import { DELIVERY_MODE } from "../repos/assignment-origin";
-import { supportsAssignmentDelivery, PLANNING_METHODS } from "./single-owner";
+import { supportsAssignmentDelivery } from "./single-owner";
 import { createPackageUpgradeService } from "./package-upgrades";
 import { compilePackage, SolutionInstantiate as parsePick, type PackageApplyRequest, type PackagePreviewRequest, type EffectiveDefinition } from "@hindsightai/shared";
-import { assignmentPackage, packageCatalogSkill, shippedPackage, shippedPackages } from "@hindsightai/skills-catalog";
+import { assignmentPackage, shippedPackage, shippedPackages } from "@hindsightai/skills-catalog";
 import { packageApplyReceipts } from "@hindsightai/db";
 import { activePackage, recordInstallation, resolvePackageRelease } from "./package-installations";
 import { packageDigest, planPackage, previewPackage, readPlanContext } from "./package-plans";
@@ -107,8 +107,7 @@ export interface SolutionServiceDeps {
   /** P3: the measures a REPORTS line becomes, and the KPI that reads each one. */
   facts: Pick<FactService, "defineWithin">;
   kpis: Pick<KpiService, "defineWithin">;
-  /** P4.1: the SKILLS lines. `entryFor` reads the general catalog and then the solution's own skills. */
-  skills: Pick<SkillService, "installForAgentsWithin" | "entryFor" | "giveRoleSkillsWithin">;
+  skills: Pick<SkillService, "reconcileRoleSkillsWithin" | "giveRoleSkillsWithin">;
   /** The rules a team starts with: the standard guardrails, then the entry's own rules. */
   rules: Pick<RuleService, "createWithin">;
   /** The harness a hire gets. The solution's model and effort ride on its config. */
@@ -737,19 +736,11 @@ export function createSolutionService(deps: SolutionServiceDeps) {
      * neither holds stops the pick, naming the slug: a role that was promised eleven skills and hired with
      * ten is an agent that cannot do its job, and the person pressed one button.
      */
-    const skillIds: string[] = [];
-    const skillIdOf = new Map<string, string>();
-    for (const declared of solution.skills) {
-      const source = packageDefinition?.skills[declared.slug];
-      const entry = source ? packageCatalogSkill(source) : deps.skills.entryFor(declared.slug, solution.key);
-      if (!entry) throw new NotFoundError(`${solution.identity.name} declares a skill called ${declared.slug}, and nothing ships one`, { field: "skills", slug: declared.slug });
-      const holders = direct && leadAgentId
-        ? (PLANNING_METHODS.has(declared.slug) ? [] : [leadAgentId])
-        : declared.roles.flatMap((role) => agentsOfRole.get(role) ?? []);
-      const skillId = await deps.skills.installForAgentsWithin(tx, companyId, teamId, entry, holders, actor);
-      skillIds.push(skillId);
-      skillIdOf.set(declared.slug, skillId);
-    }
+    const { ids: skillIdOf } = await deps.skills.reconcileRoleSkillsWithin(
+      tx, companyId, teamId, { solution, skills: packageDefinition?.skills ?? {} }, direct ? "direct" : "configured",
+      roles => roles.flatMap(role => agentsOfRole.get(role) ?? []), { kind: "install", actor },
+    );
+    const skillIds = [...skillIdOf.values()];
 
     const pipeline = await deps.pipelines.createPipelineWithin(
       tx,
@@ -1077,7 +1068,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     if (!solution || !role) return;
     // The hire takes the copies of its team. An agent with no team takes no catalog skill.
     const [hired] = await tx.select({ teamId: agentRows.teamId }).from(agentRows).where(and(eq(agentRows.companyId, companyId), eq(agentRows.id, agentId))).limit(1);
-    if (hired?.teamId) await deps.skills.giveRoleSkillsWithin(tx, companyId, hired.teamId, solution, role.key, agentId, installed?.definition.skills);
+    if (hired?.teamId) await deps.skills.giveRoleSkillsWithin(tx, companyId, hired.teamId, solution, role.key, agentId, installed?.definition.skills, prepared.businessFunctionId);
     // The stages of the role that nobody owns yet. A stage the person or the lead gave to somebody stays theirs.
     const steps = solution.steps.filter((step) => step.ownerRole === role.key).map((step) => step.key);
     if (prepared.pipelineId && steps.length > 0) {

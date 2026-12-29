@@ -125,3 +125,11 @@ export function allSolutionSkills(): CatalogSkill[] {
   cachedAllSolutions = keys.flatMap((key) => solutionSkills(key));
   return cachedAllSolutions;
 }
+
+let direct: CatalogSkill[] | undefined;
+export function directVariant(slug: string) {
+  direct ??= readSkillsRoot(join(SKILLS_DIR, ".direct-v1"));
+  const source = direct.find(entry => entry.slug === slug);
+  if (!source) throw new Error("Missing direct variant of " + slug);
+  return source;
+}

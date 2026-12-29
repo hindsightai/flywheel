@@ -25,7 +25,7 @@ describe("package upgrades", () => {
 
 import { and, eq } from "drizzle-orm";
 import {
-  agents, businessFunctions,
+  agents, agentSkills, businessFunctions,
   deliverableTypes,
   measures,
   kpis,
@@ -94,6 +94,27 @@ describe("upgrade materialization", () => {
     const expected = edited ? local : "Own the quality of Help.";
     expect(await history()).toEqual([{ text: expected, number: 2 }]);
     expect((await ctx.db.select().from(agents).where(eq(agents.id, agentId)))[0]!.charter).toBe(expected);
+  });
+
+  it("reports ambiguous grants and keeps retired stock out of direct reads after activation", async () => {
+    const candidate = structuredClone(catalog.shippedPackage(releaseId)!);
+    const made = await ctx.services.solutions.instantiate(companyId, candidate.definition.key, { name: "Support", variables: {} }, { kind: "user", id: ctx.operator.id });
+    const [installation] = await ctx.db.select().from(packageInstallations).where(eq(packageInstallations.businessFunctionId,made.businessFunctionId));
+    const slug = "writing-the-first-plan";
+    const skillId = installation!.sources!.skills[slug]!;
+    const agentId = made.agentIds[0]!;
+    await ctx.db.insert(agentSkills).values({skillId,agentId});
+    candidate.manifest.version = "3.0.0";
+    candidate.digest = packageDigest(candidate);
+    const upgrades = ctx.services.solutions.upgrades;
+    const input = {companyId,functionId:made.businessFunctionId,release:candidate};
+    const preview = await upgrades.preview(input);
+    expect(preview.conflicts).toContainEqual(expect.objectContaining({path:["skills",slug,"grants"],local:[agentId]}));
+    const revision = await upgrades.stage(input,preview.digest);
+    await upgrades.activate(companyId,input.functionId,revision,preview.baseRevisionId,SYSTEM_ACTOR);
+    expect(await ctx.db.select().from(agentSkills).where(eq(agentSkills.skillId,skillId))).toHaveLength(1);
+    await expect(ctx.services.skills.readForAgent(companyId,agentId,slug)).rejects.toThrow();
+    expect((await ctx.services.skills.forAgent(companyId,agentId)).map(s => s.slug)).not.toContain(slug);
   });
 
   it("reports a divergent charter document instead of overwriting it during activation", async () => {

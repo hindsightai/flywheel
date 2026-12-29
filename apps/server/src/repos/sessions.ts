@@ -23,6 +23,7 @@ export async function deleteSession(db: Executor, agentId: string, taskId: strin
 /** What the last run of a session left in it. */
 export interface SessionRecord {
   execution: unknown;
+  skillDigest: string | null;
   /** The hash of the charter the session last received (run six, fault 5). */
   systemPromptHash: string | null;
   /** The fingerprints of the skills, documents and comments the session holds. Null when no run said. */
@@ -47,6 +48,7 @@ export async function lastSessionRecordOf(db: Executor, session: SessionRow): Pr
   const held = Array.isArray(result.promptHeld) ? result.promptHeld.filter((id): id is string => typeof id === "string") : null;
   return {
     execution: result.execution,
+    skillDigest: typeof result.skillDigest === "string" ? result.skillDigest : null,
     systemPromptHash: typeof result.systemPromptHash === "string" ? result.systemPromptHash : null,
     held,
     contextTokens: typeof result.contextTokens === "number" ? result.contextTokens : null,

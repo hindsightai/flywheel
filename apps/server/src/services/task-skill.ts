@@ -6,6 +6,7 @@ import type { Logger } from "../log";
 import { bySlugFor, readableBy, skillTeamOfAgent, skillsOfEveryAgent, type SkillCatalog } from "../repos/skill-scope";
 import { skillOfTask } from "../repos/function-of-task";
 import { findTask, type TaskRow } from "../repos/tasks";
+import type { SkillService } from "./skills";
 import type { BoundAgent } from "./agent-api";
 
 /** The tool `use_skill`: an agent sets the skill of its own task. */
@@ -14,6 +15,7 @@ export interface TaskSkillDeps {
   log: Logger;
   /** What the shipped catalog holds. It says which skills are built in. */
   skillCatalog: SkillCatalog;
+  skills: Pick<SkillService, "eligibleIds">;
 }
 
 const CLOSED = new Set(["done", "cancelled"]);
@@ -38,13 +40,15 @@ export function createTaskSkillService(deps: TaskSkillDeps) {
     const task = await ownOpenTask(p, taskId, "Name a skill");
     const teamId = await skillTeamOfAgent(db, p.companyId, p.agentId);
     const rows = await db
-      .select({ id: skills.id, slug: skills.slug, teamId: skills.teamId })
+      .select({ skill: skills })
       .from(agentSkills)
       .innerJoin(skills, eq(skills.id, agentSkills.skillId))
       .where(and(eq(agentSkills.agentId, p.agentId), eq(skills.companyId, p.companyId), eq(skills.enabled, true), readableBy(teamId)));
     // The skills that the agent holds, and the skills that every agent reads. On a slug, the team's skill wins.
     const every = await skillsOfEveryAgent(db, p.companyId, teamId, deps.skillCatalog, log);
-    const held = [...bySlugFor([...rows, ...every]).values()].sort((a, b) => a.slug.localeCompare(b.slug));
+    const candidates = [...bySlugFor([...rows.map(row => row.skill), ...every]).values()];
+    const eligible = await deps.skills.eligibleIds(p.companyId, teamId, taskId, candidates);
+    const held = candidates.filter(row => eligible.has(row.id)).sort((a, b) => a.slug.localeCompare(b.slug));
     const found = held.find((row) => row.slug === slug.trim());
     const skill = found ? { id: found.id, slug: found.slug } : null;
     if (!skill) {

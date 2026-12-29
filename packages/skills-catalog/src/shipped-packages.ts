@@ -1,7 +1,5 @@
 import { shippedPackageReleases, shippedPackageResources } from "./package-reader";
-import { parseSkillMarkdown } from "./frontmatter";
-import type { PackageSkillSource } from "@hindsightai/shared";
-import type { CatalogSkill } from "./catalog";
+import { catalogSource as packageCatalogSkill } from "./function-skills";
 
 export function shippedPackages() {
   return [...shippedPackageReleases().values()];
@@ -32,11 +30,7 @@ export function assignmentPackage(key: string) {
   return release;
 }
 
-export function packageCatalogSkill(source: PackageSkillSource): CatalogSkill {
-  const main = source.files.find(file => file.path === "SKILL.md");
-  if (!main) throw new Error("Missing SKILL.md in " + source.sourceId);
-  return { ...source, frontmatter: parseSkillMarkdown(main.body).frontmatter };
-}
+export { packageCatalogSkill };
 
 export function shippedSkillByRef(ref: string) {
   const [identity, slug] = ref.split("#skills/");
