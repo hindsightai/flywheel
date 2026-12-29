@@ -10,3 +10,10 @@ it("keeps the decision to commit with the owner without requiring universal plan
   expect(DELIVERY_OWNER).toMatch(/bounded request.*directly/i);
   expect(DELIVERY_OWNER).not.toMatch(/signup|sales funnel|enterprise|vectorize|battlecard/i);
 });
+
+it("distinguishes missing evidence from an opportunity to replace an existing system", () => {
+  expect(DELIVERY_OWNER).toMatch(/missing access.*existing/i);
+  expect(DELIVERY_OWNER).toMatch(/request_access.*permitted/i);
+  expect(DELIVERY_OWNER).toMatch(/provisional.*without waiting/i);
+  expect(DELIVERY_OWNER).not.toContain("For measurable goals, propose a target");
+});
