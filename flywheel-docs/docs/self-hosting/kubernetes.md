@@ -34,12 +34,12 @@ The migrate, API, scheduler and worker pods mount the claim at `/instance`. Work
 
 ## 1. Choose the image
 
-Use the published `runtime` image, `ghcr.io/hindsightai/flywheel:<version>-runtime`. It is built for `amd64` and `arm64`. It includes Claude Code and Codex. It does not include Hindsight. On December 16, 2026, the newest version is `0.1.1-next.289`, and the tag `latest` does not exist yet. See [Pull the image](docker.md#pull-the-image) for the tags.
+Use the published `runtime` image, `ghcr.io/hindsightai/flywheel:<version>-runtime`. It is built for `amd64` and `arm64`. It includes Claude Code and Codex. It does not include Hindsight. See [Pull the image](docker.md#pull-the-image) for the tags.
 
-The chart's default image is `ghcr.io/hindsightai/flywheel:next-runtime`, with `pullPolicy: Always`. On December 16, 2026, the tag `next-runtime` does not exist yet, so set `image`. Deploy by digest, so every pod runs the same build:
+The chart's default image is `ghcr.io/hindsightai/flywheel:next-runtime`, with `pullPolicy: Always`. That tag moves with every pre-release, so pods that start at different times can run different builds. Set `image` to a digest, so every pod runs the same build:
 
 ```sh
-docker buildx imagetools inspect ghcr.io/hindsightai/flywheel:0.1.1-next.289-runtime
+docker buildx imagetools inspect ghcr.io/hindsightai/flywheel:0.1.1-next.294-runtime
 ```
 
 To build the image yourself, run `scripts/build-app-image.sh --target runtime -t registry.example.com/flywheel:<version>` from the repository root. Push it to a registry that every node can pull from.

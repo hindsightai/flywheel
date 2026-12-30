@@ -26,10 +26,10 @@ Each release publishes `ghcr.io/hindsightai/flywheel` for `amd64` and `arm64`:
 | `<version>` | Flywheel, Embedded Hindsight, Chromium, Claude Code and Codex | One container, on this page |
 | `<version>-runtime` | The same without Hindsight | [Kubernetes](kubernetes.md), with a separate Hindsight |
 
-A pre-release moves the tag `next`. A release moves the tag `latest`. On December 16, 2026, only pre-releases exist, and the tags `next` and `latest` do not exist yet. Use a version tag. The newest on that date is `0.1.1-next.289`:
+A pre-release moves the tags `next` and `next-runtime`. A release moves `latest` and `latest-runtime`. Pin a version tag to keep the same build across deployments. For example:
 
 ```sh
-docker pull ghcr.io/hindsightai/flywheel:0.1.1-next.289
+docker pull ghcr.io/hindsightai/flywheel:0.1.1-next.294
 ```
 
 The list of versions is on the [package page](https://github.com/orgs/hindsightai/packages/container/package/flywheel).
@@ -56,7 +56,7 @@ docker volume create hindsight-data
 docker run -d --name flywheel --restart unless-stopped \
   -p 127.0.0.1:8080:8080 --shm-size=1g \
   --security-opt "seccomp=$(pwd)/docker/browser/seccomp.json" \
-  -v hindsight-data:/data ghcr.io/hindsightai/flywheel:0.1.1-next.289
+  -v hindsight-data:/data ghcr.io/hindsightai/flywheel:0.1.1-next.294
 ```
 
 Run this from the root of the repository, so `$(pwd)` finds the seccomp profile. Chromium in the container needs four namespace system calls that Docker's default seccomp profile refuses. The profile in `docker/browser/seccomp.json` is Docker's default plus those four calls.

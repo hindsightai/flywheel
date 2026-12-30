@@ -28,10 +28,10 @@ cd flywheel
 ## 2. Pull the image
 
 ```sh
-docker pull ghcr.io/hindsightai/flywheel:0.1.1-next.289
+docker pull ghcr.io/hindsightai/flywheel:0.1.1-next.294
 ```
 
-`0.1.1-next.289` is the newest version on December 16, 2026. The tag `latest` does not exist yet. See [Pull the image](docker.md#pull-the-image) for the tags.
+This example pins the image to a specific pre-release. See [Pull the image](docker.md#pull-the-image) for the tags.
 
 ## 3. Start the container
 
@@ -43,7 +43,7 @@ docker run -d --name flywheel --restart unless-stopped \
   -e FLYWHEEL_PUBLIC_URL=https://flywheel.example.com \
   -p 127.0.0.1:8080:8080 --shm-size=1g \
   --security-opt "seccomp=$(pwd)/docker/browser/seccomp.json" \
-  -v hindsight-data:/data ghcr.io/hindsightai/flywheel:0.1.1-next.289
+  -v hindsight-data:/data ghcr.io/hindsightai/flywheel:0.1.1-next.294
 ```
 
 `docker ps` shows the container `flywheel` with the status `health: starting`.
