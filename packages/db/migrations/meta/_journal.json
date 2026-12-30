@@ -1674,6 +1674,13 @@
       "when": 1798576552258,
       "tag": "0238_harness_credential_hold",
       "breakpoints": true
+    },
+    {
+      "idx": 239,
+      "version": "7",
+      "when": 1798673929245,
+      "tag": "0239_harness_discovery",
+      "breakpoints": true
     }
   ]
 }

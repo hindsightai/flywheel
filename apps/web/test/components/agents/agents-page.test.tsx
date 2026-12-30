@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import type { Agent } from "@hindsightai/shared";
-import { agent, api, blocked, cmo, company, harnessList, hired, ids, orgChart, writer } from "@test/fixtures";
+import { agent, api, blocked, cmo, company, harness, harnessList, hired, ids, orgChart, writer } from "@test/fixtures";
 import { apiError, mockFetch, pendingFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 import { team, teamIds } from "@/components/teams/test-fixtures";
@@ -133,6 +133,30 @@ describe("AgentsPage", () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Engineer hired"));
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({ role: "engineer" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("hires directly with the model advertised by the chosen harness", async () => {
+    const worker = harness({ kind: "fake", label: "Custom harness", fields: [], modelCheck: { source: "builtin", checkedAt: null, succeededAt: null, checking: false } });
+    const calls = mockFetch([
+      { path: agentsPath, body: { items: [cmo()] } },
+      { path: /instance\/harnesses/, body: harnessList([
+        { ...worker, runtimeId: "worker-a", models: [{ id: "only-on-a", detail: "" }, { id: "private-choice", detail: "" }] },
+        { ...worker, runtimeId: "worker-b", models: [{ id: "private-choice", detail: "" }] },
+      ], "fake") },
+      { method: "POST", path: agentsPath, body: hired() },
+    ]);
+    renderWithProviders(<AgentsPage />, { company: company() });
+    await userEvent.click(await screen.findByRole("button", { name: "Hire agent" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "More" }));
+    await userEvent.selectOptions(within(dialog).getByRole("combobox", { name: "Harness" }), await screen.findByRole("option", { name: "Custom harness" }));
+    expect(screen.getByText("Built-in suggestions")).toBeVisible();
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Model" }));
+    expect(screen.queryByRole("option", { name: "only-on-a" })).toBeNull();
+    expect(screen.queryByRole("option", { name: "opus" })).toBeNull();
+    await userEvent.click(await screen.findByRole("option", { name: "private-choice" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Hire agent" }));
+    await waitFor(() => expect(calls.find(c => c.method === "POST")?.body).toMatchObject({ harness: { kind: "fake", config: { model: "private-choice" } } }));
   });
 
   it("names the agent when typed and sends the manager chosen behind More", async () => {

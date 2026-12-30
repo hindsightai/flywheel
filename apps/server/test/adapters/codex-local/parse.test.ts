@@ -104,7 +104,7 @@ describe("codex JSONL parser", () => {
     p.feed('ead_id":"t1"}\n');
     expect(p.result().sessionId).toBe("t1");
   });
-  it("classifies failures: login → auth_required, rate limit with 'try again at' → provider_quota and a reset time, overloaded → transient, a refused model → setup_invalid, anything else → adapter_failed", () => {
+  it("classifies failures: login → auth_required, rate limit with 'try again at' → provider_quota and a reset time, overloaded → transient, a refused model → model_access, anything else → adapter_failed", () => {
     const err = (line: string) => {
       const p = createCodexStreamParser(() => {});
       p.feed(`${line}\n`);
@@ -116,13 +116,15 @@ describe("codex JSONL parser", () => {
     expect(err('{"type":"error","message":"Your refresh token has been revoked"}').failureCode).toBe("auth_required");
     const login = err('{"type":"error","message":"Not logged in. Run `codex login` first."}');
     expect(login).toMatchObject({ terminal: true, failureCode: "auth_required", failureMessage: "Not logged in. Run `codex login` first." });
+    expect(err('{"type":"turn.failed","error":{"code":"model_not_found","status":404,"message":"Unavailable"}}').failureCode).toBe("model_access");
+    expect(err('{"type":"turn.failed","error":{"code":"model_not_found","status":429,"message":"Rate limit"}}').failureCode).toBe("provider_quota");
     const quota = err('{"type":"turn.failed","error":{"message":"You have hit your usage limit. Try again at 7pm (UTC)."}}');
     expect(quota.failureCode).toBe("provider_quota");
     expect(quota.retryNotBefore).not.toBeNull();
     expect(err('{"type":"error","message":"The server is overloaded (503)."}').failureCode).toBe("transient_upstream");
     expect(err('{"type":"error","message":"codex crashed while writing the patch."}').failureCode).toBe("adapter_failed");
     // Worded, with no envelope to read a status from: still the agent's setup, not the moment.
-    expect(err('{"type":"turn.failed","error":{"message":"The \'gpt-5.5\' model is not supported when using Codex with a ChatGPT account."}}')).toMatchObject({ failureCode: "setup_invalid", retryNotBefore: null });
+    expect(err('{"type":"turn.failed","error":{"message":"The \'gpt-5.5\' model is not supported when using Codex with a ChatGPT account."}}')).toMatchObject({ failureCode: "model_access", retryNotBefore: null });
   });
 
   it("unwraps the provider envelope codex puts in `message`: the status classifies the failure and the message inside is what the run keeps", () => {
@@ -130,7 +132,7 @@ describe("codex JSONL parser", () => {
     p.feed('{"type":"turn.failed","error":{"message":"{\\"type\\":\\"error\\",\\"status\\":400,\\"error\\":{\\"type\\":\\"invalid_request_error\\",\\"message\\":\\"The \'gpt-5.5\' model is not supported when using Codex with a ChatGPT account.\\"}}"}}\n');
     expect(p.result()).toMatchObject({
       terminal: true,
-      failureCode: "setup_invalid",
+      failureCode: "model_access",
       failureMessage: "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account.",
       retryNotBefore: null,
     });

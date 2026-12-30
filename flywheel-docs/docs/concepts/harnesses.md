@@ -54,7 +54,7 @@ For an API key, Flywheel passes `CODEX_API_KEY` to Codex. It takes the value fro
 
 Each run passes `--ignore-user-config`. Codex keeps your sign-in and ignores the model, MCP servers and hooks in `~/.codex/config.toml`.
 
-Flywheel reads the model list from `~/.codex/models_cache.json`, which Codex fills for your account. With no cache, Flywheel uses a built-in list. A new hire gets `gpt-6-astra`. A catalog role that asks for a Claude model, such as `opus`, also gets `gpt-6-astra` on Codex.
+Flywheel asks the installed Codex CLI for the models it advertises for the selected sign-in. A saved list shows when it was checked. On a fresh install, built-in suggestions are available while the check runs. A new hire gets `gpt-6-astra`. A catalog role that asks for a Claude model, such as `opus`, also gets `gpt-6-astra` on Codex.
 
 | Field on the **Harness** tab | Default | Effect |
 | --- | --- | --- |
@@ -65,6 +65,14 @@ Flywheel reads the model list from `~/.codex/models_cache.json`, which Codex fil
 | Reasoning effort | Empty | `low`, `medium` or `high`. `gpt-6-astra` runs at `medium` when this is empty. |
 
 Approvals are always off. Under `workspace-write`, Codex writes to the task's directory and to the organization's shared directory.
+
+## Checking for harness updates
+
+Open the agent’s **Harness** settings and select **Check now**. Flywheel checks the installed version and model choices on the runtime that runs the agent. The check uses metadata only. Operators with permission to configure agents can request a check. Flywheel also checks active configurations about once a day.
+
+For a recognized host install, **View update instructions** shows how to upgrade that CLI. For a Flywheel image with release metadata, it identifies the image to deploy. During a rolling deployment, each worker reports its installed version. Older images and custom installations can show an unknown update status.
+
+The model picker labels built-in suggestions and dated results from earlier checks. If a saved model disappears from the list, the agent keeps its selection until you choose a replacement. After switching accounts, Flywheel checks the model choices again.
 
 ## Command
 

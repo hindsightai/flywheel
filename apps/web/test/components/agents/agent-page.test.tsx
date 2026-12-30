@@ -177,6 +177,88 @@ describe("AgentPage", () => {
     expect(screen.getByText("Assign a task to Wren Ito and its first run appears here.")).toBeInTheDocument();
   });
 
+  it("refreshes the inspected runtime, polls and preserves a saved model after a successful empty discovery", async () => {
+    const at = "2026-12-28T12:00:00.000Z";
+    const check = { checkedAt: at, succeededAt: at, checking: false };
+    const initial = harness({
+      runtimeId: "worker-a", runtimeLabel: "Worker A",
+      releaseCheck: { ...check, source: "registry", state: "available", availableVersion: "2.2.0", instructions: "Update using the team installer." },
+      modelCheck: { ...check, source: "cache", error: "The worker timed out." },
+    });
+    let observations = 0;
+    const calls = mockFetch([
+      ...routes(writer({ harness: { kind: initial.kind, config: { model: "my-old-model" } } })).filter(r => !(r.path instanceof RegExp)),
+      { path: api("/me"), body: me() },
+      { path: /instance\/harnesses\?/, body: (_body: unknown, url: string) => {
+        if (!url.includes("agentId=")) return harnessList([initial]);
+        const phase = observations ? observations++ : 0;
+        const worker = phase === 0 ? initial : harness({
+          ...initial, version: "2.2.0", models: [], modelCheck: { ...check, source: "cli", checking: phase === 1 },
+          releaseCheck: { ...check, source: "registry", state: "current" },
+        });
+        return harnessList([worker, harness({ ...initial, runtimeId: "worker-b", runtimeLabel: "Worker B", version: "1.0", models: [{ id: "worker-b-only", detail: "" }], modelCheck: { ...check, source: "cli" } })]);
+      } },
+      { method: "POST", path: api("/instance/harnesses/refresh"), status: 202, body: () => { observations = 1; return {}; } },
+    ]);
+    renderWithProviders(<AgentPage agentId={ids.writer} section="harness" />, { company: company() });
+    expect(await screen.findByText("Update available")).toBeInTheDocument();
+    await userEvent.click(screen.getByText("View update instructions"));
+    expect(screen.getByText("Update using the team installer.")).toBeVisible();
+    expect(screen.getByText(/Showing model choices from/)).toBeVisible();
+    expect(screen.queryByText(/Previously selected/)).toBeNull();
+    await userEvent.click(await screen.findByRole("button", { name: "Check now" }));
+    expect(calls.find(c => c.method === "POST")?.body).toEqual({ companyId: ids.company, agentId: ids.writer, kind: initial.kind, runtimeId: "worker-a" });
+    expect(await screen.findByText("Installed version: 2.2.0")).toBeVisible();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Check now" })).toBeEnabled(), { timeout: 4000 });
+    expect(screen.getByText(/Previously selected · no longer listed/)).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "Model ID" })).toHaveValue("my-old-model");
+    expect(screen.getByRole("button", { name: "Save harness" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Choose model" }));
+    expect(screen.queryByRole("option", { name: "Opus" })).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.selectOptions(screen.getByLabelText("Runtime to inspect"), "worker-b");
+    expect(screen.getByText("Installed version: 1.0")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Choose model" }));
+    expect(screen.queryByRole("option", { name: "worker-b-only" })).toBeNull();
+  });
+
+  it("re-reads the runtime inventory after an offline worker refuses refresh", async () => {
+    let offline = false;
+    const current = harness({ runtimeId: "gone", modelCheck: { source: "builtin", checkedAt: null, succeededAt: null, checking: false } });
+    mockFetch([
+      ...routes(writer({ harness: { kind: current.kind, config: {} } })).filter(r => !(r.path instanceof RegExp)),
+      { path: /instance\/harnesses/, body: () => harnessList(offline ? [] : [current]) },
+      { path: api("/me"), body: me() },
+      { method: "POST", path: api("/instance/harnesses/refresh"), status: 404, body: () => {
+        offline = true;
+        return { error: { code: "not_found", message: "Runtime is offline or unavailable", requestId: "test" } };
+      } },
+    ]);
+    renderWithProviders(<AgentPage agentId={ids.writer} section="harness" />, { company: company() });
+    await userEvent.click(await screen.findByRole("button", { name: "Check now" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Runtime is offline or unavailable", undefined));
+    expect(await screen.findByText("No execution runtime is available.")).toBeVisible();
+    offline = false;
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("button", { name: "Check now" })).toBeVisible();
+  });
+
+  it("lets a viewer read a failed release check without offering refresh", async () => {
+    const current = harness({ releaseCheck: { state: "unknown", checkedAt: "2026-12-30T10:00:00.000Z", succeededAt: "2026-12-28T10:00:00.000Z", checking: false, source: "registry", error: "Registry offline." } });
+    const viewer = me();
+    viewer.memberships[0]!.role = "viewer";
+    mockFetch([
+      ...routes(writer({ harness: { kind: current.kind, config: {} } })).filter(r => !(r.path instanceof RegExp)),
+      { path: /instance\/harnesses/, body: harnessList([current]) },
+      { path: api("/me"), body: viewer },
+    ]);
+    renderWithProviders(<AgentPage agentId={ids.writer} section="harness" />, { company: company() });
+    expect(await screen.findByText("Couldn’t check for updates. Registry offline.")).toBeVisible();
+    expect(screen.getByText(/Last successful release check/)).toBeVisible();
+    expect(screen.queryByText("Up to date")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Check now" })).toBeNull();
+  });
+
   it("renders the harness's fields from the registry's schema and saves them", async () => {
     const user = userEvent.setup();
     let current = writer({ harness: { kind: "process", config: {} } });

@@ -23,12 +23,20 @@ ENV NODE_ENV=production HOME=/data FLYWHEEL_HOME=/data/.flywheel \
     FLYWHEEL_AGENT_MCP_BIN=/opt/flywheel/node_modules/@hindsightai/flywheel/dist/agent-mcp.js
 COPY --from=harnesses /opt/harness /opt/harness
 ENV PATH=/opt/harness/node_modules/.bin:${PATH}
+# Only the release workflow opts into image discovery. Local/custom builds have no published manifest.
+ARG FLYWHEEL_RELEASE_IMAGE
+RUN if [ "$FLYWHEEL_RELEASE_IMAGE" = "1" ]; then \
+      node -e 'const version = require("./node_modules/@hindsightai/flywheel/package.json").version; console.log(JSON.stringify({version, variant:"runtime"}))' > harness-release.json; \
+    fi
 USER node
 ENTRYPOINT ["/usr/bin/tini","--"]
 CMD ["flywheel","start","--foreground"]
 
 FROM runtime AS all
 USER root
+RUN if [ -f harness-release.json ]; then \
+      node -e 'const id = require("./harness-release.json"); id.variant = "all"; require("node:fs").writeFileSync("harness-release.json", JSON.stringify(id))'; \
+    fi
 RUN apt-get update && apt-get install -y --no-install-recommends \
     caddy chromium chromium-sandbox xvfb openbox xdotool x11-utils x11vnc novnc websockify \
     fonts-liberation fonts-noto-core fonts-noto-color-emoji librsvg2-bin xz-utils curl util-linux \

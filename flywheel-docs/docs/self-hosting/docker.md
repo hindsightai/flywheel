@@ -29,7 +29,8 @@ Each release publishes `ghcr.io/hindsightai/flywheel` for `amd64` and `arm64`:
 A pre-release moves the tags `next` and `next-runtime`. A release moves `latest` and `latest-runtime`. Pin a version tag to keep the same build across deployments. For example:
 
 ```sh
-docker pull ghcr.io/hindsightai/flywheel:0.1.1-next.294
+IMAGE=ghcr.io/hindsightai/flywheel:0.1.1-next.294
+docker pull "$IMAGE"
 ```
 
 The list of versions is on the [package page](https://github.com/orgs/hindsightai/packages/container/package/flywheel).
@@ -45,7 +46,7 @@ scripts/build-app-image.sh -t flywheel:local
 
 You need Node.js 22.19.0 or newer and pnpm 10. `build-app-image.sh` runs `pnpm build`, packs the CLI package and builds `docker/app/Dockerfile`. It passes its arguments to `docker build`. To build from a release tarball of `@hindsightai/flywheel`, set `FLYWHEEL_APP_TARBALL` to the path of the `.tgz` file. The script then skips `pnpm build`.
 
-Use `flywheel:local` in place of the published image in the commands below.
+Set `IMAGE=flywheel:local` in the shell where you start the container.
 
 ## Start the container
 
@@ -56,7 +57,8 @@ docker volume create hindsight-data
 docker run -d --name flywheel --restart unless-stopped \
   -p 127.0.0.1:8080:8080 --shm-size=1g \
   --security-opt "seccomp=$(pwd)/docker/browser/seccomp.json" \
-  -v hindsight-data:/data ghcr.io/hindsightai/flywheel:0.1.1-next.294
+  -e FLYWHEEL_DEPLOYED_IMAGE="$IMAGE" \
+  -v hindsight-data:/data "$IMAGE"
 ```
 
 Run this from the root of the repository, so `$(pwd)` finds the seccomp profile. Chromium in the container needs four namespace system calls that Docker's default seccomp profile refuses. The profile in `docker/browser/seccomp.json` is Docker's default plus those four calls.
@@ -75,10 +77,11 @@ It prints `starting`, then `healthy`.
 
 ## Variables
 
-No variable is required. Pass each one with `-e NAME=value` on `docker run`. The start script reads these on the first start only, when it runs onboarding.
+Pass these variables with `-e NAME=value` on `docker run`. Harness update checks use `FLYWHEEL_DEPLOYED_IMAGE` on each start. Onboarding reads the other variables on the first start.
 
 | Variable | Default | Effect |
 | --- | --- | --- |
+| `FLYWHEEL_DEPLOYED_IMAGE` | None | The tag or digest passed to Docker. Flywheel checks it against the published harness manifest. Custom images and older images without a manifest show unknown update status. |
 | `FLYWHEEL_PUBLIC_URL` | `http://localhost:8080` | The address people use to reach Flywheel. It must start with `https://` unless the host is `localhost`, `127.0.0.1` or `[::1]`. Onboarding fails on any other `http://` address. |
 | `FLYWHEEL_HINDSIGHT_URL` | None | An existing Hindsight server. Onboarding uses it when it answers. See [Use an existing Hindsight server or Hindsight Cloud](existing-hindsight.md). |
 | `FLYWHEEL_DATABASE_URL` | None | A Postgres database to use in place of embedded Postgres. |
@@ -170,7 +173,7 @@ To sign in to Claude Code from a terminal instead, run `docker exec -it flywheel
    docker rm flywheel
    ```
 
-4. Run the same `docker run` command as before, with the same volume and the new tag.
+4. Set `IMAGE` to the new tag or digest and repeat the start command with the existing volume. It passes the same image reference to Docker and `FLYWHEEL_DEPLOYED_IMAGE`.
 
 The new version migrates the database when it starts. To go back to the old version after a migration, start the old image on a copy of the backup.
 

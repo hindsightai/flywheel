@@ -2,6 +2,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 import { Agent, AgentHired, AgentList, EnvironmentTest, RunList, WakeupResult, type AgentHireInput, type AgentPatch } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
+import { resetHarnessAccount } from "@/lib/harness-cache";
 import { queryKeys } from "./keys";
 import { pollWhileClosed } from "@/lib/live/stream-state";
 
@@ -62,7 +63,8 @@ export function usePatchAgent(companyId: string, agentId: string) {
   const toastError = useErrorToast();
   return useMutation({
     mutationFn: (patch: AgentPatch) => patchAgent(companyId, agentId, patch),
-    onSuccess: (updated) => {
+    onSuccess: (updated, patch) => {
+      if (patch.harness || patch.environmentId !== undefined) void resetHarnessAccount(queryClient, companyId, agentId);
       queryClient.setQueryData(queryKeys.agent(companyId, agentId), updated);
       void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) });
     },

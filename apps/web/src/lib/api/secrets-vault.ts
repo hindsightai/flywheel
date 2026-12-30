@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CompanySecretBindingList, CompanySecretDetailList, CompanySecretVersionList, SecretProviderConfigList } from "@hindsightai/shared";
 import { apiFetch } from "./client";
+import { resetHarnessAccount } from "@/lib/harness-cache";
 import { queryKeys } from "./keys";
 
 /**
@@ -54,7 +55,7 @@ function useVaultInvalidation(companyId: string) {
   const queryClient = useQueryClient();
   return () => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.secretsVault(companyId) });
-    void queryClient.invalidateQueries({ queryKey: queryKeys.harnesses(companyId) });
+    void resetHarnessAccount(queryClient, companyId);
     void queryClient.invalidateQueries({ queryKey: queryKeys.toolConnections(companyId) });
   };
 }

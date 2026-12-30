@@ -31,7 +31,7 @@ import { randomUUID } from "node:crypto";
 import type { Database, Executor } from "@hindsightai/db";
 import { toolConnections as toolConnectionsTable } from "@hindsightai/db";
 import type { HindsightBanks } from "@hindsightai/hindsight-client";
-import { TaskCreate, TaskListQuery, type AgentHarness } from "@hindsightai/shared";
+import { hasDiscoveredModels, harnessesForAssignment, TaskCreate, TaskListQuery, type AgentHarness } from "@hindsightai/shared";
 import type postgres from "postgres";
 import { EXAMPLE_PLUGINS } from "@hindsightai/plugin-examples";
 import { createPluginService, type PluginService } from "./plugins/service";
@@ -218,6 +218,7 @@ import { createDocumentService } from "./services/documents";
 import { createSearchService } from "./services/search";
 import { createEnvironmentService } from "./services/environments";
 import { createAccessRequestService } from "./services/access-requests";
+import { createHarnessDiscovery } from "./services/harness-discovery";
 import { createHarnessService, realHarnessProbeDeps, type HarnessProbeDeps } from "./services/harnesses";
 import { createInboxService } from "./services/inbox";
 import { createAnswerRecorder } from "./services/answers-document";
@@ -399,6 +400,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     budgets: { createWithin: (tx, companyId, input) => budgets.createWithin(tx, companyId, input) },
   });
   const harnesses = createHarnessService({ registry, probes: deps.harnessProbes ?? realHarnessProbeDeps() });
+  const discovery = createHarnessDiscovery({ db: deps.db, registry, config, harnesses, secrets,
+    warn: () => deps.log.warn("Harness discovery could not refresh its observations") });
   // The captured token is a secret from the moment it exists: it goes straight into the company's secrets and is never
   // part of the session the UI polls.
   const claudeLogin = createClaudeLoginService({ spawnPty: deps.spawnPty ?? spawnSetupTokenPty, storeToken: (companyId, token) => secrets.put(companyId, "CLAUDE_CODE_OAUTH_TOKEN", token) });
@@ -856,7 +859,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     skills: skillsService,
     rules,
     defaultHarness: deps.runtime?.defaultHarness ?? (async () => ({ kind: await registry.defaultKind(), config: {} })),
-    harnessModels: async (kind) => {
+    harnessModels: async (kind, companyId, agentId) => {
+      if (companyId && registry.get(kind)?.discoverModels) {
+        const { items } = await discovery.list({ companyId, agentId });
+        const choice = harnessesForAssignment(items).find(item => item.kind === kind && item.status !== "missing");
+        return { ids: choice?.models.map(model => model.id) ?? [], discovered: hasDiscoveredModels(choice), defaultModel: choice ? choice.defaultModel : registry.get(kind)?.defaultModel ?? null };
+      }
       const adapter = registry.get(kind);
       if (!adapter?.listModels) return { ids: [], defaultModel: adapter?.defaultModel ?? null };
       const models = await adapter.listModels({}).catch(() => []);
@@ -1018,7 +1026,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     await retryTeamPlanLimit(deps.db, wakes, companyId, teamId, actor);
     kicker.kick();
   };
-  return { slackInboxWorker, retryPlanLimit, similarWork, workMemoryDelivery, workMemorySettings, feedbackDecisions, lookbackReports, slots, provides, principal, currentActor, instance, mailbox, mail, requestThreadReads, requestThreadMutations, mailboxConversations, attention, attachments, audit, artifacts, conversations, statusCards, routines, keptRoutines, routineFireLimit, annotations, pipelines, teamSetup, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, facts, kpis, rules, personNotes, decide, feedbackRouter, setupChanges, teamChanges, taskSkill, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, customMcp, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, tasks, workProducts, stageMoves, documents, environments, inbox, overview, activity, teamBanks, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { slackInboxWorker, retryPlanLimit, similarWork, workMemoryDelivery, workMemorySettings, feedbackDecisions, lookbackReports, slots, provides, principal, currentActor, instance, mailbox, mail, requestThreadReads, requestThreadMutations, mailboxConversations, attention, attachments, audit, artifacts, conversations, statusCards, routines, keptRoutines, routineFireLimit, annotations, pipelines, teamSetup, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, facts, kpis, rules, personNotes, decide, feedbackRouter, setupChanges, teamChanges, taskSkill, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, customMcp, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, tasks, workProducts, stageMoves, documents, environments, inbox, overview, activity, teamBanks, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, discovery, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
@@ -1048,7 +1056,7 @@ function selfHostedBrowserHost(config: Config, log: Logger, dataDir: string): Lo
 }
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { slots, provides, principal, currentActor, instance, mailbox, mail, requestThreadReads, requestThreadMutations, mailboxConversations, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, waiting, teams, businessFunctions, functionRemoval, progress, decisions, experiments, teamTests, northStars, hypotheses, goals, outcomeLoop, facts, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, customMcp, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, trust, interactions, bus, organizationEvents, runs, costs, budgets, agents, agentApi, tasks, workProducts, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissionSettings, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, runtime } = services;
+  const { slots, provides, principal, currentActor, instance, mailbox, mail, requestThreadReads, requestThreadMutations, mailboxConversations, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, waiting, teams, businessFunctions, functionRemoval, progress, decisions, experiments, teamTests, northStars, hypotheses, goals, outcomeLoop, facts, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, customMcp, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, trust, interactions, bus, organizationEvents, runs, costs, budgets, agents, agentApi, tasks, workProducts, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissionSettings, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, claudeLogin, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -1108,7 +1116,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", setupPageRoutes(config));
   app.route("/", instanceRoutes({ db: deps.db, instance, principal, provides, version: config.version, log: deps.log }));
   app.route("/", meRoutes({ db: deps.db, principal, tenancy: slots.TENANCY }));
-  app.route("/", harnessRoutes({ harnesses, claudeLogin, secrets }));
+  app.route("/", harnessRoutes({ discovery: services.discovery, claudeLogin, capabilities: { db: deps.db, principal, tenancy: slots.TENANCY } }));
   app.route("/", companyRoutes({ companies, principal }));
   app.route("/", agentRoutes({ agents, keys, runs, currentActor, principal }));
   app.route("/", agentMeRoutes({ principal, agentApi, trust, plans, db: deps.db }));

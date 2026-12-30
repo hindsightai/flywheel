@@ -4,6 +4,7 @@ import { writeClaudeMcpConfig } from "../mcp-config";
 import { execHarness, spawnWithStreams, type SpawnResult } from "../spawn";
 import { withChangedCharter } from "../charter";
 import { buildClaudeArgs, buildClaudeEnv, resolveClaudeBinary, shouldResumeClaude, type ClaudeBinaryOptions, type ClaudeConfig } from "./args";
+import { discoverClaudeModels } from "./discovery";
 import { createClaudeStreamParser, type ClaudeParseResult } from "./parse";
 
 /** The version and the sign-in of the CLI. `execHarness` starts a `.cmd` shim on Windows, which `execFile` will not. */
@@ -133,6 +134,7 @@ export function createClaudeLocalAdapter(options: ClaudeLocalOptions = {}): Adap
     coding: true,
     skillFiles: true,
     binary: "claude",
+    releasePackage: "@anthropic-ai/claude-code",
     install: "npm install -g @anthropic-ai/claude-code",
     apiKeyEnv: "ANTHROPIC_API_KEY",
     /**
@@ -158,9 +160,9 @@ export function createClaudeLocalAdapter(options: ClaudeLocalOptions = {}): Adap
     isConfigured(config) {
       return binary(config as ClaudeConfig) !== null;
     },
-    getConfigSchema() {
+    getConfigSchema(models = CLAUDE_MODELS) {
       return [
-        { key: "model", label: "Model", type: "select", options: CLAUDE_MODELS.map((m) => ({ label: m.id, value: m.id })), hint: "An alias or a full model id; empty uses the CLI's default." },
+        { key: "model", label: "Model", type: "select", options: models.map((m) => ({ label: m.id, value: m.id })), hint: "An alias or a full model id; empty uses the CLI's default." },
         { key: "permissionMode", label: "Permissions", type: "select", options: [{ label: "Accept edits (default)", value: "acceptEdits" }, { label: "Bypass all permission checks", value: "bypassPermissions" }, { label: "Plan only", value: "plan" }], default: "acceptEdits", hint: "Prompts are never shown; anything that would ask is denied unless bypassed." },
         { key: "codeAccess", label: "Can change code", type: "toggle", default: false, hint: "Run commands and edit files. Off by default: a shell can reach anything this machine can." },
         { key: "effort", label: "Effort", type: "select", options: ["low", "medium", "high", "xhigh", "max"].map((e) => ({ label: e, value: e })) },
@@ -174,6 +176,9 @@ export function createClaudeLocalAdapter(options: ClaudeLocalOptions = {}): Adap
       return typeof config.model === "string" && config.model ? config.model : null;
     },
     defaultModel: CLAUDE_DEFAULT_MODEL,
+    discoverModels(input) {
+      return discoverClaudeModels(input, probeTimeoutMs, CLAUDE_MODELS);
+    },
     async listModels() {
       return CLAUDE_MODELS;
     },

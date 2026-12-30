@@ -83,6 +83,7 @@ import type { RuleService } from "./rules";
 /** What a harness can run, read once before the pick opens its transaction. */
 export interface HarnessModels {
   ids: readonly string[];
+  discovered?: boolean;
   defaultModel: string | null;
 }
 
@@ -116,7 +117,7 @@ export interface SolutionServiceDeps {
    * The model ids a harness lists, or [] when it lists none, and the model it runs by default. A role's model the
    * harness cannot run gives way to that default.
    */
-  harnessModels: (kind: string) => Promise<HarnessModels>;
+  harnessModels: (kind: string, companyId?: string, agentId?: string) => Promise<HarnessModels>;
   /** The bank of the team an install made or joined. Absent, an install makes none. */
   banks?: OrganizationBanks | undefined;
   /** Part C: the routines the server keeps for the lead of each function. */
@@ -652,7 +653,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
      * harness, and one model for the whole team when they want one. Effort is never overridden: it is the job's.
      */
     const harnessFor = (hire: Hire) => {
-      const model = modelForHire({ picked: input.harness?.model, role: hire.model, known: known.ids, fallback: known.defaultModel });
+      const model = modelForHire({ picked: input.harness?.model, role: hire.model, known: known.ids, discovered: known.discovered, fallback: known.defaultModel });
       // The install grants code access to each role that declares it. Nothing else gives a hire code access.
       const { codeAccess: _codeAccess, ...config } = harness.config;
       return { kind: harness.kind, config: { ...config, ...(model ? { model } : {}), effort: hire.role.effort, ...roleHarnessOf(hire.role, harness.kind, hire.role.codeAccess === true) } };
@@ -988,9 +989,9 @@ export function createSolutionService(deps: SolutionServiceDeps) {
    * The person chooses it on the discovery screen. With no choice the registry probes the machine for its
    * recommendation, which is what every pick did before the screen offered one.
    */
-  async function prepare(input: Pick<PickInput, "harness">): Promise<PreparedPick> {
+  async function prepare(input: Pick<PickInput, "harness">, companyId?: string): Promise<PreparedPick> {
     const harness = input.harness ? { kind: input.harness.kind, config: {} } : await deps.defaultHarness();
-    return { harness, known: await deps.harnessModels(harness.kind) };
+    return { harness, known: await deps.harnessModels(harness.kind, companyId) };
   }
 
   /**
@@ -1039,12 +1040,12 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       const leadId = fn.leadAgentId ?? fn.teamLeadAgentId;
       const lead = leadId ? await findAgent(db, companyId, leadId) : null;
       const base = lead?.harness ?? (await deps.defaultHarness());
-      const known = await deps.harnessModels(base.kind);
+      const known = await deps.harnessModels(base.kind, companyId, lead?.id);
       const leadRole = solution.roles.find((candidate) => candidate.lead);
-      const leadDefault = modelForHire({ picked: null, role: leadRole?.models[0] ?? "", known: known.ids, fallback: known.defaultModel });
+      const leadDefault = modelForHire({ picked: null, role: leadRole?.models[0] ?? "", known: known.ids, discovered: known.discovered, fallback: known.defaultModel });
       const leadModel = typeof base.config.model === "string" ? base.config.model : null;
       const picked = leadModel && leadModel !== leadDefault ? leadModel : null;
-      const model = modelForHire({ picked, role: roleModel, known: known.ids, fallback: known.defaultModel });
+      const model = modelForHire({ picked, role: roleModel, known: known.ids, discovered: known.discovered, fallback: known.defaultModel });
       // The lead's code access never goes with the hire. Only the grant the install stored gives it.
       const { model: _leadModel, codeAccess: _leadCode, ...config } = base.config;
       const title = fillVariables(role.title, values);
@@ -1164,7 +1165,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         input = { ...input, want: input.additionalInstructions, additionalInstructions: undefined };
       }
       // Read before the transaction opens: a probe inside it would hold the company lock while it ran.
-      const prepared = await prepare(input);
+      const prepared = await prepare(input, typeof organization === "string" ? organization : undefined);
       let replay = false;
       let installedCompanyId:string | undefined;
       let installed: SolutionInstantiated;
@@ -1209,7 +1210,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       if (input?.team?.kind === "existing" && choices.teamId !== input.team.teamId) throw new ValidationError("Preview this team before applying");
       if (input?.team?.kind === "new" && choices.teamId) throw new ValidationError("Choose one destination team");
       const pick = parsePick.parse({ ...input, ...(choices.teamId ? {team:{kind:"existing",teamId:choices.teamId}} : {}) });
-      const prepared = await prepare(pick);
+      const prepared = await prepare(pick, choices.companyId ?? undefined);
       // A fresh preview can see the team or organization this same request already created.
       const inputDigest = packageDigest({ ...choices,input:pick });
       const outcome = await db.transaction(async tx => {

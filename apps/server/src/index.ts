@@ -144,6 +144,7 @@ export async function main() {
     const bootedAt = Date.now() - Math.ceil(process.uptime() * 1000);
     await app.browsers.reapLeftovers(bootedAt).catch((err) => log.error("left-over browsers could not be killed", { error: describeError(err) }));
   }
+  const stopDiscovery = role === "all" || role === "worker" ? services.discovery.start() : undefined;
   const publicApi = role === "api" || role === "all";
   const expireMcpDrafts = () => services.customMcp.expire().catch(() => log.error("Could not expire custom MCP setup drafts"));
   if (publicApi) void expireMcpDrafts();
@@ -184,6 +185,7 @@ export async function main() {
   const shutdown = async () => {
     if (closing) return;
     closing = true;
+    stopDiscovery?.();
     const force = setTimeout(() => process.exit(1), 5000);
     force.unref();
     try {

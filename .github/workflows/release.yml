@@ -271,7 +271,7 @@ jobs:
           export FLYWHEEL_APP_TARBALL="$RUNNER_TEMP/package/hindsightai-flywheel-$VERSION.tgz"
           for target in runtime all; do
             ref="$IMAGE:$VERSION-$target-$ARCH"
-            scripts/build-app-image.sh --target "$target" --tag "$ref" \
+            scripts/build-app-image.sh --target "$target" --tag "$ref" --build-arg FLYWHEEL_RELEASE_IMAGE=1 \
               --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
               --label "org.opencontainers.image.revision=$GITHUB_SHA" \
               --label "org.opencontainers.image.version=$VERSION"
@@ -285,8 +285,24 @@ jobs:
                 caddy version
               '
             fi
+            harnesses=$(docker run --rm -i --entrypoint node "$ref" --input-type=module < docker/app/verify-harness-versions.mjs)
             docker push "$ref"
+            pushed=$(docker inspect "$ref" --format '{{index .RepoDigests 0}}')
+            # Modern Docker can wrap one platform with provenance in an index.
+            digest=$(docker buildx imagetools inspect --raw "$pushed" | jq -er \
+              --arg arch "$ARCH" --arg pushed "${pushed##*@}" \
+              'if .manifests then [.manifests[] | select(.platform.os == "linux" and .platform.architecture == $arch) | .digest] | select(length == 1) | first else $pushed end')
+            mkdir -p "$RUNNER_TEMP/harness-reports"
+            jq -en --arg digest "$digest" --arg sourceDigest "${pushed##*@}" --argjson harnesses "$harnesses" \
+              'select([$digest, $sourceDigest] | all(test("^sha256:[a-f0-9]{64}$"))) | {$digest, $sourceDigest, $harnesses}' \
+              > "$RUNNER_TEMP/harness-reports/$target-$ARCH.json"
           done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: harness-reports-${{ matrix.arch }}
+          overwrite: true
+          path: ${{ runner.temp }}/harness-reports/*.json
+          if-no-files-found: error
 
   app-manifests:
     needs: [version, app-image, image, check, server-tests]
@@ -303,16 +319,29 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: harness-reports-*
+          path: reports
+          merge-multiple: true
       - name: Publish version tags for both architectures
         run: |
           for target in runtime all; do
             suffix=""
             if [[ "$target" == runtime ]]; then suffix="-runtime"; fi
+            report=$(jq -cn --arg version "$VERSION" --arg variant "$target" \
+              --slurpfile amd reports/"$target"-amd64.json --slurpfile arm reports/"$target"-arm64.json \
+              '{$version, $variant, platforms: ({amd64:$amd[0],arm64:$arm[0]} | map_values(del(.sourceDigest)))}')
             docker buildx imagetools create \
+              --annotation "index:ai.hindsight.flywheel.harnesses=$report" \
               --tag "$IMAGE:$VERSION$suffix" \
-              "$IMAGE:$VERSION-$target-amd64" "$IMAGE:$VERSION-$target-arm64"
+              "$IMAGE@$(jq -r .sourceDigest reports/"$target"-amd64.json)" \
+              "$IMAGE@$(jq -r .sourceDigest reports/"$target"-arm64.json)"
             docker buildx imagetools inspect --raw "$IMAGE:$VERSION$suffix" | \
-              jq -e '[.manifests[].platform | select(.os == "linux") | .architecture] | sort == ["amd64","arm64"]'
+              jq -e --arg report "$report" '
+                (.annotations["ai.hindsight.flywheel.harnesses"] == $report) and
+                ([.manifests[] | select(.platform.os == "linux") | {key:.platform.architecture,value:.digest}] | from_entries) ==
+                  ($report | fromjson | .platforms | map_values(.digest))'
           done
 
   publish:
@@ -383,6 +412,8 @@ jobs:
           fi
           for suffix in "" "-runtime"; do
             docker buildx imagetools create --tag "$IMAGE:$channel$suffix" "$IMAGE:$VERSION$suffix"
+            docker buildx imagetools inspect --raw "$IMAGE:$channel$suffix" | jq -e --arg version "$VERSION" \
+              '.annotations["ai.hindsight.flywheel.harnesses"] | fromjson | .version == $version'
           done
           browser=ghcr.io/hindsightai/flywheel-browser
           docker buildx imagetools create --tag "$browser:$channel-full" "$browser:$VERSION-full"

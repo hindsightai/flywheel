@@ -193,6 +193,8 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   run_logs: "runtime",
   run_usage_receipts: "runtime",
   run_worker_leases: "runtime",
+  harness_runtimes: "runtime",
+  harness_observations: "runtime",
   run_watchdog_decisions: "runtime",
   runs: "runtime",
   secret_access_events: "runtime",

@@ -32,10 +32,34 @@ export type DetectedHarnessDetailCode = z.infer<typeof DetectedHarnessDetailCode
 export const HarnessModel = z.object({ id: z.string().min(1).max(80), detail: z.string().max(200).default("") }).meta({ id: "HarnessModel" });
 export type HarnessModel = z.infer<typeof HarnessModel>;
 
+const DiscoveryCheck = z.object({
+  checkedAt: z.iso.datetime().nullable(),
+  succeededAt: z.iso.datetime().nullable(),
+  checking: z.boolean(),
+  error: z.string().optional(),
+  source: z.string(),
+});
+
+export const HarnessReleaseCheck = DiscoveryCheck.extend({
+  state: z.enum(["current", "available", "waiting_for_image", "unknown"]),
+  availableVersion: z.string().optional(),
+  instructions: z.string().optional(),
+  installedImageVersion: z.string().optional(),
+  imageVersion: z.string().optional(),
+});
+export type HarnessReleaseCheck = z.infer<typeof HarnessReleaseCheck>;
+
+export const HarnessModelCheck = DiscoveryCheck.extend({ source: z.enum(["cli", "cache", "builtin"]) });
+export type HarnessModelCheck = z.infer<typeof HarnessModelCheck>;
+
 export const DetectedHarness = z
   .object({
     kind: DetectedHarnessKind,
     label: z.string(),
+    runtimeId: z.string().optional(),
+    runtimeLabel: z.string().optional(),
+    releaseCheck: HarnessReleaseCheck.optional(),
+    modelCheck: HarnessModelCheck.optional(),
     /** The binary probed, when there is one. */
     binary: z.string().nullable(),
     status: DetectedHarnessStatus,
@@ -63,6 +87,51 @@ export type DetectedHarness = z.infer<typeof DetectedHarness>;
 
 export const DetectedHarnessList = z.object({ items: z.array(DetectedHarness), recommended: DetectedHarnessKind.nullable() }).meta({ id: "DetectedHarnessList" });
 export type DetectedHarnessList = z.infer<typeof DetectedHarnessList>;
+
+/** An advertised empty list carries information that an empty set of built-in suggestions does not. */
+export function hasDiscoveredModels(harness: DetectedHarness | undefined): boolean {
+  const check = harness?.modelCheck;
+  return check?.source === "cli" && !!check.succeededAt && !check.error;
+}
+
+/**
+ * A hire does not pin a worker. Preserve the advertised order while offering only IDs shared by
+ * installations that can receive that assignment. Settings continue to inspect individual rows.
+ */
+export function harnessesForAssignment(items: DetectedHarness[]): DetectedHarness[] {
+  const groups = new Map<DetectedHarnessKind, DetectedHarness[]>();
+  for (const item of items) {
+    const group = groups.get(item.kind);
+    if (group) group.push(item);
+    else groups.set(item.kind, [item]);
+  }
+  return Array.from(groups.values(), group => {
+    if (group.length === 1) {
+      const item = group[0]!;
+      return hasDiscoveredModels(item) && !item.models.some(model => model.id === item.defaultModel)
+        ? { ...item, defaultModel: null } : item;
+    }
+    const installed = group.filter(row => row.status !== "missing");
+    const representative = installed.find(row => row.status === "ready") ?? installed[0] ?? group[0]!;
+    const models = (installed[0]?.models ?? []).filter(model => installed.every(row => row.models.some(m => model.id === m.id)));
+    const checks = installed.map(row => row.modelCheck);
+    const availableChecks = checks.filter((check): check is HarnessModelCheck => check !== undefined);
+    const oldest = (times: (string | null | undefined)[]) => times.some(t => !t) ? null : times.sort()[0] ?? null;
+    const modelCheck: HarnessModelCheck | undefined = availableChecks.length ? {
+      source: checks.some(check => !check || check.source === "builtin") ? "builtin" : checks.some(check => check?.source === "cache") ? "cache" : "cli",
+      succeededAt: oldest(checks.map(check => check?.succeededAt)),
+      checkedAt: oldest(checks.map(check => check?.checkedAt)),
+      checking: availableChecks.some(check => check.checking),
+      error: availableChecks.find(check => check.error)?.error,
+    } : undefined;
+    return {
+      ...representative, runtimeId: undefined, runtimeLabel: undefined, releaseCheck: undefined, modelCheck, models,
+      version: installed.every(row => row.version === representative.version) ? representative.version : null,
+      account: installed.every(row => row.account === representative.account) ? representative.account : null,
+      defaultModel: models.some(model => model.id === representative.defaultModel) && installed.every(row => row.defaultModel === representative.defaultModel) ? representative.defaultModel : null,
+    };
+  });
+}
 
 // ---- The Claude Code sign-in session (`claude setup-token` on a pseudo-terminal) ----
 

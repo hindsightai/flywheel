@@ -322,15 +322,15 @@ describe("result contract", () => {
     expect(a.runtime).toMatchObject({ lastError: "Not logged in", blockedReason: { code: "auth_required", params: { command: "claude login" } } });
     expect((await task(t.id)).blockedReason.code).toBe("auth_required");
   });
-  it("a setup the coding tool refuses blocks once with setup_invalid, schedules no retry, and puts no machine output in the params", async () => {
+  it.each(["model_access", "setup_invalid"] as const)("a %s refusal blocks once with setup_invalid and schedules no retry", async failureCode => {
     // An agent that chose something of its own, so the agent page has a value on it to change.
     const configured = (await hireAgent(ctx, companyId, { name: "Editor", title: "E", harness: { kind: "fake", config: { model: "gpt-5.5" } } })).id;
     const t = await createTask(ctx, companyId, { title: "T", assignee: { kind: "agent", id: configured }, status: "todo" });
     // What codex hands back for a model the account cannot use: the provider's envelope, already unwrapped by the adapter.
-    ctx.fakeAdapter.behave({ failWith: "setup_invalid", failMessage: "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account." });
+    ctx.fakeAdapter.behave({ failWith: failureCode, failMessage: "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account." });
     await run();
     const failed = await latestRun(t.id);
-    expect(failed).toMatchObject({ status: "failed", failureCode: "setup_invalid", attempt: 1, retryAt: null });
+    expect(failed).toMatchObject({ status: "failed", failureCode, attempt: 1, retryAt: null });
     const reason = (await task(t.id)).blockedReason;
     expect(reason).toMatchObject({ code: "setup_invalid", params: { agent: "Editor", detail: "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account" } });
     const a = await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents/${configured}`)).json();

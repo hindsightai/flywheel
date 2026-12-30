@@ -74,7 +74,7 @@ export interface AdapterExecutionContext {
  * This union is narrower than the shared `FailureCode`: `deadline`, `orphaned` and `watchdog_killed` are the
  * runtime's own verdicts and are never an adapter's.
  */
-export type AdapterFailureCode = "adapter_failed" | "auth_required" | "provider_quota" | "transient_upstream" | "environment_unavailable" | "configuration" | "setup_invalid" | "max_turns" | "cancelled";
+export type AdapterFailureCode = "adapter_failed" | "auth_required" | "provider_quota" | "transient_upstream" | "environment_unavailable" | "configuration" | "model_access" | "setup_invalid" | "max_turns" | "cancelled";
 
 export interface AdapterExecutionResult {
   exitCode: number | null;
@@ -143,6 +143,8 @@ export interface AdapterModule {
   skillFiles: boolean;
   /** What the binary probe says; harnesses with nothing to probe answer ready. */
   binary: string | null;
+  /** Public npm package whose release channel the adapter trusts. */
+  releasePackage?: string;
   install: string | null;
   apiKeyEnv: string | null;
   detect(config?: Record<string, unknown>): Promise<AdapterDetection>;
@@ -150,6 +152,10 @@ export interface AdapterModule {
   isConfigured(config: Record<string, unknown>): boolean;
   getConfigSchema(models?: HarnessModel[]): HarnessConfigField[];
   detectModel(config: Record<string, unknown>): Promise<string | null>;
+  /** The caller supplies the executable and effective child environment for this account and runtime. */
+  discoverModels?(input: { path: string; env: NodeJS.ProcessEnv }): Promise<{
+    models: HarnessModel[]; source: "cli" | "cache" | "builtin"; observedAt?: string;
+  }>;
   listModels?(config: Record<string, unknown>): Promise<HarnessModel[]>;
   /** The model this harness recommends. The registry reports it rather than guessing from the list's order. */
   defaultModel?: string;

@@ -372,6 +372,32 @@ describe("SolutionDetail", () => {
    * The install already detected every harness. The pick took the recommendation without saying so, so a person
    * with two installed never learned there was a choice and never saw which one the team got.
    */
+  it("accepts a custom team-wide model when discovery returns no choices", async () => {
+    const at = "2026-12-29T00:00:00.000Z";
+    const { calls } = render("publish-a-daily-video", { harnesses: [detectedHarness({ models: [], modelCheck: { source: "cli", checkedAt: at, succeededAt: at, checking: false } })] }, startRoutes);
+    await openRunsOn();
+    expect(await screen.findByText(/This harness listed no models/)).toBeVisible();
+    expect(screen.getByText("Each role uses the default model from its Claude Code installation.")).toBeVisible();
+    expect(screen.getByTestId("runs-on-line")).not.toHaveTextContent("opus");
+    await userEvent.type(screen.getByRole("textbox", { name: "Model ID" }), "custom-model");
+    await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
+    await waitFor(() => expect(calls.find(call => call.url.endsWith("/instantiate"))?.body).toMatchObject({ harness: { model: "custom-model" } }));
+  });
+
+  it("shows only models shared by eligible workers for a catalog assignment", async () => {
+    const worker = detectedHarness({ modelCheck: { source: "cli", checkedAt: null, succeededAt: null, checking: false } });
+    render("publish-a-daily-video", { harnesses: [
+      { ...worker, runtimeId: "a", models: [{ id: "only-on-a", detail: "" }, { id: "common", detail: "" }] },
+      { ...worker, runtimeId: "b", models: [{ id: "common", detail: "" }] },
+      { ...worker, runtimeId: "c", status: "missing", models: [] },
+    ] });
+    await openRunsOn();
+    expect(await screen.findByRole("radio", { name: "common" })).toBeVisible();
+    expect(screen.getByText("Each role uses the default model from its Claude Code installation.")).toBeVisible();
+    expect(screen.queryByRole("radio", { name: "only-on-a" })).toBeNull();
+    expect(screen.getByText(/Only models listed by every installed worker/)).toBeVisible();
+  });
+
   it("offers the harnesses on the machine and the models that harness has", async () => {
     render();
     expect(await screen.findByTestId("runs-on")).toBeInTheDocument();

@@ -174,9 +174,9 @@ describe("the model list", () => {
         { slug: "hidden-model", visibility: "hide" },
       ] }));
       const models = await adapter.listModels!({});
-      expect(models).toEqual([{ id: "new-model", detail: "From the installed CLI" }]);
+      expect(models).toEqual(CODEX_MODELS); // This legacy API has no account scope.
       expect(adapter.getConfigSchema(models).find(f => f.key === "model")).toMatchObject({
-        type: "select", options: [{ label: "new-model", value: "new-model" }],
+        type: "select", options: CODEX_MODELS.map(m => ({ label: m.id, value: m.id })),
       });
     } finally {
       vi.unstubAllEnvs();

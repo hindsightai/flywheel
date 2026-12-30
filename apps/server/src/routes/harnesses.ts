@@ -1,10 +1,11 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { ClaudeLoginCode, ClaudeLoginSession, ClaudeLoginStart, DetectedHarnessList } from "@hindsightai/shared";
+import { DetectedHarnessKind, ClaudeLoginCode, ClaudeLoginSession, ClaudeLoginStart, DetectedHarnessList } from "@hindsightai/shared";
 import type { AppEnv } from "../env";
 import { NotFoundError } from "../errors";
 import type { ClaudeLoginService } from "../services/claude-login";
-import type { HarnessService } from "../services/harnesses";
-import type { SecretsService } from "../services/secrets";
+import type { HarnessDiscovery } from "../services/harness-discovery";
+import { requireCapability, requireInstanceAdmin, type CapabilityDeps } from "../auth/capabilities";
+
 import { errorResponse } from "./responses";
 
 const tags = ["Instance"];
@@ -16,8 +17,17 @@ const listRoute = createRoute({
   path: "/api/v1/instance/harnesses",
   tags,
   summary: "The coding agents on this machine: what is installed, whether each is signed in, its config fields, and the recommended one",
-  request: { query: z.object({ companyId: z.uuid().optional() }) },
+  request: { query: z.object({ companyId: z.uuid().optional(), runtimeId: z.string().max(255).optional(), agentId: z.uuid().optional() }) },
   responses: { 200: { description: "Detected harnesses", content: { "application/json": { schema: DetectedHarnessList } } } },
+});
+
+const refreshRoute = createRoute({
+  method: "post", path: "/api/v1/instance/harnesses/refresh", tags,
+  summary: "Refresh the release and model information on an execution runtime",
+  request: { body: { required: true, content: { "application/json": { schema: z.object({
+    companyId: z.uuid(), kind: DetectedHarnessKind, runtimeId: z.string().max(255).optional(), agentId: z.uuid().optional(),
+  }) } } } },
+  responses: { 202: { description: "Refresh queued", content: { "application/json": { schema: z.object({}) } } }, 403: errorResponse("Access denied"), 404: errorResponse("Unavailable harness or runtime") },
 });
 
 const startLoginRoute = createRoute({
@@ -56,13 +66,19 @@ const cancelRoute = createRoute({
   responses: { 200: sessionJson("Cancelled"), 404: errorResponse("Not found") },
 });
 
-export function harnessRoutes(deps: { harnesses: HarnessService; claudeLogin: ClaudeLoginService; secrets: SecretsService }) {
+export function harnessRoutes(deps: { discovery: HarnessDiscovery; claudeLogin: ClaudeLoginService; capabilities: CapabilityDeps }) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(listRoute, async (c) => {
-    const { companyId } = c.req.valid("query");
-    // The company's stored keys count as a sign-in, so a pasted key makes its harness usable without a CLI login.
-    const secrets = companyId ? await deps.secrets.keys(companyId) : [];
-    return c.json(await deps.harnesses.list({ secrets }), 200);
+    const input = c.req.valid("query");
+    if (input.companyId) await requireCapability(deps.capabilities, c, input.companyId, "company:read");
+    else await requireInstanceAdmin(deps.capabilities, c);
+    return c.json(await deps.discovery.list(input), 200);
+  });
+  app.openapi(refreshRoute, async (c) => {
+    const input = c.req.valid("json");
+    await requireCapability(deps.capabilities, c, input.companyId, "agents:configure");
+    await deps.discovery.refresh(input);
+    return c.json({}, 202);
   });
   app.openapi(startLoginRoute, async (c) => c.json(await deps.claudeLogin.start(c.req.valid("json")), 201));
   app.openapi(getLoginRoute, async (c) => {

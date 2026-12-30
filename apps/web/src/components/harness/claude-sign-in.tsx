@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { resetHarnessAccount } from "@/lib/harness-cache";
 import { useTranslations } from "next-intl";
 import { Button, Input } from "@hindsightai/ui";
 import { useClaudeLoginSession, useStartClaudeLogin, useSubmitClaudeCode } from "@/lib/api/harnesses";
@@ -16,9 +18,14 @@ export function ClaudeSignIn({ companyId, onSignedIn }: { companyId: string; onS
   const session = useClaudeLoginSession(sessionId);
   const status = session.data?.status;
 
+  const client = useQueryClient();
+  const completed = useRef<string | null>(null);
   useEffect(() => {
-    if (status === "completed") onSignedIn();
-  }, [status, onSignedIn]);
+    if (status === "completed" && sessionId && completed.current !== sessionId) {
+      completed.current = sessionId;
+      void resetHarnessAccount(client, companyId).then(onSignedIn);
+    }
+  }, [status, sessionId, onSignedIn, client, companyId]);
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
