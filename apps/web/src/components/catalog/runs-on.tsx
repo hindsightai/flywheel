@@ -2,11 +2,12 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
-import type { DetectedHarness, DetectedHarnessKind, DetectedHarnessStatus } from "@hindsightai/shared";
-import { Button, cn } from "@hindsightai/ui";
+import { harnessesForAssignment, hasDiscoveredModels, type DetectedHarness, type DetectedHarnessKind, type DetectedHarnessStatus } from "@hindsightai/shared";
+import { Button, Input, cn } from "@hindsightai/ui";
 import { useHarnesses } from "@/lib/api/harnesses";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
+import { ModelSource, RefreshHarness } from "@/components/harness/discovery";
 import { HarnessTile } from "@/components/harness/harness-tile";
 import { ClaudeSignIn } from "@/components/harness/claude-sign-in";
 import { ApiKeyForm } from "@/components/harness/api-key-form";
@@ -38,9 +39,9 @@ export interface RunsOnChoice {
 export function modelsInUse(current: DetectedHarness | undefined, value: RunsOnChoice | null, roleModels: readonly string[]): string {
   if (value?.model) return value.model;
   const known = current?.models.map((model) => model.id) ?? [];
-  const noneKnown = known.length > 0 && roleModels.length > 0 && !roleModels.some((model) => known.includes(model));
-  if (noneKnown) return current?.defaultModel ?? known[0] ?? "";
-  return [...new Set(roleModels)].join(", ");
+  if (!known.length && !hasDiscoveredModels(current)) return [...new Set(roleModels)].join(", ");
+  const assigned = roleModels.map(model => known.includes(model) ? model : current?.defaultModel);
+  return [...new Set(assigned.filter(Boolean))].join(", ");
 }
 
 /**
@@ -54,7 +55,7 @@ export function RunsOnLine({ companyId, value, onChange, roleModels = [] }: { co
   const tc = useTranslations("onboarding.connect");
   const harnesses = useHarnesses(companyId || null);
   const [open, setOpen] = useState<boolean | null>(null);
-  const current = harnesses.data?.items.find((item) => item.kind === value?.kind);
+  const current = harnessesForAssignment(harnesses.data?.items ?? []).find(item => item.kind === value?.kind);
   const notReady = harnesses.data !== undefined && (!current || current.status !== "ready");
   const shown = open ?? (notReady || !!harnesses.error);
   const models = modelsInUse(current, value, roleModels);
@@ -98,10 +99,12 @@ export function RunsOn({ companyId, value, onChange, className, roleModels = [] 
   const tc = useTranslations("onboarding.connect");
   const harnesses = useHarnesses(companyId || null);
   const [keyMode, setKeyMode] = useState(false);
+  const [editingCustom, setEditingCustom] = useState(false);
+  const th = useTranslations("agents.harness");
   const recommended = harnesses.data?.recommended ?? null;
 
   const tiles = useMemo(
-    () => (harnesses.data?.items ?? []).filter((item) => item.adapter && (CODING_AGENTS.includes(item.kind) || item.kind === recommended)).sort((left, right) => RANK[left.status] - RANK[right.status]),
+    () => harnessesForAssignment(harnesses.data?.items ?? []).filter((item) => item.adapter && (item.modelCheck || CODING_AGENTS.includes(item.kind) || item.kind === recommended)).sort((left, right) => RANK[left.status] - RANK[right.status]),
     [harnesses.data, recommended],
   );
   const kind = value?.kind ?? null;
@@ -128,9 +131,11 @@ export function RunsOn({ companyId, value, onChange, className, roleModels = [] 
 
   const known = current?.models.map((model) => model.id) ?? [];
   // The roles name models this harness does not have, so every one of them falls to the harness default.
-  // A harness that lists no models keeps the role names, so an empty list says nothing.
-  const noneKnown = known.length > 0 && roleModels.length > 0 && !roleModels.some((model) => known.includes(model));
-  const line = value?.model ? t("appliesToEveryone") : noneKnown && current ? t("harnessRunsForAll", { harness: current.label, model: current.defaultModel ?? known[0] ?? "" }) : t("perRoleDefault");
+  // Bundled or unknown empty lists keep role defaults. A successful empty discovery uses the CLI default.
+  const noneKnown = (known.length > 0 || hasDiscoveredModels(current)) && roleModels.length > 0 && !roleModels.some((model) => known.includes(model));
+  const line = value?.model ? t("appliesToEveryone") : noneKnown && current
+    ? (current.defaultModel ? t("harnessRunsForAll", { harness: current.label, model: current.defaultModel }) : t("cliDefaultForAll", { harness: current.label }))
+    : t("perRoleDefault");
 
   return (
     <div className={cn("flex flex-col gap-4", className)} data-testid="runs-on">
@@ -138,7 +143,7 @@ export function RunsOn({ companyId, value, onChange, className, roleModels = [] 
 
       <div role="radiogroup" aria-label={t("harness")} className="grid gap-3 sm:grid-cols-2">
         {tiles.map((item) => (
-          <HarnessTile key={item.kind} harness={item} selected={item.kind === kind} onSelect={() => { set({ kind: item.kind, model: null }); setKeyMode(false); }} />
+          <HarnessTile key={item.kind} harness={item} selected={item.kind === kind} onSelect={() => { set({ kind: item.kind, model: null }); setKeyMode(false); setEditingCustom(false); }} />
         ))}
       </div>
 
@@ -167,22 +172,24 @@ export function RunsOn({ companyId, value, onChange, className, roleModels = [] 
       ) : null}
 
       {/* The model, as a list rather than a menu: three choices with a reason each is a thing to read. */}
-      {current && current.models.length > 0 ? (
+      {current && (current.modelCheck || current.models.length > 0) ? (
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-baseline justify-between gap-3">
             <span className="text-sm font-medium text-foreground">{t("modelFor", { name: current.label })}</span>
             <span className="text-sm text-muted-foreground">{line}</span>
           </div>
+          <ModelSource harness={current} multipleWorkers={(harnesses.data?.items.filter(item => item.kind === kind && item.status !== "missing").length ?? 0) > 1} />
+          {current.modelCheck?.error && companyId && <RefreshHarness companyId={companyId} harness={current} retry />}
           <div role="radiogroup" aria-label={t("model")} className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
             {current.models.map((model) => {
-              const picked = value?.model === model.id;
+              const picked = !editingCustom && value?.model === model.id;
               return (
                 <button
                   key={model.id}
                   type="button"
                   role="radio"
                   aria-checked={picked}
-                  onClick={() => set({ model: model.id })}
+                  onClick={() => { setEditingCustom(false); set({ model: model.id }); }}
                   className={cn("flex min-h-11 w-full items-center gap-3 border-b border-border px-4 py-3 text-left transition-colors last:border-b-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring", picked ? "bg-primary/5" : "hover:bg-muted/40")}
                 >
                   <span className={cn("flex size-4 shrink-0 items-center justify-center rounded-full border", picked ? "border-primary" : "border-border")} aria-hidden>
@@ -199,6 +206,10 @@ export function RunsOn({ companyId, value, onChange, className, roleModels = [] 
               );
             })}
           </div>
+          <label className="flex flex-col gap-1 text-sm">
+            {th("customModel")}
+            <Input aria-label={th("modelId")} maxLength={80} value={!editingCustom && known.includes(value?.model ?? "") ? "" : value?.model ?? ""} onChange={e => { setEditingCustom(true); set({ model: e.target.value || null }); }} />
+          </label>
         </div>
       ) : null}
     </div>

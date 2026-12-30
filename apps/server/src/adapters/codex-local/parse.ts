@@ -1,4 +1,4 @@
-import { credentialRejected } from "../credential-error";
+import { credentialRejected, modelAccessRejected } from "../credential-error";
 import type { RunBilling, RunUsage } from "@hindsightai/shared";
 import { parseResetTime, SETUP_REJECTED } from "../claude-local/parse";
 import type { AdapterFailureCode } from "../contract";
@@ -26,7 +26,7 @@ type Emit = (kind: "assistant" | "tool_use" | "tool_result" | "system" | "usage"
  * `{"type":"error","status":400,"error":{"type":"invalid_request_error","message":"The 'gpt-5.5' model is not supported…"}}`.
  * The status and the human message are both in there; the envelope itself must never reach the operator.
  */
-export function unwrapCodexError(message: string): { message: string; status: number | null } {
+export function unwrapCodexError(message: string): { message: string; status: number | null; code?: string } {
   if (!message.trim().startsWith("{")) return { message, status: null };
   let parsed: unknown;
   try {
@@ -35,15 +35,16 @@ export function unwrapCodexError(message: string): { message: string; status: nu
     return { message, status: null };
   }
   if (!parsed || typeof parsed !== "object") return { message, status: null };
-  const record = parsed as { status?: unknown; message?: unknown; error?: { message?: unknown; status?: unknown } };
+  const record = parsed as { status?: unknown; message?: unknown; error?: { message?: unknown; status?: unknown; code?: unknown } };
   const status = typeof record.status === "number" ? record.status : typeof record.error?.status === "number" ? record.error.status : null;
   const inner = typeof record.error?.message === "string" ? record.error.message : typeof record.message === "string" ? record.message : null;
-  return { message: inner ?? message, status };
+  return { message: inner ?? message, status, ...(typeof record.error?.code === "string" ? { code: record.error.code } : {}) };
 }
 
 /** Sorts a failure into the families P2 acts on. `status` from the provider envelope decides first when there is one. */
 export function classifyCodexFailure(text: string, status: number | null = null): { code: AdapterFailureCode; retryNotBefore: Date | null } {
   if (credentialRejected(text, status)) return { code: "auth_required", retryNotBefore: null };
+  if (modelAccessRejected(text, status)) return { code: "model_access", retryNotBefore: null };
   if (status === 403) return { code: "setup_invalid", retryNotBefore: null };
   if (status === 429) return { code: "provider_quota", retryNotBefore: parseResetTime(text.replace(/try again at/i, "reset at")) };
   if (status !== null && status >= 500) return { code: "transient_upstream", retryNotBefore: null };
@@ -179,11 +180,11 @@ export function createCodexStreamParser(emit: Emit, model: string | null = null,
   function fail(raw: string, record: Record<string, unknown>): void {
     state.terminal = true;
     // The envelope stays in the run log (every record is logged verbatim); the run and the operator get the message inside it.
-    const { message, status } = unwrapCodexError(raw);
+    const { message, status, code } = unwrapCodexError(raw);
     state.failureMessage = message;
     const detail = record.error as { status?: unknown; code?: unknown } | undefined;
     const http = record.status ?? detail?.status;
-    const c = classifyCodexFailure(String(detail?.code ?? record.code ?? "") + " " + message, typeof http === "number" ? http : status);
+    const c = classifyCodexFailure(String(detail?.code ?? record.code ?? code ?? "") + " " + message, typeof http === "number" ? http : status);
     state.failureCode = c.code;
     state.retryNotBefore = c.retryNotBefore;
   }

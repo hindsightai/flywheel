@@ -9,6 +9,8 @@ import { formatCount, formatMoney } from "@/lib/format";
 import { useRunStream } from "@/lib/run-stream";
 import { BlockedReasonLine } from "@/components/blocked-reason";
 import { useCompanyMaybe } from "@/components/company-context";
+import { Link } from "@/i18n/navigation";
+import { agentsHref } from "@/components/nav-items";
 import { Markdown } from "@/components/markdown";
 import { RunOutput } from "@/components/runs/run-output";
 import { RunStatusBadge } from "@/components/runs/run-status-badge";
@@ -20,15 +22,18 @@ import { RunStatusBadge } from "@/components/runs/run-status-badge";
  * every one of them was a dead end: the Boss could read the status, open the system group, see that the process
  * started, and learn nothing. `failureCode` and `failureMessage` were on the run the whole time.
  */
-const EXPLAINED: readonly string[] = ["adapter_failed", "auth_required", "provider_quota", "transient_upstream", "environment_unavailable", "configuration", "setup_invalid", "deadline", "orphaned", "watchdog_killed", "max_turns", "cancelled"];
+const EXPLAINED: readonly string[] = ["adapter_failed", "model_access", "auth_required", "provider_quota", "transient_upstream", "environment_unavailable", "configuration", "setup_invalid", "deadline", "orphaned", "watchdog_killed", "max_turns", "cancelled"];
 
 function WhyItFailed({ run }: { run: Run }) {
   const t = useTranslations("runs");
+  const company = useCompanyMaybe();
+  const th = useTranslations("agents.harness");
   if (run.status !== "failed") return null;
   const known = run.failureCode !== null && EXPLAINED.includes(run.failureCode);
   return (
     <p role="status" className="rounded-[10px] border border-destructive/30 bg-destructive/5 p-3 text-[13px] leading-[19px] text-foreground">
       {known ? t(`whyFailed.${run.failureCode}`) : t("whyFailedUnknown")}
+      {run.failureCode === "model_access" && company && <Link className="ml-1 text-primary underline" href={`${agentsHref(company.slug)}/${run.agentId}/harness`}>{th("chooseModel")}</Link>}
       {/* The harness's own words, when it left any. They are not written for the Boss, so they come second. */}
       {run.failureMessage ? <span className="mt-1 block font-mono text-[12px] text-muted-foreground">{run.failureMessage}</span> : null}
     </p>
@@ -384,7 +389,7 @@ export function RunTranscript({ run, companyId, blockedReason, compact = false }
           </span>
         </header>
       )}
-      {compact ? null : <WhyItFailed run={run} />}
+      {(!compact || run.failureCode === "model_access") && <WhyItFailed run={run} />}
       <BlockedReasonLine reason={blockedReason} />
       {mode === "raw" && !compact ? (
         <RunOutput run={run} companyId={companyId} live={live} defaultOpen />

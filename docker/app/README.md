@@ -12,8 +12,10 @@ docker volume create flywheel-data
 docker run -d --name flywheel --restart unless-stopped \
   -p 127.0.0.1:8080:8080 --shm-size=1g \
   --security-opt "seccomp=$(pwd)/flywheel-seccomp.json" \
-  -v flywheel-data:/data "$IMAGE"
+  -e FLYWHEEL_DEPLOYED_IMAGE="$IMAGE" -v flywheel-data:/data "$IMAGE"
 ```
+
+Flywheel checks bundled harness updates against the official image manifest. Pass the same image tag or digest in `FLYWHEEL_DEPLOYED_IMAGE` when recreating the container. An older image without a published harness manifest shows its installed CLI versions with unknown update status.
 
 When `docker ps` shows the instance is healthy, print its sign-in link.
 

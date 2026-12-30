@@ -20,6 +20,11 @@ describe("the model a hire runs under a harness", () => {
   it("keeps the role's model when the harness lists no models", () => {
     expect(modelForHire({ picked: null, role: "sonnet", known: [], fallback: null })).toBe("sonnet");
   });
+  it("uses the CLI default for an empty discovered catalog and preserves a custom pick", () => {
+    const empty = { role: "sonnet", known: [], discovered: true, fallback: null };
+    expect(modelForHire({ ...empty, picked: null })).toBeNull();
+    expect(modelForHire({ ...empty, picked: "custom" })).toBe("custom");
+  });
   it("answers null when the role names no model and nobody picked one", () => {
     expect(modelForHire({ picked: null, role: "", known: ["gpt-5.6-sol"], fallback: "gpt-5.6-sol" })).toBeNull();
   });

@@ -20,6 +20,12 @@ const routes = (current = run()): MockRoute[] => [
 ];
 
 describe("RunPage", () => {
+  it("links a confirmed model-access failure to the affected agent's harness", async () => {
+    mockFetch(routes(run({ status: "failed", failureCode: "model_access" })));
+    renderWithProviders(<RunPage agentId={ids.writer} runId={ids.run1} />, { company: company() });
+    expect(await screen.findByRole("link", { name: "Choose model" })).toHaveAttribute("href", `/c/acme/agents/${ids.writer}/harness`);
+  });
+
   it("leads with the agent and the task, then the transcript", async () => {
     mockFetch(routes());
     renderWithProviders(<RunPage agentId={ids.writer} runId={ids.run1} />, { company: company() });

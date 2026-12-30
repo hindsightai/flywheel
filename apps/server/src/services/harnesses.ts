@@ -117,9 +117,9 @@ export function createHarnessService(deps: HarnessServiceDeps) {
      * Every harness this machine has, the registry's first (those are the ones an agent can be run on), then the
      * detected-only ones. `secrets`: the keys stored for the company being onboarded, so a pasted key counts as a sign-in.
      */
-    async list(options: { secrets?: readonly string[] } = {}): Promise<DetectedHarnessList> {
+    async list(options: { secrets?: readonly string[]; force?: boolean } = {}): Promise<DetectedHarnessList> {
       const secrets = options.secrets ?? [];
-      const registered = await deps.registry.describe();
+      const registered = await deps.registry.describe(options.force);
       const items = [...registered.items, ...(await Promise.all(DETECT_ONLY_HARNESSES.map((def) => probe(def))))].map((item) => withSecrets(item, secrets));
       const recommended = registered.recommended ?? items.find((h) => h.adapter && h.status === "ready" && RECOMMENDABLE.includes(h.kind))?.kind ?? null;
       return { items, recommended };

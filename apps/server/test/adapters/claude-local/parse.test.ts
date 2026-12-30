@@ -108,7 +108,7 @@ describe("claude stream-json parser", () => {
     // The subtype carries the reason when the text does not; api_error_status decides first when present.
     expect(err("", ',"num_turns":1', "error_max_turns").failureCode).toBe("max_turns");
     expect(err("something else", ',"api_error_status":401').failureCode).toBe("auth_required");
-    expect(err("Model access denied", ',"api_error_status":403').failureCode).toBe("setup_invalid");
+    expect(err("Model access denied", ',"api_error_status":403').failureCode).toBe("model_access");
     expect(err("Failed to authenticate: this login reached its time limit and cannot be renewed. Run claude auth login").failureCode).toBe("auth_required");
     expect(err("API key has expired").failureCode).toBe("auth_required");
     expect(err("something else", ',"api_error_status":429').failureCode).toBe("provider_quota");
@@ -118,7 +118,7 @@ describe("claude stream-json parser", () => {
     // A request the provider refuses identically every time: the agent's setup, never a retry.
     expect(err("something else", ',"api_error_status":400')).toMatchObject({ failureCode: "setup_invalid", retryNotBefore: null });
     expect(err("something else", ',"api_error_status":404').failureCode).toBe("setup_invalid");
-    expect(err("The 'opus-9' model is not supported when using Claude with this account.").failureCode).toBe("setup_invalid");
+    expect(err("The 'opus-9' model is not supported when using Claude with this account.").failureCode).toBe("model_access");
     expect(err("x").records).toBe(1);
   });
 });

@@ -3,18 +3,20 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { Agent, EnvironmentCheck } from "@hindsightai/shared";
+import { harnessesForAssignment, type Agent, type EnvironmentCheck } from "@hindsightai/shared";
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, cn } from "@hindsightai/ui";
 import { useClearAgentError, usePatchAgent, useTestAgentEnvironment } from "@/lib/api/agents";
 import { useHarnesses } from "@/lib/api/harnesses";
 import { HarnessForm, type HarnessConfig } from "@/components/agents/harness-form";
+import { ErrorState } from "@/components/error-state";
+import { ModelSource, RefreshHarness, ReleaseStatus } from "@/components/harness/discovery";
 
 const TONE: Record<EnvironmentCheck["level"], string> = { info: "text-muted-foreground", warn: "text-warning-text", error: "text-danger-text" };
 
 /** "How this agent runs": pick a detected harness, fill its fields, test the setup. Nothing here mentions the runtime's internals. */
 export function HarnessSection({ agent }: { agent: Agent }) {
   const t = useTranslations("agents.harness");
-  const harnesses = useHarnesses(agent.companyId);
+  const harnesses = useHarnesses(agent.companyId, { agentId: agent.id });
   // Only the ones an agent can be run on: the endpoint also reports coding agents detected on the machine that nothing
   // can run yet, and offering one of those would be a choice the user cannot act on.
   const runnable = (harnesses.data?.items ?? []).filter((h) => h.adapter);
@@ -23,7 +25,10 @@ export function HarnessSection({ agent }: { agent: Agent }) {
   const test = useTestAgentEnvironment(agent.companyId, agent.id);
   const [kind, setKind] = useState(agent.harness?.kind ?? "");
   const [config, setConfig] = useState<HarnessConfig>(agent.harness?.config ?? {});
-  const selected = runnable.find((h) => h.kind === kind);
+  const [runtimeId, setRuntimeId] = useState("");
+  const installations = runnable.filter(h => h.kind === kind);
+  const [assignment] = harnessesForAssignment(installations);
+  const selected = installations.find(h => h.runtimeId === runtimeId) ?? installations[0];
   const dirty = kind !== (agent.harness?.kind ?? "") || JSON.stringify(config) !== JSON.stringify(agent.harness?.config ?? {});
   return (
     <Card>
@@ -34,6 +39,10 @@ export function HarnessSection({ agent }: { agent: Agent }) {
         <CardDescription className="text-[13px] leading-[19px]">{t("subtitle")}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4 p-[21px] pt-4">
+        {harnesses.data && runnable.length === 0 && <div className="flex items-center gap-2 text-sm" role="status">
+          {t("noRuntimes")} <Button variant="outline" size="sm" onClick={() => void harnesses.refetch()}>{t("retry")}</Button>
+        </div>}
+        {harnesses.error && <ErrorState error={harnesses.error} onRetry={() => void harnesses.refetch()} />}
         <Select
           value={kind}
           onValueChange={(next) => {
@@ -46,7 +55,7 @@ export function HarnessSection({ agent }: { agent: Agent }) {
             <SelectValue placeholder={t("choose")} />
           </SelectTrigger>
           <SelectContent>
-            {runnable.map((h) => (
+            {runnable.filter((item, i) => runnable.findIndex(h => h.kind === item.kind) === i).map((h) => (
               <SelectItem key={h.kind} value={h.kind} description={h.status === "ready" ? t("ready") : h.status === "needs_login" ? t("needsLogin") : t("missing")}>
                 {h.label}
               </SelectItem>
@@ -61,7 +70,18 @@ export function HarnessSection({ agent }: { agent: Agent }) {
             {selected.detailCode === "probe_timeout" ? <span> {t("probeTimeoutNext")}</span> : null}
           </p>
         ) : null}
-        {selected ? <HarnessForm key={kind} fields={selected.fields} value={config} onChange={setConfig} disabled={patch.isPending} /> : null}
+        {installations.length > 1 && <label className="flex flex-col gap-1 text-sm">{t("runtime")}
+          <select className="rounded-md border border-border bg-background p-2" value={selected?.runtimeId ?? ""} onChange={e => setRuntimeId(e.target.value)}>
+            {installations.map(h => <option key={h.runtimeId ?? "local"} value={h.runtimeId ?? ""}>{h.runtimeLabel ?? h.runtimeId ?? h.label}</option>)}
+          </select>
+        </label>}
+        {selected && (selected.releaseCheck || selected.modelCheck) && <>
+          <ReleaseStatus harness={selected} />
+          <RefreshHarness harness={selected} companyId={agent.companyId} agentId={agent.id} />
+          <ModelSource harness={selected} />
+        </>}
+        {installations.length > 1 && assignment?.modelCheck && <p className="text-sm text-muted-foreground">{t("sharedChoices")}</p>}
+        {selected && assignment ? <HarnessForm modelHarness={assignment} savedModel={agent.harness?.kind === kind ? agent.harness.config.model : undefined} key={kind} fields={selected.fields} value={config} onChange={setConfig} disabled={patch.isPending} /> : null}
         <div className="flex items-center justify-end gap-2">
           <Button variant="ghost" disabled={!agent.harness || test.isPending} onClick={() => test.mutate()}>
             {test.isPending ? t("testing") : t("test")}

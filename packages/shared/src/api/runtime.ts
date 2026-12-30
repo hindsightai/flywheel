@@ -190,6 +190,7 @@ export const FailureCode = z.enum([
   "environment_unavailable",
   "configuration",
   "setup_invalid",
+  "model_access",
   "deadline",
   "orphaned",
   "watchdog_killed",

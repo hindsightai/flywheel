@@ -99,7 +99,7 @@ function escapeCmdArgument(value: string, twice: boolean): string {
  * What `spawn` has to start `file`. On Windows a `.cmd` or a `.bat` file needs cmd.exe, so the file and its arguments
  * go to cmd.exe already escaped for it. On every other operating system the file starts as it was given.
  */
-function spawnTarget(file: string, args: readonly string[]): { command: string; args: string[]; windowsVerbatimArguments?: boolean } {
+export function spawnTarget(file: string, args: readonly string[]): { command: string; args: string[]; windowsVerbatimArguments?: boolean } {
   if (!isWindowsShellScript(file)) return { command: file, args: [...args] };
   const twice = isNodeModulesShim(file);
   const command = [escapeCmdCommand(file), ...args.map((arg) => escapeCmdArgument(arg, twice))].join(" ");

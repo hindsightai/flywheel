@@ -4,6 +4,8 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 {{- define "flywheel.dist" -}}/opt/flywheel/node_modules/@hindsightai/flywheel/dist{{- end }}
 {{- define "flywheel.serverEnv" -}}
+- name: FLYWHEEL_DEPLOYED_IMAGE
+  value: {{ .root.Values.image | quote }}
 - name: FLYWHEEL_PROCESS_ROLE
   value: {{ .role | quote }}
 - name: NODE_ENV

@@ -1,4 +1,4 @@
-import { credentialRejected } from "../credential-error";
+import { credentialRejected, modelAccessRejected } from "../credential-error";
 import type { RunBilling, RunUsage } from "@hindsightai/shared";
 import type { AdapterFailureCode } from "../contract";
 
@@ -39,6 +39,7 @@ export const SETUP_REJECTED = /invalid_request_error|invalid request|is not supp
  */
 export function classifyClaudeFailure(text: string, apiErrorStatus: number | null = null): { code: AdapterFailureCode; retryNotBefore: Date | null } {
   if (credentialRejected(text, apiErrorStatus)) return { code: "auth_required", retryNotBefore: null };
+  if (modelAccessRejected(text, apiErrorStatus)) return { code: "model_access", retryNotBefore: null };
   if (apiErrorStatus === 403) return { code: "setup_invalid", retryNotBefore: null };
   if (apiErrorStatus === 429) return { code: "provider_quota", retryNotBefore: parseResetTime(text) };
   if (apiErrorStatus !== null && apiErrorStatus >= 500) return { code: "transient_upstream", retryNotBefore: null };
@@ -206,8 +207,9 @@ export function createClaudeStreamParser(emit: Emit) {
       emit("usage", { ...state.usage, costUsd, durationMs: record.duration_ms, numTurns: state.numTurns });
       if (state.isError) {
         // subtype (error_max_turns, error_during_execution…), terminal_reason, and the text all carry signal; api_error_status wins when present.
-        const c = classifyClaudeFailure(`${String(record.subtype ?? "")} ${String(record.terminal_reason ?? "")} ${String(record.result ?? "")}`, typeof record.api_error_status === "number" ? record.api_error_status : null);
         const params = record.api_error_params;
+        const code = params && typeof params === "object" && "code" in params ? params.code : record.api_error_code;
+        const c = classifyClaudeFailure(`${String(code ?? "")} ${String(record.subtype ?? "")} ${String(record.terminal_reason ?? "")} ${String(record.result ?? "")}`, typeof record.api_error_status === "number" ? record.api_error_status : null);
         const reset = rejectedReset(params && typeof params === "object" && "rate_limit_info" in params ? params.rate_limit_info : null);
         state.failureCode = reset ? "provider_quota" : c.code;
         state.providerResetAt = state.failureCode === "provider_quota" ? reset ?? eventReset : null;

@@ -1,4 +1,4 @@
-import type { ArtifactInspection } from "@hindsightai/shared";
+import type { ArtifactInspection, DetectedHarness, DetectedHarnessKind, DetectedHarnessList } from "@hindsightai/shared";
 import type { MailReply, RequiredResearchSource } from "@hindsightai/shared";
 import type { DirectionAccount, AccessRequestTarget, AccessResourceCheck, ApprovePayload, RequestReplyIntent, DeliveryScope, TaskInteraction, ReviewedDocumentRevision, SharedMessageDocument, EvidenceDefinition, MetricSourceDeclaration, MeasureMeaning, MetricCalculation, WorkMemoryPolicy, SubmitWorkMemory, FeedbackDecisionReport, StageReview, RequestReviewEvidence } from "@hindsightai/shared";
 import type { PackageRelease, PackageSelection, EffectiveDefinition, DashboardDefinition, SolutionGettingStartedStep, SolutionInstantiated } from "@hindsightai/shared";
@@ -6405,4 +6405,35 @@ export const workProductRevisionSources = flywheel.table("work_product_revision_
   primaryKey({ columns: [t.outputRevisionId, t.ordinal] }),
   unique("revision_source_once").on(t.outputRevisionId, t.sourceRevisionId),
   check("revision_source_valid", sql`${t.ordinal} >= 0 and ${t.outputRevisionId} <> ${t.sourceRevisionId}`),
+]);
+
+/** Worker-owned inventory, including CLI versions during a rolling deployment. */
+export const harnessRuntimes = flywheel.table("harness_runtimes", {
+  id: text("id").primaryKey(),
+  seenAt: timestamp("seen_at", { withTimezone: true }).notNull(),
+  inventory: jsonb("inventory").$type<DetectedHarnessList>().notNull(),
+  pathInstallations: jsonb("path_installations").$type<Record<string, DetectedHarness>>().notNull().default({}),
+  revisions: jsonb("revisions").$type<Record<string, string>>().notNull(),
+});
+
+/** A separate refresh lease per observation keeps model and release failures independent. */
+export const harnessObservations = flywheel.table("harness_observations", {
+  id: text("id").primaryKey(),
+  runtimeId: text("runtime_id").notNull().references(() => harnessRuntimes.id, { onDelete: "cascade" }),
+  companyId: uuid("company_id").references(() => companies.id, { onDelete: "cascade" }),
+  agentId: uuid("agent_id").references(() => agents.id, { onDelete: "cascade" }),
+  kind: text("kind").$type<DetectedHarnessKind>().notNull(),
+  installation: text("installation").$type<"default" | "path">().notNull().default("default"),
+  operation: text("operation").$type<"release" | "models">().notNull(),
+  scope: text("scope").notNull(),
+  version: text("version"),
+  nextCheck: timestamp("next_check", { withTimezone: true }).notNull().defaultNow(),
+  lease: uuid("lease"),
+  attemptedAt: timestamp("attempted_at", { withTimezone: true }),
+  succeededAt: timestamp("succeeded_at", { withTimezone: true }),
+  result: jsonb("result").$type<Partial<Pick<DetectedHarness, "releaseCheck" | "modelCheck" | "models" | "path" | "version">>>(),
+  failed: boolean("failed").notNull().default(false),
+}, (t) => [
+  index("harness_observations_due").on(t.runtimeId, t.nextCheck),
+  check("harness_observations_owner", sql`(${t.operation} = 'release' AND ${t.companyId} IS NULL AND ${t.agentId} IS NULL) OR (${t.operation} = 'models' AND ${t.companyId} IS NOT NULL)`),
 ]);

@@ -4,15 +4,17 @@ import { createCodexLocalAdapter } from "./codex-local";
 import type { AdapterModule } from "./contract";
 import { createFakeAdapter } from "./fake";
 import { createHttpAdapter } from "./http";
-import { createProcessAdapter } from "./process";
+import { createProcessAdapter, resolveOnPath } from "./process";
 
 export interface AdapterRegistry {
   get(kind: string): AdapterModule | null;
   list(): AdapterModule[];
   /** Detected harnesses for the UI and P1's onboarding, with detection cached for 60 s. */
-  describe(): Promise<DetectedHarnessList>;
+  describe(force?: boolean): Promise<DetectedHarnessList>;
   /** The recommended kind, else `process`. */
   defaultKind(): Promise<DetectedHarnessKind>;
+  /** A configured command may resolve through PATH to another installed copy of the registered CLI. */
+  pathInstallation?(standard: DetectedHarness): Promise<DetectedHarness | undefined>;
 }
 
 export interface RegistryOptions {
@@ -31,8 +33,8 @@ export function createAdapterRegistry(options: RegistryOptions): AdapterRegistry
   if (options.includeFake) modules.push(options.fake ?? createFakeAdapter());
   const detect = options.detect ?? true;
   let cache: { at: number; items: DetectedHarness[] } | null = null;
-  async function describeAll(): Promise<DetectedHarness[]> {
-    if (cache && Date.now() - cache.at < 60_000) return cache.items;
+  async function describeAll(force = false): Promise<DetectedHarness[]> {
+    if (!force && cache && Date.now() - cache.at < 60_000) return cache.items;
     const items = await Promise.all(
       modules.map(async (m): Promise<DetectedHarness> => {
         const d = detect || m.binary === null ? await m.detect() : { status: "missing" as const, path: null, version: null, account: null, detail: null };
@@ -53,8 +55,17 @@ export function createAdapterRegistry(options: RegistryOptions): AdapterRegistry
   return {
     get: (kind) => modules.find((m) => m.kind === kind) ?? null,
     list: () => [...modules],
-    async describe() {
-      const items = await describeAll();
+    async pathInstallation(item) {
+      const module = modules.find(m => m.kind === item.kind);
+      if (!detect || !item.binary || !module || !(module.discoverModels || module.releasePackage)) return;
+      const path = resolveOnPath(item.binary);
+      if (path === item.path) return;
+      const found = path ? await module.detect({ command: item.binary }) :
+        { path: null, status: "missing" as const, version: null, account: null, detail: null };
+      return { ...item, ...found };
+    },
+    async describe(force = false) {
+      const items = await describeAll(force);
       return { items, recommended: await recommended(items) };
     },
     async defaultKind() {

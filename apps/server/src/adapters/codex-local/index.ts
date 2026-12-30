@@ -4,7 +4,8 @@ import { failed, probeTimedOut, summarizeChecks } from "../contract";
 import { resolveOnPath } from "../process";
 import { childEnvironment, execHarness, spawnWithStreams, type SpawnResult } from "../spawn";
 import { buildCodexArgs, shouldResumeCodex, type CodexConfig } from "./args";
-import { CODEX_DEFAULT_MODEL, CODEX_MODELS, codexModels } from "./models";
+import { CODEX_DEFAULT_MODEL, CODEX_MODELS } from "./models";
+import { discoverCodexModels } from "./discovery";
 import { createCodexStreamParser, type CodexParseResult } from "./parse";
 import { withChangedCharter } from "../charter";
 import { codexHomeOf, createRolloutReader } from "./rollout";
@@ -156,6 +157,7 @@ export function createCodexLocalAdapter(options: { probeTimeoutMs?: number | und
     coding: false,
     skillFiles: true,
     binary: "codex",
+    releasePackage: "@openai/codex",
     install: "npm install -g @openai/codex",
     apiKeyEnv: "OPENAI_API_KEY",
     /** As claude_local's: a probe that did not answer is `unknown`, never `ready`. */
@@ -179,8 +181,11 @@ export function createCodexLocalAdapter(options: { probeTimeoutMs?: number | und
       return binary(config as CodexConfig) !== null;
     },
     defaultModel: CODEX_DEFAULT_MODEL,
+    discoverModels(input) {
+      return discoverCodexModels(input, probeTimeoutMs);
+    },
     async listModels() {
-      return codexModels();
+      return CODEX_MODELS;
     },
     getConfigSchema(models = CODEX_MODELS) {
       return [
