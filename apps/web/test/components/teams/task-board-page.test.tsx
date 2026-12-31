@@ -53,15 +53,15 @@ const column = (name: string) => screen.getByRole("region", { name });
 describe("TaskBoardPage", () => {
   it("requests the team's cards from local midnight and skips the historical list", async () => {
     const { calls } = render({}, [{
-      path: /\/tasks\/board\?/,
+      path: /\/task-board\?/,
       body: (_: unknown, url: string) => new URL(url, "http://localhost").searchParams.has("cursor")
         ? { items: [item({ ...second })], nextCursor: null }
         : { items: [item()], nextCursor: "next-page" },
     }]);
     expect(await screen.findAllByTestId("board-card")).toHaveLength(2);
     const urls = calls.map(call => new URL(call.url, "http://localhost"));
-    expect(urls.filter(url => url.pathname.endsWith("/tasks/board")).map(url => url.searchParams.get("cursor"))).toEqual([null, "next-page"]);
-    const board = urls.find(url => url.pathname.endsWith("/tasks/board"));
+    expect(urls.filter(url => url.pathname.endsWith("/task-board")).map(url => url.searchParams.get("cursor"))).toEqual([null, "next-page"]);
+    const board = urls.find(url => url.pathname.endsWith("/task-board"));
     expect(board?.searchParams.get("teamId")).toBe(teamIds.video);
     expect(new Date(board!.searchParams.get("since")!).getHours()).toBe(0);
     expect(urls.some(url => url.pathname.endsWith("/tasks"))).toBe(false);
@@ -165,7 +165,7 @@ describe("TaskBoardPage", () => {
     await dropOn("In progress");
     await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ status: "in_progress" }));
     // The refetch is the second read of the list. The mock still answers To do, so the list has not caught up.
-    await waitFor(() => expect(calls.filter((call) => call.method === "GET" && call.url.includes(`/tasks/board?teamId=${teamIds.video}&`)).length).toBeGreaterThan(1));
+    await waitFor(() => expect(calls.filter((call) => call.method === "GET" && call.url.includes(`/task-board?teamId=${teamIds.video}&`)).length).toBeGreaterThan(1));
     expect(within(column("In progress")).getByText("Fact sheet for the Ford video")).toBeInTheDocument();
   });
 

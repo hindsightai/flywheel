@@ -34,7 +34,7 @@ export async function prefetchBoard(slug: string, teamSlug: string, headers: Rec
       // The browser applies its own midnight, including days with a daylight-saving transition.
       const since = new Date(at - 26 * 60 * 60 * 1000).toISOString();
       const query = new URLSearchParams({ teamId: team.id, since, limit: "200" });
-      const page = await apiFetch(base + "/tasks/board?" + query, { ...options, schema: TaskBoardList });
+      const page = await apiFetch(base + "/task-board?" + query, { ...options, schema: TaskBoardList });
       const seed = page.nextCursor ? undefined : { companyId: company.id, teamId: team.id, at, since, items: page.items };
       return { teams, seed };
     }),

@@ -136,7 +136,7 @@ export function useBoardTasks(companyId: string, teamId: string | undefined, sin
       const items: TaskBoardItem[] = [];
       const search = new URLSearchParams({ teamId: teamId!, since, limit: "200" });
       for (;;) {
-        const page: TaskBoardList = await apiFetch(`/companies/${companyId}/tasks/board?${search}`, { schema: TaskBoardList, signal });
+        const page: TaskBoardList = await apiFetch(`/companies/${companyId}/task-board?${search}`, { schema: TaskBoardList, signal });
         items.push(...page.items);
         if (!page.nextCursor) return items;
         search.set("cursor", page.nextCursor);

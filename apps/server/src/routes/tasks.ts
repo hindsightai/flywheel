@@ -68,7 +68,7 @@ const listRoute = createRoute({
 
 const boardRoute = createRoute({
   method: "get",
-  path: "/api/v1/companies/{companyId}/tasks/board",
+  path: "/api/v1/companies/{companyId}/task-board",
   tags,
   summary: "Team board cards, including work finished since the reader's midnight",
   request: { params: CompanyIdParam, query: TaskBoardQuery },
