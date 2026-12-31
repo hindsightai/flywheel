@@ -40,9 +40,11 @@ export class ElevenLabsError extends Error {
 
 function providerError(status: number, body: unknown): ElevenLabsError {
   const detail = z.object({ detail: z.object({ code: z.string().optional(), status: z.string().optional() }) }).safeParse(body);
-  const reason = (detail.success && (detail.data.detail.code ?? detail.data.detail.status)) || "";
+  const reasons = detail.success ? [detail.data.detail.code, detail.data.detail.status] : [];
   if (status === 429) return new ElevenLabsError("quota");
-  if (status >= 400 && status < 500) {
+  if (status < 400 || status >= 500) return new ElevenLabsError("unavailable");
+  for (const reason of reasons) {
+    if (!reason) continue;
     if (["quota_exceeded", "insufficient_credits", "rate_limit_exceeded", "too_many_concurrent_requests"].includes(reason)) return new ElevenLabsError("quota");
     if (["invalid_api_key", "api_key_revoked"].includes(reason)) return new ElevenLabsError("invalid_key");
     if (["missing_permissions", "insufficient_permissions"].includes(reason)) return new ElevenLabsError("permission");

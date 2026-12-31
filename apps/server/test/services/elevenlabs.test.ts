@@ -53,6 +53,12 @@ it.each([
   expect(JSON.stringify(result)).not.toContain("sensitive value");
 });
 
+it("recognizes a restricted key when the provider also returns a generic authorization code", async () => {
+  status = 401;
+  body = { detail: { code: "unauthorized", status: "missing_permissions" } };
+  expect((await probeElevenLabs("test-key", forward)).status).toBe("account_read_unavailable");
+});
+
 it("rejects a malformed success response", async () => {
   body = {}; status = 200;
   expect((await probeElevenLabs("test-key", forward)).status).toBe("check_unavailable");
