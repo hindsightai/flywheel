@@ -263,35 +263,47 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v3
+        id: buildx
       # The full build temporarily holds both the Python dependency stage and the exported image.
       - name: Reclaim unused SDK space on the hosted runner
         run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/local/.ghcup
       - name: Build and check the release images on their native architecture
+        env:
+          BUILDER: ${{ steps.buildx.outputs.name }}
         run: |
           export FLYWHEEL_APP_TARBALL="$RUNNER_TEMP/package/hindsightai-flywheel-$VERSION.tgz"
           for target in runtime all; do
             ref="$IMAGE:$VERSION-$target-$ARCH"
-            scripts/build-app-image.sh --target "$target" --tag "$ref" --build-arg FLYWHEEL_RELEASE_IMAGE=1 \
+            metadata="$RUNNER_TEMP/build-$target.json"
+            # Export OCI manifests directly so the combined index can carry the harness annotation.
+            scripts/build-app-image.sh --builder "$BUILDER" --platform "linux/$ARCH" --target "$target" --tag "$ref" \
+              --output type=registry,oci-mediatypes=true --metadata-file "$metadata" --build-arg FLYWHEEL_RELEASE_IMAGE=1 \
               --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
               --label "org.opencontainers.image.revision=$GITHUB_SHA" \
               --label "org.opencontainers.image.version=$VERSION"
-            test "$(docker run --rm --entrypoint flywheel "$ref" --version)" = "$VERSION"
-            docker run --rm --entrypoint ssh "$ref" -V
+            sourceDigest=$(jq -er '."containerimage.digest" | select(test("^sha256:[a-f0-9]{64}$"))' "$metadata")
+            pushed="$IMAGE@$sourceDigest"
+            docker pull "$pushed"
+            test "$(docker run --rm --entrypoint flywheel "$pushed" --version)" = "$VERSION"
+            docker run --rm --entrypoint ssh "$pushed" -V
             if [[ "$target" == all ]]; then
-              docker run --rm --entrypoint sh "$ref" -ec '
+              docker run --rm --entrypoint sh "$pushed" -ec '
                 test -x "$FLYWHEEL_BUNDLED_MEMORY"
                 test -x "$FLYWHEEL_CHROMIUM_PATH"
                 test -r /opt/flywheel/node_modules/@hindsightai/flywheel/dist/seccomp.json
                 caddy version
               '
             fi
-            harnesses=$(docker run --rm -i --entrypoint node "$ref" --input-type=module < docker/app/verify-harness-versions.mjs)
-            docker push "$ref"
-            pushed=$(docker inspect "$ref" --format '{{index .RepoDigests 0}}')
+            harnesses=$(docker run --rm -i --entrypoint node "$pushed" --input-type=module < docker/app/verify-harness-versions.mjs)
             # Modern Docker can wrap one platform with provenance in an index.
             digest=$(docker buildx imagetools inspect --raw "$pushed" | jq -er \
               --arg arch "$ARCH" --arg pushed "${pushed##*@}" \
-              'if .manifests then [.manifests[] | select(.platform.os == "linux" and .platform.architecture == $arch) | .digest] | select(length == 1) | first else $pushed end')
+              'if .mediaType == "application/vnd.oci.image.index.v1+json" then
+                  [.manifests[] | select(.mediaType == "application/vnd.oci.image.manifest.v1+json" and .platform.os == "linux" and .platform.architecture == $arch) | .digest]
+                  | select(length == 1) | first
+                elif .mediaType == "application/vnd.oci.image.manifest.v1+json" then $pushed
+                else error("Expected an OCI image for " + $arch) end')
             mkdir -p "$RUNNER_TEMP/harness-reports"
             jq -en --arg digest "$digest" --arg sourceDigest "${pushed##*@}" --argjson harnesses "$harnesses" \
               'select([$digest, $sourceDigest] | all(test("^sha256:[a-f0-9]{64}$"))) | {$digest, $sourceDigest, $harnesses}' \
