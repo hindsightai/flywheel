@@ -5,6 +5,7 @@ import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { findCompanyById, lockCompany } from "../repos/companies";
+import { teamWorkCounts } from "./team-work-counts";
 import * as repo from "../repos/teams";
 import type { OrganizationBanks } from "../slots/banks";
 import type { KeptRoutineHook } from "./kept-routines";
@@ -149,6 +150,11 @@ export function createTeamService(deps: TeamServiceDeps) {
     async list(companyId: string): Promise<Team[]> {
       await requireCompany(companyId);
       return assemble(companyId, await repo.listTeams(db, companyId));
+    },
+
+    async workCounts(companyId: string) {
+      await requireCompany(companyId);
+      return teamWorkCounts(db, companyId, now());
     },
 
     async get(companyId: string, id: string): Promise<Team> {

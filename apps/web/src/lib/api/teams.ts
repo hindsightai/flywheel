@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BusinessFunction, BusinessFunctionList, NorthStar, TaskList, type NorthStarSet, Team, TeamList, WaitingQueue, type BusinessFunctionPatch, type BusinessFunctionStatus, type FunctionTraits, type TaskListItem, type TeamPatch } from "@hindsightai/shared";
+import { BusinessFunction, BusinessFunctionList, NorthStar, TaskBoardList, type TaskBoardItem, TaskList, type NorthStarSet, Team, TeamList, WaitingQueue, type BusinessFunctionPatch, type BusinessFunctionStatus, type FunctionTraits, type TaskListItem, type TeamPatch } from "@hindsightai/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
@@ -122,6 +122,23 @@ export function useBusinessFunctions(companyId: string, options: { enabled?: boo
     queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/business-functions`, { schema: BusinessFunctionList, signal }),
     // The rail reads the teams before the organization resolves. An empty id is never a real one.
     enabled: (options.enabled ?? true) && companyId !== "",
+  });
+}
+
+export function useBoardTasks(companyId: string, teamId: string | undefined, since: string) {
+  return useQuery({
+    queryKey: [...queryKeys.functionTasks(companyId), teamId, "board", since],
+    enabled: Boolean(teamId),
+    queryFn: async ({ signal }) => {
+      const items: TaskBoardItem[] = [];
+      const search = new URLSearchParams({ teamId: teamId!, since, limit: "200" });
+      for (;;) {
+        const page: TaskBoardList = await apiFetch(`/companies/${companyId}/tasks/board?${search}`, { schema: TaskBoardList, signal });
+        items.push(...page.items);
+        if (!page.nextCursor) return items;
+        search.set("cursor", page.nextCursor);
+      }
+    },
   });
 }
 

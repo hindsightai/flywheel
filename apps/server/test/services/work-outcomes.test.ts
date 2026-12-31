@@ -63,6 +63,8 @@ it.each(["completed transfer task", "sealed copy"])("confirms a custom team's ha
   expect(await count(t.ctx.db, t.companyId, t.functionId)).toBe(0);
   expect((await t.ctx.services.workProducts.list(t.companyId, { open: true, limit: 1 })).items.map(item => item.id)).toEqual([workProduct.id]);
   expect((await t.ctx.services.workProducts.list(t.companyId, { open: false, limit: 1 })).items).toEqual([]);
+  const counts = () => t.ctx.services.teams.workCounts(t.companyId);
+  expect(await counts()).toMatchObject({ items: [{ workCount: 1, publishedCount: 0 }] });
   input.publishedAt = new Date().toISOString();
   expect((await t.ctx.request("POST", path, { ...input, revisionId: newId() })).status).toBe(409);
   const first = await t.ctx.request("POST", path, input);
@@ -77,6 +79,7 @@ it.each(["completed transfer task", "sealed copy"])("confirms a custom team's ha
   });
   expect(result.evidenceHistory).toHaveLength(1);
   expect(await count(t.ctx.db, t.companyId, t.functionId)).toBe(1);
+  expect(await counts()).toMatchObject({ items: [{ workCount: 0, publishedCount: 1 }] });
   expect(await publicationDates(t.ctx.db, t.companyId, t.functionId)).toEqual([new Date(input.publishedAt)]);
   expect((await t.ctx.services.workProducts.list(t.companyId, { open: true, limit: 1 })).items).toEqual([]);
   expect((await t.ctx.services.workProducts.list(t.companyId, { open: false, limit: 1 })).items.map(item => item.id)).toEqual([workProduct.id]);

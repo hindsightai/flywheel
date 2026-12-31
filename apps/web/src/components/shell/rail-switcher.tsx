@@ -7,7 +7,7 @@ import { cn, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLa
 import { Link, usePathname, useRouter } from "@/i18n/navigation";
 import { useCompanies } from "@/lib/api/companies";
 import { rememberLastCompany } from "@/lib/last-company";
-import type { TeamWork } from "@/lib/team-work";
+import type { Team } from "@hindsightai/shared";
 import { CreateCompanyDialog } from "@/components/create-company-dialog";
 import { catalogHref, companyHref, teamHref } from "@/components/nav-items";
 
@@ -17,7 +17,7 @@ export function teamDotClass(isWorking: boolean): string {
 }
 
 /** True while an agent of the team has a running run. The team dot and the agent rows read the same set, so they agree. */
-export function teamIsWorking(work: TeamWork, working: ReadonlySet<string>): boolean {
+export function teamIsWorking(work: { team: Team }, working: ReadonlySet<string>): boolean {
   return work.team.agentIds.some((id) => working.has(id));
 }
 
@@ -41,8 +41,8 @@ export function RailSwitcher({
   layout,
 }: {
   slug: string;
-  work: readonly TeamWork[];
-  shown: TeamWork | null;
+  work: readonly { team: Team }[];
+  shown: { team: Team } | null;
   working: ReadonlySet<string>;
   loading: boolean;
   layout: "icon" | "responsive" | "full";

@@ -631,6 +631,10 @@ export function teamRoutes(
     return matching.slice(offset, offset + Number(query.get("limit") ?? workProducts.length));
   };
   return [
+    { path: api(`/companies/${ids.company}/teams/work-counts`), body: { items: (options.teams ?? [team()]).map(team => {
+      const own = workProducts.filter(item => functions.find(fn => fn.id === item.function.id)?.teamId === team.id);
+      return { teamId: team.id, boardCount: 0, workCount: own.filter(item => (item.outcome?.open ?? (!item.closedAt && !item.sentOutAt))).length, publishedCount: own.filter(item => item.outcome?.status === "published").length };
+    }) } },
     ...(options.workProductDetails ?? []).map((detail) => ({ path: api(`/companies/${ids.company}/work-products/${detail.id}`), body: detail })),
     { path: new RegExp(`^${api(`/companies/${ids.company}/work-products`)}(\\?|$)`), body: (_: unknown, url: string) => ({ items: listed(url) }) },
     { path: api(`/companies/${ids.company}/improvements`), body: { items: improvements } },
@@ -643,6 +647,7 @@ export function teamRoutes(
     },
     { path: api(`/companies/${ids.company}/teams`), body: { items: options.teams ?? [team()] } },
     { path: api(`/companies/${ids.company}/business-functions`), body: { items: functions } },
+    { path: new RegExp(`^${api(`/companies/${ids.company}/tasks/board`)}`), body: { items, nextCursor: null } },
     { path: functionTasksPath, body: { items, nextCursor: null } },
     ...(options.teams ?? [team()]).map((row) => ({ path: `${functionTasksPath}&teamId=${row.id}`, body: { items, nextCursor: null } })),
     { path: api(`/companies/${ids.company}/mailbox/conversations`), body: { items: [{

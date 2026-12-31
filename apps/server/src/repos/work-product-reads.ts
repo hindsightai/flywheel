@@ -1,6 +1,6 @@
 import { assignmentResult } from "../repos/task-results";
 import { mailRecipient } from "./mail-recipient";
-import { openWorkSql, workOutcomeSql } from "./work-outcomes";
+import { inWorkLibrarySql, openWorkSql, workOutcomeSql } from "./work-outcomes";
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import { finalStageWaits } from "./final-stage-waits";
 import { holdsTaskSql } from "./interactions";
@@ -43,10 +43,7 @@ export async function listWorkProductRows(db: Executor, companyId: string, filte
   if (filter.sentOut === false) where.push(isNull(workProducts.sentOutAt));
   const outcome = workOutcomeSql();
   // Library membership is broader than verified external publication.
-  if (filter.library) where.push(sql`${deliverableTypes.isDeliverable} and (
-    ${outcome}->>'status' = 'published' or
-    (${deliverableTypes.completedBy} = 'internal_assignment' and ${outcome}->>'status' = 'completed'
-      and ${workProducts.approvedRevisionId} is not null))`);
+  if (filter.library) where.push(inWorkLibrarySql(outcome, deliverableTypes.isDeliverable, deliverableTypes.completedBy, workProducts.approvedRevisionId));
   if (filter.published !== undefined) where.push(sql`(${outcome}->>'status' = 'published') = ${filter.published}`);
   // A publication is sorted by its observed date, a handoff by its send time, and other work by creation.
   const order = filter.sentOut === true ? [desc(workProducts.sentOutAt), desc(workProducts.id)] : [desc(workProducts.createdAt), desc(workProducts.id)];

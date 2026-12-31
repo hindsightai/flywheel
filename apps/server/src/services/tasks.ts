@@ -28,6 +28,8 @@ import type {
   TaskDetail,
   TaskList,
   TaskListQuery,
+  TaskBoardList,
+  TaskBoardQuery,
   TaskPatch,
   TaskRelation,
   ActorKind,
@@ -1213,6 +1215,18 @@ export function createTaskService(deps: TaskServiceDeps) {
   }
 
   return {
+    async board(companyId: string, query: TaskBoardQuery): Promise<TaskBoardList> {
+      await requireCompany(companyId);
+      const beforeId = query.cursor === undefined ? undefined : decodeCursor(query.cursor);
+      const rows = await repo.listBoardRows(db, companyId, query.teamId, new Date(query.since), query.limit + 1, beforeId);
+      const page = rows.slice(0, query.limit);
+      const extra = await taskReadsOf(db, companyId, page);
+      return {
+        items: page.map(row => ({ ...repo.toBoardItem(row), ...extra.get(row.id)! })),
+        nextCursor: rows.length > query.limit ? encodeCursor(page[page.length - 1]!.id) : null,
+      };
+    },
+
     async list(companyId: string, query: TaskListQuery): Promise<TaskList> {
       await requireCompany(companyId);
       const beforeId = query.cursor === undefined ? undefined : decodeCursor(query.cursor);

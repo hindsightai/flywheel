@@ -142,8 +142,11 @@ it("shows a check only when booked for this revision, and retires it when approv
   const at = new Date(Date.now() + 86_400_000);
   await item.observed(at);
   expect((await item.wait())?.bookedAt).toBeNull();
+  const counts = () => t.ctx.services.teams.workCounts(t.companyId);
+  const before = await counts();
   await t.ctx.runtime.supervisor.sweep();
   expect(new Date((await item.wait())!.bookedAt!)).toEqual(at);
+  expect(await counts()).toMatchObject({ items: [{ boardCount: before.items[0]!.boardCount - 1 }], nextCheckAt: at.toISOString() });
   await t.ctx.db.update(workProducts).set({ approvedRevisionId: null }).where(eq(workProducts.id, item.workProduct.id));
   await t.ctx.runtime.supervisor.sweep();
   expect((await item.wait())?.bookedAt).toBeNull();

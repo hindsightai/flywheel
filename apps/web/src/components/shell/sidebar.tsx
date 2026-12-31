@@ -12,8 +12,9 @@ import { useConversations, useMailbox } from "@/lib/api/mailbox";
 import { useWorkingAgents } from "@/lib/api/runs";
 import { readLastTeam } from "@/lib/last-team";
 import { readRailOrigin, rememberRailOrigin } from "@/lib/rail-origin";
-import { useWorkProduct, useWorkProducts } from "@/lib/api/work-products";
-import { useTeamWork } from "@/lib/team-work";
+import { useWorkProduct } from "@/lib/api/work-products";
+import { useTaskByIdentifier } from "@/lib/api/tasks";
+import { useRailTeams } from "@/lib/rail-teams";
 import { useCompanyMaybe } from "@/components/company-context";
 import { companyHref, functionHref, RAIL_ITEMS, TEAM_ITEMS, teamHref, teamOfPath, type NavItem } from "@/components/nav-items";
 import { RailSeparator, TeamRail } from "@/components/shell/team-rail";
@@ -44,23 +45,17 @@ export function Sidebar({ slug, runningCount = 0, drawer = false }: { slug: stri
   const layout: RailLayout = drawer ? "full" : collapsed ? "icon" : "responsive";
   const icon = layout === "icon";
   const company = useCompanyMaybe();
-  const { work, tasks, isPending: teamsLoading } = useTeamWork(company?.id ?? "");
+  const { work, isPending: teamsLoading } = useRailTeams(company?.id ?? "");
   // The agents that work now. The team dot and the agent rows read the same set, so they agree.
   const working = useWorkingAgents(company?.id ?? "", { enabled: company !== null });
   const conversations = useConversations(company?.id ?? "");
-  // The Work row of each team counts its open work products. One request for the organization, split by function.
-  const openWork = useWorkProducts(company?.id ?? "", { open: true, limit: 500 }, company !== null);
-  // The Published work row counts the work products of PRODUCES types that went out, split the same way.
-  const sentOut = useWorkProducts(company?.id ?? "", { library: true, limit: 500 }, company !== null);
-  const teamOfFunction = useMemo(() => new Map(work.flatMap((entry) => entry.functions.map((fn) => [fn.id, entry.team.id] as const))), [work]);
-  const workCounts = useMemo(() => countByTeam(openWork.data?.items ?? [], teamOfFunction), [openWork.data, teamOfFunction]);
-  const publishedCounts = useMemo(() => countByTeam(sentOut.data?.items ?? [], teamOfFunction), [sentOut.data, teamOfFunction]);
-
   // The team the path is inside. A function page names its function, and the rail shows the team that holds it. A work
   // product page names its work product, and a task page names its task. The function of each names the team.
   const place = teamOfPath(slug, pathname);
   const workProductId = place !== null && "workProductId" in place ? place.workProductId : "";
   const workProduct = useWorkProduct(company?.id ?? "", workProductId);
+  const identifier = place !== null && "taskIdentifier" in place ? place.taskIdentifier : "";
+  const task = useTaskByIdentifier(company?.id ?? "", identifier, { enabled: Boolean(company && identifier) }).data;
   const teamOfFunctionId = (functionId: string | null | undefined) => (functionId ? (work.find((candidate) => candidate.functions.some((fn) => fn.id === functionId))?.team.slug ?? null) : null);
   const teamSlug =
     place === null
@@ -70,7 +65,8 @@ export function Sidebar({ slug, runningCount = 0, drawer = false }: { slug: stri
         : "functionSlug" in place
           ? (work.find((candidate) => candidate.functions.some((fn) => fn.slug === place.functionSlug))?.team.slug ?? null)
           : "taskIdentifier" in place
-            ? teamOfFunctionId(tasks.find((task) => task.identifier === place.taskIdentifier)?.businessFunctionId)
+            ? (task?.businessFunctionId ? teamOfFunctionId(task.businessFunctionId)
+              : work.find(({ team }) => task?.teamId ? team.id === task.teamId : task?.assignee?.kind === "agent" && team.agentIds.includes(task.assignee.id))?.team.slug ?? null)
             : teamOfFunctionId(workProduct.data?.function.id);
   // On a page outside a team, the rail shows the last team the person was inside. If that team is gone, it shows the first.
   const last = teamSlug === null ? readLastTeam(slug) : null;
@@ -171,8 +167,6 @@ export function Sidebar({ slug, runningCount = 0, drawer = false }: { slug: stri
               loading={teamsLoading}
               working={working}
               locationHref={locationHref}
-              workCounts={workCounts}
-              publishedCounts={publishedCounts}
             />
           </>
         ) : null}
@@ -186,14 +180,4 @@ export function Sidebar({ slug, runningCount = 0, drawer = false }: { slug: stri
       </div>
     </aside>
   );
-}
-
-/** Work products counted by the team of their function. A work product of a function in no team is left out. */
-function countByTeam(items: readonly { function: { id: string } }[], teamOfFunction: ReadonlyMap<string, string>): Map<string, number> {
-  const counts = new Map<string, number>();
-  for (const item of items) {
-    const teamId = teamOfFunction.get(item.function.id);
-    if (teamId) counts.set(teamId, (counts.get(teamId) ?? 0) + 1);
-  }
-  return counts;
 }

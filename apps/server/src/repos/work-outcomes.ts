@@ -124,6 +124,12 @@ export function completedOutcome(outcome: WorkOutcome) {
   return status === "published" || status === "completed" || status === "handed_over" ? status : null;
 }
 
+export function inWorkLibrarySql(outcome: SQLWrapper, deliverable: SQLWrapper, completedBy: SQLWrapper, revisionId: SQLWrapper) {
+  return sql<boolean>`${deliverable} and (
+    ${outcome}->>'status' = 'published' or
+    (${completedBy} = 'internal_assignment' and ${outcome}->>'status' = 'completed' and ${revisionId} is not null))`;
+}
+
 export function openWorkSql() {
   return sql<boolean>`(${workOutcomeSql()}->>'open')::boolean`;
 }

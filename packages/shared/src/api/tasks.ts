@@ -160,6 +160,16 @@ const taskReadShape = {
 export const TaskListItem = z.object({ ...taskShape, ...taskReadShape }).meta({ id: "TaskListItem" });
 export type TaskListItem = z.infer<typeof TaskListItem>;
 
+/** Card fields shared by the columns, grouped list and agent views. */
+export const TaskBoardItem = TaskListItem.pick({
+  id: true, identifier: true, title: true, status: true, assignee: true, blockedReason: true,
+  routineRunId: true, startsAt: true, completedAt: true, updatedAt: true,
+  workProduct: true, waitsOnPerson: true, goal: true, finalStageWait: true,
+}).meta({ id: "TaskBoardItem" });
+export type TaskBoardItem = z.infer<typeof TaskBoardItem>;
+export const TaskBoardList = z.object({ items: z.array(TaskBoardItem), nextCursor: z.string().nullable() }).meta({ id: "TaskBoardList" });
+export type TaskBoardList = z.infer<typeof TaskBoardList>;
+
 /** The slice of a task other resources embed (parent and children, inbox-free feeds). */
 /**
  * A conversation with one agent, which is a task that happens to be one (P6b W7).
@@ -293,6 +303,13 @@ export const TaskListQuery = z.strictObject({
   cursor: z.string().min(1).optional(),
 });
 export type TaskListQuery = z.infer<typeof TaskListQuery>;
+
+export const TaskBoardQuery = TaskListQuery.pick({ limit: true, cursor: true }).extend({
+  teamId: Id,
+  /** Midnight in the reader's timezone, sent as an instant. */
+  since: z.iso.datetime(),
+});
+export type TaskBoardQuery = z.infer<typeof TaskBoardQuery>;
 
 export const TaskList = z.object({ items: z.array(TaskListItem), nextCursor: z.string().nullable() }).meta({ id: "TaskList" });
 export type TaskList = z.infer<typeof TaskList>;

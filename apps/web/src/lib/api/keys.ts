@@ -180,6 +180,7 @@ export const queryKeys = {
    * Every write that answers a request invalidates the whole organization, so the queue needs no prefix of its own.
    */
   teams: (companyId: string) => ["company", companyId, "teams"] as const,
+  teamWorkCounts: (companyId: string) => ["company", companyId, "teams", "work-counts"] as const,
   businessFunctions: (companyId: string) => ["company", companyId, "business-functions"] as const,
   dashboardLifecycle: (companyId: string, functionId?: string) => ["company", companyId, "dashboard-lifecycle", functionId] as const,
   businessFunction: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId] as const,

@@ -1,4 +1,4 @@
-import type { BlockedReason, Task, TaskListItem, TaskStatus, TaskWorkProduct } from "@hindsightai/shared";
+import type { BlockedReason, Task, TaskBoardItem, TaskStatus, TaskWorkProduct } from "@hindsightai/shared";
 import { blockedKind, isNeedsYou } from "@hindsightai/shared";
 
 /** What the person owes on a task: an answer to a question, or a thing to do. */
@@ -59,13 +59,13 @@ export interface CardContext {
 const needsAction = (reason: BlockedReason): boolean => isNeedsYou(reason) || blockedKind(reason.code) !== "waiting";
 
 /** Blocked for a reason that needs action. The tag on a card and the setup bar read this. */
-export const isBlocked = (item: Task): boolean => item.status === "blocked" && item.blockedReason !== null && needsAction(item.blockedReason);
+export const isBlocked = (item: Pick<Task, "status" | "blockedReason">): boolean => item.status === "blocked" && item.blockedReason !== null && needsAction(item.blockedReason);
 
 /** Blocked only while an earlier task or a busy agent finishes. The runtime moves it on by itself, so it reads as To do. */
-const waitsForEarlier = (item: Task): boolean => item.status === "blocked" && item.blockedReason !== null && !needsAction(item.blockedReason);
+const waitsForEarlier = (item: Pick<Task, "status" | "blockedReason">): boolean => item.status === "blocked" && item.blockedReason !== null && !needsAction(item.blockedReason);
 
 /** The earlier tasks a task waits for, from its `dependency` reason. The server writes them as one list, joined by commas. */
-export function afterOf(item: Task): string[] | null {
+export function afterOf(item: Pick<Task, "blockedReason">): string[] | null {
   if (item.blockedReason?.code !== "dependency") return null;
   const blocker = item.blockedReason.params.blocker;
   if (typeof blocker !== "string") return null;
@@ -77,10 +77,10 @@ export function afterOf(item: Task): string[] | null {
 export const AFTER_SHOWN = 3;
 
 /** The status a glyph draws. A task that waits for an earlier task is not blocked, so it draws as To do. */
-export const shownStatus = (item: Task): TaskStatus => (waitsForEarlier(item) ? "todo" : item.status);
+export const shownStatus = (item: Pick<Task, "status" | "blockedReason">): TaskStatus => (waitsForEarlier(item) ? "todo" : item.status);
 
 /** A task with a booked future verification is scheduled while it waits. */
-export function futureDeliveryCheck(item: Pick<TaskListItem, "status" | "finalStageWait">, now: number): boolean {
+export function futureDeliveryCheck(item: Pick<TaskBoardItem, "status" | "finalStageWait">, now: number): boolean {
   const nextCheckAt = item.finalStageWait?.nextCheckAt;
   return (item.status === "todo" || item.status === "in_progress") && !!nextCheckAt && Date.parse(nextCheckAt) > now;
 }
@@ -94,7 +94,7 @@ export const startOfToday = (now: number): number => new Date(new Date(now).setH
  * A cancelled task has no `completedAt`, so its last change says when it was cancelled.
  * `waitsOnPerson` comes from the server, so the board never works it out.
  */
-export function columnOf(item: TaskListItem, today: number, now = Date.now()): TaskColumn | null {
+export function columnOf(item: TaskBoardItem, today: number, now = Date.now()): TaskColumn | null {
   if (item.finalStageWait?.waitsOnBoss && (item.status === "todo" || item.status === "in_progress")) return "waiting";
   if (futureDeliveryCheck(item, now)) return "scheduled";
   switch (item.status) {
@@ -139,7 +139,7 @@ export function setupStateOf(item: Task, context: CardContext = {}): SetupState 
 
 export interface BoardCard {
   id: string;
-  item: TaskListItem;
+  item: TaskBoardItem;
   column: TaskColumn | null;
   /** The work product the task is a step of. Null for a one-off task. */
   workProduct: TaskWorkProduct | null;
@@ -171,7 +171,7 @@ function firstSentence(text: unknown): string | null {
 }
 
 /** One card from one task. */
-export function cardOf(item: TaskListItem, today: number, context: CardContext = {}, now = Date.now()): BoardCard {
+export function cardOf(item: TaskBoardItem, today: number, context: CardContext = {}, now = Date.now()): BoardCard {
   const blocked = isBlocked(item);
   const detail = blocked ? (item.blockedReason!.params as { detail?: unknown }).detail : null;
   return {

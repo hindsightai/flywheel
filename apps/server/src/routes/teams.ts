@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { RemovalPreview, Team, TeamCreate, TeamList, TeamPatch } from "@hindsightai/shared";
+import { RemovalPreview, Team, TeamCreate, TeamList, TeamPatch, TeamWorkCounts } from "@hindsightai/shared";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import type { Actor } from "@hindsightai/shared";
 import type { AppEnv } from "../env";
@@ -26,6 +26,15 @@ const listRoute = createRoute({
   summary: "The organization's teams, with who is in each",
   request: { params: CompanyIdParam },
   responses: { 200: { description: "Team list", content: { "application/json": { schema: TeamList } } }, 404: errorResponse("Organization not found") },
+});
+
+const countsRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/teams/work-counts",
+  tags,
+  summary: "Open board tasks, open work products and library items grouped by team",
+  request: { params: CompanyIdParam },
+  responses: { 200: { description: "Work counts", content: { "application/json": { schema: TeamWorkCounts } } }, 404: errorResponse("Organization not found") },
 });
 
 const createTeamRoute = createRoute({
@@ -107,6 +116,7 @@ const removeRoute = createRoute({
 export function teamRoutes(deps: TeamRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(listRoute, async (c) => c.json({ items: await deps.teams.list(c.req.valid("param").companyId) }, 200));
+  app.openapi(countsRoute, async c => c.json(await deps.teams.workCounts(c.req.valid("param").companyId), 200));
   app.openapi(createTeamRoute, async (c) => c.json(await deps.teams.create(c.req.valid("param").companyId, c.req.valid("json")), 201));
   app.openapi(getRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
