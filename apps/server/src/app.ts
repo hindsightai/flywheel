@@ -860,12 +860,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     rules,
     defaultHarness: deps.runtime?.defaultHarness ?? (async () => ({ kind: await registry.defaultKind(), config: {} })),
     harnessModels: async (kind, companyId, agentId) => {
-      if (companyId && registry.get(kind)?.discoverModels) {
+      const adapter = registry.get(kind);
+      if (companyId && adapter?.discoverModels) {
         const { items } = await discovery.list({ companyId, agentId });
         const choice = harnessesForAssignment(items).find(item => item.kind === kind && item.status !== "missing");
-        return { ids: choice?.models.map(model => model.id) ?? [], discovered: hasDiscoveredModels(choice), defaultModel: choice ? choice.defaultModel : registry.get(kind)?.defaultModel ?? null };
+        if (choice) return { ids: choice.models.map(model => model.id), discovered: hasDiscoveredModels(choice), defaultModel: choice.defaultModel };
       }
-      const adapter = registry.get(kind);
       if (!adapter?.listModels) return { ids: [], defaultModel: adapter?.defaultModel ?? null };
       const models = await adapter.listModels({}).catch(() => []);
       // The same default the registry reports to the setup screen.
