@@ -1,5 +1,6 @@
-import { and, eq, sql } from "drizzle-orm";
-import { connectorScopes, connectorScopeTeams, toolConnections, newId, type Executor, type Tx } from "@hindsightai/db";
+import { isDeepStrictEqual } from "node:util";
+import { and, eq, exists, sql } from "drizzle-orm";
+import { companySecretBindings, companySecrets, connectorScopes, connectorScopeTeams, toolConnections, newId, type Executor, type Tx } from "@hindsightai/db";
 import { connectorIdentity, classifyRisk, type Actor, type ConnectionGrant, type ConnectionGrantCreate, type ConnectionGrantDelegationCreate, type ToolApplication, type ToolApplicationCreate, type ToolCatalogEntry, type ToolCatalogEntryStatus, type ToolCatalogRefresh, type ToolConnection, type ToolConnectionCreate, type ToolConnectionPatch, type ToolRiskLevel } from "@hindsightai/shared";
 import { toolVersionHash } from "../crypto/tool-hashes";
 import { ConflictError, DomainError, NotFoundError, ValidationError } from "../errors";
@@ -14,6 +15,7 @@ import * as catalog from "../repos/tool-catalog-entries";
 import * as connections from "../repos/tool-connections";
 import type { SecretsService } from "./secrets";
 import type { SlotCaller, ToolRuntimeService } from "./tool-runtime";
+import { ELEVENLABS_TOOLS, elevenLabsSession, matchesElevenLabs, probeElevenLabs } from "./elevenlabs";
 import type { TrustService } from "./trust";
 
 export interface ToolConnectionsDeps {
@@ -25,6 +27,7 @@ export interface ToolConnectionsDeps {
   trust: Pick<TrustService, "assertCanBindConnection">;
   /** The connector seam. The app chooses it once; the tests hand over an in-process fake. */
   connector: McpConnector;
+  elevenLabsFetch?: typeof fetch | undefined;
   /** P6b W13: a session backed by a plugin's worker, for connections whose transport is `plugin`. */
   pluginSessions?: { open(companyId: string, pluginKey: string, caller: SlotCaller): Promise<McpSession> } | undefined;
   /**
@@ -212,7 +215,7 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
    * signature deliberately says nothing about connections, so the fake reads the id back off the config to know
    * which connection it is standing in for. `defaultConnector` reads only `config.url` and ignores it.
    */
-  async function openSession(row: connections.ToolConnectionRow, credentials: Record<string, string>, caller: SlotCaller = NO_CALLER): Promise<McpSession> {
+  async function openSession(applicationKey: string, row: connections.ToolConnectionRow, credentials: Record<string, string>, caller: SlotCaller = NO_CALLER): Promise<McpSession> {
     // A local server is a child process, and a child process is a slot: it is started once, reused, and reaped.
     // What comes back is a lease, so the `finally { session.close() }` every caller writes releases it rather
     // than killing a process the next call would have reused.
@@ -225,6 +228,10 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
     if (row.transport === "plugin") {
       if (!deps.pluginSessions) throw new ConflictError("This instance has no plugin host", { connectionId: row.id });
       return deps.pluginSessions.open(row.companyId, String(row.config.pluginKey ?? ""), caller);
+    }
+    if (matchesElevenLabs(applicationKey, row)) return elevenLabsSession(credentials, deps.elevenLabsFetch);
+    if (applicationKey === "elevenlabs" && row.transport === "rest_api" && row.config.method === "api_key") {
+      throw new ConflictError("The direct ElevenLabs account has an invalid configuration.");
     }
     if (deps.browserSessions?.matches(row)) return deps.browserSessions.open(row, credentials, caller);
     const authProvider = deps.oauthProvider?.(row) ?? undefined;
@@ -267,6 +274,7 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
 
   async function persistCatalog(executor: Executor, companyId: string, connection: connections.ToolConnectionView, tools: McpToolDescriptor[]): Promise<ToolCatalogRefresh> {
     const connectionId = connection.row.id;
+    const localElevenLabs = matchesElevenLabs(connection.applicationKey, connection.row);
     const existing = await catalog.listEntries(executor, companyId, { connectionId, status: "all" });
     const byToolName = new Map(existing.map((row) => [row.toolName, row]));
     const now = new Date();
@@ -309,7 +317,7 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
           inputSchema: described.inputSchema,
           riskLevel: described.riskLevel,
           annotations: described.annotations,
-          status: reviewedCustom ? "quarantined" : "active",
+          status: localElevenLabs && (row.status === "disabled" || row.status === "quarantined") ? row.status : reviewedCustom ? "quarantined" : "active",
           ...(reviewedCustom ? { quarantineReason: "This operation changed after the account was reviewed." } : {}),
           versionHash: described.versionHash,
           lastSeenAt: now,
@@ -334,14 +342,48 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
       connectionId,
       tools.map((t) => t.name),
     );
-    await connections.updateConnection(executor, companyId, connectionId, { health: "healthy", healthMessage: null, healthCheckedAt: now, catalogRefreshedAt: now });
+    await connections.updateConnection(executor, companyId, connectionId, { catalogRefreshedAt: now, ...(!localElevenLabs && { health: "healthy", healthMessage: null, healthCheckedAt: now }) });
     const total = await catalog.countActiveEntries(executor, companyId, connectionId);
     await insertAuditEvent(executor, { id: newId(), companyId, type: "catalog_refreshed", outcome: "success", connectionId, details: { added, changed, removed, total } });
     deps.log.info("tool catalog refreshed", { companyId, connectionId, added, changed, removed, total });
     return { added, changed, removed, total };
   }
 
+  async function publishElevenLabsCatalog(companyId: string, connectionId: string, tx: Executor) {
+    await tx.select({ id: toolConnections.id }).from(toolConnections).where(and(eq(toolConnections.companyId, companyId), eq(toolConnections.id, connectionId))).for("update");
+    const connection = await connections.findConnection(tx, companyId, connectionId);
+    if (!connection || !matchesElevenLabs(connection.applicationKey, connection.row)) throw new ConflictError("The ElevenLabs account changed during setup.");
+    return persistCatalog(tx, companyId, connection, ELEVENLABS_TOOLS);
+  }
+
+  /** Record the account check only while the bound header still selects the key version that answered. */
+  async function checkElevenLabs(companyId: string, connection: connections.ToolConnectionView) {
+    const row = connection.row;
+    const binding = db.select({ id: companySecretBindings.id, key: companySecretBindings.key, version: companySecrets.latestVersion, secretId: sql<string>`${companySecrets.id}`.as("secret_id") })
+      .from(companySecretBindings).innerJoin(companySecrets, and(eq(companySecrets.companyId, companyId), eq(companySecrets.key, companySecretBindings.key), eq(companySecrets.scope, "company")))
+      .where(and(eq(companySecretBindings.companyId, companyId), eq(companySecretBindings.targetType, "tool_connection"),
+        eq(companySecretBindings.targetId, row.id), eq(companySecretBindings.configPath, "headers.xi-api-key"),
+        eq(companySecretBindings.scope, "company"), eq(companySecretBindings.versionSelector, "latest"))).as("bound_header");
+    const [before] = await db.select().from(binding);
+    const sameAccount = and(eq(toolConnections.id, row.id), eq(toolConnections.companyId, companyId), eq(toolConnections.config, row.config));
+    if (!before) {
+      await db.update(toolConnections).set({ health: "missing_secret", healthMessage: "Bind the ElevenLabs API key to check this account.", healthCheckedAt: new Date() })
+        .where(and(sameAccount, sql`not exists (${db.select().from(binding)})`));
+      return;
+    }
+    const credentials = await deps.secrets.resolveForTool({ companyId, connectionId: row.id, agentId: null, runId: null, taskId: null }, db);
+    const key = credentials.values["headers.xi-api-key"];
+    if (credentials.versions[before.key] !== before.version || !credentials.ok || !key) return;
+    const checked = await probeElevenLabs(key, deps.elevenLabsFetch);
+    const health = checked.status === "connected" ? "healthy" : checked.status === "key_rejected" ? "failed" : "degraded";
+    const sameHeader = db.select().from(binding).where(and(eq(binding.id, before.id), eq(binding.secretId, before.secretId), eq(binding.version, before.version)));
+    await db.update(toolConnections).set({ health, healthMessage: checked.message, healthCheckedAt: new Date(), updatedAt: new Date(),
+      config: { ...row.config, elevenLabsAccountCheck: { status: checked.status, key: before.key, version: before.version, secretId: before.secretId } } })
+      .where(and(sameAccount, exists(sameHeader)));
+  }
+
   const service = {
+    publishElevenLabsCatalog,
     /** Read the new grant before it replaces the working grant, then publish its catalog and credential together. */
     async activateDirectOAuth(companyId: string, connectionId: string, generation: string, serverUrl: string, method: string) {
       const connection = await requireConnection(companyId, connectionId);
@@ -354,7 +396,7 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
       let session: McpSession | undefined;
       let tools: McpToolDescriptor[];
       try {
-        session = await openSession(candidate, {});
+        session = await openSession(connection.applicationKey, candidate, {});
         tools = await session.listTools();
       } catch {
         throw new ConflictError("Google Workspace did not allow this account to list tools", { code: "connector_oauth_service_unavailable" });
@@ -482,6 +524,7 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
     async createConnection(companyId: string, input: ToolConnectionCreate): Promise<ToolConnection> {
       await requireCompany(companyId);
       const application = await requireApplication(companyId, input.applicationId);
+      if (input.config.elevenLabsAccountCheck !== undefined) throw new ValidationError("Account verification requires a provider check.");
       if (input.transport === "local_stdio" && !input.stdioTemplateKey) {
         throw new ValidationError("Request validation failed", { fields: [{ path: "stdioTemplateKey", message: "A local tool server needs a command template to start from" }] });
       }
@@ -509,6 +552,15 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
     async patchConnection(companyId: string, id: string, patch: ToolConnectionPatch): Promise<ToolConnection> {
       const current = await requireConnection(companyId, id);
       const transport = patch.transport ?? current.row.transport;
+      if (patch.config && !isDeepStrictEqual(patch.config.elevenLabsAccountCheck, current.row.config.elevenLabsAccountCheck)) {
+        throw new ValidationError("Account verification requires a provider check.");
+      }
+      if (matchesElevenLabs(current.applicationKey, current.row)) {
+        const candidate = { transport, authKind: patch.authKind ?? current.row.authKind, credentialPolicy: patch.credentialPolicy ?? current.row.credentialPolicy, config: patch.config ?? current.row.config };
+        if ((patch.applicationId && patch.applicationId !== current.row.applicationId) || !matchesElevenLabs(current.applicationKey, candidate)) {
+          throw new ValidationError("Use ElevenLabs account setup to change this connection.");
+        }
+      }
       if (current.row.config.customMcp === true && (patch.config !== undefined || patch.authKind !== undefined || patch.transport !== undefined || patch.applicationId !== undefined)) {
         throw new ValidationError("Use custom connection setup to change the reviewed endpoint or authentication");
       }
@@ -589,7 +641,7 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
      */
     async openCallSession(companyId: string, connectionId: string, credentials: Record<string, string>, caller: SlotCaller = NO_CALLER): Promise<McpSession> {
       const connection = await requireConnection(companyId, connectionId);
-      return openSession(connection.row, credentials, caller);
+      return openSession(connection.applicationKey, connection.row, credentials, caller);
     },
 
     /**
@@ -620,6 +672,9 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
      */
     async refreshCatalog(companyId: string, connectionId: string): Promise<ToolCatalogRefresh> {
       const connection = await requireConnection(companyId, connectionId);
+      if (matchesElevenLabs(connection.applicationKey, connection.row)) {
+        return db.transaction(tx => publishElevenLabsCatalog(companyId, connectionId, tx));
+      }
       const missing = await missingCredentialKeys(companyId, connection.row);
       if (missing.length > 0) {
         await setHealth(companyId, connectionId, "missing_secret", `Waiting on ${missing.join(", ")}`);
@@ -633,7 +688,7 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
       let tools: McpToolDescriptor[];
       let session: McpSession | null = null;
       try {
-        session = await openSession(connection.row, credentials.values);
+        session = await openSession(connection.applicationKey, connection.row, credentials.values);
         tools = await session.listTools();
         if (connection.row.config.customMcp === true) {
           const selected = connection.row.config.selectedOperations;
@@ -657,6 +712,10 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
      */
     async healthCheck(companyId: string, connectionId: string): Promise<ToolConnection> {
       const connection = await requireConnection(companyId, connectionId);
+      if (matchesElevenLabs(connection.applicationKey, connection.row)) {
+        await checkElevenLabs(companyId, connection);
+        return connectionView(await requireConnection(companyId, connectionId));
+      }
       const missing = await missingCredentialKeys(companyId, connection.row);
       if (missing.length > 0) {
         await setHealth(companyId, connectionId, "missing_secret", `Waiting on ${missing.join(", ")}`);
@@ -669,7 +728,7 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
       }
       let session: McpSession | null = null;
       try {
-        session = await openSession(connection.row, credentials.values);
+        session = await openSession(connection.applicationKey, connection.row, credentials.values);
         await session.listTools();
         await setHealth(companyId, connectionId, "healthy", null);
       } catch (error) {

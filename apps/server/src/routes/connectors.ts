@@ -110,7 +110,7 @@ const appsSyncRoute = createRoute({
   responses: { 202: { description: "The check has started, or one was already current", content: { "application/json": { schema: ConnectorAppSyncState } } }, 404: errorResponse("Organization not found") },
 });
 
-export function connectorRoutes(deps: { capabilities: CapabilityDeps; connectTasks: Pick<ConnectTasksService, "connected">; connectors: ConnectorsService; connectorConnect: ConnectorConnectService; accessRequests?: Pick<AccessRequestService, "beginConnector" | "noteConnectorConnected">; connectorDirect: ConnectorDirectService; connectorApps: ConnectorAppsService; currentUser: CurrentUserResolver }) {
+export function connectorRoutes(deps: { capabilities: CapabilityDeps; connectTasks: Pick<ConnectTasksService, "connected">; connectors: ConnectorsService; connectorConnect: ConnectorConnectService; accessRequests?: Pick<AccessRequestService, "beginConnector" | "noteConnectorConnected" | "noteDirectConnection">; connectorDirect: ConnectorDirectService; connectorApps: ConnectorAppsService; currentUser: CurrentUserResolver }) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(createRoute({
     method: "get", path: "/api/v1/companies/{companyId}/connectors/accounts", tags,
@@ -142,9 +142,16 @@ export function connectorRoutes(deps: { capabilities: CapabilityDeps; connectTas
     if ("provider" in body && body.accessRequest && deps.accessRequests) {
       return c.json(await deps.accessRequests.beginConnector(companyId, user.id, body.accessRequest, identity, body.provider), 200);
     }
-    const result = "provider" in body ? await deps.connectorConnect.connect(companyId, user.id, identity, body.provider, { another: body.another, alias: body.alias }) : await deps.connectorDirect.connect(companyId, identity, body);
+    if ("method" in body) {
+      await requireCapability(deps.capabilities, c, companyId, "connections:configure");
+      if (body.savedSecretKey) await requireCapability(deps.capabilities, c, companyId, "secrets:write");
+    }
+    const binding = body.accessRequest;
+    const access = deps.accessRequests;
+    const result = "provider" in body ? await deps.connectorConnect.connect(companyId, user.id, identity, body.provider, { another: body.another, alias: body.alias }) : await deps.connectorDirect.connect(companyId, identity, body,
+      binding && access ? (tx, connectionId, verified) => access.noteDirectConnection(tx, companyId, user.id, binding, identity, body.method, connectionId, verified) : undefined);
     // §4.3: a connect task closes when the server reads its tool as connected.
-    if (result.status === "connected") await deps.connectTasks.connected(companyId, identity, { kind: "user", id: user.id }, "organization");
+    if (result.status === "connected" && !binding) await deps.connectTasks.connected(companyId, identity, { kind: "user", id: user.id }, "organization");
     return c.json(result, 200);
   });
   app.openapi(statusRoute, async (c) => {

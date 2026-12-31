@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { mediaEnv, mediaPaths } from "../../src/runtime/media-env";
+import { mediaEnv, mediaPaths, managedNarrationNotice } from "../../src/runtime/media-env";
 
 /**
  * `flywheel media install` puts the media tools under `<instance>/media`. A run of an agent finds them on its
@@ -69,4 +69,19 @@ describe("the media tools in an agent's environment", () => {
     touch(paths.voiceModel);
     expect(mediaEnv(instance, undefined)).toEqual({ PATH: paths.bin });
   });
+});
+
+it("identifies an installed renderer that needs an update for managed narration", () => {
+  const tools = mkdtempSync(join(tmpdir(), "flywheel-old-renderer-"));
+  try {
+    const engine = join(tools, "video-engine");
+    mkdirSync(join(engine, "engine"), { recursive: true });
+    writeFileSync(join(tools, "COMMIT"), "old-install");
+    expect(managedNarrationNotice(engine)).toContain("old-install");
+    expect(managedNarrationNotice(engine)).toContain("flywheel media install");
+    writeFileSync(join(engine, "engine", "managed_narration.py"), "");
+    expect(managedNarrationNotice(engine)).toBe("");
+  } finally {
+    rmSync(tools, { recursive: true, force: true });
+  }
 });

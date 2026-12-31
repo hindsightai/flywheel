@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 
 /**
@@ -83,4 +83,17 @@ export function mediaEnv(instanceDir: string | undefined, basePath: string | und
   if (exists(paths.browsers)) env.PLAYWRIGHT_BROWSERS_PATH = paths.browsers;
   if (exists(join(paths.tools, "video-engine", "build.sh"))) env.VIDEO_ENGINE = join(paths.tools, "video-engine");
   return env;
+}
+
+/** Read the renderer selected for this local run, including a separately provisioned toolkit. */
+export function managedNarrationNotice(videoEngine: string | undefined): string {
+  if (!videoEngine || existsSync(join(videoEngine, "engine", "managed_narration.py"))) return "";
+  let version: string;
+  try {
+    version = readFileSync(join(videoEngine, "..", "COMMIT"), "utf8").trim().slice(0, 64);
+  } catch {
+    version = "unknown version";
+  }
+  return `
+The installed video engine at ${videoEngine} (${version}) needs an update before it can narrate through the ElevenLabs connector. If this work requires ElevenLabs narration, ask the operator to run \`flywheel media install\` on this worker before rendering.`;
 }

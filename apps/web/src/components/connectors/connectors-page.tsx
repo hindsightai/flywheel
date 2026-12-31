@@ -42,6 +42,9 @@ export function ConnectorsPage() {
   const requested = search?.get("section") ?? null;
   const section: Section = search?.get("pending") ? "browse" : SECTIONS.includes(requested as Section) ? (requested as Section) : "connections";
   // R47: a link from the access card carries the account text, and browse opens filtered to it.
+  const requestId = search?.get("requestId");
+  const expectedAttemptId = search?.get("attempt");
+  const requestIdentity = search?.get("identity");
   const query = search?.get("q") ?? "";
   // A connect task sent the person here to set an aggregator up. The accounts open its dialog and finish the connect.
   const pending = search?.get("pending") ?? null;
@@ -112,7 +115,7 @@ export function ConnectorsPage() {
           {/* Keyed on the query: this page stays mounted across a client navigation, and a new `q` must reach the box. */}
           {section === "browse" ? <>
             {canConfigure && <CustomMcpSetup companyId={company.id} />}
-            <ConnectorBrowse key={query} companyId={company.id} initialQuery={query} />
+            <ConnectorBrowse key={query + expectedAttemptId} companyId={company.id} initialQuery={query} accessRequest={requestId && expectedAttemptId && requestIdentity ? { requestId, expectedAttemptId, identity: requestIdentity } : undefined} />
             {canConfigure && (aggregators.error ? <ErrorState error={aggregators.error} onRetry={() => void aggregators.refetch()} /> : aggregators.data && <AggregatorAccounts companyId={company.id} accounts={aggregators.data} onSigningInChange={setSigningIn} pending={pending} />)}
             <RequestedConnections companyId={company.id} slug={company.slug} />
           </> : null}

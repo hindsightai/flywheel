@@ -1,8 +1,9 @@
 import mcp from "@hindsightai/shared/connectors/mcp.json" with { type: "json" };
 import catalogue from "@hindsightai/shared/connectors/catalogue.json" with { type: "json" };
 import { and, eq } from "drizzle-orm";
-import { toolConnections, type Database } from "@hindsightai/db";
+import { toolApplications, toolConnections, type Database, type Executor } from "@hindsightai/db";
 import { connectorIdentity, type ConnectorCategory, type ConnectorDefinition, type ConnectorPage, type ConnectorSource } from "@hindsightai/shared";
+import { matchesElevenLabs } from "./elevenlabs";
 import type { ConnectorAppsService } from "./connector-apps";
 
 /**
@@ -39,6 +40,20 @@ export interface ConnectorQuery {
   limit?: number | undefined;
 }
 
+/** An enabled account may be renamed. Only the registered ElevenLabs REST method represents that built-in service. */
+export async function enabledDirectAccounts(db: Executor, companyId: string) {
+  const rows = await db.select({ id: toolConnections.id, name: toolConnections.name, applicationKey: toolApplications.key,
+    transport: toolConnections.transport, authKind: toolConnections.authKind, credentialPolicy: toolConnections.credentialPolicy,
+    config: toolConnections.config }).from(toolConnections)
+    .innerJoin(toolApplications, eq(toolApplications.id, toolConnections.applicationId))
+    .where(and(eq(toolConnections.companyId, companyId), eq(toolConnections.enabled, true)));
+  return rows.map(row => {
+    const name = connectorIdentity(row.name);
+    const identity = matchesElevenLabs(row.applicationKey, row) ? "elevenlabs" : name === "elevenlabs" ? null : name;
+    return { id: row.id, identity };
+  });
+}
+
 export function createConnectorsService(deps: { db: Database; apps: Pick<ConnectorAppsService, "connectedToolkits"> }) {
   return {
     /**
@@ -60,11 +75,7 @@ export function createConnectorsService(deps: { db: Database; apps: Pick<Connect
        * here by toolkit. The two are unioned because a service can be reached either way, and an operator does
        * not care which of our tables knows.
        */
-      const connectedRows = await deps.db
-        .select({ name: toolConnections.name, applicationId: toolConnections.applicationId })
-        .from(toolConnections)
-        .where(and(eq(toolConnections.companyId, companyId), eq(toolConnections.enabled, true)));
-      const directly = new Set(connectedRows.map((row) => connectorIdentity(row.name)));
+      const directly = new Set((await enabledDirectAccounts(deps.db, companyId)).map(row => row.identity));
       const provider = query.source === "composio" || query.source === "arcade" ? query.source : undefined;
       const authorized = await deps.apps.connectedToolkits(companyId, userId, provider);
       const isConnected = (connector: ConnectorDefinition) => {

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Loader2, RefreshCw, Search } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { CONNECTOR_CATEGORIES, CONNECTOR_SOURCES, type AggregatorProvider, type ConnectorCategory, type ConnectorConnectResult, type ConnectorListItem, type ConnectorSource, type ConnectorRoute } from "@hindsightai/shared";
+import { CONNECTOR_CATEGORIES, CONNECTOR_SOURCES, type AccessConnectBinding, type AggregatorProvider, type ConnectorCategory, type ConnectorConnectResult, type ConnectorListItem, type ConnectorSource, type ConnectorRoute } from "@hindsightai/shared";
 import { Badge, Button, Input } from "@hindsightai/ui";
 import { DirectConnectDialog } from "@/components/connectors/direct-connect-dialog";
 import { SERVICE_GRID } from "@/components/connectors/service-cards";
@@ -26,7 +26,7 @@ import { TableSkeleton } from "@/components/page-skeleton";
  * box is the primary control and the filters carry counts, so an operator can see that "mail" has forty matches
  * across two sources before deciding which to narrow to.
  */
-export function ConnectorBrowse({ companyId, initialQuery = "" }: { companyId: string; initialQuery?: string }) {
+export function ConnectorBrowse({ companyId, initialQuery = "", accessRequest }: { companyId: string; initialQuery?: string; accessRequest?: (AccessConnectBinding & { identity: string }) | undefined }) {
   const t = useTranslations("connectors.browse");
   // R47: the search box opens on the account the agent asked for, when a link said which one. It is the initial
   // value and not a controlled one, because the next thing the operator types must win over the URL.
@@ -81,7 +81,7 @@ export function ConnectorBrowse({ companyId, initialQuery = "" }: { companyId: s
         <>
           <ul className={SERVICE_GRID}>
             {items.map((connector) => (
-              <ConnectorCard key={`${source ?? "all"}-${connector.identity}`} connector={connector} source={source} held={held} canConfigure={canConfigure && accounts.isSuccess} />
+              <ConnectorCard key={`${source ?? "all"}-${connector.identity}`} connector={connector} accessRequest={accessRequest?.identity === connector.identity ? accessRequest : undefined} source={source} held={held} canConfigure={canConfigure && accounts.isSuccess} />
             ))}
           </ul>
           {connectors.hasNextPage ? (
@@ -111,7 +111,7 @@ function FilterChip({ active, onClick, label, count }: { active: boolean; onClic
   );
 }
 
-function ConnectorCard({ connector, source, held, canConfigure }: { canConfigure: boolean; connector: ConnectorListItem; source: ConnectorSource | null; held: AggregatorProvider[] }) {
+function ConnectorCard({ connector, accessRequest, source, held, canConfigure }: { accessRequest?: AccessConnectBinding | undefined; canConfigure: boolean; connector: ConnectorListItem; source: ConnectorSource | null; held: AggregatorProvider[] }) {
   const t = useTranslations("connectors.browse");
   const tc = useTranslations("connectors.setup");
   const company = useCompany();
@@ -128,9 +128,10 @@ function ConnectorCard({ connector, source, held, canConfigure }: { canConfigure
     ? source
     : direct ? "direct" : source ? null : providers.find((provider) => held.includes(provider)) ?? providers[0] ?? null;
   const [directResult, setDirectResult] = useState<ConnectorConnectResult | null>(null);
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const status = useConnectorStatus(company.id, connector.identity, route, awaiting);
-  const result = route === "direct" ? directResult : connect.data;
+  const [dialogOpen, setDialogOpen] = useState(!!accessRequest);
+  const elevenLabs = route === "direct" && connector.identity === "elevenlabs";
+  const status = useConnectorStatus(company.id, connector.identity, route, awaiting, { read: elevenLabs && connector.connected });
+  const result = route === "direct" ? directResult ?? status.data : connect.data;
   const live = status.data?.status ?? result?.status;
 
   useEffect(() => {
@@ -142,7 +143,9 @@ function ConnectorCard({ connector, source, held, canConfigure }: { canConfigure
     }
   }, [awaiting, live, alias, status.data, cache, company.id]);
 
-  const connected = connector.connected || live === "connected";
+  const connected = elevenLabs && (status.data || directResult?.status === "configured_unverified")
+    ? (status.data?.status === "connected" && directResult?.status !== "configured_unverified")
+    : connector.connected || live === "connected";
 
   const openAuthorization = (url: string) => {
     setDirectResult(null);
@@ -176,7 +179,7 @@ function ConnectorCard({ connector, source, held, canConfigure }: { canConfigure
         <p className="text-[13px] font-medium text-foreground [overflow-wrap:anywhere]">{connector.name}</p>
         {/* Most of the catalogue has no description. An empty line is better than a filler one that says nothing. */}
         {connector.description ? <p className="line-clamp-2 text-[12px] leading-[17px] text-muted-foreground">{connector.description}</p> : null}
-        {result && !connected ? <p className="mt-1 text-[11px] text-foreground">{tc(`message.${result.messageCode}`, { ...result.messageParams, service: connector.name })}</p> : null}
+        {result && result.status !== "connected" ? <p className="mt-1 text-[11px] text-foreground">{tc(`message.${result.messageCode}`, { ...result.messageParams, service: connector.name })}</p> : null}
       </div>
       </div>
       <div className="flex min-h-[46px] items-center justify-between gap-2 border-t border-border/60 px-3 py-2">
@@ -184,14 +187,15 @@ function ConnectorCard({ connector, source, held, canConfigure }: { canConfigure
         {connected ? <Badge variant="success">{t("connected")}</Badge> : null}
         <span className="text-[11px] text-muted-foreground">{connector.sources.map((value) => t(`source.${value}`)).join(" · ")}</span>
       </div>
-      {canConfigure && route === "direct" && !connected ? (
+      {canConfigure && route === "direct" && (!connected || elevenLabs) ? (
         <>
           <Button variant="outline" size="sm" disabled={awaiting} onClick={() => setDialogOpen(true)}>
-            {awaiting ? tc("waiting") : tc("connect")}
+            {awaiting ? tc("waiting") : connected ? tc("reconnect") : tc("connect")}
           </Button>
           <DirectConnectDialog
             companyId={company.id}
             connector={connector}
+            accessRequest={accessRequest}
             open={dialogOpen}
             onOpenChange={setDialogOpen}
             onAuthorizationUrl={openAuthorization}

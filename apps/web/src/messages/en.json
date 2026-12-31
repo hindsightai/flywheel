@@ -1961,6 +1961,7 @@
       "assistants": "Assistants"
     },
     "setup": {
+      "reconnect": "Reconnect",
       "another": "Add another account",
       "connect": "Connect",
       "connecting": "Connecting…",
@@ -1973,6 +1974,10 @@
         "authorization_required": "Finish signing in to {service} in the tab that just opened.",
         "not_connected": "{service} is not connected yet.",
         "no_management_tool": "This account cannot authorize {service}. Check it again on this page first.",
+        "confirm_restricted": "This key lacks account-read permission. You can still use it to narrate with a known voice ID.",
+        "account_read_unavailable": "Key saved. Account checks are unavailable for this key. You can request narration with a known voice ID.",
+        "quota": "{service} reached a provider limit. Check the account limits and retry.",
+        "check_unavailable": "Couldn’t check the {service} account. Try again.",
         "key_rejected": "That account's credential was refused. Reconnect it above, then try {service} again.",
         "provider_error": "The account answered with something we could not use. Try {service} again shortly.",
         "unreachable": "Could not reach the account. Check this machine's connection, then try {service} again."
@@ -1992,6 +1997,9 @@
       }
     },
     "direct": {
+      "retryCheck": "Retry account check",
+      "useRestrictedKey": "Use restricted key",
+      "useSavedKey": "Use saved key (ELEVENLABS_API_KEY)",
       "google": {
         "description": "Sign in with the Google account you want to use for {service}.",
         "checking": "Checking your organization’s Google app…",

@@ -105,8 +105,9 @@ export const leadingVerb = (verbs: readonly string[]): RegExp => new RegExp(`^($
 const DESTRUCTIVE = leadingVerb(DELETE_VERBS);
 const WRITE = leadingVerb(WRITE_VERBS);
 
-export function classifyRisk(tool: { name: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } | undefined }): ToolRiskLevel {
+export function classifyRisk(tool: { name: string; billable?: boolean; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } | undefined }): ToolRiskLevel {
   if (tool.annotations?.destructiveHint === true) return "destructive";
+  if (tool.billable) return "write";
   if (tool.annotations?.readOnlyHint === true) return "read";
   if (DESTRUCTIVE.test(tool.name)) return "destructive";
   if (WRITE.test(tool.name)) return "write";

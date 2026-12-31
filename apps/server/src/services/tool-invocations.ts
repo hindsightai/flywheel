@@ -3,8 +3,8 @@ import type { AssignedRead } from "./settle-assigned-access-read";
 import type { TaskService, TaskHoldSeam } from "./tasks";
 import { claimDeliveryCall, recordDeliveryBlocker, resolveDeliveryExecutionTask, verifyDeliveryResult } from "./delivery-calls";
 import { and, eq } from "drizzle-orm";
-import { toolInvocations, toolConnections, newId, type Database, type Executor } from "@hindsightai/db";
-import type { AgentTool, PermissionSource, AgentToolResult, ToolAuditEvent, ToolInvocationDetail, ToolInvocationSummary, ToolEffect, ToolPermission, ToolPolicyDecision, ToolRiskLevel } from "@hindsightai/shared";
+import { agents, toolActionRequests, toolInvocations, toolConnections, namespacedId, newId, type Database, type Executor } from "@hindsightai/db";
+import type { AgentTool, PermissionSource, AgentToolResult, ToolAuditEvent, ToolInvocationDetail, ToolInvocationSummary, ToolEffect, ToolPermission, ToolPolicyDecision, ToolDecisionReason, ToolRiskLevel } from "@hindsightai/shared";
 import { explainHoldInstruction, toolEffect } from "@hindsightai/shared";
 import { canonicalArgumentsHash } from "../crypto/tool-hashes";
 import { authorizeMutation } from "../auth/run-authority";
@@ -19,6 +19,9 @@ import { scopeOfCall, type CallScope } from "../repos/function-of-task";
 import { type ToolCatalogEntryWithApplication, findEntryByNameWithApplication, findEntryWithApplication } from "../repos/tool-catalog-entries";
 import { findInvocation, insertInvocation, listInvocations, updateInvocation, type InvocationFilter, type NewToolInvocationRow, type ToolInvocationView } from "../repos/tool-invocations";
 import { applicationKeyOf, composioCallRisk, composioCallUnreadable, isComposioExecute, refusalOfCall, toolCallLabel, toolNamesAnAllowMustMatch } from "./connection-reach";
+import { ElevenLabsError, ElevenLabsTake, matchesElevenLabs } from "./elevenlabs";
+import type { AttachmentService } from "./attachments";
+import { grantedClaims } from "./trust";
 import { BrowserCapacityWait } from "./browser-capacity";
 import { providerOfConnection } from "./browsers";
 import { isDeepStrictEqual } from "node:util";
@@ -79,6 +82,7 @@ export interface ToolApprovalSeam {
 }
 
 export interface ToolInvocationsDeps {
+  attachments: Pick<AttachmentService, "saveNarrationTake" | "readNarrationTake" | "hasNarrationTake">;
   applyOutcome: StageMoves["applyOutcomeWithin"];
   tasks?: Pick<TaskService, "createWithin">;
   holds?: TaskHoldSeam;
@@ -98,6 +102,7 @@ export interface ToolInvocationsDeps {
 
 /** Everything steps 4–6 need, whether they run now or after the operator says yes. */
 interface ExecutionTarget {
+  approvedNarration?: boolean;
   companyId: string;
   agentId: string | null;
   runId: string | null;
@@ -114,6 +119,8 @@ interface ExecutionTarget {
 }
 
 export interface InvokeInput {
+  expectedConnectionId?: string | undefined;
+  clientRequestId?: string | undefined;
   deliveryWorkProductId?: string | undefined;
   companyId: string;
   agentId: string;
@@ -132,6 +139,9 @@ export interface InvokeInput {
 
 /** Long enough for a slow upstream, short enough that a hung connection does not hold a request open forever. */
 const CALL_TIMEOUT_MS = 30_000;
+const UNKNOWN_TAKE = "ElevenLabs may have charged for this request. Check the account before requesting another take.";
+const NARRATE = "elevenlabs__narrate";
+const takeReceipt = (id: string, connectionId: string) => ({ connectionId, downloadPath: `/api/v1/agents/me/tools/takes/${id}` });
 
 /** What an argument object looked like, without being it. The arguments themselves are never stored. */
 /** The slugs that an invocation row keeps: upper case, as the call path reads them, and at most 100 characters. */
@@ -261,6 +271,8 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
     await audit({ companyId: t.companyId, type: "call_started", outcome: "pending", ...actor, connectionId: t.connectionId, toolName: t.name, invocationId: t.invocationId, details: {} });
     let session: McpSession | null = null;
     let result: unknown;
+    let narrationDispatched = false;
+    let narrationObservation: ReturnType<typeof accessObservation> = null;
     let delivery = false;
     let claim: Awaited<ReturnType<typeof claimDeliveryCall>> = null;
     try {
@@ -281,7 +293,19 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
         const scope = await scopeOfCall(db, t.companyId, { agentId, taskId: t.taskId });
         const { verdict } = await assess({ companyId: t.companyId, agentId, arguments: args }, entry, scope, new Date(), { kind: "preview" });
         claim = await db.transaction(async tx => {
-          await authorizeMutation(tx, { kind: "agent", id: agentId, runId: t.runId ?? undefined },
+          // A person-approved invocation can outlive its run. Verify the stored approval and
+          // use the agent's current standing authority for the original task at dispatch.
+          if (t.approvedNarration) {
+            const [approval] = await tx.select({ hash: toolActionRequests.canonicalArgumentsHash })
+              .from(toolActionRequests).where(and(eq(toolActionRequests.companyId, t.companyId),
+                eq(toolActionRequests.invocationId, t.invocationId), eq(toolActionRequests.status, "approved")));
+            const [agent] = await tx.select().from(agents).where(and(eq(agents.companyId, t.companyId), eq(agents.id, agentId)));
+            if (!approval || approval.hash !== canonicalArgumentsHash(args) || !agent ||
+                !(await grantedClaims(tx, t.companyId, agent)).includes("tools:use")) {
+              throw new ForbiddenError("Permission for the approved narration changed.");
+            }
+          }
+          await authorizeMutation(tx, { kind: "agent", id: agentId, runId: t.approvedNarration ? undefined : t.runId ?? undefined },
             { companyId: t.companyId, taskIds: [t.taskId], standing: true });
           const [call] = await tx.select().from(toolInvocations).where(and(eq(toolInvocations.companyId, t.companyId),
             eq(toolInvocations.id, t.invocationId))).for("update");
@@ -337,9 +361,15 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
       }
       delivery = claim?.dispatch === true;
       if (claim?.dispatch && claim.browserDelivery && !session.deliverRevision) throw new ConflictError("The configured browser delivery adapter is unavailable.");
+      narrationDispatched = t.name === NARRATE;
       const call = claim?.dispatch && claim.browserDelivery ? session.deliverRevision!(claim.browserDelivery, false) :
         session.callTool(t.upstreamToolName, claim?.dispatch ? claim.outgoing : args);
       result = session.ownsDeadline?.(t.upstreamToolName) ? await call : await withDeadline(call, CALL_TIMEOUT_MS);
+      if (result instanceof ElevenLabsTake) {
+        await deps.attachments.saveNarrationTake(t.companyId, t.invocationId, result.data);
+        narrationObservation = { service: "elevenlabs", resourceId: String(args.voiceId), operation: "narrate", kind: "operation" };
+        result = takeReceipt(t.invocationId, t.connectionId);
+      }
     } catch (error) {
       if (error instanceof BrowserCapacityWait) {
         const latencyMs = Date.now() - startedAt.getTime();
@@ -350,10 +380,12 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
         return { status: "waiting", message: error.message, result, invocationId: t.invocationId, retryAt: null };
       }
       const timedOut = error instanceof DeadlineExceeded;
-      const errorCode = timedOut ? "timeout" : "upstream_error";
+      const unknownTake = narrationDispatched && (result instanceof ElevenLabsTake || timedOut ||
+        (error instanceof ElevenLabsError && error.kind === "unavailable"));
+      const errorCode = unknownTake ? "narration_outcome_unknown" : error instanceof ElevenLabsError ? "elevenlabs_" + error.kind : timedOut ? "timeout" : "upstream_error";
       // Sanitized, not raw: an upstream message can carry a URL with a token in it, and this one is about to be
       // stored, shown on a page, and handed to a model.
-      const reasonText = timedOut ? "The tool did not answer in time." : sanitizeFailure(error instanceof Error ? error.message : String(error));
+      const reasonText = unknownTake ? UNKNOWN_TAKE : timedOut ? "The tool did not answer in time." : sanitizeFailure(error instanceof Error ? error.message : String(error));
       const latencyMs = Date.now() - startedAt.getTime();
       await finish({ status: "failed", errorCode, latencyMs });
       // Failed research calls remain failed. A scoped upstream denial can still explain a real owner action.
@@ -389,7 +421,7 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
     }
     const readingEvidence = evidenceOf({ toolName: t.upstreamToolName, connectionName: t.connectionName, args, result });
     await finish({ status: "succeeded", resultBytes, latencyMs, readingEvidence });
-    const observation = accessObservation(result, t.riskLevel, t.applicationKey);
+    const observation = narrationObservation ?? accessObservation(result, t.riskLevel, t.applicationKey);
     await step("upstream_finished", { resultBytes, latencyMs, ...(observation && { accessObservation: observation }),
       ...(session?.oauthGeneration && { oauthGeneration: session.oauthGeneration }) });
     if (observation?.kind === "read" && t.agentId && t.runId && deps.settleAssignedRead) {
@@ -577,6 +609,7 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
           inputSchema: item.entry.inputSchema,
           riskLevel: item.entry.riskLevel,
           connectionName: item.connectionName,
+          connectionId: item.entry.connectionId,
         }));
     },
 
@@ -595,6 +628,9 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
      */
     async invoke(input: InvokeInput): Promise<AgentToolResult> {
       const now = new Date();
+      if (input.clientRequestId && (input.name !== NARRATE || input.deliveryWorkProductId)) {
+        throw new ConflictError("A take request ID belongs to a narration call.");
+      }
       if (input.deliveryWorkProductId) {
         const productId = input.deliveryWorkProductId;
         const taskId = await db.transaction(async tx => {
@@ -632,20 +668,52 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
         return { status: "denied", message: sentences.toolDenied(input.name), result: null, invocationId: row.id, retryAt: null };
       }
 
+      if (input.expectedConnectionId && input.expectedConnectionId !== found.row.connectionId) {
+        throw new ConflictError("The tool connection changed since discovery. Refresh the available tools.");
+      }
+
+      if (input.name === NARRATE && (input.clientRequestId || !input.runId)) {
+        const [connection] = await db.select().from(toolConnections).where(and(
+          eq(toolConnections.companyId, input.companyId), eq(toolConnections.id, found.row.connectionId)));
+        const native = connection && matchesElevenLabs(found.applicationKey, connection);
+        if (input.clientRequestId && !native) throw new ConflictError("A take request ID requires the built-in ElevenLabs connection.");
+        if (native && !input.runId) throw new ForbiddenError("Narration requires an agent run.");
+      }
+
       // A Composio execute call keeps the slugs it names, so the Tools page can list each slug that was called. The
       // agent writes the arguments, so only the first 20 slugs of letters, digits and underscores are kept.
       const slugs = found.applicationKey === "composio" && isComposioExecute(found.row.toolName)
         ? toolNamesAnAllowMustMatch(found.applicationKey, found.row.toolName, input.arguments).filter((slug) => STORED_SLUG.test(slug)).slice(0, MAX_STORED_SLUGS)
         : [];
-      const invocation = await insertInvocation(db, {
-        id: newId(),
+      const requestId = input.clientRequestId && namespacedId(
+        JSON.stringify([NARRATE, input.agentId, input.taskId ?? input.runId, input.clientRequestId]), input.companyId,
+      );
+      const pending: NewToolInvocationRow = {
+        id: requestId ?? newId(),
         ...base,
         ...(slugs.length > 0 ? { argumentsSummary: { ...argumentsSummary, slugs } } : {}),
         connectionId: found.row.connectionId,
         catalogEntryId: found.row.id,
         catalogVersionHash: found.row.versionHash,
         status: "pending",
-      });
+      };
+      const [invocation] = await db.insert(toolInvocations).values(pending).onConflictDoNothing({ target: toolInvocations.id }).returning();
+      if (!invocation) {
+        const prior = requestId && (await findInvocation(db, input.companyId, requestId))?.row;
+        if (!prior || prior.toolName !== NARRATE || prior.agentId !== input.agentId || prior.taskId !== input.taskId ||
+            prior.connectionId !== found.row.connectionId || prior.argumentsHash !== argumentsHash)
+          throw new ConflictError("The take request ID was already used for a different request.");
+        if (prior.status === "executing" && await deps.attachments.hasNarrationTake(input.companyId, prior.id)) {
+          await db.update(toolInvocations).set({ status: "succeeded", completedAt: now })
+            .where(and(eq(toolInvocations.id, prior.id), eq(toolInvocations.status, "executing")));
+          prior.status = "succeeded";
+        }
+        const status = prior.status === "succeeded" ? "ok" : prior.status === "pending" || prior.status === "executing" ? "waiting" : prior.status;
+        const message = prior.status === "executing" ? "Narration was dispatched. Its outcome may still be unknown; do not generate a second take."
+          : prior.errorCode === "narration_outcome_unknown" ? UNKNOWN_TAKE
+          : status === "ok" ? "" : `Existing narration request: ${prior.errorCode ?? status}.`;
+        return { status, message, result: status === "ok" ? takeReceipt(prior.id, found.row.connectionId) : null, invocationId: prior.id, retryAt: null };
+      }
       const scope = await scopeOfCall(db, input.companyId, { agentId: input.agentId, taskId: input.taskId });
       const { riskLevel, targets, refusal, rule, permissionHeld, verdict } = await assess(input, found, scope, now, NEW_ACT);
       const { decision, reason, policyIds, profileIds } = verdict;
@@ -799,12 +867,47 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
         view.row.agentId && applicationKey
           ? await refusalOfCall(db, companyId, view.row.agentId, { applicationKey, connectionId: view.row.connectionId, toolName: upstreamToolName, args })
           : null;
-      if (refusal) {
-        const reason = "connection_out_of_scope" as const;
+      let denial: { reason: ToolDecisionReason; message: string } | null = refusal
+        ? { reason: "connection_out_of_scope", message: sentences.connectionOutOfScope(view.row.toolName, refusal) } : null;
+      if (!denial && view.row.toolName === NARRATE) {
+        const { agentId, taskId } = view.row;
+        if (view.row.status !== "awaiting_approval") {
+          throw new ConflictError("This narration is no longer awaiting approval.");
+        }
+        if (!agentId || !entry?.connectionEnabled || entry.row.status !== "active" ||
+            entry.row.versionHash !== view.row.catalogVersionHash || entry.row.connectionId !== view.row.connectionId) {
+          denial = { reason: "tool_changed", message: "The approved narration tool is no longer available." };
+        } else {
+          const scope = await scopeOfCall(db, companyId, { agentId, taskId });
+          const { verdict } = await assess({ companyId, agentId, arguments: args }, entry, scope, new Date(), { kind: "preview" });
+          if (verdict.decision !== "allow" && !(verdict.decision === "require_approval" && verdict.reason === view.row.reason &&
+              isDeepStrictEqual(verdict.policyIds, view.row.policyIds))) {
+            denial = { reason: verdict.reason, message: "Permission for the approved narration changed." };
+          } else {
+            try {
+              await db.transaction(async tx => {
+                await authorizeMutation(tx, { kind: "agent", id: agentId }, { companyId, taskIds: [taskId], standing: true });
+                const [approval] = await tx.select({ hash: toolActionRequests.canonicalArgumentsHash }).from(toolActionRequests)
+                  .where(and(eq(toolActionRequests.companyId, companyId), eq(toolActionRequests.invocationId, invocationId), eq(toolActionRequests.status, "approved")));
+                const [agent] = await tx.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, agentId)));
+                if (!approval || approval.hash !== view.row.argumentsHash || approval.hash !== canonicalArgumentsHash(args) ||
+                    !agent || !(await grantedClaims(tx, companyId, agent)).includes("tools:use")) {
+                  throw new ForbiddenError("Permission for the approved narration changed.");
+                }
+              });
+            } catch (error) {
+              if (!(error instanceof ForbiddenError)) throw error;
+              denial = { reason: "connection_out_of_scope", message: error.message };
+            }
+          }
+        }
+      }
+      if (denial) {
+        const { reason, message } = denial;
         await updateInvocation(db, companyId, invocationId, { status: "denied", decision: "deny", reason, completedAt: new Date() });
         await insertCallEvent(db, { companyId, invocationId, seq: steps.length + 1, kind: "denied", data: { reason } });
         await audit({ companyId, type: "call_denied", outcome: "denied", actorKind: "agent", actorId: view.row.agentId, connectionId: view.row.connectionId, toolName: view.row.toolName, invocationId, reasonCode: reason, details: {} });
-        return { status: "denied", message: sentences.connectionOutOfScope(view.row.toolName, refusal), result: null, invocationId, retryAt: null };
+        return { status: "denied", message, result: null, invocationId, retryAt: null };
       }
       return execute(
         {
@@ -813,6 +916,7 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
           runId: view.row.runId,
           taskId: view.row.taskId,
           name: view.row.toolName,
+          approvedNarration: view.row.toolName === NARRATE,
           applicationKey: applicationKey ?? "",
           invocationId,
           connectionId: view.row.connectionId,
@@ -823,6 +927,15 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
         args,
         steps.length,
       );
+    },
+
+    async downloadTake(caller: { companyId: string; agentId: string; taskId: string | null; runId: string }, id: string) {
+      const call = (await findInvocation(db, caller.companyId, id))?.row;
+      if (!call || call.toolName !== NARRATE || call.agentId !== caller.agentId || call.taskId !== caller.taskId ||
+          (!call.taskId && call.runId !== caller.runId) || call.status !== "succeeded") {
+        throw new NotFoundError("Narration take unavailable");
+      }
+      return deps.attachments.readNarrationTake(caller.companyId, id);
     },
 
     // ---- What the operator reads back ----

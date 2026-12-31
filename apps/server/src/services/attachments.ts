@@ -2,7 +2,7 @@ import type { Logger } from "../log";
 import { inspectDeliverable, matchesRequiredMedia } from "./artifact-inspection";
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, rm, stat, writeFile } from "node:fs/promises";
+import { link, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -401,6 +401,35 @@ export function createAttachmentService(deps: AttachmentServiceDeps) {
       await tx.insert(assets).values({ id: eventId, companyId, provider: writeProvider, objectKey, originalFilename: filename,
         byteSize: bytes.length, sha256, contentType: "application/octet-stream", createdByKind: "agent", createdById: file.agentId });
       await tx.insert(taskAttachments).values({ id: eventId, companyId, taskId: sourceId, assetId: eventId });
+    },
+
+    // Private tool results have no public asset row. Only the invocation owner can fetch them.
+    async saveNarrationTake(companyId: string, invocationId: string, data: unknown) {
+      const directory = join(storageRoot(writeProvider), companyId, "narration");
+      await mkdir(directory, { recursive: true, mode: 0o700 });
+      const path = join(directory, invocationId);
+      const pending = path + "." + newId();
+      try {
+        await writeFile(pending, JSON.stringify(data), { mode: 0o600, flag: "wx" });
+        await link(pending, path).catch((err: NodeJS.ErrnoException) => {
+          if (err.code !== "EEXIST") throw err;
+        });
+      } finally {
+        await rm(pending, { force: true });
+      }
+    },
+    async hasNarrationTake(companyId: string, invocationId: string) {
+      return stat(join(storageRoot(writeProvider), companyId, "narration", invocationId))
+        .then(file => file.isFile()).catch((err: NodeJS.ErrnoException) => {
+          if (err.code === "ENOENT") return false;
+          throw err;
+        });
+    },
+    async readNarrationTake(companyId: string, invocationId: string) {
+      return readFile(join(storageRoot(writeProvider), companyId, "narration", invocationId)).catch((err: NodeJS.ErrnoException) => {
+        if (err.code === "ENOENT") throw new NotFoundError("Narration take unavailable");
+        throw err;
+      });
     },
 
     async companyOfPublicAsset(assetId: string): Promise<string> {

@@ -1,3 +1,6 @@
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { vi } from "vitest";
 import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { ConnectorConnectResult, ConnectorListItem, ToolConnection } from "@hindsightai/shared";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -116,6 +119,99 @@ describe("the catalogue", () => {
 });
 
 describe("connecting directly", () => {
+  it("reports ElevenLabs as connected only for its canonical direct account", async () => {
+    const apps = ctx.services.toolConnections;
+    const application = await apps.createApplication(companyId, { key: "elevenlabs", name: "ElevenLabs", description: "", type: "rest_api", status: "active" });
+    const other = await apps.createConnection(companyId, { applicationId: application.id, name: "ElevenLabs", description: "",
+      transport: "rest_api", authKind: "api_key", credentialPolicy: "shared", credentialKeys: [], stdioTemplateKey: null,
+      config: { url: "https://example.invalid", method: "api_key" } });
+    await apps.patchConnection(companyId, other.id, { enabled: true });
+    expect(await (await ctx.request("GET", `/api/v1/companies/${companyId}/connectors/elevenlabs/status?provider=direct`)).json())
+      .toMatchObject({ status: "not_connected", messageCode: "not_connected" });
+    expect(await card("elevenlabs")).toMatchObject({ connected: false });
+    expect(await ctx.services.waysToConnect.waysFor(companyId, "elevenlabs")).toMatchObject({ connected: false });
+    const canonical = await apps.createConnection(companyId, { applicationId: application.id, name: "Studio account", description: "",
+      transport: "rest_api", authKind: "api_key", credentialPolicy: "shared", credentialKeys: [], stdioTemplateKey: null,
+      config: { url: "https://api.elevenlabs.io/v1", method: "api_key" } });
+    await apps.patchConnection(companyId, canonical.id, { enabled: true });
+    const ways = await ctx.services.waysToConnect.waysFor(companyId, "elevenlabs");
+    expect(ways.ways[0]).toMatchObject({ kind: "connected", connectionId: canonical.id });
+  });
+
+  it("preserves a vault rebind that finishes while an account replacement is being checked", async () => {
+    const fetchCheck = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ user_id: "studio" }));
+    try {
+      const candidate = (apiKey: string) => connect("elevenlabs", { method: "api_key", values: { apiKey } });
+      expect(await (await candidate("working")).json()).toMatchObject({ status: "connected" });
+      const row = (await connections()).find(connection => connection.applicationKey === "elevenlabs")!;
+      const [prior] = await ctx.services.secrets.bindings(companyId, { targetId: row.id });
+      await ctx.services.secrets.put(companyId, "OTHER_VOICE_ACCOUNT", "different");
+      fetchCheck.mockImplementationOnce(async () => {
+        await ctx.services.secrets.unbind(companyId, { id: prior!.id });
+        await ctx.services.secrets.bind(companyId, { scope: "company", key: "OTHER_VOICE_ACCOUNT", targetType: "tool_connection", targetId: row.id,
+          configPath: "headers.xi-api-key", versionSelector: "latest", required: true, label: "Voice account" }, null);
+        return Response.json({ user_id: "studio" });
+      });
+      const late = await candidate("obsolete");
+      expect(late.status).toBe(409);
+      expect(await ctx.services.secrets.bindings(companyId, { targetId: row.id })).toMatchObject([{ key: "OTHER_VOICE_ACCOUNT" }]);
+      expect(await ctx.services.secrets.readValue(companyId, "CONNECTOR_ELEVENLABS_APIKEY")).toBe("working");
+    } finally { fetchCheck.mockRestore(); }
+  });
+
+  it("checks pasted and saved ElevenLabs credentials without replacing a working account on rejection", async () => {
+    const requests: string[] = [];
+    const server = createServer((req, res) => {
+      requests.push(req.method + " " + req.url);
+      const key = req.headers["xi-api-key"];
+      res.writeHead(key === "invalid" || key === "restricted" ? 401 : 200, { "content-type": "application/json" });
+      res.end(JSON.stringify(key === "invalid" ? { detail: { status: "invalid_api_key" } } :
+        key === "restricted" ? { detail: { status: "missing_permissions", message: "The API key you used is missing the permission user_read to execute this operation." } } :
+        { user_id: "fixture-account", subscription: { tier: "test" } }));
+    }).listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("fixture unavailable");
+    const fetchActual = globalThis.fetch;
+    const fetchFixture = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = new URL(String(input));
+      if (url.origin !== "https://api.elevenlabs.io") throw new Error("Unexpected outbound request");
+      return fetchActual(`http://127.0.0.1:${address.port}${url.pathname}`, init);
+    });
+    try {
+      await ctx.services.secrets.put(companyId, "ELEVENLABS_API_KEY", "valid");
+      const saved = { method: "api_key", savedSecretKey: "ELEVENLABS_API_KEY" };
+      for (const result of await Promise.all([connect("elevenlabs", saved), connect("elevenlabs", saved)])) {
+        expect(await result.json()).toMatchObject({ status: "connected" });
+      }
+      const [row] = (await connections()).filter(r => r.applicationKey === "elevenlabs");
+      const bindings = () => ctx.services.secrets.bindings(companyId, { targetId: row!.id });
+      expect(await bindings()).toMatchObject([{ key: "ELEVENLABS_API_KEY", configPath: "headers.xi-api-key" }]);
+      const status = async () => (await (await ctx.request("GET", `/api/v1/companies/${companyId}/connectors/elevenlabs/status?provider=direct`)).json());
+      expect(await status()).toMatchObject({ status: "connected" });
+      await ctx.services.secrets.put(companyId, "ELEVENLABS_API_KEY", "rotated");
+      expect(await status()).toMatchObject({ status: "configured_unverified", messageCode: "check_unavailable" });
+      const rejected = await connect("elevenlabs", { method: "api_key", values: { apiKey: "invalid" } });
+      expect(await rejected.json()).toMatchObject({ status: "not_connected", messageCode: "key_rejected" });
+      expect(await bindings()).toMatchObject([{ key: "ELEVENLABS_API_KEY" }]);
+      expect((await connect("elevenlabs", { ...saved, values: { apiKey: "different" } })).status).toBe(400);
+      const restriction = { method: "api_key", values: { apiKey: "restricted" } };
+      const provisional = await connect("elevenlabs", restriction);
+      expect(await provisional.json()).toMatchObject({ status: "confirmation_required", messageCode: "confirm_restricted" });
+      expect(await bindings()).toMatchObject([{ key: "ELEVENLABS_API_KEY" }]);
+      const restricted = await connect("elevenlabs", { ...restriction, confirmRestricted: true });
+      expect(await restricted.json()).toMatchObject({ status: "configured_unverified", messageCode: "account_read_unavailable" });
+      expect((await connections()).filter(r => r.applicationKey === "elevenlabs")).toMatchObject([{ id: row!.id, enabled: true, health: "degraded" }]);
+      expect(await bindings()).toMatchObject([{ key: "CONNECTOR_ELEVENLABS_APIKEY" }]);
+      expect(requests).toEqual(Array(5).fill("GET /v1/user"));
+      expect(ctx.fakeMcp.opened).toHaveLength(0);
+    } finally {
+      fetchFixture.mockRestore();
+      server.closeAllConnections();
+      await new Promise<void>(resolve => server.close(() => resolve()));
+    }
+  });
+
   it("with a key: the value lands in the vault with its prefix, reaches the server as a header, and never a listing", async () => {
     ctx.fakeMcp.serveAll([{ name: "list_issues" }, { name: "create_issue" }]);
     const res = await connect("github", { method: "api_key", values: { apiKey: "ghp_secret_value_1" } });

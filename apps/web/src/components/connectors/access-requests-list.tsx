@@ -210,6 +210,7 @@ export function AccessRequestControls({
   const expectedAttemptId = request.expectedAttemptId;
   const action = { id: request.id, ...(expectedAttemptId ? { expectedAttemptId } : {}) };
   const connectWay = useConnectWay(companyId, slug, returnTo ?? `/c/${slug}/connectors`, {
+    directAccessRequest: expectedAttemptId ? { requestId: request.id, expectedAttemptId } : undefined,
     accessRequest: request.target && expectedAttemptId ? { requestId: request.id, expectedAttemptId } : undefined,
     onAuthorization: () => void cache.invalidateQueries({ queryKey: ["company", companyId] }),
   });
@@ -282,7 +283,7 @@ function CatalogAccessControls({ companyId, slug, request }: { companyId: string
   const useSaved = useUseSavedLogin(companyId);
   const decline = useDeclineAccessRequest(companyId);
   const signIn = useSignInForAccessRequest(companyId);
-  const connectWay = useConnectWay(companyId, slug, `/c/${slug}/connectors`);
+  const connectWay = useConnectWay(companyId, slug, `/c/${slug}/connectors`, { directAccessRequest: request.expectedAttemptId ? { requestId: request.id, expectedAttemptId: request.expectedAttemptId } : undefined });
 
   const onConnect = (tool: ToolWays) => (way: ConnectWay) => {
     // The browser way: the organization's browser opens at the sign-in page, and the person signs in there.

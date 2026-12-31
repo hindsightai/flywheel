@@ -191,7 +191,7 @@ export function connectorIdentity(value: string): string {
  * new tool connection — the company already has one, the aggregator account itself. It is authorizing the Slack
  * toolkit inside that account, and the three answers below are the whole of what an aggregator can say about it.
  */
-export const CONNECTOR_SETUP_STATUSES = ["connected", "authorization_required", "not_connected"] as const;
+export const CONNECTOR_SETUP_STATUSES = ["connected", "authorization_required", "not_connected", "configured_unverified", "confirmation_required"] as const;
 export const ConnectorSetupStatus = z.enum(CONNECTOR_SETUP_STATUSES);
 export type ConnectorSetupStatus = z.infer<typeof ConnectorSetupStatus>;
 
@@ -212,6 +212,10 @@ export const CONNECTOR_CONNECT_MESSAGE_CODES = [
   "no_management_tool",
   /** The aggregator answered and refused our credential. */
   "key_rejected",
+  "confirm_restricted",
+  "account_read_unavailable",
+  "quota",
+  "check_unavailable",
   /** The aggregator answered with something we could not use, and it was not about the credential. */
   "provider_error",
   /** No answer at all: DNS, connection refused, or our own timeout. */
@@ -270,6 +274,10 @@ export const ConnectorConnectDirect = z
     method: z.string().min(1).max(64),
     /** Where the method has no fixed address: the operator's own server URL. */
     serverUrl: z.url().max(2048).optional(),
+    /** Confirm that the operator accepts a key whose account-read permission is restricted. */
+    confirmRestricted: z.literal(true).optional(),
+    savedSecretKey: z.literal("ELEVENLABS_API_KEY").optional(),
+    accessRequest: AccessConnectBinding.optional(),
     values: z.record(z.string().max(64), z.string().max(16384)).default({}),
   })
   .meta({ id: "ConnectorConnectDirect" });

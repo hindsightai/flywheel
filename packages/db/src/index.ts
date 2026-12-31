@@ -2,6 +2,7 @@ export * from "./schema";
 export * as schema from "./schema";
 export { createDatabase } from "./client";
 export type { Database, Executor, Tx } from "./client";
+export { v5 as namespacedId } from "uuid";
 export { newId } from "./ids";
 export { EXPECTED_TABLES } from "./tables";
 export { migrate, pendingMigrations, MIGRATIONS_DIR, type MigrateOptions } from "./migrate";

@@ -44,7 +44,7 @@ import { runPackageJob } from "../services/package-jobs";
 import type { AttachmentService } from "../services/attachments";
 import { packageOperation, packageRunDefinition, pinnedPackageRun } from "../services/package-run";
 import { findEnvironment, findLocalEnvironment } from "../repos/environments";
-import { mediaEnv } from "./media-env";
+import { managedNarrationNotice, mediaEnv } from "./media-env";
 import { readsSkillFiles, removeSkillFiles, writeSkillFiles } from "./skill-files";
 import { ensureAgentWorkDir, ensureCompanySharedDir, ensureFunctionDir, ensureHarnessHome, functionDir, runSkillsDir } from "./workdir";
 import { redactSecrets, redactValue, resolveRoleHarness, type RoleConnections } from "./role-harness";
@@ -361,13 +361,14 @@ export function createExecutor(deps: ExecutorDeps) {
       const backend = placement.backend;
       // A distributed worker has a private harness home. The scheduler host cannot attest its login.
       const credential = (deps.config.processRole ?? "all") === "all" ? credentialFor(harness, env) : null;
+      const narrationNotice = environment.driver === "local" ? managedNarrationNotice(env.VIDEO_ENGINE) : "";
       const executed = await launchAsCurrentOwner(db, runId, () => adapter.execute({
         runId,
         companyId: run.companyId,
         agent: { id: agent.id, slug: agent.slug, name: agent.name, harness: harness.kind },
         task: built.task ? { id: built.task.id, identifier: built.task.identifier, title: built.task.title } : null,
-        prompt: providerArtifact ? built.prompt + "\nProvider output artifact: " + providerArtifact : built.prompt,
-        ...(resumeBuilt && !providerArtifact ? { resumePrompt: resumeBuilt.prompt } : {}),
+        prompt: (providerArtifact ? built.prompt + "\nProvider output artifact: " + providerArtifact : built.prompt) + narrationNotice,
+        ...(resumeBuilt && !providerArtifact ? { resumePrompt: resumeBuilt.prompt + narrationNotice } : {}),
         systemPrompt: built.systemPrompt,
         config: learning ? { ...harness.config, codeAccess: false, subAgents: undefined, extraArgs: [],
           permissionMode: "dontAsk", sandbox: "read-only", networkAccess: false, bypassApprovalsAndSandbox: false } : harness.config,

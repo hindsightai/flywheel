@@ -22,7 +22,7 @@ Engines:
               whole narration, and the build facts say why (narration_fallback).
   The channel's narration.engine, or NARRATION_BACKEND=local or gemini, names one engine for every video. Other
   engines run only when script.py or NARRATION_BACKEND names them: NARRATION engine 'qwen' or 'kokoro' for a TTS
-  service at TTS_URL, NARRATION_BACKEND=elevenlabs (ELEVENLABS_API_KEY), and engine 'file' for a take rendered
+  service at TTS_URL, NARRATION_BACKEND=elevenlabs (Flywheel connector or standalone ELEVENLABS_API_KEY), and engine 'file' for a take rendered
   elsewhere. Word times for local, gemini and file takes come from a local recognizer matched back onto the text
   (engine/align.py).
 
@@ -33,8 +33,7 @@ Reads <project-dir>/script.py and writes, under <project-dir>/build/:
   timeline.json                          scenes, lines, words, word cues and captions, in seconds
   captions-<aspect>.srt                  the captions per aspect ratio, for uploads that take a subtitle file
 
-The ElevenLabs key is read from the ELEVENLABS_API_KEY environment variable, and only when an ElevenLabs take is not
-already cached. With --no-voice nothing is read aloud: line timing is estimated from the text (about 2.6 words a second)
+Flywheel runs use the connected narration tool. Standalone builds read ELEVENLABS_API_KEY on a cache miss. With --no-voice nothing is read aloud: line timing is estimated from the text (about 2.6 words a second)
 and narration.wav is silence. Use it for drafts, layout work and machines without a key.
 
 script.py defines NAME (the output file name), optional TITLE, and SCENES, a list of dicts:
@@ -77,6 +76,7 @@ import ad_breaks
 import channels
 import checkout
 import formats
+import managed_narration
 import phrases
 from formats import Pauses
 from schema import (AlignedWord, AlignResult, Caption, CaptionWord, Envelope, SchemaError, ShortCaption, Timeline,
@@ -1032,6 +1032,9 @@ def request_take(text: str, cache_dir: Path, tts: TtsSettings, external: Externa
         return request_tts_take(text, cache_dir, tts)
     if backend != 'elevenlabs':
         raise SystemExit(f'NARRATION_BACKEND must be elevenlabs, gemini or tts, not {BACKEND!r}')
+    if managed_narration.in_run():
+        meta, mp3 = managed_narration.take(cache_dir, text, VOICE_ID, MODEL, SETTINGS)
+        return read_take_meta(meta), mp3
     tag = hashlib.sha256(json.dumps([text, VOICE_ID, MODEL, SETTINGS]).encode()).hexdigest()[:16]
     meta, mp3 = cache_dir / f'{tag}.json', cache_dir / f'{tag}.mp3'
     if not (meta.exists() and mp3.exists()):
@@ -2062,6 +2065,8 @@ def main(argv: Sequence[str] | None = None) -> None:
             # a take from a file names no voice
             voice_name = (tts['voice'] if external is None else
                           'unknown' if external['engine'] == 'file' else external['voice'])
+            if engine_name == 'elevenlabs':
+                narrated_by, voice_name = f'elevenlabs {VOICE_ID} {MODEL}', VOICE_ID
         except GeminiHeld as err:
             if say_command() is None:
                 raise
