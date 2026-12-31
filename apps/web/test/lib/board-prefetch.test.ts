@@ -40,7 +40,7 @@ it("leaves paginated boards to the client and carries the same identity through 
     { path: /\/companies\/by-slug\/example$/, body: company() },
     { path: /\/teams$/, body: { items: [custom] } },
     { path: /\/business-functions$/, body: { items: [] } },
-    { path: /\/tasks\/board\?/, body: { items: [], nextCursor: "another-page" } },
+    { path: /\/task-board\?/, body: { items: [], nextCursor: "another-page" } },
   ]);
   const result = await prefetchBoard("example", "custom", identity);
   expect(result.seed).toBeUndefined();

@@ -76,7 +76,7 @@ it("pages visible board cards for a custom team from the reader's midnight", asy
   await createTask(ctx, companyId, { title: "Unrelated work" });
   const optional = await createTask(ctx, companyId, { teamId: team.id, title: "Optional setup" });
   await ctx.db.update(tasksTable).set({ setupOptional: true }).where(eq(tasksTable.id, optional.id));
-  const url = `${base()}/board?teamId=${team.id}&since=${since.toISOString()}&limit=2`;
+  const url = `/api/v1/companies/${companyId}/task-board?teamId=${team.id}&since=${since.toISOString()}&limit=2`;
   const response = await ctx.request("GET", url);
   expect(response.status).toBe(200);
   const first = await response.json();
