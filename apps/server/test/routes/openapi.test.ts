@@ -92,6 +92,7 @@ describe("OpenAPI document", () => {
       "/api/v1/agents/me/teams",
       "/api/v1/agents/me/testing",
       "/api/v1/agents/me/tools",
+      "/api/v1/agents/me/tools/takes/{invocationId}",
       "/api/v1/agents/me/tools/{name}/call",
       "/api/v1/agents/me/work-products",
       "/api/v1/agents/me/work-products/{id}",

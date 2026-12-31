@@ -1,12 +1,15 @@
+import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
 import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 import catalogue from "@hindsightai/shared/connectors/catalogue.json" with { type: "json" };
 import { and, eq, sql } from "drizzle-orm";
-import { toolConnections, type Database, type Tx } from "@hindsightai/db";
+import { companySecretBindings, companySecrets, toolConnections, type Executor, type Database, type Tx } from "@hindsightai/db";
 import { LOCAL_BROWSER_IDENTITY, LOCAL_BROWSER_METHOD, type ConnectorConnectDirect, type ConnectorConnectResult, type ConnectorDefinition, type ConnectorMethod, type ToolConnection } from "@hindsightai/shared";
 import { lockCompany, settingsOf } from "../repos/companies";
+import { deleteBinding, findBindingAtPath } from "../repos/company-secret-bindings";
+import { matchesElevenLabs, probeElevenLabs } from "./elevenlabs";
 import { providerOf } from "./browsers";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -35,7 +38,7 @@ import type { ToolProfilesService } from "./tool-profiles";
 export interface ConnectorDirectDeps {
   db: Database;
   log: Logger;
-  toolConnections: Pick<ToolConnectionsService, "listApplications" | "createApplication" | "listConnections" | "activateDirectOAuth" | "createConnection" | "patchConnection" | "refreshCatalog" | "healthCheck">;
+  toolConnections: Pick<ToolConnectionsService, "listApplications" | "createApplication" | "listConnections" | "activateDirectOAuth" | "publishElevenLabsCatalog" | "createConnection" | "patchConnection" | "refreshCatalog" | "healthCheck">;
   toolConnectionsWithin(tx: Tx): ConnectorDirectDeps["toolConnections"];
   secrets: Pick<SecretsService, "put" | "bind" | "bindings" | "remove" | "readValue">;
   toolProfiles: Pick<ToolProfilesService, "ensureDefault">;
@@ -43,6 +46,8 @@ export interface ConnectorDirectDeps {
   /** The SDK's `auth()`; a test hands in one that never dials out. */
   authFn?: typeof auth | undefined;
 }
+
+type DirectHandoff = (tx: Tx, connectionId: string, accountVerified: boolean) => Promise<boolean>;
 
 const GOOGLE_CLIENT = "FLYWHEEL_GOOGLE_WORKSPACE_OAUTH_CLIENT";
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
@@ -91,7 +96,9 @@ export function createConnectorDirectService(deps: ConnectorDirectDeps) {
   }
   async function connectionOf(companyId: string, definition: ConnectorDefinition, connections = deps.toolConnections): Promise<ToolConnection | null> {
     const registered = definition.methods.find(method => method.oauthClient);
-    return (await connections.listConnections(companyId)).find(row =>
+    const rows = await connections.listConnections(companyId);
+    if (definition.identity === "elevenlabs") return rows.find(row => matchesElevenLabs(row.applicationKey, row)) ?? null;
+    return rows.find(row =>
       row.applicationKey === applicationKeyOf(definition) && (!registered ||
         (row.transport === "mcp_http" && row.authKind === "oauth" && row.config.customMcp !== true &&
           row.config.url === registered.serverUrl && row.config.method === registered.key))) ?? null;
@@ -166,6 +173,86 @@ export function createConnectorDirectService(deps: ConnectorDirectDeps) {
     messageParams: { service: definition.name },
   });
 
+  const headerPath = "headers.xi-api-key";
+
+  async function secretVersion(executor: Executor, companyId: string, key: string, lock = false) {
+    const query = executor.select({ id: companySecrets.id, version: companySecrets.latestVersion }).from(companySecrets)
+      .where(and(eq(companySecrets.companyId, companyId), eq(companySecrets.key, key), eq(companySecrets.scope, "company")));
+    return (await (lock ? query.for("update") : query))[0];
+  }
+
+  async function connectElevenLabs(companyId: string, definition: ConnectorDefinition, method: ConnectorMethod, input: ConnectorConnectDirect, handoff?: DirectHandoff) {
+    const saved = input.savedSecretKey;
+    const pasted = input.values.apiKey?.trim();
+    if (saved ? Object.keys(input.values).length > 0 : !pasted || Object.keys(input.values).length !== 1)
+      throw new ValidationError("Choose a saved ElevenLabs key or paste one key");
+    const key = saved ?? vaultKeyFor(definition.identity, "apiKey");
+    const savedVersion = saved && await secretVersion(db, companyId, saved);
+    const candidate = saved ? await deps.secrets.readValue(companyId, saved, db, "inspect") : pasted;
+    if (!candidate) throw new NotFoundError("ElevenLabs key not found");
+    const previous = await connectionOf(companyId, definition);
+    async function snapshot(executor: Executor, connection: ToolConnection | null, lock = false) {
+      if (!connection) return null;
+      const bindings = companySecretBindings;
+      const query = executor.select().from(bindings).where(and(eq(bindings.companyId, companyId),
+        eq(bindings.targetType, "tool_connection"), eq(bindings.targetId, connection.id), eq(bindings.configPath, headerPath)));
+      const [binding] = await (lock ? query.for("update") : query);
+      const secret = binding && await secretVersion(executor, companyId, binding.key, lock);
+      return { connectionId: connection.id, binding, secret };
+    }
+    const before = await snapshot(db, previous);
+    const checked = await probeElevenLabs(candidate);
+    if (checked.status !== "connected" && checked.status !== "account_read_unavailable")
+      return result(definition, previous, "not_connected", null, checked.status);
+    if (checked.status === "account_read_unavailable" && !input.confirmRestricted)
+      return result(definition, previous, "confirmation_required", null, "confirm_restricted");
+    const status = checked.status === "connected" ? "connected" : "configured_unverified";
+    return db.transaction(async tx => {
+      await lockCompany(tx, companyId, "no key update");
+      const connections = deps.toolConnectionsWithin(tx);
+      const found = await connectionOf(companyId, definition, connections);
+      // Generic connection edits and vault changes do not take the organization lock.
+      // Lock the account, its header binding and the selected version before comparing the preflight snapshot.
+      const [locked] = found ? await tx.select().from(toolConnections)
+        .where(and(eq(toolConnections.companyId, companyId), eq(toolConnections.id, found.id))).for("update") : [];
+      if (found && (!locked || locked.applicationId !== found.applicationId || !matchesElevenLabs(found.applicationKey, locked)))
+        throw new ConflictError("The ElevenLabs connection changed. Try again.");
+      const existing = found && locked ? { ...found, enabled: locked.enabled, config: locked.config } : null;
+      const now = await snapshot(tx, existing, true);
+      const binding = now?.binding;
+      const current = await secretVersion(tx, companyId, key, true);
+      if (saved && (!savedVersion || !isDeepStrictEqual(savedVersion, current)))
+        throw new ConflictError("The saved key changed while it was being checked. Try again.");
+      if (!isDeepStrictEqual(before, now)) {
+        const recorded = existing?.config.elevenLabsAccountCheck as { status?: string; version?: number; secretId?: string } | undefined;
+        if (!existing?.enabled || !binding || binding.key !== key || binding.versionSelector !== "latest" ||
+          !recorded || recorded.status !== checked.status || recorded.version !== current?.version || recorded.secretId !== current?.id ||
+          await deps.secrets.readValue(companyId, key, tx, "inspect") !== candidate)
+          throw new ConflictError("The ElevenLabs connection changed while the key was being checked. Try again.");
+        const matched = await handoff?.(tx, existing.id, status === "connected");
+        return { ...result(definition, existing, status, null, checked.status), ...(matched && { accessHandoffMatched: true }) };
+      }
+      const row = existing ?? await ensureRow(companyId, definition, method, method.serverUrl!, "api_key", connections);
+      if (!saved) await deps.secrets.put(companyId, key, candidate, tx);
+      const stored = await secretVersion(tx, companyId, key);
+      if (!stored) throw new ConflictError("The checked key is no longer available");
+      if (!binding || binding.key !== key || binding.scope !== "company" || binding.versionSelector !== "latest") {
+        if (binding) await deleteBinding(tx, companyId, binding.id);
+        await deps.secrets.bind(companyId, { key, scope: "company", targetType: "tool_connection", targetId: row.id,
+          configPath: headerPath, versionSelector: "latest", required: true, label: "ElevenLabs API key" }, null, tx);
+      }
+      await connections.patchConnection(companyId, row.id, { enabled: true, status: "active", credentialKeys: [key] });
+      await connections.publishElevenLabsCatalog(companyId, row.id, tx);
+      await tx.update(toolConnections).set({
+        config: { ...row.config, elevenLabsAccountCheck: { status: checked.status, key, version: stored.version, secretId: stored.id } },
+        health: status === "connected" ? "healthy" : "degraded",
+        healthMessage: checked.message, healthCheckedAt: new Date() }).where(and(eq(toolConnections.id, row.id), eq(toolConnections.companyId, companyId)));
+      await deps.toolProfiles.ensureDefault(companyId, tx);
+      const matched = await handoff?.(tx, row.id, status === "connected");
+      return { ...result(definition, row, status, null, checked.status), ...(matched && { accessHandoffMatched: true }) };
+    });
+  }
+
   const redirectUri = oauthRedirectUri(deps.publicUrl);
   const googleMethods = ALL.flatMap(definition => definition.methods.filter(m => m.oauthClient === "google"));
   function scopeFor(method: ConnectorMethod) {
@@ -210,11 +297,14 @@ export function createConnectorDirectService(deps: ConnectorDirectDeps) {
       return { configured: true, redirectUri };
     },
     /** Connect by one of the definition's own methods. The answer says connected, or hands back the URL to sign in at. */
-    async connect(companyId: string, identity: string, input: ConnectorConnectDirect): Promise<ConnectorConnectResult> {
+    async connect(companyId: string, identity: string, input: ConnectorConnectDirect, handoff?: DirectHandoff): Promise<ConnectorConnectResult> {
       const definition = definitionOf(identity);
       const method = methodOf(definition, input.method);
       const serverUrl = method.serverUrl ?? input.serverUrl;
       if (!serverUrl) throw new ValidationError(`${definition.name} needs an address for this method`, { fields: [{ path: "serverUrl", message: method.serverUrlPlaceholder ?? "the server's URL" }] });
+      if (identity === "elevenlabs" && method.key === "api_key") return connectElevenLabs(companyId, definition, method, input, handoff);
+      if (input.accessRequest) throw new ValidationError("This direct method does not support an access request handoff");
+      if (input.savedSecretKey) throw new ValidationError("This method does not accept a saved key");
       for (const field of method.fields) {
         if (field.required && !(input.values[field.key] ?? "").trim()) throw new ValidationError(`${field.label} is required`, { fields: [{ path: `values.${field.key}`, message: "required" }] });
       }
@@ -349,6 +439,16 @@ export function createConnectorDirectService(deps: ConnectorDirectDeps) {
       const definition = definitionOf(identity);
       const connection = await connectionOf(companyId, definition);
       if (!connection || !connection.enabled) return result(definition, connection, "not_connected", null, "not_connected");
+      if (matchesElevenLabs(connection.applicationKey, connection)) {
+        const check = connection.config.elevenLabsAccountCheck as { status?: string; key?: string; version?: number; secretId?: string } | undefined;
+        const binding = await findBindingAtPath(db, companyId, "tool_connection", connection.id, headerPath);
+        const version = binding && await secretVersion(db, companyId, binding.key);
+        if (!check || !binding || check.key !== binding.key || binding.scope !== "company" || binding.versionSelector !== "latest" || check.secretId !== version?.id || check.version !== version?.version)
+          return result(definition, connection, "configured_unverified", null, "check_unavailable");
+        if (check.status === "account_read_unavailable" || check.status === "check_unavailable" || check.status === "quota")
+          return result(definition, connection, "configured_unverified", null, check.status);
+        if (check.status === "key_rejected") return result(definition, connection, "not_connected", null, "key_rejected");
+      }
       return result(definition, connection, connection.health === "healthy" ? "connected" : "not_connected", null, connection.health === "healthy" ? "connected" : "unreachable");
     },
 

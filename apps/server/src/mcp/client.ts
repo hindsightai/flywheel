@@ -12,6 +12,8 @@ export interface McpToolDescriptor {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  /** A locally declared charge on the bound account makes this a write. */
+  billable?: boolean;
   annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } | undefined;
 }
 

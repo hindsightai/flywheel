@@ -1,9 +1,10 @@
 import catalogue from "@hindsightai/shared/connectors/catalogue.json" with { type: "json" };
 import { and, eq } from "drizzle-orm";
 import { aggregatorAccounts, browserIdentities, connectorAppSnapshots, toolApplications, toolConnections, type Executor } from "@hindsightai/db";
-import { connectorIdentity, findKind, type ConnectAggregator, type ConnectorDefinition, type ConnectWay, type KindTools, type ToolWays } from "@hindsightai/shared";
+import { findKind, type ConnectAggregator, type ConnectorDefinition, type ConnectWay, type KindTools, type ToolWays } from "@hindsightai/shared";
 import { NotFoundError } from "../errors";
 import { loginInScope, signInToolsOfScope } from "../repos/browser-scope";
+import { enabledDirectAccounts } from "./connectors";
 import { loginAnswers, loginHolds } from "./saved-login-answers";
 
 const ALL = (catalogue as { connectors: ConnectorDefinition[] }).connectors;
@@ -30,7 +31,7 @@ interface Held {
  */
 async function heldBy(db: Executor, companyId: string, scope: string | null): Promise<Held> {
   const [direct, snapshots, logins, accounts, apart] = await Promise.all([
-    db.select({ id: toolConnections.id, name: toolConnections.name }).from(toolConnections).where(and(eq(toolConnections.companyId, companyId), eq(toolConnections.enabled, true))),
+    enabledDirectAccounts(db, companyId),
     // A snapshot is per person. Any person of the organization counts.
     db
       .select({ toolkit: connectorAppSnapshots.toolkit, connectionId: connectorAppSnapshots.connectionId, provider: toolApplications.key })
@@ -46,7 +47,7 @@ async function heldBy(db: Executor, companyId: string, scope: string | null): Pr
     signInToolsOfScope(db, companyId, scope),
   ]);
   return {
-    direct: new Map(direct.map((row) => [connectorIdentity(row.name), row.id])),
+    direct: new Map(direct.flatMap(row => row.identity ? [[row.identity, row.id] as const] : [])),
     toolkits: new Map(snapshots.map((row) => [toolkitKey(row.provider, row.toolkit), row.connectionId])),
     // A saved login on a connection that is off signs nobody in.
     logins: logins.filter((login) => loginInScope(login, scope) && loginHolds(login) && direct.some((connection) => connection.id === login.connectionId)),

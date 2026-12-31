@@ -51,7 +51,8 @@ export function useConnectConnector(companyId: string) {
       apiFetch(`/companies/${companyId}/connectors/${encodeURIComponent(identity)}/connect`, { method: "POST", body, schema: ConnectorConnectResult }),
     onSuccess: (result) => {
       // A newly authorized toolkit changes what the aggregator's connection offers, so its catalogue is stale.
-      if (result.status === "connected") {
+      if (result.status === "connected" || result.status === "configured_unverified") {
+        void client.invalidateQueries({ queryKey: ["company", companyId, "connector-status", result.identity] });
         void client.invalidateQueries({ queryKey: queryKeys.toolConnections(companyId) });
         void client.invalidateQueries({ queryKey: ["company", companyId, "connectors"] });
       }

@@ -40,6 +40,7 @@ const callRoute = createRoute({
   request: { params: z.object({ name: z.string().min(1).max(200) }), body: { required: true, content: { "application/json": { schema: AgentToolCall } } } },
   responses: {
     200: { description: "The result, or one sentence saying why there is none", content: { "application/json": { schema: AgentToolResult } } },
+    409: errorResponse("The connection changed or the take request ID conflicts with a previous request"),
     401: errorResponse("No agent key, or no run id header"),
     403: errorResponse("Missing claim"),
   },
@@ -69,6 +70,22 @@ export function agentToolRoutes(deps: AgentToolRouteDeps) {
     return c.json(await deps.connectionReach.listForAgent(p.companyId, p.agentId, c.req.valid("query").kind ?? null), 200);
   });
 
+  app.openapi(createRoute({
+    method: "get", path: "/api/v1/agents/me/tools/takes/{invocationId}", tags,
+    summary: "Fetch the completed audio and timing for this agent’s narration",
+    request: { params: z.object({ invocationId: z.uuid() }) },
+    responses: { 200: { description: "Timed audio", content: { "application/json": { schema: z.object({
+      audio_base64: z.string(), alignment: z.object({ characters: z.array(z.string()),
+        character_start_times_seconds: z.array(z.number()), character_end_times_seconds: z.array(z.number()) }),
+    }) } } }, 404: errorResponse("Take unavailable") },
+  }), async c => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    await deps.trust.requireClaims(p, ["tools:use"]);
+    const bytes = await deps.toolInvocations.downloadTake(p, c.req.valid("param").invocationId);
+    c.header("Cache-Control", "no-store");
+    return c.json(JSON.parse(bytes.toString("utf8")), 200);
+  });
+
   app.openapi(callRoute, async (c) => {
     // A run is required, and that is not ceremony: an invocation with nothing to audit it against is not an
     // invocation. `requireRun` answers 401 before any row is written.
@@ -81,6 +98,8 @@ export function agentToolRoutes(deps: AgentToolRouteDeps) {
       taskId: p.taskId,
       name: c.req.valid("param").name,
       arguments: c.req.valid("json").arguments,
+      clientRequestId: c.req.valid("json").clientRequestId,
+      expectedConnectionId: c.req.valid("json").expectedConnectionId,
       deliveryWorkProductId: c.req.valid("json").deliveryWorkProductId,
     });
     // Always 200: a refusal, a rate limit and an upstream failure are all things the model reads and acts on, not

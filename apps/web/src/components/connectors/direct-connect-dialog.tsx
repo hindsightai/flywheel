@@ -3,11 +3,13 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import type { ConnectorConnectResult, ConnectorListItem, ConnectorMethod } from "@hindsightai/shared";
+import type { AccessConnectBinding, ConnectorConnectResult, ConnectorListItem, ConnectorMethod } from "@hindsightai/shared";
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input } from "@hindsightai/ui";
 import { ApiClientError, fieldErrors } from "@/lib/api/client";
 import { useErrorToast } from "@/lib/api/errors";
 import { useConnectConnector } from "@/lib/api/connectors";
+import { useCan } from "@/lib/api/me";
+import { useSecrets } from "@/lib/api/secrets-vault";
 import { useToolWays } from "@/lib/api/connector-ways";
 import { GoogleWorkspaceSignIn, googleOAuthClientKey } from "./google-workspace-sign-in";
 import { WaysList } from "@/components/connectors/ways-list";
@@ -23,8 +25,9 @@ import { useConnectWay } from "@/components/connectors/use-connect-way";
  * click. Where the method has no fixed address, the operator supplies one. A service with one method skips
  * the picker.
  */
-export function DirectConnectDialog({ companyId, connector, open, onOpenChange, onAuthorizationUrl, onConnected }: { companyId: string; connector: ConnectorListItem; open: boolean; onOpenChange: (open: boolean) => void; onAuthorizationUrl: (url: string) => void; onConnected: (result: ConnectorConnectResult) => void }) {
+export function DirectConnectDialog({ companyId, connector, accessRequest, open, onOpenChange, onAuthorizationUrl, onConnected }: { companyId: string; connector: ConnectorListItem; accessRequest?: AccessConnectBinding | undefined; open: boolean; onOpenChange: (open: boolean) => void; onAuthorizationUrl: (url: string) => void; onConnected: (result: ConnectorConnectResult) => void }) {
   const t = useTranslations("connectors.direct");
+  const tMessage = useTranslations("connectors.setup.message");
   const client = useQueryClient();
   const toastError = useErrorToast();
   const connect = useConnectConnector(companyId);
@@ -39,13 +42,23 @@ export function DirectConnectDialog({ companyId, connector, open, onOpenChange, 
   const otherWays = ways.data ? { ...ways.data, ways: ways.data.ways.filter((way) => way.kind !== "direct") } : null;
   const company = useCompany();
   const other = useConnectWay(companyId, company.slug, `/c/${company.slug}/connectors?section=browse`, { onAuthorization: () => onOpenChange(false) });
+  const canBind = useCan(companyId, "secrets:write");
+  const elevenLabs = connector.identity === "elevenlabs" && method?.key === "api_key";
+  const vault = useSecrets(companyId, { enabled: open && elevenLabs && canBind });
+  const savedAvailable = elevenLabs && canBind && vault.data?.some(s => s.scope === "company" && s.key === "ELEVENLABS_API_KEY");
+  const [useSaved, setUseSaved] = useState(false);
+  const [restricted, setRestricted] = useState(false);
+  const failedCheck = elevenLabs && connect.data?.status === "not_connected" ? connect.data : null;
+  const saved = useSaved && savedAvailable;
   if (!method) return null;
   const google = method.oauthClient === "google";
   const needsAddress = !method.serverUrl;
-  const canSubmit = !connect.isPending && (!needsAddress || serverUrl.trim().length > 0) && method.fields.every((field) => !field.required || (values[field.key] ?? "").trim().length > 0);
+  const canSubmit = !connect.isPending && (!needsAddress || serverUrl.trim().length > 0) && (saved || method.fields.every((field) => !field.required || (values[field.key] ?? "").trim().length > 0));
 
   const close = (next: boolean) => {
     if (!next) {
+      setRestricted(false);
+      setUseSaved(false);
       setValues({});
       setServerUrl("");
       connect.reset();
@@ -56,7 +69,7 @@ export function DirectConnectDialog({ companyId, connector, open, onOpenChange, 
   const submit = () => {
     if (!canSubmit) return;
     connect.mutate(
-      { identity: connector.identity, method: method.key, ...(needsAddress ? { serverUrl: serverUrl.trim() } : {}), values },
+      { identity: connector.identity, method: method.key, ...(needsAddress ? { serverUrl: serverUrl.trim() } : {}), ...(accessRequest && elevenLabs ? { accessRequest } : {}), ...(restricted ? { confirmRestricted: true as const } : {}), ...(saved ? { savedSecretKey: "ELEVENLABS_API_KEY" as const, values: {} } : { values }) },
       {
         onSuccess: (result) => {
           if (result.status === "authorization_required" && result.authorizationUrl) {
@@ -64,6 +77,8 @@ export function DirectConnectDialog({ companyId, connector, open, onOpenChange, 
             close(false);
             return;
           }
+          if (result.status === "confirmation_required") { setRestricted(true); return; }
+          if (elevenLabs && result.status === "not_connected") { setRestricted(false); return; }
           onConnected(result);
           close(false);
         },
@@ -104,14 +119,17 @@ export function DirectConnectDialog({ companyId, connector, open, onOpenChange, 
           ) : (
             <p className="text-[12px] text-muted-foreground">{t("addressFixed", { url: method.serverUrl ?? "" })}</p>
           )}
-          {method.fields.map((field) => (
+          {savedAvailable && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!saved} onChange={event => { setRestricted(false); setUseSaved(event.target.checked); setValues({}); }} />{t("useSavedKey")}</label>}
+          {!saved && method.fields.map((field) => (
             <Field key={field.key} id={`direct-${field.key}`} label={field.label} error={serverErrors[`values.${field.key}`]} hint={field.help}>
-              <Input id={`direct-${field.key}`} {...fieldControlProps(`direct-${field.key}`, { error: serverErrors[`values.${field.key}`] })} type={field.secret || field.type === "password" ? "password" : field.type === "url" ? "url" : "text"} autoComplete="off" value={values[field.key] ?? ""} placeholder={field.placeholder} onChange={(event) => setValues({ ...values, [field.key]: event.target.value })} />
+              <Input id={`direct-${field.key}`} {...fieldControlProps(`direct-${field.key}`, { error: serverErrors[`values.${field.key}`] })} type={field.secret || field.type === "password" ? "password" : field.type === "url" ? "url" : "text"} autoComplete="off" value={values[field.key] ?? ""} placeholder={field.placeholder} onChange={(event) => { setRestricted(false); setValues({ ...values, [field.key]: event.target.value }); }} />
             </Field>
           ))}
+          {failedCheck && <p role="alert" className="text-sm">{tMessage(failedCheck.messageCode, { service: connector.name })}</p>}
+          {restricted && <p role="status" className="text-sm">{tMessage("confirm_restricted")}</p>}
           <div className="flex justify-end">
             <Button type="submit" disabled={!canSubmit}>
-              {connect.isPending ? t("connecting") : method.auth === "oauth" ? t("signIn") : t("connect")}
+              {connect.isPending ? t("connecting") : restricted ? t("useRestrictedKey") : failedCheck ? t("retryCheck") : method.auth === "oauth" ? t("signIn") : t("connect")}
             </Button>
           </div>
         </form>}

@@ -552,6 +552,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     const forTarget = (tool: ToolWays) => row.target ? {
       ...tool, connected: false,
       ways: tool.ways.flatMap((way): typeof tool.ways => {
+        if (way.kind === "direct" && tool.identity === "elevenlabs" && way.methodKey === "api_key") return [way];
         if (way.kind === "browser" || (way.kind === "aggregator" && way.provider === "composio")) return [way];
         if (way.kind === "connected" && way.through === "composio") return [{ kind: "aggregator", provider: "composio", held: true }];
         return [];
@@ -1084,6 +1085,29 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     noteSignedIn,
     noteConnectorConnected,
 
+    async noteDirectConnection(tx: Executor, companyId: string, userId: string, binding: AccessConnectBinding,
+      identity: string, method: string, connectionId: string, accountVerified: boolean) {
+      const row = await repo.lockAccessRequest(tx, companyId, binding.requestId);
+      if (!row) throw new NotFoundError("Access request not found");
+      if (row.handoff?.ready && row.handoff.connectionId === connectionId && row.handoff.attemptId === binding.expectedAttemptId &&
+          row.handoff.userId === userId && row.handoff.registeredService === identity && await visibleTo(tx, row, userId)) return true;
+      await actionContext(tx, row, binding.expectedAttemptId, userId);
+      const { ways } = await withWays(row, []);
+      const tools = ways ? ("tools" in ways ? ways.tools : [ways]) : [];
+      if (!tools.some(tool => tool.identity === identity && tool.ways.some(way => way.kind === "direct" && way.methodKey === method)))
+        throw new ValidationError("Use a direct connection offered for this request");
+      const by = { kind: "user" as const, id: userId };
+      if (row.target) {
+        await readyForVerification(tx, row, { id: newId(), attemptId: binding.expectedAttemptId, connectionId, userId,
+          ready: true, registeredService: identity }, by);
+      } else if (accountVerified) {
+        await decideRequest(companyId, row.id, { status: "connected", expectedAttemptId: binding.expectedAttemptId, connectionId }, by, tx);
+      } else {
+        return false;
+      }
+      return true;
+    },
+
     async noteCustomConnection(companyId: string, userId: string, binding: AccessConnectBinding, connectionId: string, executor?: Executor) {
       const handoff = async (tx: Executor) => {
         await lockCompany(tx, companyId);
@@ -1334,9 +1358,10 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     id: string,
     input: AccessRequestDecide,
     by: Actor,
+    executor: Executor = db,
   ): Promise<AccessRequest> {
     await requireCompany(companyId);
-    return db.transaction(async (tx) => {
+    return executor.transaction(async (tx) => {
       const row = await repo.lockAccessRequest(tx, companyId, id);
       if (!row)
         throw new NotFoundError("Access request not found", {

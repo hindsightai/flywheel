@@ -822,6 +822,31 @@ async function targetedAsk(options: Record<string, unknown> = {}, operation?: st
   return { company, agent, task, run, target, request, thread, accessPath, result, verify };
 }
 
+it("hands a direct account to this request's verifier without synthesizing speech or claiming voice access", async () => {
+  const { company, request, thread, result } = await targetedAsk({
+    account: "ElevenLabs", identity: "elevenlabs", origins: [],
+    target: { resourceId: "sample-voice", name: "Requested voice", operation: "narrate" },
+  });
+  const { currentAttemptId } = await thread();
+  const available = await (await view(company.id)).json();
+  expect(available.items[0].ways.ways).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "direct", methodKey: "api_key" })]));
+  const fetchAccount = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    expect(String(url)).toBe("https://api.elevenlabs.io/v1/user");
+    expect(init?.method ?? "GET").toBe("GET");
+    return Response.json({ user_id: "studio" });
+  });
+  try {
+    const path = `/api/v1/companies/${company.id}/connectors/elevenlabs/connect`;
+    const connect = (attempt: string) => ctx.request("POST", path, { method: "api_key", values: { apiKey: "dummy" },
+      accessRequest: { requestId: request.id, expectedAttemptId: attempt } });
+    const stale = await connect(newId());
+    expect(stale.status, await stale.clone().text()).toBe(409);
+    expect(await result()).toMatchObject({ status: "pending", handoff: null });
+    expect(await (await connect(currentAttemptId)).json()).toMatchObject({ status: "connected", accessHandoffMatched: true });
+    expect(await result()).toMatchObject({ status: "pending", lastCheck: null, handoff: { ready: true, attemptId: currentAttemptId, registeredService: "elevenlabs" } });
+  } finally { fetchAccount.mockRestore(); }
+});
+
 it("lets the owner withdraw the current check and refuses its late verification", async () => {
   const { company, request, agent, thread, result, target, verify } = await targetedAsk();
   const { currentAttemptId } = await thread();

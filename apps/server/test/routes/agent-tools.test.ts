@@ -13,11 +13,12 @@ const invocations = async (companyId: string) =>
 
 describe("an agent lists its tools", () => {
   it("sees what its profile reaches, with the schema the harness needs and no credential", async () => {
-    const { company, key } = await aGrantedCatalog(ctx, ["search_pages", "create_page"], { include: "search_pages" });
+    const { company, connection, key } = await aGrantedCatalog(ctx, ["search_pages", "create_page"], { include: "search_pages" });
     await ctx.services.secrets.put(company.id, "NOTION_TOKEN", "notion-secret-value");
     const res = await ctx.request("GET", "/api/v1/agents/me/tools", undefined, key);
     const body = (await res.json()) as { items: Array<{ name: string; inputSchema: unknown; riskLevel: string; connectionName: string }> };
     expect(body.items.map((t) => t.name)).toEqual(["notion__search_pages"]);
+    expect(body.items[0]).toMatchObject({ connectionId: connection.id });
     expect(body.items[0]!.inputSchema).toMatchObject({ type: "object" });
     expect(JSON.stringify(body)).not.toContain("notion-secret-value");
   });

@@ -19,7 +19,7 @@ import { useErrorToast } from "@/lib/api/errors";
  * `awaiting` is the tool whose sign-in page opened, until the caller reads it as connected. The caller polls
  * while it is set.
  */
-export function useConnectWay(companyId: string, slug: string, returnPath: string, options: { onSetUp?: (pending: PendingConnect) => void; accessRequest?: AccessConnectBinding | undefined; onAuthorization?: () => void } = {}) {
+export function useConnectWay(companyId: string, slug: string, returnPath: string, options: { onSetUp?: (pending: PendingConnect) => void; accessRequest?: AccessConnectBinding | undefined; directAccessRequest?: AccessConnectBinding | undefined; onAuthorization?: () => void } = {}) {
   const router = useRouter();
   const toastError = useErrorToast();
   const connect = useConnectConnector(companyId);
@@ -47,7 +47,14 @@ export function useConnectWay(companyId: string, slug: string, returnPath: strin
     } else if (way.kind === "aggregator") {
       createPending.mutate({ provider: way.provider, identity: tool.identity, returnPath, ...(options.accessRequest ? { accessRequest: options.accessRequest } : {}) }, { onSuccess: (pending) => (options.onSetUp ? options.onSetUp(pending) : router.push(`/c/${slug}/connectors?pending=${pending.id}`)) });
     } else if (way.kind === "direct") {
-      router.push(`/c/${slug}/connectors?section=browse&q=${encodeURIComponent(tool.name)}`);
+      const params = new URLSearchParams({ section: "browse", q: tool.name });
+      const binding = options.directAccessRequest ?? options.accessRequest;
+      if (binding && tool.identity === "elevenlabs" && way.methodKey === "api_key") {
+        params.set("identity", tool.identity);
+        params.set("requestId", binding.requestId);
+        params.set("attempt", binding.expectedAttemptId);
+      }
+      router.push(`/c/${slug}/connectors?${params}`);
     }
   };
   return { run, authorizationUrl, busy: connect.isPending || createPending.isPending, awaiting, awaitTool: setAwaiting, stopAwaiting: () => setAwaiting(null) };

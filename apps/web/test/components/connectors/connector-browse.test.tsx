@@ -150,6 +150,46 @@ describe("connecting directly", () => {
   const signIn = { key: "sign_in", label: "Sign in to Linear", auth: "oauth" as const, transport: "mcp_http" as const, riskTier: "S2" as const, serverUrl: "https://mcp.linear.app/mcp", fields: [] };
   const result = (status: "connected" | "authorization_required", authorizationUrl: string | null = null) => ({ identity: "linear", provider: "direct", toolkit: "Linear", status, authorizationUrl, accounts: [], messageCode: status, messageParams: { service: "Linear" } });
 
+  it("retries a failed account check in the same form using the entered key", async () => {
+    const service = direct([{ ...apiKey, label: "Paste an ElevenLabs key", fields: [{ ...apiKey.fields[0]!, label: "ElevenLabs key" }] }],
+      { identity: "elevenlabs", slug: "elevenlabs", name: "ElevenLabs" });
+    const path = api(`/companies/${ids.company}/connectors/elevenlabs/connect`);
+    const calls = mockFetch([...routes({ items: [service] }),
+      { method: "POST", path, body: { ...result("connected"), status: "not_connected", messageCode: "check_unavailable" } }]);
+    renderWithProviders(<ConnectorBrowse companyId={ids.company} />, { company: co });
+    await userEvent.click(await screen.findByRole("button", { name: "Connect" }));
+    await userEvent.type(await screen.findByLabelText("ElevenLabs key"), "fixture");
+    const dialog = within(screen.getByRole("dialog"));
+    await userEvent.click(dialog.getByRole("button", { name: "Connect" }));
+    await userEvent.click(await dialog.findByRole("button", { name: "Retry account check" }));
+    expect(calls.filter(c => c.method === "POST" && c.url.endsWith("/elevenlabs/connect")).map(c => c.body))
+      .toEqual(Array(2).fill({ method: "api_key", values: { apiKey: "fixture" } }));
+  });
+
+  it("lets an operator confirm a restricted saved key without pasting a value", async () => {
+    const service = direct([{ ...apiKey, transport: "rest_api", serverUrl: "https://api.elevenlabs.io/v1" }],
+      { identity: "elevenlabs", slug: "elevenlabs", name: "ElevenLabs" });
+    const now = new Date().toISOString();
+    const path = api(`/companies/${ids.company}/connectors/elevenlabs/connect`);
+    const calls = mockFetch([
+      ...routes({ items: [service], composio: false }),
+      { path: api(`/companies/${ids.company}/secrets`), body: { items: [{ key: "ELEVENLABS_API_KEY", name: "Earlier key",
+        description: "", scope: "company", provider: "local", latestVersion: 1, fingerprint: "12345678", bindingCount: 0,
+        lastRotatedAt: null, lastUsedAt: null, createdAt: now, updatedAt: now }] } },
+      { method: "POST", path, body: { ...result("connected"), status: "confirmation_required", messageCode: "confirm_restricted" } },
+    ]);
+    renderWithProviders(<ConnectorBrowse companyId={ids.company} />, { company: co });
+    await userEvent.click(await screen.findByRole("button", { name: "Connect" }));
+    await userEvent.click(await screen.findByRole("checkbox", { name: /Use saved key/ }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Connect" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Use restricted key" }));
+    const submitted = calls.filter(call => call.method === "POST" && call.url.endsWith("/elevenlabs/connect")).map(call => call.body);
+    expect(submitted).toEqual([
+      { method: "api_key", savedSecretKey: "ELEVENLABS_API_KEY", values: {} },
+      { method: "api_key", savedSecretKey: "ELEVENLABS_API_KEY", values: {}, confirmRestricted: true },
+    ]);
+  });
+
   const googleService = (identity: string, name: string) => direct([{ ...signIn, oauthClient: "google", serverUrl: "https://example.com/mcp" }], { identity, slug: identity, name });
   const registrationPath = api(`/companies/${ids.company}/connectors/oauth-clients/google`);
   const redirectUri = "https://organization.example.com/oauth/google/callback";

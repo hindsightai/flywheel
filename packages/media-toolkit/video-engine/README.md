@@ -454,7 +454,7 @@ Scenes are authored in pixels, so a scene written only for 1920x1080 will not fi
 | `NARRATION_TTS_VOICE` | Overrides `NARRATION`: Qwen speaker (default `Aiden`) or Kokoro voice (default `af_heart`) |
 | `NARRATION_TTS_INSTRUCT` | Overrides `NARRATION`: Qwen only, the narrator in plain English |
 | `NARRATION_TTS_SPEED` | Overrides `NARRATION`: Kokoro only, 0.5 to 2.0 (default 1.0) |
-| `ELEVENLABS_API_KEY` | ElevenLabs backend and the speech-to-text check. Read only from this variable, and only when an ElevenLabs take is not cached. Without it the STT check uses the local recognizer |
+| `ELEVENLABS_API_KEY` | Standalone ElevenLabs narration and the speech-to-text check. Managed narration uses the Flywheel run identity and its connected ElevenLabs narration tool. Without it the STT check uses the local recognizer |
 | `NARRATION_VOICE_ID` | ElevenLabs voice (default: built-in "Brian", `nPczCjzI2devNBz1zQrb`) |
 | `NARRATION_MODEL` | Default `eleven_v3` |
 | `NARRATION_STABILITY` | Default `1.0` |
@@ -469,6 +469,11 @@ Scenes are authored in pixels, so a scene written only for 1920x1080 will not fi
 
 Changing the engine, voice, speed, model or stability changes the cache hash, so takes are requested again. ElevenLabs free-tier
 audio has no commercial licence; use a paid plan for published videos.
+
+With `NARRATION_BACKEND=elevenlabs`, a Flywheel run needs access to the connected `elevenlabs__narrate` tool.
+The renderer records each request in `build/voice/*.request` before calling it. Keep this file when waiting for
+approval or recovering from an interrupted build. Rerun the same project to retrieve the original take. A completed
+build reuses its audio and character timings while the connection and narration settings match.
 
 ## Channel
 

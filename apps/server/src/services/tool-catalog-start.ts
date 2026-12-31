@@ -1,4 +1,6 @@
-import type { Database } from "@hindsightai/db";
+import { companySecretBindings, toolApplications, toolConnections, type Database } from "@hindsightai/db";
+import { and, eq, sql } from "drizzle-orm";
+import { matchesElevenLabs } from "./elevenlabs";
 import type { Logger } from "../log";
 import { listConnectionsWithPendingToolCalls } from "../repos/interactions";
 import { listConnectionsWithoutAnnotations } from "../repos/tool-catalog-entries";
@@ -37,7 +39,7 @@ export interface CatalogStartResult {
 export function createToolCatalogStart(deps: {
   db: Database;
   log: Logger;
-  toolConnections: Pick<ToolConnectionsService, "refreshCatalog">;
+  toolConnections: Pick<ToolConnectionsService, "refreshCatalog" | "healthCheck">;
   heldCalls: Pick<RuleService, "releaseCallsAtStartWithin" | "releaseCallsOfToolAfterStart">;
   isBrowserConnection: (row: { config: Record<string, unknown> }) => boolean;
 }) {
@@ -65,6 +67,22 @@ export function createToolCatalogStart(deps: {
     async run(opts: { capMs?: number } = {}): Promise<CatalogStartResult> {
       const deadline = Date.now() + (opts.capMs ?? CATALOG_START_CAP_MS);
       const result: CatalogStartResult = { refreshed: 0, failed: 0, released: 0 };
+
+      const legacyAccounts = await db.select({ row: toolConnections, applicationKey: toolApplications.key }).from(toolConnections)
+        .innerJoin(toolApplications, eq(toolApplications.id, toolConnections.applicationId))
+        .innerJoin(companySecretBindings, and(eq(companySecretBindings.companyId, toolConnections.companyId),
+          eq(companySecretBindings.targetType, "tool_connection"), eq(companySecretBindings.targetId, toolConnections.id),
+          eq(companySecretBindings.configPath, "headers.xi-api-key")))
+        .where(and(eq(toolApplications.key, "elevenlabs"), sql`${toolConnections.config}->'elevenLabsAccountCheck' IS NULL`));
+      for (const {row, applicationKey} of legacyAccounts) {
+        if (Date.now() > deadline) return result;
+        if (!matchesElevenLabs(applicationKey, row)) continue;
+        if (await refreshWithCap(row.companyId, row.id, row.name)) {
+          result.refreshed += 1;
+          try { await deps.toolConnections.healthCheck(row.companyId, row.id); }
+          catch { log.warn("ElevenLabs account check failed at startup", { companyId: row.companyId, connectionId: row.id }); }
+        } else result.failed += 1;
+      }
 
       for (const row of await listConnectionsWithoutAnnotations(db)) {
         if (Date.now() > deadline) {

@@ -140,7 +140,10 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: sudo apt-get update && sudo apt-get install -y bubblewrap util-linux ffmpeg poppler-utils python3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y bubblewrap util-linux ffmpeg poppler-utils
       - run: pnpm --filter @hindsightai/server exec vitest run --shard=${{ matrix.shard }}/4
 
   install:
