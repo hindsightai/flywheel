@@ -636,6 +636,14 @@ export const inventory = [
     tools: [],
   },
   {
+    owner: "harness discovery", grant: "operator • agents:configure in each affected organization", proof: "routes/harness-refresh-access",
+    routes: [
+      "POST /api/v1/instance/harnesses/check-installed",
+      "POST /api/v1/instance/harnesses/refresh",
+    ],
+    tools: [],
+  },
+  {
     owner: "instance and account route services", grant: "operator • instance session", proof: "auth/agent-surface",
     routes: [
       "DELETE /api/v1/companies/:id",
