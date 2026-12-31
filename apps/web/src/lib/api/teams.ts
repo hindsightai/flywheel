@@ -1,5 +1,6 @@
 "use client";
 
+import { initialBoardCards, type BoardSeed } from "@/lib/board-prefetch";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BusinessFunction, BusinessFunctionList, NorthStar, TaskBoardList, type TaskBoardItem, TaskList, type NorthStarSet, Team, TeamList, WaitingQueue, type BusinessFunctionPatch, type BusinessFunctionStatus, type FunctionTraits, type TaskListItem, type TeamPatch } from "@hindsightai/shared";
 import { apiFetch } from "./client";
@@ -125,10 +126,12 @@ export function useBusinessFunctions(companyId: string, options: { enabled?: boo
   });
 }
 
-export function useBoardTasks(companyId: string, teamId: string | undefined, since: string) {
+export function useBoardTasks(companyId: string, teamId: string | undefined, since: string, seed?: BoardSeed) {
   return useQuery({
     queryKey: [...queryKeys.functionTasks(companyId), teamId, "board", since],
     enabled: Boolean(teamId),
+    initialData: () => initialBoardCards(seed, companyId, teamId, since),
+    initialDataUpdatedAt: () => seed?.at,
     queryFn: async ({ signal }) => {
       const items: TaskBoardItem[] = [];
       const search = new URLSearchParams({ teamId: teamId!, since, limit: "200" });

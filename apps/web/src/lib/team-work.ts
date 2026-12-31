@@ -1,5 +1,6 @@
 "use client";
 
+import type { BoardSeed } from "./board-prefetch";
 import { useMemo } from "react";
 import type { BusinessFunction, DeliverableType, Solution, SolutionConnection, Task, TaskListItem, Team, WaitingGroup, WaitingQueue } from "@hindsightai/shared";
 import { isSkippedResolution, kindToolName } from "@hindsightai/shared";
@@ -186,13 +187,13 @@ export function splitByTeam(input: {
 }
 
 /** The board reads only cards for this team and the current local day. */
-export function useTeamBoard(companyId: string, teamSlug: string) {
+export function useTeamBoard(companyId: string, teamSlug: string, seed?: BoardSeed) {
   const teams = useTeams(companyId);
   const team = teams.data?.items.find(row => row.slug === teamSlug);
   const functions = useBusinessFunctions(companyId);
   const own = useMemo(() => functions.data?.items.filter(fn => fn.teamId === team?.id) ?? [], [functions.data, team]);
   const now = useNow({ updateInterval: 30_000 }).getTime();
-  const cards = useBoardTasks(companyId, team?.id, new Date(startOfToday(now)).toISOString());
+  const cards = useBoardTasks(companyId, team?.id, new Date(startOfToday(now)).toISOString(), seed);
   const queue = useWaiting(companyId);
   const waiting = useMemo(() => waitingOnPerson(queue.data, {
     kind: "team", teamId: team?.id ?? "", functionIds: new Set(own.map(fn => fn.id)),

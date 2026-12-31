@@ -11,6 +11,7 @@ import { useRoutineRuns, useRoutines } from "@/lib/api/routines";
 import { useLiveRuns } from "@/lib/api/runs";
 import { useMoveTask } from "@/lib/api/tasks";
 import { formatDate, formatDateTime, formatDay, formatTime } from "@/lib/format";
+import type { BoardSeed } from "@/lib/board-prefetch";
 import { useTeamBoard } from "@/lib/team-work";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useActorLabel } from "@/components/actor-chip";
@@ -59,10 +60,10 @@ const DRAG_TYPE = "application/x-flywheel-task";
  * A routine's task is a card like any other, marked with the routine's name. A routine firing that made no task
  * has no card, so it is one line under the heading. An empty column is often such a skip.
  */
-export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
+export function TaskBoardPage({ teamSlug, seed }: { teamSlug: string; seed?: BoardSeed | undefined }) {
   const company = useCompany();
   const t = useTranslations("taskBoard");
-  const { team, functions, items, waiting, now, isPending, error, refetch } = useTeamBoard(company.id, teamSlug);
+  const { team, functions, items, waiting, now, isPending, error, refetch } = useTeamBoard(company.id, teamSlug, seed);
   const live = useLiveRuns(company.id);
   const tasks = useTranslations("tasks");
   const [createOpen, setCreateOpen] = useState(false);
