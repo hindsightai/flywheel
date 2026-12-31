@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { statSync } from "node:fs";
 import { hostname } from "node:os";
 import { and, asc, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
-import { companySecrets, harnessObservations as observations, harnessRuntimes as runtimes, type Database } from "@hindsightai/db";
+import { agents, companies, companySecrets, harnessObservations as observations, harnessRuntimes as runtimes, type Database } from "@hindsightai/db";
 import { HarnessModel, type DetectedHarness, type DetectedHarnessKind, type DetectedHarnessList } from "@hindsightai/shared";
 import type { Config } from "../config";
 import type { AdapterRegistry } from "../adapters/registry";
@@ -56,7 +56,7 @@ async function bounded<T>(work: Promise<T>): Promise<T> {
 }
 
 export function createHarnessDiscovery(deps: {
-  db: Database; config: Pick<Config, "processRole" | "instanceDir">; registry: AdapterRegistry;
+  db: Database; config: Pick<Config, "processRole" | "instanceDir" | "version">; registry: AdapterRegistry;
   harnesses: Pick<HarnessService, "list">; secrets: Pick<SecretsService, "readValue">;
   warn: () => void; release?: typeof lookupHarnessRelease;
 }) {
@@ -86,6 +86,12 @@ export function createHarnessDiscovery(deps: {
         const pkg = registry.get(item.kind)?.releasePackage;
         if (pkg) revisions["release:" + item.kind] = hash(releaseEnvironment(pkg));
       }
+      const stored = previous ?? (await db.select().from(runtimes).where(eq(runtimes.id, runtimeId)))[0];
+      const installed = inventory.items.filter(item => item.path && item.version &&
+        (registry.get(item.kind)?.discoverModels || registry.get(item.kind)?.releasePackage));
+      const revision = hash(config.version, installed.map(item => [item.kind, item.path, item.version,
+        pathInstallations[item.kind]?.path, pathInstallations[item.kind]?.version]));
+      revisions.upgrade = stored?.revisions.upgrade ?? "";
       const values = { id: runtimeId, seenAt: clock(), inventory, revisions, pathInstallations };
       await db.insert(runtimes).values(values).onConflictDoUpdate({ target: runtimes.id, set: values });
       // Wake prior observations after an upgrade even when nobody has settings open.
@@ -94,6 +100,11 @@ export function createHarnessDiscovery(deps: {
         previous.pathInstallations[item.kind]?.version !== pathInstallations[item.kind]?.version ||
         previous.revisions["release:" + item.kind] !== revisions["release:" + item.kind] ||
         previous.revisions[item.kind] !== revisions[item.kind]));
+      if (revisions.upgrade !== revision) {
+        await queueInstalled(values);
+        revisions.upgrade = revision;
+        await db.update(runtimes).set({ revisions }).where(eq(runtimes.id, runtimeId));
+      }
       previous = values;
       if (changed.length) await db.update(observations).set({ nextCheck: clock(), lease: null })
         .where(and(eq(observations.runtimeId, runtimeId), inArray(observations.kind, changed.map(item => item.kind))));
@@ -157,8 +168,8 @@ export function createHarnessDiscovery(deps: {
     return existing;
   }
 
-  async function view(input: Request, forceKind?: DetectedHarnessKind): Promise<DetectedHarnessList> {
-    const workers = await active(input);
+  async function view(input: Request, forceKind?: DetectedHarnessKind, worker?: Runtime): Promise<DetectedHarnessList> {
+    const workers = worker ? [worker] : await active(input);
     if (input.runtimeId && !workers.length) throw new NotFoundError("Runtime is offline or unavailable");
     const companyId = input.companyId ?? null;
     const ctx = companyId ? await context(companyId, input.agentId) : null;
@@ -193,6 +204,7 @@ export function createHarnessDiscovery(deps: {
         if (adapter.discoverModels) item.modelCheck = { source: "builtin", checkedAt: null, succeededAt: null, checking: false };
         return item;
       }
+      if (worker && (!item.path || item.kind !== forceKind)) return item;
       if (!item.path && forceKind !== item.kind) return item;
       for (const op of ["models", "release"] as const) {
         if (!(op === "models" ? ctx && adapter.discoverModels : adapter.releasePackage)) continue;
@@ -227,11 +239,29 @@ export function createHarnessDiscovery(deps: {
       }
       return item;
     }))));
-    if (forceKind && !capable) throw new NotFoundError("This runtime has no installed harness with that check");
+    if (forceKind && !worker && !capable) throw new NotFoundError("This runtime has no installed harness with that check");
     const items = lists.flat();
     const recommended = workers.map(r => r.inventory.recommended).find(Boolean)
       ?? items.find(i => i.status === "ready" && registry.get(i.kind)?.discoverModels)?.kind ?? null;
     return { items, recommended };
+  }
+
+  async function queueInstalled(runtime: Runtime, only?: DetectedHarnessKind, authorizedCompanies?: string[]) {
+    const installed = runtime.inventory.items.filter(item => item.path && item.version && (!only || item.kind === only));
+    if (!installed.length) return;
+    const orgs = authorizedCompanies ?? (await db.select({ id: companies.id }).from(companies)).map(row => row.id);
+    const assignments = await db.select({ companyId: agents.companyId, agentId: agents.id,
+      kind: sql<string>`${agents.harness}->>'kind'` }).from(agents)
+      .where(inArray(sql`${agents.harness}->>'kind'`, installed.map(item => item.kind)));
+    for (const item of installed) {
+      const adapter = registry.get(item.kind);
+      if (adapter?.releasePackage) await view({}, item.kind, runtime);
+      if (!adapter?.discoverModels) continue;
+      for (const companyId of orgs) await view({ companyId }, item.kind, runtime);
+      for (const agent of assignments) {
+        if (agent.kind === item.kind && orgs.includes(agent.companyId)) await view(agent, item.kind, runtime);
+      }
+    }
   }
 
   async function inspect(row: Observation, runtime: Runtime) {
@@ -318,7 +348,12 @@ export function createHarnessDiscovery(deps: {
     return processing;
   }
 
-  return { list: view, tick, async refresh(input: Refresh) {
+  return { list: view, tick, async refreshInstalled(companyIds: string[], kind?: DetectedHarnessKind) {
+    const workers = role === "all" ? [await publish(true)] : await active({});
+    for (const worker of workers) await queueInstalled(worker, kind, companyIds);
+    if (role === "all") void tick().catch(deps.warn);
+    return workers.length;
+  }, async refresh(input: Refresh) {
     await view(input, input.kind);
     if (role === "all") void tick().catch(deps.warn);
   }, start() {

@@ -206,10 +206,10 @@ describe("AgentPage", () => {
     expect(screen.getByText("Update using the team installer.")).toBeVisible();
     expect(screen.getByText(/Showing model choices from/)).toBeVisible();
     expect(screen.queryByText(/Previously selected/)).toBeNull();
-    await userEvent.click(await screen.findByRole("button", { name: "Check now" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Retry" }));
     expect(calls.find(c => c.method === "POST")?.body).toEqual({ companyId: ids.company, agentId: ids.writer, kind: initial.kind, runtimeId: "worker-a" });
     expect(await screen.findByText("Installed version: 2.2.0")).toBeVisible();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Check now" })).toBeEnabled(), { timeout: 4000 });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Retry" })).toBeNull(), { timeout: 4000 });
     expect(screen.getByText(/Previously selected · no longer listed/)).toBeVisible();
     expect(screen.getByRole("textbox", { name: "Model ID" })).toHaveValue("my-old-model");
     expect(screen.getByRole("button", { name: "Save harness" })).toBeDisabled();
@@ -224,7 +224,7 @@ describe("AgentPage", () => {
 
   it("re-reads the runtime inventory after an offline worker refuses refresh", async () => {
     let offline = false;
-    const current = harness({ runtimeId: "gone", modelCheck: { source: "builtin", checkedAt: null, succeededAt: null, checking: false } });
+    const current = harness({ runtimeId: "gone", modelCheck: { error: "Check failed.", source: "builtin", checkedAt: null, succeededAt: null, checking: false } });
     mockFetch([
       ...routes(writer({ harness: { kind: current.kind, config: {} } })).filter(r => !(r.path instanceof RegExp)),
       { path: /instance\/harnesses/, body: () => harnessList(offline ? [] : [current]) },
@@ -235,12 +235,12 @@ describe("AgentPage", () => {
       } },
     ]);
     renderWithProviders(<AgentPage agentId={ids.writer} section="harness" />, { company: company() });
-    await userEvent.click(await screen.findByRole("button", { name: "Check now" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Retry" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Runtime is offline or unavailable", undefined));
     expect(await screen.findByText("No execution runtime is available.")).toBeVisible();
     offline = false;
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByRole("button", { name: "Check now" })).toBeVisible();
+    expect(await screen.findByRole("button", { name: "Retry" })).toBeVisible();
   });
 
   it("lets a viewer read a failed release check without offering refresh", async () => {
@@ -256,7 +256,7 @@ describe("AgentPage", () => {
     expect(await screen.findByText("Couldn’t check for updates. Registry offline.")).toBeVisible();
     expect(screen.getByText(/Last successful release check/)).toBeVisible();
     expect(screen.queryByText("Up to date")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Check now" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 
   it("renders the harness's fields from the registry's schema and saves them", async () => {

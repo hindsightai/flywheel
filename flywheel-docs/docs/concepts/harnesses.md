@@ -68,7 +68,11 @@ Approvals are always off. Under `workspace-write`, Codex writes to the task's di
 
 ## Checking for harness updates
 
-Open the agent’s **Harness** settings and select **Check now**. Flywheel checks the installed version and model choices on the runtime that runs the agent. The check uses metadata only. Operators with permission to configure agents can request a check. Flywheel also checks active configurations about once a day.
+Each worker checks installed harness releases and model choices when it starts a new Flywheel version or detects a harness version change. This includes upgrades made directly with the harness’s installer. Checks run in the background and use metadata only. Active configurations are also checked about once a day.
+
+For a supported local installation, run `flywheel harness update codex` or `flywheel harness update claude`. The CLI verifies the installer, applies the update, and requests a model refresh. Image deployments use their deployment-specific instructions.
+
+Run `flywheel harness status` for installed versions and installer-specific update instructions. Add `--company <uuid>` for that organization’s model discovery status. To request an immediate check, run `flywheel harness refresh`, optionally followed by `codex` or `claude`.
 
 For a recognized host install, **View update instructions** shows how to upgrade that CLI. For a Flywheel image with release metadata, it identifies the image to deploy. During a rolling deployment, each worker reports its installed version. Older images and custom installations can show an unknown update status.
 

@@ -17,6 +17,7 @@ import { registerStartCommand } from "./commands/start";
 import { registerRestartCommand, registerStopCommand } from "./commands/stop";
 import { registerTestDriveCommand } from "./commands/test-drive";
 import { registerUninstallCommand } from "./commands/uninstall";
+import { registerHarnessCommand } from "./commands/harness";
 import { registerUpdateCommand } from "./commands/update";
 
 
@@ -41,6 +42,7 @@ export function buildProgram(): Command {
   registerReviewHandoffCommand(program);
   registerAccessTokenCommand(program);
   registerTestDriveCommand(program);
+  registerHarnessCommand(program);
   registerUpdateCommand(program);
   registerRollbackCommand(program);
   registerUninstallCommand(program);

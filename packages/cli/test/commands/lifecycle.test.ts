@@ -347,6 +347,7 @@ function upgradeHarness(id: string, o: { service?: "running" | "stopped" | "none
       throw new TypeError("fetch failed");
     }
     if (url === `${api}/api/v1/instance`) return Response.json({ provides: {}, version: o.reportsVersion ?? shimVersion() });
+    if (url === `${api}/api/v1/instance/harnesses`) return Response.json({ items: [], recommended: null });
     if (url === `${api}/api/v1/instance/task-drain`) {
       events.push(method === "POST" ? "drain" : "end drain");
       return Response.json({});
@@ -440,6 +441,8 @@ test("update downloads and installs before the drain, drains before the stop, an
     `Backing up your data to ${listBackups(h.paths)[0]!.dir}`,
     "Starting 0.3.0",
     "Flywheel 0.3.0 is running. Your agents start work again now.",
+    "Workers check installed harnesses and model choices on upgrade.",
+    "No installed harness has been reported by an execution worker.",
   ]);
   assert.equal(readManifest(h.paths)?.previous, "0.2.1");
 });

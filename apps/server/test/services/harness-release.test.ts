@@ -67,7 +67,9 @@ describe("declared harness release discovery", () => {
     vi.stubGlobal("fetch", fetcher);
     expect((await lookupHarnessRelease(input)).state).toBe("unknown");
     expect(fetcher).not.toHaveBeenCalled();
-    const result = await lookupHarnessRelease({ ...input, env: { FLYWHEEL_HARNESS_RELEASE_CHANNEL_EXAMPLE_WORKER: "beta" } });
+    const onInstaller = vi.fn();
+    const result = await lookupHarnessRelease({ ...input, onInstaller, env: { FLYWHEEL_HARNESS_RELEASE_CHANNEL_EXAMPLE_WORKER: "beta" } });
+    expect(onInstaller).toHaveBeenCalledWith({ file: "npm", args: ["install", "--global", "--prefix", fixture.root, "@example/worker@1.3.0-beta.10"] });
     expect(result).toMatchObject({ state: "available", source: "npm (beta)", availableVersion: "1.3.0-beta.10" });
     expect(result.instructions).toContain("@example/worker@beta");
     expect(fetcher).toHaveBeenCalledWith("https://registry.npmjs.org/%40example%2Fworker/beta", expect.objectContaining({ redirect: "error" }));
@@ -109,9 +111,11 @@ describe("declared harness release discovery", () => {
       throw Error("unexpected lookup");
     });
     vi.stubGlobal("fetch", fetcher);
-    const result = await lookupHarnessRelease({ path: join(bin, "claude"), version: "2.1.100 (Claude Code)", packageName: "@anthropic-ai/claude-code", env: { HOME: home } });
+    const onInstaller = vi.fn();
+    const result = await lookupHarnessRelease({ onInstaller, path: join(bin, "claude"), version: "2.1.100 (Claude Code)", packageName: "@anthropic-ai/claude-code", env: { HOME: home } });
     expect(result).toMatchObject({ state: "available", availableVersion: "2.1.200", source: "Claude native installer (stable)" });
     expect(result.instructions).toContain(" update");
+    expect(onInstaller).toHaveBeenCalledWith({ file: join(bin, "claude"), args: ["update"] });
   });
 
   it("verifies the preferred Claude local wrapper and names its own npm prefix", async () => {

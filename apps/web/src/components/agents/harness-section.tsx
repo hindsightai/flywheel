@@ -77,7 +77,7 @@ export function HarnessSection({ agent }: { agent: Agent }) {
         </label>}
         {selected && (selected.releaseCheck || selected.modelCheck) && <>
           <ReleaseStatus harness={selected} />
-          <RefreshHarness harness={selected} companyId={agent.companyId} agentId={agent.id} />
+          {(selected.releaseCheck?.error || selected.modelCheck?.error) && <RefreshHarness harness={selected} companyId={agent.companyId} agentId={agent.id} />}
           <ModelSource harness={selected} />
         </>}
         {installations.length > 1 && assignment?.modelCheck && <p className="text-sm text-muted-foreground">{t("sharedChoices")}</p>}

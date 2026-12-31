@@ -1,6 +1,6 @@
 import { hostname } from "node:os";
 import { eq } from "drizzle-orm";
-import { harnessObservations, harnessRuntimes } from "@hindsightai/db";
+import { agents, harnessObservations, harnessRuntimes } from "@hindsightai/db";
 import type { DetectedHarness } from "@hindsightai/shared";
 import { createHarnessDiscovery } from "../../src/services/harness-discovery";
 import { createCompany, hireAgent } from "../support/fixtures";
@@ -12,7 +12,7 @@ beforeAll(async () => { ctx = await createTestContext(); });
 beforeEach(async () => { await ctx.reset(); companyId = (await createCompany(ctx)).id; });
 afterAll(() => ctx.close());
 
-function machine(role: "all" | "worker" | "api" = "all") {
+function machine(role: "all" | "worker" | "api" = "all", version = "1") {
   const item: DetectedHarness = { kind: "fake", label: "Custom CLI", adapter: true, binary: "example", path: "/bin/example",
     status: "ready", version: "1.0.0", account: null, apiKeyEnv: "HARNESS_TEST_KEY", defaultModel: "suggestion",
     install: null, models: [{ id: "suggestion", detail: "" }], fields: [] };
@@ -22,7 +22,7 @@ function machine(role: "all" | "worker" | "api" = "all") {
   const registry = { ...ctx.services.registry, get: () => adapter, pathInstallation };
   const release = vi.fn(async (_input: { path: string; version: string }) => ({ state: "available" as const, source: "test installer", availableVersion: "2.0.0" }));
   const inventory = vi.fn(async () => ({ items: [item], recommended: item.kind }));
-  const service = createHarnessDiscovery({ db: ctx.db, config: { processRole: role, instanceDir: undefined }, registry,
+  const service = createHarnessDiscovery({ db: ctx.db, config: { processRole: role, version, instanceDir: undefined }, registry,
     harnesses: { list: inventory }, secrets: ctx.services.secrets, release, warn: () => {} });
   return { ...service, inventory, item, discoverModels, adapter, release, pathInstallation };
 }
@@ -119,6 +119,7 @@ it("dispatches a check to the execution worker and reads mixed worker versions w
   const worker = machine("worker");
   await worker.tick();
   const api = machine("api");
+  worker.discoverModels.mockClear();
   const [live] = await ctx.db.select().from(harnessRuntimes).where(eq(harnessRuntimes.id, hostname()));
   await ctx.db.insert(harnessRuntimes).values({ ...live!, id: "second-worker",
     inventory: { ...live!.inventory, items: [{ ...worker.item, version: "2.0.0" }] } });
@@ -188,4 +189,29 @@ it("checks the PATH installation used by an explicit command separately from the
   await worker.tick();
   const checked = worker.release.mock.calls.map(([{ path, version }]) => [path, version]);
   expect(checked).toEqual(expect.arrayContaining([[alternate.path, alternate.version], [worker.item.path, worker.item.version]]));
+});
+
+it("checks company and assigned agent models on a new Flywheel version before anyone opens settings", async () => {
+  const agent = await hireAgent(ctx, companyId, { role: "general" });
+  await ctx.db.update(agents).set({ harness: { kind: "fake", config: {} } }).where(eq(agents.id, agent.id));
+  const first = machine("worker", "1");
+  await first.tick();
+  expect(first.discoverModels).toHaveBeenCalledTimes(2);
+  const restart = machine("worker", "1");
+  await restart.tick();
+  expect(restart.discoverModels).not.toHaveBeenCalled();
+  const upgraded = machine("worker", "2");
+  await upgraded.tick();
+  expect(upgraded.discoverModels).toHaveBeenCalledTimes(2);
+  expect(upgraded.release).toHaveBeenCalledTimes(1);
+});
+
+it("discovers a direct CLI upgrade with settings closed across a worker restart", async () => {
+  const first = machine("worker");
+  await first.tick();
+  const restarted = machine("worker");
+  restarted.item.version = "2.0.0";
+  await restarted.tick();
+  expect(restarted.release).toHaveBeenCalledTimes(1);
+  expect(restarted.discoverModels).toHaveBeenCalledTimes(1);
 });

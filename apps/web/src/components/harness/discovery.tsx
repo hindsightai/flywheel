@@ -23,7 +23,7 @@ export function ModelSource({ harness, multipleWorkers = false }: { harness: Det
   </div>;
 }
 
-export function RefreshHarness({ harness, companyId, agentId, retry = false }: { harness: DetectedHarness; companyId: string; agentId?: string; retry?: boolean }) {
+export function RefreshHarness({ harness, companyId, agentId }: { harness: DetectedHarness; companyId: string; agentId?: string }) {
   const t = useTranslations("agents.harness");
   const canRefresh = useCan(companyId, "agents:configure");
   const refresh = useRefreshHarness(companyId);
@@ -32,7 +32,7 @@ export function RefreshHarness({ harness, companyId, agentId, retry = false }: {
   const checking = refresh.isPending || harness.releaseCheck?.checking || harness.modelCheck?.checking;
   return <><Button type="button" variant="outline" size="sm" className="self-start" disabled={checking}
     onClick={() => refresh.mutate({ kind: harness.kind, ...(harness.runtimeId && { runtimeId: harness.runtimeId }), ...(agentId && { agentId }) })}>
-    {t(checking ? "checking" : retry ? "retry" : "checkNow")}
+    {t(checking ? "checking" : "retry")}
   </Button>
     {refresh.error && refresh.variables?.runtimeId === harness.runtimeId && refresh.variables?.kind === harness.kind &&
       <p role="alert" className="text-sm text-danger-text">{message(refresh.error)}</p>}

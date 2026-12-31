@@ -239,6 +239,16 @@ Checks this computer and this instance, and prints a fix for each problem. Exits
 
 Check IDs: `node`, `config`, `secrets`, `access`, `postgres`, `hindsight`, `harnesses`, `browser`, `media`, `media-tools`, `service`, `ports`. `media-tools` runs only when you give its name.
 
+### harness
+
+```sh
+flywheel harness status [--company <uuid>]
+flywheel harness update <codex|claude>
+flywheel harness refresh [codex|claude]
+```
+
+Use `status` to see each worker’s installed harness version and update instructions. Use `update` on a local installation to run its verified installer and refresh model choices. Use `refresh` to request an immediate check. Workers automatically check during a Flywheel upgrade and after a change to an installed harness.
+
 ### update
 
 ```

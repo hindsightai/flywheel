@@ -9,6 +9,7 @@ import { ensureBrowser } from "../browser-install";
 import { ensureCodexSandbox } from "../codex-sandbox";
 import { ensureMedia } from "../media-install";
 import { readConfig, writeConfig, type InstanceConfig } from "../config";
+import { reportHarnesses } from "./harness";
 import { withAccessToken } from "./access-token";
 import { realExec, type Exec } from "../exec";
 import { currentPaths, type InstancePaths } from "../home";
@@ -396,6 +397,7 @@ export async function runUpdate(options: UpdateOptions, given: UpdateDeps = {}):
     else await moveBrowser?.();
     pruneManagedCli(paths, 3);
     await pruneBackups(paths, 3, ctx.backup);
+    say("The worker will check installed harnesses and their model choices when the new version starts.");
     say(`Installed ${latest}. To run it, ${running ? "stop Flywheel and start it again" : "start Flywheel"}: ${pc.cyan("flywheel start")}.`);
     return { installed: latest, latest, current };
   }
@@ -413,6 +415,11 @@ export async function runUpdate(options: UpdateOptions, given: UpdateDeps = {}):
     afterHealthy: moveBrowser,
     command: "update",
   });
+  if (outcome === "running") {
+    say("Workers check installed harnesses and model choices on upgrade.");
+    await reportHarnesses(apiUrlOf(configForTo), ctx.fetch, say).catch(() =>
+      say("Harness status is unavailable. Run flywheel harness status once the workers are online."));
+  }
   return { installed: outcome === "running" ? latest : null, latest, current, ...(outcome === "restored" ? { restored: true, exitCode: 1 } : {}) };
 }
 
