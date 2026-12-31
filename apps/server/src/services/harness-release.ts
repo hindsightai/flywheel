@@ -6,7 +6,10 @@ import semver from "semver";
 import { z } from "zod";
 import { boundedResponse } from "../mcp/destination";
 
+export interface InstallerCommand { file: string; args: string[] }
+
 interface ReleaseInput {
+  onInstaller?: (command: InstallerCommand) => void;
   packageName: string;
   path: string;
   version: string;
@@ -108,7 +111,7 @@ async function claudeInstaller(input: ReleaseInput, installed: string, signal: A
       && (await smallText(launcher, 2048)).trim() !== `#!/bin/bash\nexec "${entry}" "$@"`)) return { state: "unknown", source: "Unverified local launcher" };
     const tag = npmChannel(input, installed);
     if (!tag) return { state: "unknown", source: "Local npm install" };
-    return npmRelease(input, installed, tag, signal, `npm install --prefix ${quoted(local)}`, `Local npm (${tag})`);
+    return npmRelease(input, installed, tag, signal, ["--prefix", local], `npm install --prefix ${quoted(local)}`, `Local npm (${tag})`);
   }
   if (input.path !== join(home, ".local/bin/claude")) return null;
   const versions = join(input.env.XDG_DATA_HOME ?? join(home, ".local/share"), "claude/versions");
@@ -140,6 +143,7 @@ async function claudeInstaller(input: ReleaseInput, installed: string, signal: A
   if (process.platform === "linux" && !("glibcVersionRuntime" in (process.report.getReport() as { header: object }).header)) platform += "-musl";
   if (!manifest.platforms[platform] || (settings.minimumVersion && semver.lt(latest, settings.minimumVersion))) return { state: "unknown", source };
   const meta = { source: `${source} (${channel})`, availableVersion: latest };
+  if (semver.gt(latest, installed)) input.onInstaller?.({ file: input.path, args: ["update"] });
   return semver.gt(latest, installed) ? { ...meta, state: "available", instructions: `${quoted(input.path)} update` }
     : { ...meta, state: "current" };
 }
@@ -151,9 +155,10 @@ function npmChannel(input: ReleaseInput, installed: string) {
   return tag && /^[a-z][a-z0-9-]{0,63}$/.test(tag) ? tag : null;
 }
 
-async function npmRelease(input: ReleaseInput, installed: string, tag: string, signal: AbortSignal, command: string, source: string): Promise<HarnessReleaseResult> {
+async function npmRelease(input: ReleaseInput, installed: string, tag: string, signal: AbortSignal, flags: string[], command: string, source: string): Promise<HarnessReleaseResult> {
   const latest = await upstream(input, tag, signal);
   if (!semver.gt(latest, installed)) return { state: "current", source, availableVersion: latest };
+  input.onInstaller?.({ file: "npm", args: ["install", ...flags, input.packageName + "@" + latest] });
   return { state: "available", source, availableVersion: latest, instructions: `${command} ${input.packageName}@${tag}` };
 }
 
@@ -182,7 +187,7 @@ async function windowsNpmRelease(input: ReleaseInput, installed: string, signal:
   const tag = npmChannel(input, installed);
   if (!tag) return { state: "unknown", source: "Global npm install" };
   const command = `npm install --global --prefix '${prefix.replaceAll("'", "''")}'`;
-  return npmRelease(input, installed, tag, signal, command, `npm (${tag}, PowerShell)`);
+  return npmRelease(input, installed, tag, signal, ["--global", "--prefix", prefix], command, `npm (${tag}, PowerShell)`);
 }
 
 async function imageReport(tag: string, token: string, signal: AbortSignal) {
@@ -264,7 +269,7 @@ export async function lookupHarnessRelease(input: ReleaseInput): Promise<Harness
     if (basename(binDir) !== "bin" || !await packageOwns(input, join(prefix, "lib/node_modules", input.packageName), installed)) return { state: "unknown", source };
     const tag = npmChannel(input, installed);
     if (!tag) return { state: "unknown", source: "Global npm install" };
-    return await npmRelease(input, installed, tag, signal, `npm install --global --prefix ${quoted(prefix)}`, `npm (${tag})`);
+    return await npmRelease(input, installed, tag, signal, ["--global", "--prefix", prefix], `npm install --global --prefix ${quoted(prefix)}`, `npm (${tag})`);
   } catch {
     throw new Error("Could not check harness release metadata");
   }

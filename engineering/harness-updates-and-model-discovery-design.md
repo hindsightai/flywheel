@@ -4,9 +4,9 @@ Proposed design · 30 December 2026
 
 ## Operator experience
 
-Show the installed CLI version and the latest compatible release on the installation’s channel in harness settings. When an upgrade is available, show a persistent **Update available** notice beside the harness, with **View update instructions**. Identify the runtime when the operator manages more than one. **Check now** refreshes the installed version, release information, and model choices. Checking never installs software or starts a paid agent turn.
+Show the installed CLI version and the latest compatible release on the installation’s channel in harness settings. When an upgrade is available, show a persistent **Update available** notice beside the harness, with **View update instructions**. Identify the runtime when the operator manages more than one. An automatic check after a Flywheel or harness upgrade refreshes the installed version, release information, and model choices. Checking never installs software or starts a paid agent turn.
 
-For example, an operator upgrades Codex on a worker, opens an agent’s harness settings, and selects **Check now**. The installed version changes as soon as the worker reports it. The model picker refreshes independently. If that probe times out, the new version still appears, alongside “Showing model choices from yesterday. Retry.” On the first check with no saved choices, label bundled choices “Built-in suggestions.”
+For example, an operator upgrades Codex on a worker, and the worker detects the new version. The installed version changes as soon as the worker reports it. The model picker refreshes independently. If that probe times out, the new version still appears, alongside “Showing model choices from yesterday. Retry.” On the first check with no saved choices, label bundled choices “Built-in suggestions.”
 
 | Situation | What the operator sees or can do |
 | --- | --- |

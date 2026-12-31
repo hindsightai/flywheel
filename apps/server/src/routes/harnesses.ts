@@ -1,5 +1,6 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { DetectedHarnessKind, ClaudeLoginCode, ClaudeLoginSession, ClaudeLoginStart, DetectedHarnessList } from "@hindsightai/shared";
+import { companies } from "@hindsightai/db";
 import type { AppEnv } from "../env";
 import { NotFoundError } from "../errors";
 import type { ClaudeLoginService } from "../services/claude-login";
@@ -73,6 +74,18 @@ export function harnessRoutes(deps: { discovery: HarnessDiscovery; claudeLogin: 
     if (input.companyId) await requireCapability(deps.capabilities, c, input.companyId, "company:read");
     else await requireInstanceAdmin(deps.capabilities, c);
     return c.json(await deps.discovery.list(input), 200);
+  });
+  app.openapi(createRoute({
+    method: "post", path: "/api/v1/instance/harnesses/check-installed", tags,
+    summary: "Queue release and model checks for installed worker harnesses",
+    request: { query: z.object({ kind: DetectedHarnessKind.optional() }) },
+    responses: { 202: { description: "Checks scheduled", content: { "application/json": { schema: z.object({ workers: z.number() }) } } },
+      403: errorResponse("Instance administrators only") },
+  }), async c => {
+    await requireInstanceAdmin(deps.capabilities, c);
+    const orgs = await deps.capabilities.db.select({ id: companies.id }).from(companies);
+    for (const org of orgs) await requireCapability(deps.capabilities, c, org.id, "agents:configure");
+    return c.json({ workers: await deps.discovery.refreshInstalled(orgs.map(org => org.id), c.req.valid("query").kind) }, 202);
   });
   app.openapi(refreshRoute, async (c) => {
     const input = c.req.valid("json");

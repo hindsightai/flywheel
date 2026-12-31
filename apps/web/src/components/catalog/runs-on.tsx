@@ -179,7 +179,7 @@ export function RunsOn({ companyId, value, onChange, className, roleModels = [] 
             <span className="text-sm text-muted-foreground">{line}</span>
           </div>
           <ModelSource harness={current} multipleWorkers={(harnesses.data?.items.filter(item => item.kind === kind && item.status !== "missing").length ?? 0) > 1} />
-          {current.modelCheck?.error && companyId && <RefreshHarness companyId={companyId} harness={current} retry />}
+          {current.modelCheck?.error && companyId && <RefreshHarness companyId={companyId} harness={current} />}
           <div role="radiogroup" aria-label={t("model")} className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
             {current.models.map((model) => {
               const picked = !editingCustom && value?.model === model.id;

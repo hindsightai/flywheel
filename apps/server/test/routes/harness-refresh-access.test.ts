@@ -61,3 +61,11 @@ it("queues an authorized check only on the selected runtime and reports offline 
     expect.arrayContaining([[worker, null, "release"], [worker, companyId, "models"]]),
   );
 });
+
+it("requires configuration access across organizations before queuing a fleet check", async () => {
+  await createCompany(ctx, { name: "Custom team", slug: "custom-test" });
+  vi.spyOn(ctx.slots.TENANCY, "role").mockImplementation(async (_user, org) => org.id === companyId ? "admin" : "viewer");
+  const response = await ctx.request("POST", "/api/v1/instance/harnesses/check-installed?kind=codex_local");
+  expect(response.status).toBe(403);
+  expect(await ctx.db.select().from(harnessObservations)).toHaveLength(0);
+});

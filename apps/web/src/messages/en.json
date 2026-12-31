@@ -2832,7 +2832,6 @@
       "unknown": "Release information unavailable.",
       "current": "Up to date",
       "waiting_for_image": "New upstream release. Waiting for a Flywheel image.",
-      "checkNow": "Check now",
       "retry": "Retry",
       "checking": "Checking…",
       "runtime": "Runtime to inspect",

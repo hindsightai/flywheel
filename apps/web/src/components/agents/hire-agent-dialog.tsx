@@ -30,7 +30,7 @@ function HireHarness({ companyId, kind, config, onKind, onConfig }: { companyId:
     </label>
     {selected && <>
       <ModelSource harness={selected} multipleWorkers={(harnesses.data?.items.filter(item => item.kind === kind && item.status !== "missing").length ?? 0) > 1} />
-      {selected.modelCheck?.error && <RefreshHarness harness={selected} companyId={companyId} retry />}
+      {selected.modelCheck?.error && <RefreshHarness harness={selected} companyId={companyId} />}
       <HarnessForm key={selected.kind} fields={selected.fields} modelHarness={selected} value={config} onChange={onConfig} disabled={false} />
     </>}
   </>;
