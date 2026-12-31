@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type DragEvent } from "react";
 import { Columns3, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { Actor, Routine, RoutineRun, TaskListItem, TaskStatus } from "@hindsightai/shared";
+import type { Actor, Routine, RoutineRun, TaskBoardItem, TaskStatus } from "@hindsightai/shared";
 import { Button, cn, RelativeTime, TaskStatusGlyph } from "@hindsightai/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
@@ -11,7 +11,7 @@ import { useRoutineRuns, useRoutines } from "@/lib/api/routines";
 import { useLiveRuns } from "@/lib/api/runs";
 import { useMoveTask } from "@/lib/api/tasks";
 import { formatDate, formatDateTime, formatDay, formatTime } from "@/lib/format";
-import { boardTasks, useTeamWork } from "@/lib/team-work";
+import { useTeamBoard } from "@/lib/team-work";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useActorLabel } from "@/components/actor-chip";
 import { useCompany } from "@/components/company-context";
@@ -62,7 +62,7 @@ const DRAG_TYPE = "application/x-flywheel-task";
 export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
   const company = useCompany();
   const t = useTranslations("taskBoard");
-  const { work, now, isPending, error, refetch } = useTeamWork(company.id, teamSlug);
+  const { team, functions, items, waiting, now, isPending, error, refetch } = useTeamBoard(company.id, teamSlug);
   const live = useLiveRuns(company.id);
   const tasks = useTranslations("tasks");
   const [createOpen, setCreateOpen] = useState(false);
@@ -71,8 +71,7 @@ export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
   const [filter, setFilter] = useState<BoardFilter>({ kind: "all" });
   const [view, setView] = useState<BoardView>("board");
 
-  const team = work.find((candidate) => candidate.team.slug === teamSlug);
-  const routineRuns = useTeamRoutineRuns(company.id, team?.functions ?? []);
+  const routineRuns = useTeamRoutineRuns(company.id, functions);
   const working = useMemo(() => new Set((live.data?.items ?? []).flatMap((item) => (item.task ? [item.task.id] : []))), [live.data]);
 
   if (isPending) {
@@ -102,20 +101,20 @@ export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
 
   return (
     <PageContainer>
-      <PageHeader title={t("title")} crumbs={[{ label: team.team.name }]} actions={
+      <PageHeader title={t("title")} crumbs={[{ label: team.name }]} actions={
         <Button onClick={() => setCreateOpen(true)}><Plus />{tasks("create")}</Button>
       } />
-      {createOpen && <NewTaskDialog open onOpenChange={setCreateOpen} companyId={company.id} defaults={{ teamId: team.team.id }} />}
+      {createOpen && <NewTaskDialog open onOpenChange={setCreateOpen} companyId={company.id} defaults={{ teamId: team.id }} />}
       <Board
         now={now}
         company={{ id: company.id, slug: company.slug }}
-        items={boardTasks(team.items, team.functions)}
-        waiting={team.waitingTaskIds}
-        verbs={team.waitingVerbs}
+        items={items}
+        waiting={waiting.taskIds}
+        verbs={waiting.verbs}
         working={working}
         routines={routineRuns.names}
         skips={routineRuns.skipsToday}
-        agentIds={team.team.agentIds}
+        agentIds={team.agentIds}
         filter={filter}
         onFilter={setFilter}
         view={view}
@@ -152,7 +151,7 @@ function Board({
 }: {
   now: number;
   company: { id: string; slug: string };
-  items: readonly TaskListItem[];
+  items: readonly TaskBoardItem[];
   /** What the person owes on each waiting task. */
   waiting: ReadonlySet<string>;
   verbs: ReadonlyMap<string, AskVerb>;
@@ -485,7 +484,7 @@ function DeliveryStatus({ card }: { card: BoardCard }) {
 }
 
 /** PRD 4.4: a scheduled card says its day in the reader's clock, the goal it serves, and when the goal waits for a yes. */
-function Planned({ item }: { item: TaskListItem }) {
+function Planned({ item }: { item: TaskBoardItem }) {
   const t = useTranslations("taskBoard");
   return (
     <span className="flex flex-col gap-0.5 text-[11.5px] leading-[1.4] text-muted-foreground">

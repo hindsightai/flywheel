@@ -28,6 +28,7 @@ describe("the queries each event refreshes", () => {
     has(keys, queryKeys.artifactsRoot(c));
     has(keys, queryKeys.workProductsRoot(c));
     has(keys, queryKeys.functionTasks(c));
+    has(keys, queryKeys.teamWorkCounts(c));
   });
 
   it("a run end that left nothing leaves the queue alone", () => {
@@ -46,6 +47,7 @@ describe("the queries each event refreshes", () => {
     const keys = queryKeysForEvent(events.taskCreated({ task: aTask({ businessFunctionId: ids.functionId }) }));
     has(keys, ["company", c, "tasks", "list"]);
     has(keys, queryKeys.functionTasks(c));
+    has(keys, queryKeys.teamWorkCounts(c));
     has(keys, queryKeys.businessFunction(c, ids.functionId));
     has(keys, queryKeys.activity(c));
   });
@@ -98,8 +100,7 @@ describe("the queries each event refreshes", () => {
     const reads = [
       queryKeys.workProductHistory(c, ids.functionId, ids.document2, "all"),
       queryKeys.workProducts(c, { teamId: ids.functionId, open: true, limit: 500 }),
-      queryKeys.workProducts(c, { open: true, limit: 500 }),
-      queryKeys.workProducts(c, { sentOut: true, limit: 500 }),
+      queryKeys.teamWorkCounts(c),
       queryKeys.workProduct(c, moved.workProduct.id),
     ];
     for (const read of reads) {

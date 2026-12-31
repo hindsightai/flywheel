@@ -4,11 +4,11 @@ import { useMemo } from "react";
 import type { BusinessFunction, DeliverableType, Solution, SolutionConnection, Task, TaskListItem, Team, WaitingGroup, WaitingQueue } from "@hindsightai/shared";
 import { isSkippedResolution, kindToolName } from "@hindsightai/shared";
 import { useNow } from "next-intl";
-import { futureDeliveryCheck, type AskVerb } from "@/components/teams/board-lanes";
+import { futureDeliveryCheck, startOfToday, type AskVerb } from "@/components/teams/board-lanes";
 import {useMailbox} from "@/lib/api/mailbox";
 import { useImprovements } from "@/lib/api/improvements";
 import { useSolution, useSolutionsByKey } from "@/lib/api/solutions";
-import { useBusinessFunctions, useFunctionTasks, useTeams, useWaiting } from "@/lib/api/teams";
+import { useBoardTasks, useBusinessFunctions, useFunctionTasks, useTeams, useWaiting } from "@/lib/api/teams";
 import { showsGallery } from "@/lib/traits";
 
 /** Every type the company's functions declare, by id. What tells a deliverable from a work product. */
@@ -183,6 +183,38 @@ export function splitByTeam(input: {
       showsGallery: own.some(showsGallery),
     };
   });
+}
+
+/** The board reads only cards for this team and the current local day. */
+export function useTeamBoard(companyId: string, teamSlug: string) {
+  const teams = useTeams(companyId);
+  const team = teams.data?.items.find(row => row.slug === teamSlug);
+  const functions = useBusinessFunctions(companyId);
+  const own = useMemo(() => functions.data?.items.filter(fn => fn.teamId === team?.id) ?? [], [functions.data, team]);
+  const now = useNow({ updateInterval: 30_000 }).getTime();
+  const cards = useBoardTasks(companyId, team?.id, new Date(startOfToday(now)).toISOString());
+  const queue = useWaiting(companyId);
+  const waiting = useMemo(() => waitingOnPerson(queue.data, {
+    kind: "team", teamId: team?.id ?? "", functionIds: new Set(own.map(fn => fn.id)),
+  }), [queue.data, team, own]);
+  const improvements = useImprovements(companyId);
+  const items = useMemo(() => {
+    const excluded = new Set(own.map(fn => fn.standingTaskId));
+    for (const item of improvements.data?.items ?? []) excluded.add(item.taskId);
+    return (cards.data ?? []).filter(card => !excluded.has(card.id));
+  }, [cards.data, own, improvements.data]);
+  return {
+    team, functions: own, items, waiting, now,
+    isPending: teams.isPending || functions.isPending || (!!team && cards.isPending),
+    error: teams.error ?? functions.error ?? cards.error,
+    refetch: () => {
+      void teams.refetch();
+      void functions.refetch();
+      if (team) void cards.refetch();
+      void queue.refetch();
+      void improvements.refetch();
+    },
+  };
 }
 
 /**

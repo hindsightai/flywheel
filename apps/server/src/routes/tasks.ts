@@ -8,6 +8,8 @@ import {
   RunList,
   Task,
   TaskBlockerList,
+  TaskBoardList,
+  TaskBoardQuery,
   TaskComment,
   TaskCommentCreate,
   TaskCommentPatch,
@@ -59,6 +61,19 @@ const listRoute = createRoute({
   request: { params: CompanyIdParam, query: TaskListQuery },
   responses: {
     200: { description: "Task page", content: { "application/json": { schema: TaskList } } },
+    400: errorResponse("Malformed filter or cursor"),
+    404: errorResponse("Organization not found"),
+  },
+});
+
+const boardRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/tasks/board",
+  tags,
+  summary: "Team board cards, including work finished since the reader's midnight",
+  request: { params: CompanyIdParam, query: TaskBoardQuery },
+  responses: {
+    200: { description: "Board cards", content: { "application/json": { schema: TaskBoardList } } },
     400: errorResponse("Malformed filter or cursor"),
     404: errorResponse("Organization not found"),
   },
@@ -253,6 +268,7 @@ const discardQueuedRoute = createRoute({ method: "delete", path: "/api/v1/compan
 
 export function taskRoutes(deps: TaskRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
+  app.openapi(boardRoute, async (c) => c.json(await deps.tasks.board(c.req.valid("param").companyId, c.req.valid("query")), 200));
   app.openapi(listRoute, async (c) => c.json(await deps.tasks.list(c.req.valid("param").companyId, c.req.valid("query")), 200));
   app.openapi(createTaskRoute, async (c) => {
     const { companyId } = c.req.valid("param");

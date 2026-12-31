@@ -8,7 +8,8 @@ import { Badge, cn } from "@hindsightai/ui";
 import { Link, usePathname } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { rememberLastTeam } from "@/lib/last-team";
-import { hasInternalResults, type TeamWork } from "@/lib/team-work";
+import { hasInternalResults } from "@/lib/team-work";
+import type { RailTeam } from "@/lib/rail-teams";
 import { useCompanyMaybe } from "@/components/company-context";
 import { agentsHref, catalogHref, functionHref, teamHref, TEAM_ITEMS, type TeamNavCount } from "@/components/nav-items";
 import { navRowClass, wideOnly, type RailLayout } from "@/components/shell/nav-row";
@@ -39,13 +40,11 @@ export function TeamRail({
   loading,
   working,
   locationHref,
-  workCounts,
-  publishedCounts,
 }: {
   slug: string;
-  work: readonly TeamWork[];
+  work: readonly RailTeam[];
   /** The team the rail shows. The sidebar picks it from the path, the last team, or the first team. */
-  shown: TeamWork | null;
+  shown: RailTeam | null;
   /** The team the path is inside, which the rail remembers. Null on a page outside a team. */
   current: string | null;
   layout: RailLayout;
@@ -55,10 +54,6 @@ export function TeamRail({
   locationHref: string | null;
   /** True while the teams load. The block draws nothing, so Add a team does not flash for an organization with teams. */
   loading: boolean;
-  /** The open work products of each team, by team id. A team left out counts none. */
-  workCounts?: ReadonlyMap<string, number> | undefined;
-  /** The work products of PRODUCES types each team sent out, by team id. A team left out counts none. */
-  publishedCounts?: ReadonlyMap<string, number> | undefined;
 }) {
   const t = useTranslations("nav");
   const pathname = usePathname();
@@ -91,8 +86,6 @@ export function TeamRail({
         pathname={pathname}
         locationHref={locationHref}
         layout={layout}
-        workCount={workCounts?.get(shown.team.id) ?? 0}
-        publishedCount={publishedCounts?.get(shown.team.id) ?? 0}
       />
       {icon ? null : <TeamAgents slug={slug} work={shown} pathname={pathname} working={working} layout={layout} />}
       <RailSeparator />
@@ -117,20 +110,16 @@ function TeamRows({
   pathname,
   locationHref,
   layout,
-  workCount,
-  publishedCount,
 }: {
   slug: string;
-  work: TeamWork;
+  work: RailTeam;
   pathname: string;
   locationHref: string | null;
   layout: RailLayout;
-  workCount: number;
-  publishedCount: number;
 }) {
   const t = useTranslations("nav");
   const icon = layout === "icon";
-  const counts: Record<TeamNavCount, number> = { work: workCount, waiting: work.waitingCount, board: work.boardCount, published: publishedCount };
+  const counts: Record<TeamNavCount, number> = { work: work.workCount, waiting: work.waitingCount, board: work.boardCount, published: work.publishedCount };
   const internal = hasInternalResults(work.functions);
   const rows = TEAM_ITEMS.filter((item) => item.id !== "teamWaiting" && (!item.needsGallery || work.showsGallery));
   // A function named after its team reads the team's words twice under the team's name. The row keeps the rest.
@@ -217,7 +206,7 @@ const RAIL_FACE = 28;
 const AGENT_ROWS = 5;
 
 /** What waits on the person from each agent of the team: its questions and the rules it proposed. */
-function waitingByAgent(work: TeamWork): Map<string, number> {
+function waitingByAgent(work: RailTeam): Map<string, number> {
   const counts = new Map<string, number>();
   for (const group of work.waiting) {
     for (const item of [...group.questions, ...group.rules]) {
@@ -237,7 +226,7 @@ function waitingByAgent(work: TeamWork): Map<string, number> {
  * what makes the state change without a reload. A retired agent does no work, so it gets no row. An agent opens
  * inside the team, so the rail stays on the team.
  */
-function TeamAgents({ slug, work, pathname, working, layout }: { slug: string; work: TeamWork; pathname: string; working: ReadonlySet<string>; layout: RailLayout }) {
+function TeamAgents({ slug, work, pathname, working, layout }: { slug: string; work: RailTeam; pathname: string; working: ReadonlySet<string>; layout: RailLayout }) {
   const t = useTranslations("nav");
   const ta = useTranslations("agents");
   const companyId = useCompanyMaybe()?.id ?? "";

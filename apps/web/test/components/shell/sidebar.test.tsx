@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { agent, api, company, ids, liveRunItem, me, profile } from "@test/fixtures";
+import { agent, api, company, ids, liveRunItem, me, profile, taskDetail } from "@test/fixtures";
 import { mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 import { rememberRecentTask, resetRecentTasksCache } from "@/lib/recent-tasks";
@@ -23,6 +23,7 @@ const routes = (extra: Parameters<typeof teamRoutes>[0] = {}, live: MockRoute["b
   { path: api("/me"), body: me() },
   { path: api("/me/profile"), body: profile() },
   { path: api(`/companies/${company().id}/plugins`), body: { items: [] } },
+  ...(extra.tasks ?? []).map(item => ({ path: api(`/companies/${ids.company}/tasks/by-identifier/${item.identifier}`), body: taskDetail(item) })),
   ...teamRoutes(extra),
 ];
 
@@ -55,6 +56,22 @@ describe("Sidebar, the top-level menu", () => {
   beforeEach(() => {
     resetRecentTasksCache();
     window.localStorage.clear();
+  });
+
+  it("shows grouped counts for a custom team without fetching task or work-product lists", async () => {
+    const support = twoTeams[1]!;
+    mockFetch([
+      { path: api(`/companies/${ids.company}/teams/work-counts`), body: {
+        items: [{ teamId: support.id, boardCount: 518, workCount: 527, publishedCount: 0 }],
+      } },
+      ...routes({ teams: twoTeams }),
+    ]);
+    globalThis.__hosTestPathname = "/c/acme/teams/support";
+    renderWithProviders(<Sidebar slug="acme" />, { company: company() });
+    expect(await within(nav()).findByRole("link", { name: /^Tasks\s*, 518 items$/ })).toBeInTheDocument();
+    expect(within(nav()).getByRole("link", { name: /^Work in progress\s*, 527 items$/ })).toBeInTheDocument();
+    const urls = jest.mocked(global.fetch).mock.calls.map(([url]) => String(url));
+    expect(urls.filter(url => /\/(tasks|work-products)(?:\?|$)/.test(url))).toEqual([]);
   });
 
   it("marks the team's lead in the rail, and in the row's accessible name", async () => {
@@ -377,7 +394,7 @@ describe("Sidebar, the rows under a team", () => {
   /** Spec 2026-11-03, section 4: the Work row counts the team's open work products. */
   it("counts the open work products beside Work", async () => {
     mockFetch([
-      { path: new RegExp(`^${api(`/companies/${ids.company}/work-products`)}\\?open=true`), body: { items: [workProductItem(), workProductItem({ id: workProductIds.second })] } },
+      { path: api(`/companies/${ids.company}/teams/work-counts`), body: { items: [{ teamId: team().id, boardCount: 0, workCount: 2, publishedCount: 0 }] } },
       ...routes(),
     ]);
     globalThis.__hosTestPathname = "/c/acme/teams/video-production/work";

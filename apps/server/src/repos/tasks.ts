@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, lt, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { agents, businessFunctions, inboxSubjects, requestThreadSources, requestThreads, documents, routineRuns, routines, runs, taskRelations, tasks, workProducts, type Executor } from "@hindsightai/db";
 import type { Actor, ActorKind, BlockedReasonParams, Task, TaskStatus, TaskSummary } from "@hindsightai/shared";
@@ -252,6 +252,46 @@ function likePattern(q: string): string {
   return `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
 }
 
+/** Tasks of a team follow the function first, then explicit ownership, then a one-off's assigned agent. */
+function scopedTaskTeam(db: Executor, companyId: string, teamId: string): SQL {
+  const functions = db.select({ id: businessFunctions.id }).from(businessFunctions)
+    .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, teamId)));
+  const members = db.select({ id: agents.id }).from(agents)
+    .where(and(eq(agents.companyId, companyId), eq(agents.teamId, teamId)));
+  return or(
+    inArray(tasks.businessFunctionId, functions),
+    and(isNull(tasks.businessFunctionId), eq(tasks.teamId, teamId)),
+    and(isNull(tasks.businessFunctionId), isNull(tasks.teamId), eq(tasks.assigneeKind, "agent"), inArray(tasks.assigneeId, members)),
+  )!;
+}
+
+export function listBoardRows(db: Executor, companyId: string, teamId: string, since: Date, limit: number, beforeId?: string) {
+  return db.select({
+    id: tasks.id, identifier: tasks.identifier, title: tasks.title, status: tasks.status,
+    assigneeKind: tasks.assigneeKind, assigneeId: tasks.assigneeId, blockedReasonCode: tasks.blockedReasonCode,
+    blockedReasonParams: tasks.blockedReasonParams, blockedSince: tasks.blockedSince, routineRunId: tasks.routineRunId,
+    startsAt: tasks.startsAt, completedAt: tasks.completedAt, updatedAt: tasks.updatedAt,
+    workProductId: tasks.workProductId, goalId: tasks.goalId,
+  }).from(tasks).where(and(
+    eq(tasks.companyId, companyId), scopedTaskTeam(db, companyId, teamId),
+    isNull(tasks.conversationAgentId), eq(tasks.setupOptional, false),
+    or(notInArray(tasks.status, ["done", "cancelled"]),
+      and(eq(tasks.status, "done"), gte(tasks.completedAt, since)),
+      and(eq(tasks.status, "cancelled"), gte(tasks.updatedAt, since))),
+    beforeId ? lt(tasks.id, beforeId) : undefined,
+  )).orderBy(desc(tasks.id)).limit(limit);
+}
+
+export function toBoardItem(row: Awaited<ReturnType<typeof listBoardRows>>[number]) {
+  return {
+    id: row.id, identifier: row.identifier, title: row.title, status: row.status,
+    assignee: toActor(row.assigneeKind, row.assigneeId),
+    blockedReason: toBlockedReason(row.blockedReasonCode, row.blockedReasonParams, row.blockedSince),
+    routineRunId: row.routineRunId, startsAt: row.startsAt?.toISOString() ?? null,
+    completedAt: row.completedAt?.toISOString() ?? null, updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
 /**
  * Newest first by id (UUID v7 is time-ordered); `beforeId` is the decoded cursor. Fetches up to
  * `limit` rows; the service asks for one extra to learn whether a next page exists.
@@ -274,15 +314,7 @@ export async function listTasks(db: Executor, companyId: string, filter: TaskFil
   if (filter.deliverableTypeId) conditions.push(inArray(tasks.workProductId, db.select({ id: workProducts.id }).from(workProducts).where(and(eq(workProducts.companyId, companyId), eq(workProducts.typeId, filter.deliverableTypeId)))));
   if (filter.inFunction) conditions.push(isNotNull(tasks.businessFunctionId));
   if (filter.teamId) {
-    const functions = db.select({ id: businessFunctions.id }).from(businessFunctions)
-      .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, filter.teamId)));
-    const members = db.select({ id: agents.id }).from(agents)
-      .where(and(eq(agents.companyId, companyId), eq(agents.teamId, filter.teamId)));
-    conditions.push(or(
-      inArray(tasks.businessFunctionId, functions),
-      and(isNull(tasks.businessFunctionId), eq(tasks.teamId, filter.teamId)),
-      and(isNull(tasks.businessFunctionId), isNull(tasks.teamId), eq(tasks.assigneeKind, "agent"), inArray(tasks.assigneeId, members)),
-    )!);
+    conditions.push(scopedTaskTeam(db, companyId, filter.teamId));
   } else if (filter.teamWork) {
     const onTeams = db.select({ id: agents.id }).from(agents).where(and(eq(agents.companyId, companyId), isNotNull(agents.teamId)));
     const teamWork = or(isNotNull(tasks.teamId), isNotNull(tasks.businessFunctionId), and(eq(tasks.assigneeKind, "agent"), inArray(tasks.assigneeId, onTeams)));

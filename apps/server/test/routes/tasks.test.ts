@@ -58,6 +58,38 @@ it("allocates identifiers by owning team, inherits a parent's team and preserves
   expect(mediaBoard.items.map((task: { id: string }) => task.id).sort()).toEqual([explicit.id, ...children.map(child => child.id)].sort());
 });
 
+it("pages visible board cards for a custom team from the reader's midnight", async () => {
+  const team = await createTeam(ctx, companyId, { name: "Field surveys", slug: "field-surveys" });
+  const fn = await createBusinessFunction(ctx, companyId, { name: "Site visits", slug: "site-visits", teamId: team.id, traits: {}, deliverableTypes: [] });
+  const active = await createTask(ctx, companyId, { businessFunctionId: fn.id, title: "Check the survey", description: "Long task details" });
+  const since = new Date("2026-11-01T06:00:00Z");
+  const before = new Date(since.getTime() - 1);
+  const expected = [active.id];
+  for (const status of ["done", "cancelled"] as const) {
+    for (const time of [before, since]) {
+      const task = await createTask(ctx, companyId, { teamId: team.id, title: status });
+      await ctx.db.update(tasksTable).set({ status, completedAt: status === "done" ? time : null,
+        updatedAt: status === "done" ? since : time }).where(eq(tasksTable.id, task.id));
+      if (time === since) expected.push(task.id);
+    }
+  }
+  await createTask(ctx, companyId, { title: "Unrelated work" });
+  const optional = await createTask(ctx, companyId, { teamId: team.id, title: "Optional setup" });
+  await ctx.db.update(tasksTable).set({ setupOptional: true }).where(eq(tasksTable.id, optional.id));
+  const url = `${base()}/board?teamId=${team.id}&since=${since.toISOString()}&limit=2`;
+  const response = await ctx.request("GET", url);
+  expect(response.status).toBe(200);
+  const first = await response.json();
+  expect(first.items).toHaveLength(2);
+  expect(first.nextCursor).toEqual(expect.any(String));
+  const second = await (await ctx.request("GET", `${url}&cursor=${first.nextCursor}`)).json();
+  expect(second.nextCursor).toBeNull();
+  const cards = [...first.items, ...second.items];
+  expect(cards.map(card => card.id).sort()).toEqual(expected.sort());
+  expect(cards[0]).not.toHaveProperty("description");
+  expect(cards[0]).not.toHaveProperty("resolution");
+});
+
 const identifiers = (body: { items: { identifier: string }[] }) => body.items.map((t) => t.identifier);
 
 describe("POST .../tasks", () => {

@@ -68,6 +68,32 @@ describe("POST .../teams", () => {
 });
 
 describe("GET and PATCH .../teams", () => {
+  it("counts board work for declared functions, chosen teams, and the assignee's team", async () => {
+    const agent = await hireAgent(ctx, companyId, { name: "Editor", title: "Editor" });
+    const first = await createTeam(ctx, companyId, { name: "Studio", slug: "studio", agentIds: [agent.id] });
+    const second = await createTeam(ctx, companyId, { name: "Custom support", slug: "custom-support" });
+    const fn = await createBusinessFunction(ctx, companyId, { teamId: second.id, name: "Support", slug: "support", traits: {}, deliverableTypes: [] });
+    const assignment = { kind: "agent", id: agent.id };
+    await createTask(ctx, companyId, { title: "Assigned directly", assignee: assignment });
+    await createTask(ctx, companyId, { title: "Explicit team", teamId: second.id, assignee: assignment });
+    await createTask(ctx, companyId, { title: "Function ownership", businessFunctionId: fn.id, assignee: assignment });
+    const standing = await createTask(ctx, companyId, { title: "Standing work", businessFunctionId: fn.id });
+    await ctx.services.documents.create(companyId, { ownerKind: "task", ownerId: standing.id, key: "standing-instructions", title: "Standing instructions", body: "Review open matters." }, { kind: "user", id: ctx.operator.id });
+    const closed = await createTask(ctx, companyId, { title: "Previously finished", teamId: second.id });
+    await ctx.sql`update flywheel.tasks set status='done' where id=${closed.id}`;
+    const other = await createCompany(ctx, { name: "Other", slug: "other" });
+    await createTeam(ctx, other.id);
+
+    const response = await ctx.request("GET", `${base()}/work-counts`);
+    expect(response.status).toBe(200);
+    const { items } = await response.json();
+    expect(items).toHaveLength(2);
+    expect(items).toEqual(expect.arrayContaining([
+      { teamId: first.id, boardCount: 1, workCount: 0, publishedCount: 0 },
+      { teamId: second.id, boardCount: 2, workCount: 0, publishedCount: 0 },
+    ]));
+  });
+
   it("lists by name, gets one, and scopes both to the company", async () => {
     await createTeam(ctx, companyId, { name: "Media Network", slug: "media-network" });
     const second = await createTeam(ctx, companyId, { name: "Growth", slug: "growth" });

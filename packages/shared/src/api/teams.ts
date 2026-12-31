@@ -47,6 +47,17 @@ export function leadFirst<T>(items: readonly T[], leadAgentId: string | null | u
 export const TeamList = z.object({ items: z.array(Team) }).meta({ id: "TeamList" });
 export type TeamList = z.infer<typeof TeamList>;
 
+export const TeamWorkCounts = z.object({
+  items: z.array(z.object({
+    teamId: Id,
+    boardCount: z.number().int().nonnegative(),
+    workCount: z.number().int().nonnegative(),
+    publishedCount: z.number().int().nonnegative(),
+  })),
+  nextCheckAt: z.iso.datetime().nullable().optional(),
+}).meta({ id: "TeamWorkCounts" });
+export type TeamWorkCounts = z.infer<typeof TeamWorkCounts>;
+
 export const TeamCreate = z
   .object({
     taskKey: TaskKey.optional(),

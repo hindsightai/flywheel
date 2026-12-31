@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { api, company, ids, liveRunItem, me, taskSummary } from "@test/fixtures";
 import { apiError, mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
-import { functionTasksPath, routineRun, teamIds, teamRoutes, waitingGroup, waitingQuestion, workProduct as task } from "@/components/teams/test-fixtures";
+import { routineRun, teamIds, teamRoutes, waitingGroup, waitingQuestion, workProduct as task } from "@/components/teams/test-fixtures";
 import { TaskBoardPage } from "../../../src/components/teams/task-board-page";
 
 /** The queue holds a request on each of these tasks. A test that names no queue gets an empty one. */
@@ -51,6 +51,22 @@ const patchPath = (taskId: string) => api(`/companies/${ids.company}/tasks/${tas
 const column = (name: string) => screen.getByRole("region", { name });
 
 describe("TaskBoardPage", () => {
+  it("requests the team's cards from local midnight and skips the historical list", async () => {
+    const { calls } = render({}, [{
+      path: /\/tasks\/board\?/,
+      body: (_: unknown, url: string) => new URL(url, "http://localhost").searchParams.has("cursor")
+        ? { items: [item({ ...second })], nextCursor: null }
+        : { items: [item()], nextCursor: "next-page" },
+    }]);
+    expect(await screen.findAllByTestId("board-card")).toHaveLength(2);
+    const urls = calls.map(call => new URL(call.url, "http://localhost"));
+    expect(urls.filter(url => url.pathname.endsWith("/tasks/board")).map(url => url.searchParams.get("cursor"))).toEqual([null, "next-page"]);
+    const board = urls.find(url => url.pathname.endsWith("/tasks/board"));
+    expect(board?.searchParams.get("teamId")).toBe(teamIds.video);
+    expect(new Date(board!.searchParams.get("since")!).getHours()).toBe(0);
+    expect(urls.some(url => url.pathname.endsWith("/tasks"))).toBe(false);
+  });
+
   it("creates an unassigned task for the team shown on the board", async () => {
     const user = userEvent.setup();
     const { calls } = render({}, [{ method: "POST", path: api(`/companies/${ids.company}/tasks`), body: task({ identifier: "VIDEO-1", teamId: teamIds.video }) }]);
@@ -149,7 +165,7 @@ describe("TaskBoardPage", () => {
     await dropOn("In progress");
     await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ status: "in_progress" }));
     // The refetch is the second read of the list. The mock still answers To do, so the list has not caught up.
-    await waitFor(() => expect(calls.filter((call) => call.method === "GET" && call.url.endsWith(`${functionTasksPath}&teamId=${teamIds.video}`)).length).toBeGreaterThan(1));
+    await waitFor(() => expect(calls.filter((call) => call.method === "GET" && call.url.includes(`/tasks/board?teamId=${teamIds.video}&`)).length).toBeGreaterThan(1));
     expect(within(column("In progress")).getByText("Fact sheet for the Ford video")).toBeInTheDocument();
   });
 
